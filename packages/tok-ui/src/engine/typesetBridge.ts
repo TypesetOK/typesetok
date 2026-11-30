@@ -438,6 +438,9 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
     }).join('\n');
 
 const BUILTIN_ORNAMENT_SVGS: Record<string, string> = {
+  folio_circle: `<svg viewBox="0 0 40 40" width="100%" height="100%" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
+  folio_ring: `<svg viewBox="0 0 40 40" width="100%" height="100%" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="20" cy="20" r="14.5" fill="none" stroke="currentColor" stroke-width="0.8"/></svg>`,
+  folio_diamond: `<svg viewBox="0 0 40 40" width="100%" height="100%" aria-hidden="true"><polygon points="20,2 38,20 20,38 2,20" fill="none" stroke="currentColor" stroke-width="1.4"/><polygon points="20,7 33,20 20,33 7,20" fill="none" stroke="currentColor" stroke-width="0.8"/></svg>`,
   crown_torah: `<svg viewBox="0 0 120 40" width="100%" height="100%" aria-hidden="true"><path d="M18 32 L10 14 L34 22 L60 6 L86 22 L110 14 L102 32 Z" fill="currentColor"/><rect x="20" y="34" width="80" height="3" rx="1.5" fill="currentColor"/><circle cx="60" cy="5" r="3" fill="currentColor"/><circle cx="10" cy="12" r="2.2" fill="currentColor"/><circle cx="110" cy="12" r="2.2" fill="currentColor"/></svg>`,
   menorah_divider: `<svg viewBox="0 0 120 32" width="100%" height="100%" aria-hidden="true"><line x1="6" y1="16" x2="42" y2="16" stroke="currentColor" stroke-width="1.4"/><line x1="78" y1="16" x2="114" y2="16" stroke="currentColor" stroke-width="1.4"/><path d="M60 4 L60 26 M48 26 L72 26 M52 8 Q52 17 60 17 Q68 17 68 8 M45 8 Q45 21 60 21 Q75 21 75 8" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`,
   floral_parasha: `<svg viewBox="0 0 100 32" width="100%" height="100%" aria-hidden="true"><path d="M50 4 C56 10 56 22 50 28 C44 22 44 10 50 4 Z M38 16 C44 10 56 10 62 16 C56 22 44 22 38 16 Z" fill="currentColor"/><path d="M12 16 Q24 9 34 16 Q24 23 12 16 Z M88 16 Q76 9 66 16 Q76 23 88 16 Z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="50" cy="16" r="2.5" fill="currentColor"/></svg>`,
@@ -461,6 +464,8 @@ const BUILTIN_ORNAMENT_SVGS: Record<string, string> = {
       .join('\n');
 
     const ornamentsHtml = (pageBox.ornaments || [])
+      // Page-number ornaments are drawn by the page view together with the number (embedded inside).
+      .filter((orn) => !orn.ornament_id.startsWith('folio_'))
       .map((orn) => {
         const cssColor = safeCssColor(colorJsonToCss(orn.color)) || '#1C1B18';
         const svgInner = BUILTIN_ORNAMENT_SVGS[orn.ornament_id] || `<svg viewBox="0 0 80 20" width="100%" height="100%" aria-hidden="true"><line x1="4" y1="10" x2="76" y2="10" stroke="currentColor" stroke-width="1.2"/></svg>`;

@@ -50,6 +50,9 @@ export type PageNumberingPlacement =
 export type PageNumberOrnamentId =
   | 'none'
   | 'folio_cartouche'
+  | 'folio_circle'
+  | 'folio_ring'
+  | 'folio_diamond'
   | 'crown_torah'
   | 'menorah_divider'
   | 'floral_parasha'

@@ -16,7 +16,7 @@ import type { PreflightReport } from '../engine/typesetBridge';
 import { IconName } from '../icons';
 import { t, tf, i18n } from '../i18n';
 import { el, icon, button, iconButton, switchRow, segmented, selectField } from '../ui';
-import { DOCUMENT_FONTS, DEFAULT_DOCUMENT_FONT, FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR, getAvailableFonts } from '../fonts';
+import { DOCUMENT_FONTS, DEFAULT_DOCUMENT_FONT, FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR, getAvailableFonts, onFontsChanged } from '../fonts';
 import { UpdatesBellButton } from '../updates/UpdatesBellButton';
 
 /**
@@ -40,7 +40,7 @@ export function formatScrubberValue(v: number, unit: string): string {
 }
 
 export type ManualMarkType = 'dibur' | 'citation' | 'rashi' | 'bold' | 'highlight' | 'clear';
-export type InspectorTab = 'all' | 'document' | 'frame' | 'typography' | 'marking' | 'advanced';
+export type InspectorTab = 'numbering' | 'document' | 'frame' | 'typography' | 'marking' | 'advanced';
 
 export interface InspectorCallbacks {
   onDocumentChange: (settings: Partial<DocumentSettings>) => void;
@@ -65,7 +65,7 @@ export class ContextualInspector {
   public element: HTMLElement;
   private availableFlows: Array<{ id: string; name: string; color?: string }> = [];
   private mode: SelectionMode = 'zero';
-  private activeTab: InspectorTab = 'all';
+  private activeTab: InspectorTab = 'marking';
   private savedScrollTop = 0;
   private callbacks: InspectorCallbacks;
   private isCollapsed = false;
@@ -83,7 +83,7 @@ export class ContextualInspector {
     marginBottomMm: 22,
     marginInsideMm: 20,
     marginOutsideMm: 15,
-    columns: 2,
+    columns: 1,
     columnGapMm: 5,
     baselineGridPt: 13,
     baselineOffsetPt: 48,
@@ -150,6 +150,7 @@ export class ContextualInspector {
       this.render();
     });
 
+    onFontsChanged(() => this.render());
     this.render();
   }
 
@@ -176,7 +177,13 @@ export class ContextualInspector {
     this.mode = mode;
     if (frameData) Object.assign(this.selectedFrame, frameData);
     if (typoData) Object.assign(this.typographySettings, typoData);
+    // Selection changes fire this very often (every caret move in the story editor).
+    // Rebuilding the whole panel when nothing changed made the panel flicker/black out
+    // and could trap the app in a render loop, so skip identical states.
+    const sig = JSON.stringify([mode, this.selectedFrame, this.typographySettings]);
+    if (sig === this.lastModeSig) return;
     this.render();
+    this.lastModeSig = sig;
   }
 
   public getMode(): SelectionMode {
@@ -318,7 +325,10 @@ export class ContextualInspector {
     return this.element.querySelector<HTMLElement>('.tok-inspector-body') || this.element;
   }
 
+  private lastModeSig = '';
+
   private render(): void {
+    this.lastModeSig = '';
     const prevBody = this.element.querySelector<HTMLElement>('.tok-inspector-body');
     if (prevBody) {
       this.savedScrollTop = prevBody.scrollTop;
@@ -327,59 +337,8 @@ export class ContextualInspector {
 
     if (this.isCollapsed) {
       this.element.classList.add('tok-collapsed');
-      const mainCol = el('div', 'tok-inspector-main');
-
-      const topBar = el('div', 'tok-inspector-top-bar');
-      const expandBtn = el('button', 'tok-btn tok-btn-ghost tok-insp-toggle-btn', {
-        type: 'button',
-        title: t('inspExpand'),
-        'aria-label': t('inspExpand')
-      });
-      const expandIcon = i18n.getDirection() === 'rtl' ? 'chevronRight' : 'chevronLeft';
-      expandBtn.appendChild(icon(expandIcon, 16));
-      expandBtn.addEventListener('click', () => this.toggleCollapse());
-      topBar.appendChild(expandBtn);
-      mainCol.appendChild(topBar);
-
-      const strip = el('div', 'tok-inspector-collapsed-strip', {
-        title: `${t('inspInspectorTitle')} - ${t('inspExpand')}`,
-        role: 'button',
-        tabindex: '0'
-      });
-      const modeIconName: IconName = this.mode === 'text-edit' ? 'typography' : this.mode === 'text-frame' ? 'ruler' : 'pages';
-      const modeIndicator = el('div', 'tok-insp-mode-indicator');
-      modeIndicator.appendChild(icon(modeIconName, 18));
-      strip.appendChild(modeIndicator);
-      strip.addEventListener('click', () => this.toggleCollapse());
-      strip.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          this.toggleCollapse();
-        }
-      });
-      mainCol.appendChild(strip);
-
-      const foot = el('div', 'tok-inspector-footer');
-      if (this.callbacks.onOpenWhatsNew) {
-        const footWhatsNew = new UpdatesBellButton({
-          onClick: () => this.callbacks.onOpenWhatsNew?.(),
-          size: 16,
-          className: 'tok-btn tok-btn-ghost tok-insp-whatsnew-btn'
-        });
-        foot.appendChild(footWhatsNew.element);
-      }
-      if (this.callbacks.onOpenSettings) {
-        const footSettings = el('button', 'tok-btn tok-btn-ghost tok-insp-settings-btn', {
-          type: 'button',
-          title: t('sidebarSettings'),
-          'aria-label': t('sidebarSettings')
-        });
-        footSettings.appendChild(icon('settings', 16));
-        footSettings.addEventListener('click', () => this.callbacks.onOpenSettings?.());
-        foot.appendChild(footSettings);
-      }
-      mainCol.appendChild(foot);
-      this.element.appendChild(mainCol);
+      // Collapsed: only the tool rail stays (same rail as when expanded).
+      this.element.appendChild(this.buildRail(true));
       return;
     }
 
@@ -425,20 +384,22 @@ export class ContextualInspector {
     mainCol.appendChild(body);
 
     this.renderContextHeader(body);
-    if (this.activeTab === 'all' || this.activeTab === 'marking') {
+    if (this.activeTab === 'marking') {
       this.appendManualMarkingSection(body);
     }
-    if (this.activeTab === 'all' || this.activeTab === 'typography') {
+    if (this.activeTab === 'typography') {
       this.appendTypographySection(body);
     }
-    if (this.activeTab === 'all' || this.activeTab === 'document') {
+    if (this.activeTab === 'document') {
       this.appendDocumentSection(body);
+    }
+    if (this.activeTab === 'numbering') {
       this.appendPageNumberingCard(body);
     }
-    if (this.activeTab === 'all' || this.activeTab === 'frame') {
+    if (this.activeTab === 'frame') {
       this.appendFrameSection(body);
     }
-    if (this.activeTab === 'all' || this.activeTab === 'advanced') {
+    if (this.activeTab === 'advanced') {
       this.appendMultiFlowLinksCard(body);
       this.appendLiveGrepCard(body);
       this.appendMultiApparatusCard(body);
@@ -461,12 +422,36 @@ export class ContextualInspector {
     }
 
     // 4. Fixed Tool Rail (mirrors StructureBar on the right side)
+    const rail = this.buildRail(false);
+
+    this.element.appendChild(mainCol);
+    this.element.appendChild(rail);
+
+    if (this.savedScrollTop > 0) {
+      body.scrollTop = this.savedScrollTop;
+    }
+  }
+
+  /** The tool rail: tab buttons that stay visible when the inspector is collapsed. */
+  private buildRail(collapsed: boolean): HTMLElement {
     const rail = el('nav', 'tok-insp-rail', { 'aria-label': t('inspInspectorTitle') });
+
+    if (collapsed) {
+      const expandBtn = el('button', 'tok-btn tok-btn-ghost tok-insp-toggle-btn', {
+        type: 'button',
+        title: t('inspExpand'),
+        'aria-label': t('inspExpand')
+      });
+      expandBtn.appendChild(icon(i18n.getDirection() === 'rtl' ? 'chevronRight' : 'chevronLeft', 16));
+      expandBtn.addEventListener('click', () => this.toggleCollapse());
+      rail.appendChild(expandBtn);
+    }
+
     const tabs: { id: InspectorTab; label: string; icon: IconName }[] = [
-      { id: 'all', label: t('inspTabAll'), icon: 'layers' },
-      { id: 'marking', label: t('inspTabMarking'), icon: 'sparkle' },
+      { id: 'marking', label: t('inspTabMarking'), icon: 'edit' },
       { id: 'typography', label: t('inspTabTypo'), icon: 'typography' },
       { id: 'document', label: t('inspTabDoc'), icon: 'pages' },
+      { id: 'numbering', label: t('inspTabNumbering'), icon: 'file' },
       { id: 'frame', label: t('inspTabFrame'), icon: 'frame' },
       { id: 'advanced', label: t('inspTabAdvanced'), icon: 'settings' }
     ];
@@ -482,17 +467,37 @@ export class ContextualInspector {
       btn.addEventListener('click', () => {
         this.activeTab = tab.id;
         this.savedScrollTop = 0;
-        this.render();
+        if (this.isCollapsed) {
+          this.setCollapsed(false);
+        } else {
+          this.render();
+        }
       });
       rail.appendChild(btn);
     }
 
-    this.element.appendChild(mainCol);
-    this.element.appendChild(rail);
-
-    if (this.savedScrollTop > 0) {
-      body.scrollTop = this.savedScrollTop;
+    if (collapsed) {
+      rail.appendChild(el('span', 'tok-rail-spacer'));
+      if (this.callbacks.onOpenWhatsNew) {
+        const bell = new UpdatesBellButton({
+          onClick: () => this.callbacks.onOpenWhatsNew?.(),
+          size: 16,
+          className: 'tok-btn tok-btn-ghost tok-insp-whatsnew-btn'
+        });
+        rail.appendChild(bell.element);
+      }
+      if (this.callbacks.onOpenSettings) {
+        const settingsBtn = el('button', 'tok-btn tok-btn-ghost tok-insp-settings-btn', {
+          type: 'button',
+          title: t('sidebarSettings'),
+          'aria-label': t('sidebarSettings')
+        });
+        settingsBtn.appendChild(icon('settings', 16));
+        settingsBtn.addEventListener('click', () => this.callbacks.onOpenSettings?.());
+        rail.appendChild(settingsBtn);
+      }
     }
+    return rail;
   }
 
   private renderContextHeader(c: HTMLElement): void {
@@ -516,7 +521,7 @@ export class ContextualInspector {
     markCard.appendChild(el('div', 'tok-inspector-sub', undefined, t('inspMarkingSub')));
     const grid = el('div', 'tok-marking-grid');
     const marks: Array<{ id: ManualMarkType; label: string; cls?: string }> = [
-      { id: 'dibur', label: t('inspMarkDibur'), cls: 'tok-btn-primary' },
+      { id: 'dibur', label: t('inspMarkDibur') },
       { id: 'citation', label: t('inspMarkCitation') },
       { id: 'rashi', label: t('inspMarkRashi') },
       { id: 'bold', label: t('inspMarkBold') },
@@ -928,7 +933,7 @@ export class ContextualInspector {
       enabled: false,
       lines: 3,
       charactersCount: 1,
-      wholeWord: true,
+      wholeWord: false,
       fontWeight: FONT_WEIGHT_BOLD,
       marginPt: 6
     };
@@ -951,7 +956,7 @@ export class ContextualInspector {
       }, { focusKey: 'drop-cap-whole-word' }));
 
       dcCard.appendChild(this.row(
-        this.createScrubber(t('inspDropCapLines'), dc.lines, '', 2, 6, (v) => {
+        this.createScrubber(t('inspDropCapLines'), dc.lines, '', 2, 4, (v) => {
           commitDropCap({ lines: Math.round(v) });
         }),
         this.createScrubber(t('inspDropCapMargin'), dc.marginPt, 'pt', 0, 24, (v) => {
@@ -1055,25 +1060,16 @@ export class ContextualInspector {
 
       const ornaments: Array<{ value: PageNumberOrnamentId; label: string }> = [
         { value: 'none', label: isHe ? 'ללא עיטור' : 'None' },
-        { value: 'folio_cartouche', label: isHe ? 'מסגרת כרטוש (מיועדת למספור)' : 'Folio Cartouche Frame' },
-        { value: 'crown_torah', label: isHe ? 'כתר תורה' : 'Torah Crown' },
-        { value: 'menorah_divider', label: isHe ? 'מנורה ומפריד' : 'Menorah Divider' },
-        { value: 'floral_parasha', label: isHe ? 'עיטור פרשה' : 'Floral Parasha' },
-        { value: 'star_tailpiece', label: isHe ? 'חותם מגן דוד' : 'Star Tailpiece' }
+        { value: 'folio_cartouche', label: isHe ? 'מסגרת כרטוש' : 'Folio Cartouche Frame' },
+        { value: 'folio_circle', label: isHe ? 'עיגול' : 'Circle' },
+        { value: 'folio_ring', label: isHe ? 'טבעת כפולה' : 'Double Ring' },
+        { value: 'folio_diamond', label: isHe ? 'מעוין' : 'Diamond' }
       ];
       card.appendChild(selectField(isHe ? 'עיטור וקטורי' : 'Vector Ornament', ornaments, pn.ornamentId || 'none', (v) => {
         const ornamentId = v as PageNumberOrnamentId;
-        commitPn({
-          ornamentId,
-          ornamentEmbedNumber: ornamentId === 'folio_cartouche' ? true : pn.ornamentEmbedNumber
-        }, true);
+        // The number always sits inside its frame.
+        commitPn({ ornamentId, ornamentEmbedNumber: ornamentId !== 'none' }, true);
       }));
-
-      if (pn.ornamentId && pn.ornamentId !== 'none') {
-        card.appendChild(switchRow(isHe ? 'שלב מספור בתוך העיטור' : 'Embed number inside ornament', Boolean(pn.ornamentEmbedNumber), (v) => {
-          commitPn({ ornamentEmbedNumber: v });
-        }));
-      }
     }
     c.appendChild(card);
   }

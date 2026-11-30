@@ -67,6 +67,8 @@ export const strings: Translations = {
   batchImportSubtitle: { he: 'ייבוא עשרות, מאות ואף אלפי קבצי Word, Markdown, טקסט ותגיות בסדר הרצוי', en: 'Import dozens, hundreds, or thousands of Word, Markdown, TXT, and TAG files in your chosen order' },
   batchImportCardTitle: { he: 'ייבוא מרובה / תיקייה...', en: 'Batch / Folder Import...' },
   batchImportCardDesc: { he: 'ייבוא מאות ואלפי קבצים מרובים מתיקייה או בחירה, עם סידור חכם', en: 'Import hundreds or thousands of files from a folder or selection with smart ordering' },
+  openTokCardTitle: { he: 'פתיחת קובץ .tok...', en: 'Open .tok file...' },
+  openTokCardDesc: { he: 'פתיחת מסמך TypesetOK שמור ישירות מהמחשב או מכונן חיצוני', en: 'Open a saved TypesetOK document directly from your computer or an external drive' },
   batchAddFiles: { he: 'הוסף קבצים...', en: 'Add Files...' },
   batchAddFolder: { he: 'הוסף תיקייה...', en: 'Add Folder...' },
   batchClearAll: { he: 'נקה רשימה', en: 'Clear All' },
@@ -453,6 +455,7 @@ export const strings: Translations = {
   inspTabFrame: { he: 'מסגרת', en: 'Frame' },
   inspTabTypo: { he: 'גופן', en: 'Type' },
   inspTabMarking: { he: 'סימון', en: 'Mark' },
+  inspTabNumbering: { he: 'מספור', en: 'Numbers' },
   inspTabAdvanced: { he: 'GREP', en: 'GREP' },
 
   // Drop Cap ("אות פתיח")

@@ -744,7 +744,7 @@ export class SpreadCanvas {
           dir: 'rtl',
           style: [
             'position: absolute',
-            isTop ? 'top: 12pt' : 'bottom: 12pt',
+            isTop ? 'top: 10pt' : 'bottom: 10pt',
             isOuter ? (isRightPage ? 'right: 22pt' : 'left: 22pt') : 'left: 0; right: 0; display: flex; justify-content: center',
             'pointer-events: none',
             'z-index: 6',
@@ -757,6 +757,9 @@ export class SpreadCanvas {
 
         const ornId = pn.ornamentId || 'none';
         const ORNAMENT_SVGS: Record<string, string> = {
+          folio_circle: `<svg viewBox="0 0 40 40" width="100%" height="100%" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
+          folio_ring: `<svg viewBox="0 0 40 40" width="100%" height="100%" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="20" cy="20" r="14.5" fill="none" stroke="currentColor" stroke-width="0.8"/></svg>`,
+          folio_diamond: `<svg viewBox="0 0 40 40" width="100%" height="100%" aria-hidden="true"><polygon points="20,2 38,20 20,38 2,20" fill="none" stroke="currentColor" stroke-width="1.4"/><polygon points="20,7 33,20 20,33 7,20" fill="none" stroke="currentColor" stroke-width="0.8"/></svg>`,
           folio_cartouche: `<svg viewBox="0 0 120 36" width="100%" height="100%" aria-hidden="true"><path d="M12 18 Q20 4 36 6 L84 6 Q100 4 108 18 Q100 32 84 30 L36 30 Q20 32 12 18 Z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="18" r="2.2" fill="currentColor"/><circle cx="112" cy="18" r="2.2" fill="currentColor"/></svg>`,
           crown_torah: `<svg viewBox="0 0 120 40" width="100%" height="100%" aria-hidden="true"><path d="M18 32 L10 14 L34 22 L60 6 L86 22 L110 14 L102 32 Z" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="20" y="34" width="80" height="2.5" rx="1.2" fill="currentColor"/></svg>`,
           menorah_divider: `<svg viewBox="0 0 120 32" width="100%" height="100%" aria-hidden="true"><line x1="6" y1="16" x2="40" y2="16" stroke="currentColor" stroke-width="1.3"/><line x1="80" y1="16" x2="114" y2="16" stroke="currentColor" stroke-width="1.3"/><ellipse cx="60" cy="16" rx="16" ry="11" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`,

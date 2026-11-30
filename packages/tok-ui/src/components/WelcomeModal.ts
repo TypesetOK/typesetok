@@ -239,6 +239,18 @@ export class WelcomeModal {
     });
     primaryGrid.appendChild(batchCard);
 
+    const openTokCard = el('button', 'tok-template-card tok-template-import', { type: 'button', role: 'listitem', 'data-focus-key': 'template-open-tok' });
+    const openTokIconWrap = el('span', 'tok-plus', { 'aria-hidden': 'true', style: 'background:var(--tok-warning-soft, rgba(245,158,11,0.15));color:var(--tok-status-warning, #f59e0b);' });
+    openTokIconWrap.appendChild(icon('upload', 20));
+    openTokCard.appendChild(openTokIconWrap);
+    openTokCard.appendChild(el('span', 'tok-template-title', undefined, t('openTokCardTitle')));
+    openTokCard.appendChild(el('span', 'tok-template-desc', undefined, t('openTokCardDesc')));
+    openTokCard.addEventListener('click', () => {
+      // Stay visible while the file dialog is open; the app hides this screen once a file is loaded.
+      this.callbacks.onOpenProject();
+    });
+    primaryGrid.appendChild(openTokCard);
+
     main.appendChild(primaryGrid);
     card.appendChild(main);
 
@@ -384,6 +396,18 @@ export class WelcomeModal {
 
     body.appendChild(card);
     this.element.appendChild(body);
+
+    // Line the recent-projects window up with the action cards (it used to start at the
+    // level of the page title, higher than every other item on the screen).
+    const alignRecent = () => {
+      const offset = primaryGrid.offsetTop - main.offsetTop;
+      if (offset > 0 && primaryGrid.offsetHeight > 0) {
+        side.style.marginTop = `${offset}px`;
+        side.style.minHeight = `${primaryGrid.offsetHeight}px`;
+      }
+    };
+    alignRecent();
+    requestAnimationFrame(alignRecent);
 
     // ---- Footer: User Guide, Version, and Settings/About on bottom left ----
     const foot = el('footer', 'tok-welcome-foot', {
