@@ -514,9 +514,7 @@ pub async fn download_update<R: Runtime>(
     }
 
     let expected_sha256 = match expected_sha256 {
-        Some(value)
-            if value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()) =>
-        {
+        Some(value) if value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()) => {
             value.to_ascii_lowercase()
         }
         _ => {
@@ -527,7 +525,9 @@ pub async fn download_update<R: Runtime>(
                 sha256: None,
                 signature_verified: None,
                 checksum_verified: Some(false),
-                error: Some("GitHub לא סיפק SHA-256 מהימן לקובץ הזה; ההורדה הישירה נחסמה".to_string()),
+                error: Some(
+                    "GitHub לא סיפק SHA-256 מהימן לקובץ הזה; ההורדה הישירה נחסמה".to_string(),
+                ),
             };
         }
     };
@@ -1100,7 +1100,10 @@ pub fn apply_installer(file_path: &Path, silent: bool) -> ApplyUpdateResult {
     {
         return ApplyUpdateResult {
             success: false,
-            error: Some("עדכון הגרסה הניידת הוא קובץ ZIP ויש להחליף את תיקיית התוכנה לאחר סגירתה".to_string()),
+            error: Some(
+                "עדכון הגרסה הניידת הוא קובץ ZIP ויש להחליף את תיקיית התוכנה לאחר סגירתה"
+                    .to_string(),
+            ),
         };
     }
     if !file_path.is_file() {
@@ -1144,7 +1147,10 @@ mod tests {
         let installed = select_desktop_update_asset(&assets, "0.40.4", true).unwrap();
         assert_eq!(installed["name"], "TypesetOK-v0.40.4-Setup.exe");
         let portable = select_desktop_update_asset(&assets, "0.40.4", false).unwrap();
-        assert_eq!(portable["name"], "TypesetOK-v0.40.4-windows-desktop-app.zip");
+        assert_eq!(
+            portable["name"],
+            "TypesetOK-v0.40.4-windows-desktop-app.zip"
+        );
     }
 
     #[test]
@@ -1274,7 +1280,8 @@ mod tests {
         {
             let file = File::create(&valid_path).unwrap();
             let mut zip = zip::ZipWriter::new(file);
-            zip.start_file("TypesetOK.exe", zip::write::SimpleFileOptions::default()).unwrap();
+            zip.start_file("TypesetOK.exe", zip::write::SimpleFileOptions::default())
+                .unwrap();
             zip.write_all(b"MZ").unwrap();
             zip.finish().unwrap();
         }
@@ -1284,7 +1291,8 @@ mod tests {
         {
             let file = File::create(&invalid_path).unwrap();
             let mut zip = zip::ZipWriter::new(file);
-            zip.start_file("../TypesetOK.exe", zip::write::SimpleFileOptions::default()).unwrap();
+            zip.start_file("../TypesetOK.exe", zip::write::SimpleFileOptions::default())
+                .unwrap();
             zip.write_all(b"MZ").unwrap();
             zip.finish().unwrap();
         }

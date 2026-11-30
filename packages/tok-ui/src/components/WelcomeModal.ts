@@ -240,7 +240,7 @@ export class WelcomeModal {
     primaryGrid.appendChild(batchCard);
 
     const openTokCard = el('button', 'tok-template-card tok-template-import', { type: 'button', role: 'listitem', 'data-focus-key': 'template-open-tok' });
-    const openTokIconWrap = el('span', 'tok-plus', { 'aria-hidden': 'true', style: 'background:var(--tok-warning-soft, rgba(245,158,11,0.15));color:var(--tok-status-warning, #f59e0b);' });
+    const openTokIconWrap = el('span', 'tok-plus', { 'aria-hidden': 'true', style: 'background:var(--tok-warning-soft);color:var(--tok-status-warning);' });
     openTokIconWrap.appendChild(icon('upload', 20));
     openTokCard.appendChild(openTokIconWrap);
     openTokCard.appendChild(el('span', 'tok-template-title', undefined, t('openTokCardTitle')));
