@@ -64,8 +64,9 @@ export interface TokHostMethods {
   checkForUpdates: () => Promise<any>;
   openReleaseUrl: (url?: string) => Promise<void>;
   downloadUpdate: (
-    downloadUrl: string
-  ) => Promise<{ success: boolean; filePath?: string; fileSize?: number; sha256?: string; error?: string }>;
+    downloadUrl: string,
+    expectedSha256?: string
+  ) => Promise<{ success: boolean; filePath?: string; fileSize?: number; sha256?: string; checksumVerified?: boolean; error?: string }>;
   onUpdateDownloadProgress: (callback: (data: TokUpdateDownloadProgress) => void) => () => void;
   applyUpdate: (filePath: string, silent?: boolean) => Promise<{ success: boolean; error?: string }>;
   inspectOfflineUpdate: (filePath: string) => Promise<any>;
@@ -294,8 +295,8 @@ export class ElectronHostAdapter implements TokHostBridge {
   public openReleaseUrl(url?: string): Promise<void> {
     return this.call('openReleaseUrl', url);
   }
-  public downloadUpdate(downloadUrl: string) {
-    return this.call('downloadUpdate', downloadUrl);
+  public downloadUpdate(downloadUrl: string, expectedSha256?: string) {
+    return this.call('downloadUpdate', downloadUrl, expectedSha256);
   }
   public onUpdateDownloadProgress(callback: (data: TokUpdateDownloadProgress) => void): () => void {
     return typeof this.raw.onUpdateDownloadProgress === 'function'

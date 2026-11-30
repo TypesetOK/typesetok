@@ -252,11 +252,13 @@ test('Offline & Browserless Updater - Full Test Suite', async (t) => {
 
   await t.test('UI Components: SettingsModal Integration', () => {
     const settingsSource = fs.readFileSync(path.join(ROOT, 'packages/tok-ui/src/components/SettingsModal.ts'), 'utf8');
+    const updaterSource = fs.readFileSync(path.join(ROOT, 'crates/tok-desktop/src/updater.rs'), 'utf8');
 
-    assert.ok(settingsSource.includes('updatesDownloadInApp'), 'SettingsModal must offer direct in-app download');
+    assert.ok(settingsSource.includes('הורד עדכון'), 'SettingsModal must offer the dedicated update download action');
     assert.ok(settingsSource.includes('updatesOfflineSelectFile'), 'SettingsModal must offer offline file picker');
     assert.ok(settingsSource.includes('updatesOfflineScanUsb'), 'SettingsModal must offer USB drive scanning');
     assert.ok(settingsSource.includes('host.applyUpdate'), 'SettingsModal must invoke applyUpdate');
-    assert.ok(settingsSource.includes('updatesSha256'), 'SettingsModal must render SHA-256 verification');
+    assert.ok(settingsSource.includes('downloadSha256'), 'SettingsModal must require the GitHub SHA-256 digest');
+    assert.ok(updaterSource.includes('checksum_verified'), 'Rust updater must expose checksum verification status');
   });
 });

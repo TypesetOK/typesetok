@@ -668,118 +668,124 @@ export class SettingsModal {
             // The updater resolves (never rejects) on network/HTTP/parse failures.
             resultBox.textContent = `${t('updatesCheckFailed')}: ${res.error}`;
           } else if (res && res.hasUpdate) {
-            // Release name/notes come from the GitHub API: text only, never HTML.
             resultBox.innerHTML = '';
             const headline = el('div', undefined, { style: 'display:flex;align-items:center;gap:6px;font-weight:600;color:var(--tok-status-success);margin-bottom:6px' });
             headline.appendChild(icon('sparkle', 15));
             headline.appendChild(el('span', undefined, undefined, `${t('updatesStatusAvailable')} (v${String(res.latestVersion ?? '')})`));
             resultBox.appendChild(headline);
-            resultBox.appendChild(el('div', undefined, { style: 'white-space:pre-wrap;max-height:160px;overflow-y:auto;margin-bottom:10px;color:var(--tok-text-primary)' }, String(res.releaseNotes ?? '')));
+            resultBox.appendChild(el('div', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary)' }, 'פרטי העדכון זמינים בחלון ייעודי.'));
 
-            const btnRow = el('div', undefined, { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;' });
+            const openUpdateDialog = () => {
+              const overlay = el('div', undefined, { style: 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.48);display:flex;align-items:center;justify-content:center;padding:20px;' });
+              const dialog = el('section', undefined, { role: 'dialog', 'aria-modal': 'true', style: 'width:min(560px,100%);max-height:min(82vh,720px);display:flex;flex-direction:column;background:var(--tok-bg-primary);color:var(--tok-text-primary);border:1px solid var(--tok-border-default);border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.28);overflow:hidden;' });
+              const header = el('div', undefined, { style: 'padding:20px 22px 14px;border-bottom:1px solid var(--tok-border-default);display:flex;align-items:center;gap:12px;flex:none;' });
+              header.appendChild(icon('download', 24));
+              const titleWrap = el('div', undefined, { style: 'min-width:0;flex:1;' });
+              titleWrap.appendChild(el('div', undefined, { style: 'font-size:18px;font-weight:700;' }, 'עדכון חדש זמין'));
+              titleWrap.appendChild(el('div', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);margin-top:3px;' }, `גרסה ${String(res.latestVersion ?? '')} · מותקנת ${String(res.currentVersion ?? '')}`));
+              header.appendChild(titleWrap);
+              const closeBtn = button('×', { className: 'tok-btn tok-btn-ghost tok-btn-sm', onClick: () => overlay.remove() });
+              closeBtn.setAttribute('aria-label', 'סגירה');
+              header.appendChild(closeBtn);
 
-            // Direct in-app streaming download with live metrics
-            if (host.has('downloadUpdate') && res.downloadUrl) {
-              const downloadInAppBtn = button(t('updatesDownloadInApp'), {
-                className: 'tok-btn tok-btn-primary tok-btn-sm',
-                icon: 'download',
-                onClick: async () => {
-                  downloadInAppBtn.disabled = true;
-                  const progressWrap = el('div', undefined, { style: 'margin-top:10px;padding:10px 12px;background:var(--tok-bg-secondary);border-radius:6px;display:flex;flex-direction:column;gap:6px;width:100%;' });
-                  
-                  const topStatusRow = el('div', undefined, { style: 'display:flex;justify-content:space-between;align-items:center;font-size:12px;' });
-                  const progressLabel = el('span', undefined, { style: 'color:var(--tok-text-primary);font-weight:500;' }, t('updatesDownloading'));
-                  const speedLabel = el('span', undefined, { style: 'color:var(--tok-text-secondary);font-family:monospace;font-size:11px;' });
-                  topStatusRow.appendChild(progressLabel);
-                  topStatusRow.appendChild(speedLabel);
-
-                  const progressBarBg = el('div', undefined, { style: 'width:100%;height:6px;background:var(--tok-border-default);border-radius:3px;overflow:hidden;' });
-                  const progressBar = el('div', undefined, { style: 'width:0%;height:100%;background:var(--tok-accent-primary);transition:width 0.2s;' });
-                  progressBarBg.appendChild(progressBar);
-
-                  const bottomInfoRow = el('div', undefined, { style: 'display:flex;justify-content:space-between;font-size:11px;color:var(--tok-text-secondary);' });
-                  const sizeInfo = el('span');
-                  const etaInfo = el('span');
-                  bottomInfoRow.appendChild(sizeInfo);
-                  bottomInfoRow.appendChild(etaInfo);
-
-                  progressWrap.appendChild(topStatusRow);
-                  progressWrap.appendChild(progressBarBg);
-                  progressWrap.appendChild(bottomInfoRow);
-                  resultBox.appendChild(progressWrap);
-
-                  let unsub: (() => void) | undefined;
-                  if (host.has('onUpdateDownloadProgress')) {
-                    unsub = host.onUpdateDownloadProgress((p: any) => {
-                      progressBar.style.width = `${p.percent}%`;
-                      progressLabel.textContent = `${t('updatesDownloading')} ${p.percent}%`;
-                      
-                      const transferredMb = (p.transferredBytes / (1024 * 1024)).toFixed(1);
-                      const totalMb = p.totalBytes > 0 ? (p.totalBytes / (1024 * 1024)).toFixed(1) : '?';
-                      sizeInfo.textContent = `${transferredMb} MB / ${totalMb} MB`;
-
-                      if (p.speedBytesPerSec > 0) {
-                        const speedMb = (p.speedBytesPerSec / (1024 * 1024)).toFixed(1);
-                        speedLabel.textContent = `${speedMb} MB/s`;
-                      }
-                      if (p.etaSeconds > 0) {
-                        etaInfo.textContent = tf('updatesEta', { sec: p.etaSeconds });
-                      }
-                    });
-                  }
-
-                  try {
-                    const dlRes = await host.downloadUpdate(res.downloadUrl);
-                    if (unsub) unsub();
-                    if (dlRes && dlRes.success && dlRes.filePath) {
-                      progressWrap.remove();
-                      const successNotice = el('div', undefined, { style: 'margin-top:10px;padding:12px;background:var(--tok-bg-secondary);border:1px solid var(--tok-status-success);border-radius:6px;display:flex;flex-direction:column;gap:8px;' });
-                      successNotice.appendChild(el('div', undefined, { style: 'font-size:12px;color:var(--tok-status-success);font-weight:600;' }, t('updatesDownloadSuccess')));
-                      
-                      if (dlRes.sha256) {
-                        const hashRow = el('div', undefined, { style: 'font-size:11px;color:var(--tok-text-secondary);font-family:monospace;word-break:break-all;' }, `${t('updatesSha256')}: ${dlRes.sha256}`);
-                        successNotice.appendChild(hashRow);
-                      }
-
-                      const applyBtn = button(t('updatesApplyNow'), {
-                        className: 'tok-btn tok-btn-primary tok-btn-sm',
-                        icon: 'check',
-                        onClick: async () => {
-                          const applyRes = await host.applyUpdate(dlRes.filePath!);
-                          if (applyRes && !applyRes.success) {
-                            this.callbacks.showToast(applyRes.error || t('actionFailed'));
-                          }
-                        }
-                      });
-                      successNotice.appendChild(applyBtn);
-                      resultBox.appendChild(successNotice);
-                    } else {
-                      downloadInAppBtn.disabled = false;
-                      progressWrap.remove();
-                      this.callbacks.showToast(dlRes?.error || t('actionFailed'));
-                    }
-                  } catch (err: any) {
-                    if (unsub) unsub();
-                    downloadInAppBtn.disabled = false;
-                    progressWrap.remove();
-                    this.callbacks.showToast(`${t('actionFailed')}: ${err?.message || err}`);
-                  }
-                }
-              });
-              btnRow.appendChild(downloadInAppBtn);
-            }
-
-            // Fallback: Browser download
-            btnRow.appendChild(button(t('updatesDownload'), {
-              className: 'tok-btn tok-btn-secondary tok-btn-sm',
-              icon: 'link',
-              onClick: () => {
-                Promise.resolve(host.openReleaseUrl(res.downloadUrl || res.releaseUrl)).catch((e: any) => {
-                  this.callbacks.showToast(`${t('updatesCheckFailed')}: ${e?.message ?? e}`);
-                });
+              const body = el('div', undefined, { style: 'padding:18px 22px;overflow-y:auto;min-height:0;flex:1;' });
+              body.appendChild(el('div', undefined, { style: 'font-size:13px;font-weight:650;margin-bottom:8px;' }, 'מה חדש בגרסה?'));
+              body.appendChild(el('div', undefined, { style: 'white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:13px;color:var(--tok-text-primary);padding:12px;background:var(--tok-bg-secondary);border-radius:8px;max-height:38vh;overflow-y:auto;' }, String(res.releaseNotes ?? 'לא צורפו הערות שחרור לגרסה זו.')));
+              const fileName = String(res.downloadFileName || 'קובץ העדכון');
+              const fileSize = Number(res.downloadSize || 0);
+              const sizeLabel = fileSize > 0 ? `${(fileSize / (1024 * 1024)).toFixed(1)} MB` : 'הגודל לא ידוע';
+              const kindLabel = res.downloadKind === 'portable' ? 'גרסה ניידת · ZIP' : 'מתקין רגיל · Windows';
+              const fileMeta = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px;margin-top:14px;font-size:12px;' });
+              fileMeta.appendChild(el('div', undefined, { style: 'font-weight:600;overflow-wrap:anywhere;' }, fileName));
+              fileMeta.appendChild(el('div', undefined, { style: 'color:var(--tok-text-secondary);' }, `${kindLabel} · ${sizeLabel}`));
+              body.appendChild(fileMeta);
+              if (res.downloadUrl && !res.downloadSha256) {
+                body.appendChild(el('div', undefined, { style: 'margin-top:12px;padding:10px;border-radius:8px;background:var(--tok-bg-secondary);font-size:12px;line-height:1.5;color:var(--tok-text-secondary);' }, 'GitHub לא סיפק checksum לקובץ הזה. לכן ההורדה הישירה מתוך התוכנה מושבתת; אפשר לפתוח את עמוד השחרור ולהוריד ידנית.'));
               }
+
+              const footer = el('div', undefined, { style: 'padding:14px 22px;border-top:1px solid var(--tok-border-default);display:flex;gap:8px;justify-content:flex-end;flex:none;background:var(--tok-bg-primary);' });
+              footer.appendChild(button('מאוחר יותר', { className: 'tok-btn tok-btn-secondary', onClick: () => overlay.remove() }));
+              if (host.has('downloadUpdate') && res.downloadUrl && res.downloadSha256) {
+                const downloadBtn = button('הורד עדכון', {
+                  className: 'tok-btn tok-btn-primary',
+                  icon: 'download',
+                  onClick: async () => {
+                    downloadBtn.disabled = true;
+                    overlay.remove();
+                    const floating = el('div', undefined, { style: 'position:fixed;z-index:10001;left:20px;bottom:20px;width:min(390px,calc(100vw - 40px));padding:16px;background:var(--tok-bg-primary);color:var(--tok-text-primary);border:1px solid var(--tok-border-default);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.24);display:flex;flex-direction:column;gap:10px;' });
+                    const status = el('div', undefined, { style: 'font-size:14px;font-weight:650;' }, 'מוריד עדכון…');
+                    const name = el('div', undefined, { style: 'font-size:11px;color:var(--tok-text-secondary);overflow-wrap:anywhere;' }, fileName);
+                    const percent = el('div', undefined, { style: 'font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;' }, '0%');
+                    const barBg = el('div', undefined, { style: 'height:7px;background:var(--tok-border-default);border-radius:8px;overflow:hidden;' });
+                    const bar = el('div', undefined, { style: 'width:0%;height:100%;background:var(--tok-accent-primary);transition:width .18s ease;' });
+                    barBg.appendChild(bar);
+                    const metrics = el('div', undefined, { style: 'display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--tok-text-secondary);font-variant-numeric:tabular-nums;' });
+                    const transferred = el('span', undefined, undefined, `0 MB / ${fileSize ? (fileSize / 1048576).toFixed(1) + ' MB' : '? MB'}`);
+                    const speed = el('span');
+                    metrics.append(transferred, speed);
+                    floating.append(status, name, percent, barBg, metrics);
+                    document.body.appendChild(floating);
+
+                    let unsub: (() => void) | undefined;
+                    if (host.has('onUpdateDownloadProgress')) {
+                      unsub = host.onUpdateDownloadProgress((p: any) => {
+                        const pct = Math.max(0, Math.min(100, Number(p.percent) || 0));
+                        bar.style.width = `${pct}%`;
+                        percent.textContent = `${pct}%`;
+                        transferred.textContent = `${(Number(p.transferredBytes || 0) / 1048576).toFixed(1)} MB / ${p.totalBytes > 0 ? (p.totalBytes / 1048576).toFixed(1) + ' MB' : '? MB'}`;
+                        speed.textContent = p.speedBytesPerSec > 0 ? `${(p.speedBytesPerSec / 1048576).toFixed(1)} MB/s` : '';
+                      });
+                    }
+                    try {
+                      const dlRes = await host.downloadUpdate(res.downloadUrl, res.downloadSha256);
+                      if (unsub) unsub();
+                      if (!dlRes?.success || !dlRes.filePath) throw new Error(dlRes?.error || t('actionFailed'));
+                      const downloadedPath = dlRes.filePath;
+                      bar.style.width = '100%';
+                      percent.textContent = '100%';
+                      status.textContent = 'ההורדה הושלמה';
+                      floating.querySelectorAll('button').forEach((b) => b.remove());
+                      if (res.downloadKind === 'portable' || fileName.toLowerCase().endsWith('.zip')) {
+                        floating.appendChild(el('div', undefined, { style: 'font-size:12px;line-height:1.55;' }, 'קובץ הגרסה הניידת הורד ונשמר. כדי לעדכן, סגור את TypesetOK וחלץ את תוכן ה-ZIP לתיקיית התוכנה הקיימת, תוך החלפת הקבצים.'));
+                        floating.appendChild(el('div', undefined, { style: 'font-size:11px;color:var(--tok-text-secondary);overflow-wrap:anywhere;' }, downloadedPath));
+                      } else {
+                        floating.appendChild(el('div', undefined, { style: 'font-size:12px;line-height:1.5;' }, 'הקובץ הורד ואומת בהצלחה מול SHA-256 שפורסם ב-GitHub עבור הנכס הזה. האימות מאשר את שלמות הקובץ, אך אינו מהווה חתימת Authenticode של המפרסם.'));
+                        if (dlRes.sha256) floating.appendChild(el('div', undefined, { style: 'font-size:10px;color:var(--tok-text-secondary);font-family:monospace;overflow-wrap:anywhere;' }, `SHA-256: ${dlRes.sha256}`));
+                        floating.appendChild(button('הפעל התקנה', {
+                          className: 'tok-btn tok-btn-primary',
+                          icon: 'check',
+                          onClick: async () => {
+                            const apply = await host.applyUpdate(downloadedPath, false);
+                            if (!apply?.success) this.callbacks.showToast(apply?.error || t('actionFailed'));
+                          }
+                        }));
+                      }
+                      floating.appendChild(button('סגור', { className: 'tok-btn tok-btn-secondary tok-btn-sm', onClick: () => floating.remove() }));
+                    } catch (err: any) {
+                      if (unsub) unsub();
+                      status.textContent = 'ההורדה נכשלה';
+                      floating.appendChild(el('div', undefined, { style: 'font-size:12px;color:var(--tok-status-danger);' }, err?.message || String(err)));
+                      floating.appendChild(button('סגור', { className: 'tok-btn tok-btn-secondary tok-btn-sm', onClick: () => floating.remove() }));
+                    }
+                  }
+                });
+                footer.appendChild(downloadBtn);
+              } else {
+                footer.appendChild(button('פתיחת עמוד ההורדות', { className: 'tok-btn tok-btn-primary', onClick: () => host.openReleaseUrl(res.releaseUrl) }));
+              }
+              dialog.append(header, body, footer);
+              overlay.appendChild(dialog);
+              overlay.addEventListener('click', (event) => { if (event.target === overlay) overlay.remove(); });
+              document.body.appendChild(overlay);
+            };
+
+            resultBox.appendChild(button('הצגת פרטי העדכון', {
+              className: 'tok-btn tok-btn-primary tok-btn-sm',
+              icon: 'download',
+              onClick: openUpdateDialog
             }));
-            resultBox.appendChild(btnRow);
+            // Open the dedicated update dialog immediately when a new version is found.
+            openUpdateDialog();
           } else {
             showLatest(typeof res?.currentVersion === 'string' && res.currentVersion ? res.currentVersion : await getAppVersion());
           }
