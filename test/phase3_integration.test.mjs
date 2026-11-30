@@ -132,7 +132,7 @@ describe('Phase 3.1 End-to-End: Lifecycle, Import & Geometric Fidelity', async (
       assert.ok(mainRs.includes('WindowEvent::CloseRequested'), 'Main window must handle CloseRequested');
       assert.ok(mainRs.includes('api.prevent_close()'), 'Close event must be prevented until confirmed');
       assert.ok(mainRs.includes('is_dirty'), 'Close event must query dirty state');
-      assert.ok(mainRs.includes('MessageDialogButtons::YesNo'), 'Main must show confirmation dialog');
+      assert.ok(mainRs.includes('close-requested') && !mainRs.includes('MessageDialogButtons'), 'Main must show confirmation dialog (confirmation is shown by the app, not a native box)');
     });
 
     test('3. Duplicate close dialogs and race conditions are guarded in Main and Renderer', () => {

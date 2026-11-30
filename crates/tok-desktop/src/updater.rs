@@ -846,7 +846,10 @@ pub fn has_valid_portable_zip(file_path: &Path) -> bool {
         let Ok(entry) = archive.by_index(index) else {
             return false;
         };
-        let name = entry.name();
+        let Ok(name) = entry.name() else {
+            return false;
+        };
+        let name: &str = name.as_ref();
         let path = Path::new(name);
         if path.is_absolute()
             || path.components().any(|part| {

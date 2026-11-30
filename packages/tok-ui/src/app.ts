@@ -121,6 +121,7 @@ const TEMPLATE_TITLES: Record<string, string> = {
 };
 const BLANK_TEMPLATE_TITLE = 'מסמך ריק.tok';
 import { countWords, getParagraphWordCount, clearWordCountCache } from './textStats';
+import { confirmDialog } from './components/ConfirmDialog';
 export { countWords, getParagraphWordCount, clearWordCountCache };
 
 export class TypesetOkApp {
@@ -243,6 +244,7 @@ export class TypesetOkApp {
 
     this.initUI();
     void this.loadUserInstalledFonts();
+    this.listenForNativeCloseRequest();
     if (getHostBridge().has('listSystemFonts')) void discoverSystemFonts();
 
     i18n.onChange(() => this.applyLanguage());
@@ -4332,6 +4334,31 @@ export class TypesetOkApp {
     } catch (err) {
       console.warn('[TOK] Error checking draft recovery:', err);
     }
+  }
+
+  /** The desktop host asks the app to confirm closing while the document has unsaved changes. */
+  private listenForNativeCloseRequest(): void {
+    const host = getHostBridge();
+    if (!host.has('onEvent') || !host.onEvent) return;
+    host.onEvent((event) => {
+      if ((event as { type?: string } | null)?.type !== 'close-requested') return;
+      void (async () => {
+        const leave = await confirmDialog({
+          title: t('closeUnsavedTitle'),
+          message: t('closeUnsavedMessage'),
+          confirmLabel: t('closeUnsavedConfirm'),
+          cancelLabel: t('closeUnsavedCancel'),
+          danger: true
+        });
+        if (!leave) return;
+        try {
+          await host.setDirty?.(false);
+          await host.closeWindow?.();
+        } catch (err) {
+          console.warn('[TOK] Close after confirmation failed:', err);
+        }
+      })();
+    });
   }
 
   public confirmDiscardUnsaved(): boolean {
