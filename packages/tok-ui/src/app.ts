@@ -35,7 +35,7 @@ import { PageDescriptor } from 'tok-viewer';
 import { ViewMode, MultiFlowItem } from './types';
 import { i18n, t, tf } from './i18n';
 import { themeManager } from './theme';
-import { FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR, getAvailableFonts, DOCUMENT_FONTS, getSafeFontStack, registerFontFamily } from './fonts';
+import { FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR, getAvailableFonts, DOCUMENT_FONTS, getSafeFontStack, registerFontFamily, discoverSystemFonts, onFontsChanged } from './fonts';
 import { el, icon, iconButton, button } from './ui';
 import {
   MultiFlowDocumentState,
@@ -121,6 +121,7 @@ const TEMPLATE_TITLES: Record<string, string> = {
 };
 const BLANK_TEMPLATE_TITLE = 'מסמך ריק.tok';
 import { countWords, getParagraphWordCount, clearWordCountCache } from './textStats';
+import { confirmDialog } from './components/ConfirmDialog';
 export { countWords, getParagraphWordCount, clearWordCountCache };
 
 export class TypesetOkApp {
@@ -212,6 +213,9 @@ export class TypesetOkApp {
   };
 
   private onDocumentSelectionChange = (): void => {
+    // Selections made inside the inspector's own inputs must not rebuild the inspector.
+    const active = document.activeElement;
+    if (active && this.inspector?.element.contains(active)) return;
     this.updateFormattingToolbarState();
   };
 
@@ -240,6 +244,8 @@ export class TypesetOkApp {
 
     this.initUI();
     void this.loadUserInstalledFonts();
+    this.listenForNativeCloseRequest();
+    if (getHostBridge().has('listSystemFonts')) void discoverSystemFonts();
 
     i18n.onChange(() => this.applyLanguage());
 
@@ -1271,13 +1277,9 @@ export class TypesetOkApp {
    * (story editor, split view, a side panel closed or showing flows/styles/layers).
    */
   private showPagesViewer(): void {
-    if (this.currentViewMode !== 'canvas') {
-      this.setViewMode('canvas');
-      this.topBar?.setViewMode('canvas');
-    }
-    // Leaving split view restores the panel it folded away; open the pages list explicitly either way.
+    // Opens the page list only; the view mode is left as it is.
     this.structureBar.showTab('pages');
-    this.canvas.scrollToPage(this.activePageIndex);
+    if (this.currentViewMode !== 'story') this.canvas.scrollToPage(this.activePageIndex);
   }
 
   private openPreflightDialog(fromExportDialog = false): void {
@@ -1906,10 +1908,20 @@ export class TypesetOkApp {
       'aria-label': 'גופן מקטע / פיסקה',
       style: 'height:24px;font-size:11px;padding:0 6px;min-width:90px;max-width:140px;background:var(--tok-bg-surface-2);color:var(--tok-text-primary);border:1px solid var(--tok-border-strong);border-radius:4px;'
     }) as HTMLSelectElement;
-    for (const font of getAvailableFonts()) {
-      const opt = el('option', undefined, { value: font.family }, font.family) as HTMLOptionElement;
-      this.storyFontFamilySelect.appendChild(opt);
-    }
+    const fillStoryFontOptions = () => {
+      const select = this.storyFontFamilySelect;
+      if (!select) return;
+      const current = select.value;
+      select.replaceChildren();
+      for (const font of getAvailableFonts()) {
+        const opt = el('option', undefined, { value: font.family }, font.family) as HTMLOptionElement;
+        select.appendChild(opt);
+      }
+      if (current) select.value = current;
+    };
+    fillStoryFontOptions();
+    // System / user-installed fonts are found after startup: keep the list current without a refresh.
+    onFontsChanged(fillStoryFontOptions);
     this.storyFontFamilySelect.addEventListener('change', () => {
       const chosenFont = this.storyFontFamilySelect?.value;
       if (!chosenFont) return;
@@ -4322,6 +4334,31 @@ export class TypesetOkApp {
     } catch (err) {
       console.warn('[TOK] Error checking draft recovery:', err);
     }
+  }
+
+  /** The desktop host asks the app to confirm closing while the document has unsaved changes. */
+  private listenForNativeCloseRequest(): void {
+    const host = getHostBridge();
+    if (!host.has('onEvent') || !host.onEvent) return;
+    host.onEvent((event) => {
+      if ((event as { type?: string } | null)?.type !== 'close-requested') return;
+      void (async () => {
+        const leave = await confirmDialog({
+          title: t('closeUnsavedTitle'),
+          message: t('closeUnsavedMessage'),
+          confirmLabel: t('closeUnsavedConfirm'),
+          cancelLabel: t('closeUnsavedCancel'),
+          danger: true
+        });
+        if (!leave) return;
+        try {
+          await host.setDirty?.(false);
+          await host.closeWindow?.();
+        } catch (err) {
+          console.warn('[TOK] Close after confirmation failed:', err);
+        }
+      })();
+    });
   }
 
   public confirmDiscardUnsaved(): boolean {

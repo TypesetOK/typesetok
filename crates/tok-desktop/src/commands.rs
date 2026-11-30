@@ -1272,9 +1272,16 @@ pub async fn tok_download_update(
     app: AppHandle,
     state: State<'_, AppState>,
     download_url: String,
+    expected_sha256: Option<String>,
 ) -> Result<DownloadUpdateResult, String> {
     let updates_dir = state.user_data_dir.join("updates");
-    let res = updater::download_update(&app, &download_url, &updates_dir).await;
+    let res = updater::download_update(
+        &app,
+        &download_url,
+        expected_sha256.as_deref(),
+        &updates_dir,
+    )
+    .await;
     if res.success {
         if let Some(ref fp) = res.file_path {
             if let Ok(mut paths) = state.paths.lock() {

@@ -1455,10 +1455,12 @@ impl TypesettingEngine {
             .get("ornamentId")
             .and_then(|v| v.as_str())
             .unwrap_or("none");
-        let embed_in_ornament = pn
-            .get("ornamentEmbedNumber")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
+        // A numbering ornament always frames the number (it is not a separate decoration).
+        let embed_in_ornament = ornament_id != "none"
+            || pn
+                .get("ornamentEmbedNumber")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
         let orn_w = pn
             .get("ornamentWidthPt")
             .and_then(|v| v.as_f64())

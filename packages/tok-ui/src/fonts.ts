@@ -66,11 +66,41 @@ let localFontsDiscovered = false;
  * Returns all currently available fonts (embedded, common system fonts, discovered, and custom loaded).
  */
 export function getAvailableFonts(): FontEntry[] {
+  // Case-insensitive de-duplication; an earlier entry (embedded fonts first) wins.
   const map = new Map<string, FontEntry>();
-  for (const f of DOCUMENT_FONTS) map.set(f.family, f);
-  for (const f of EXTENDED_SYSTEM_FONTS) map.set(f.family, f);
-  for (const f of customFontsList) map.set(f.family, f);
+  const add = (f: FontEntry) => {
+    const key = f.family.trim().toLowerCase();
+    if (!map.has(key)) map.set(key, f);
+  };
+  for (const f of DOCUMENT_FONTS) add(f);
+  const others = new Map<string, FontEntry>();
+  for (const f of [...EXTENDED_SYSTEM_FONTS, ...customFontsList]) {
+    const key = f.family.trim().toLowerCase();
+    // Entries with a custom label (e.g. the named common fonts) override generic discovered ones.
+    if (!others.has(key) || f.isCustom !== true) others.set(key, f);
+  }
+  // Embedded fonts stay on top in their fixed order, the rest follow alphabetically.
+  const rest = Array.from(others.values()).sort((a, b) => a.family.localeCompare(b.family, 'en', { sensitivity: 'base' }));
+  for (const f of rest) add(f);
   return Array.from(map.values());
+}
+
+const fontListeners = new Set<() => void>();
+
+/** Calls `cb` whenever the list of available fonts changes (system fonts found, font added). */
+export function onFontsChanged(cb: () => void): () => void {
+  fontListeners.add(cb);
+  return () => fontListeners.delete(cb);
+}
+
+function notifyFontsChanged(): void {
+  for (const cb of Array.from(fontListeners)) {
+    try {
+      cb();
+    } catch {
+      // A broken listener must not stop the others.
+    }
+  }
 }
 
 /**
@@ -88,6 +118,7 @@ export function registerFontFamily(family: string, label?: string): FontEntry {
     isCustom: true
   };
   customFontsList.push(entry);
+  notifyFontsChanged();
   return entry;
 }
 
@@ -122,6 +153,7 @@ export async function discoverSystemFonts(): Promise<FontEntry[]> {
         }
       }
       localFontsDiscovered = true;
+      notifyFontsChanged();
       return getAvailableFonts();
     } catch {
       // Fall back to Web Local Font Access API if host discovery fails

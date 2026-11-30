@@ -111,11 +111,11 @@ export class StructureBar {
   ];
 
   /** `lockable: false` hides the lock: that layer holds nothing the user could move yet. */
-  private layers: { id: string; name: string; visible: boolean; locked: boolean; lockable?: boolean }[] = [
-    { id: 'text-main', name: 'שכבת טקסט ראשי', visible: true, locked: false },
-    { id: 'text-commentary', name: 'שכבת פירושים', visible: true, locked: false },
-    { id: 'decorations', name: 'עיטורים ומסגרות', visible: true, locked: false, lockable: false },
-    { id: 'guides', name: 'קווי עזר ושוליים', visible: true, locked: true }
+  private layers: { id: string; name: string; hint: string; visible: boolean; locked: boolean; lockable?: boolean }[] = [
+    { id: 'text-main', name: 'שכבת טקסט ראשי', hint: 'מסגרת הטקסט הראשי בעמוד', visible: true, locked: false },
+    { id: 'text-commentary', name: 'שכבת פירושים', hint: 'מסגרות הפירושים וההערות', visible: true, locked: false },
+    { id: 'decorations', name: 'עיטורים ומסגרות', hint: 'עיטורי העמוד, כותרות ומספור', visible: true, locked: false, lockable: false },
+    { id: 'guides', name: 'קווי עזר ושוליים', hint: 'מלבן השוליים ורשת השורות (מוצגים רק כשהם מופעלים בתפריט התצוגה)', visible: true, locked: false, lockable: false }
   ];
 
   constructor(callbacks: StructureBarCallbacks) {
@@ -510,6 +510,7 @@ export class StructureBar {
       eye.addEventListener('click', () => {
         l.visible = !l.visible;
         syncEye();
+        subSpan.textContent = statusText();
         this.callbacks.onToggleLayer(l.id, l.visible);
       });
       syncEye();
@@ -518,11 +519,13 @@ export class StructureBar {
       const main = el('span', 'tok-list-main');
       main.appendChild(el('span', 'tok-list-title', undefined, l.name));
       const lockable = l.lockable !== false;
-      const visibilityText = t(l.visible ? 'structureLayerVisible' : 'structureLayerHidden');
-      const subSpan = el('span', 'tok-list-sub', undefined, lockable
-        ? `${visibilityText} · ${t(l.locked ? 'structureLayerLocked' : 'structureLayerUnlocked')}`
-        : visibilityText);
+      const statusText = () => {
+        const vis = t(l.visible ? 'structureLayerVisible' : 'structureLayerHidden');
+        return lockable ? `${vis} · ${t(l.locked ? 'structureLayerLocked' : 'structureLayerUnlocked')}` : vis;
+      };
+      const subSpan = el('span', 'tok-list-sub', undefined, statusText());
       main.appendChild(subSpan);
+      main.appendChild(el('span', 'tok-list-sub', { style: 'opacity:0.75;white-space:normal;' }, l.hint));
       row.appendChild(main);
 
       const lock = iconButton(l.locked ? 'lock' : 'unlock', '', undefined, { size: 16, attrs: { style: 'width:28px;height:28px' } });
@@ -537,6 +540,7 @@ export class StructureBar {
       lock.addEventListener('click', () => {
         l.locked = !l.locked;
         syncLock();
+        subSpan.textContent = statusText();
         this.callbacks.onLockLayer?.(l.id, l.locked);
       });
       syncLock();

@@ -245,9 +245,10 @@ export class TauriHostAdapter implements TokHostBridge {
     return this.invokeCmd('tok_open_release_url', { url });
   }
   public downloadUpdate(
-    downloadUrl: string
-  ): Promise<{ success: boolean; filePath?: string; fileSize?: number; sha256?: string; error?: string }> {
-    return this.invokeCmd('tok_download_update', { downloadUrl });
+    downloadUrl: string,
+    expectedSha256?: string
+  ): Promise<{ success: boolean; filePath?: string; fileSize?: number; sha256?: string; checksumVerified?: boolean; error?: string }> {
+    return this.invokeCmd('tok_download_update', { downloadUrl, expectedSha256 });
   }
   public onUpdateDownloadProgress(callback: (data: TokUpdateDownloadProgress) => void): () => void {
     return this.subscribe('tok:update-download-progress', callback);

@@ -50,6 +50,8 @@ pub struct DownloadUpdateResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signature_verified: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub checksum_verified: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 
@@ -94,6 +96,13 @@ pub struct UpdateCheckResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub download_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_file_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_sha256: Option<String>,
+    pub download_kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub published_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -106,6 +115,11 @@ pub fn releases_page() -> String {
 pub fn is_safe_external_url(url: &str) -> bool {
     let lower = url.trim().to_ascii_lowercase();
     lower.starts_with("https://") || lower.starts_with("http://")
+}
+
+fn is_safe_release_asset_url(url: &str) -> bool {
+    url.trim()
+        .starts_with("https://github.com/TypesetOK/typesetok/releases/download/")
 }
 
 pub fn compare_versions(v1: &str, v2: &str) -> i32 {
@@ -204,6 +218,75 @@ fn build_native_tls_client() -> Result<reqwest::Client, String> {
         .map_err(|e| e.to_string())
 }
 
+/// True only when this executable belongs to the Inno Setup installation.
+/// Portable ZIP copies have no uninstall registration and therefore remain portable.
+#[cfg(windows)]
+pub fn is_installed_desktop() -> bool {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+
+    const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{E1B385C9-5D8A-4A73-98FB-364F36AA8C80}_is1";
+    let Ok(executable) = std::env::current_exe() else {
+        return false;
+    };
+    let executable = executable.canonicalize().unwrap_or(executable);
+
+    [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER].iter().any(|root| {
+        let Ok(key) = RegKey::predef(*root).open_subkey(UNINSTALL_KEY) else {
+            return false;
+        };
+        let install_dir = key
+            .get_value::<String, _>("InstallLocation")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .map(PathBuf::from);
+        install_dir.is_some_and(|dir| {
+            let dir = dir.canonicalize().unwrap_or(dir);
+            executable.starts_with(dir)
+        })
+    })
+}
+#[cfg(not(windows))]
+pub fn is_installed_desktop() -> bool {
+    false
+}
+
+fn select_desktop_update_asset<'a>(
+    assets: &'a [serde_json::Value],
+    version: &str,
+    installed: bool,
+) -> Option<&'a serde_json::Value> {
+    let expected = if installed {
+        format!("TypesetOK-v{version}-Setup.exe")
+    } else {
+        format!("TypesetOK-v{version}-windows-desktop-app.zip")
+    };
+    assets.iter().find(|asset| {
+        let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        let url = asset
+            .get("browser_download_url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        name.eq_ignore_ascii_case(&expected) && is_safe_release_asset_url(url)
+    })
+}
+
+#[cfg(windows)]
+fn select_current_platform_update_asset<'a>(
+    assets: &'a [serde_json::Value],
+    version: &str,
+) -> Option<&'a serde_json::Value> {
+    select_desktop_update_asset(assets, version, is_installed_desktop())
+}
+
+#[cfg(not(windows))]
+fn select_current_platform_update_asset<'a>(
+    _assets: &'a [serde_json::Value],
+    _version: &str,
+) -> Option<&'a serde_json::Value> {
+    None
+}
+
 pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
     let api_url = format!("https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releases/latest");
     let client = match build_native_tls_client() {
@@ -217,6 +300,10 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
                 release_notes: String::new(),
                 release_url: releases_page(),
                 download_url: None,
+                download_file_name: None,
+                download_size: None,
+                download_sha256: None,
+                download_kind: "none".to_string(),
                 published_at: None,
                 error: Some(e),
             };
@@ -249,6 +336,10 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
                 release_notes: String::new(),
                 release_url: releases_page(),
                 download_url: None,
+                download_file_name: None,
+                download_size: None,
+                download_sha256: None,
+                download_kind: "none".to_string(),
                 published_at: None,
                 error: Some(final_err),
             };
@@ -264,6 +355,10 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
             release_notes: String::new(),
             release_url: releases_page(),
             download_url: None,
+            download_file_name: None,
+            download_size: None,
+            download_sha256: None,
+            download_kind: "none".to_string(),
             published_at: None,
             error: Some(format!("HTTP {}", resp.status().as_u16())),
         };
@@ -280,6 +375,10 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
                 release_notes: String::new(),
                 release_url: releases_page(),
                 download_url: None,
+                download_file_name: None,
+                download_size: None,
+                download_sha256: None,
+                download_kind: "none".to_string(),
                 published_at: None,
                 error: Some(e.to_string()),
             };
@@ -301,25 +400,31 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         .map(|s| s.to_string())
         .unwrap_or_else(releases_page);
 
-    let mut download_url = None;
-    if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
-        for asset in assets {
-            let name = asset
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let url = asset
-                .get("browser_download_url")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            if is_safe_external_url(url) && (name.ends_with(".exe") || name.ends_with(".msi")) {
-                download_url = Some(url.to_string());
-                break;
-            }
-        }
-    }
+    // The desktop app must never select an arbitrary EXE from the release.
+    // Installed copies use the standard installer; portable copies use the
+    // portable desktop ZIP. The offline WebView2 installer is intentionally
+    // excluded from the in-app update channel.
+    let installed = is_installed_desktop();
+    let download_kind = if installed { "installer" } else { "portable" };
+    let selected_asset = json
+        .get("assets")
+        .and_then(|v| v.as_array())
+        .and_then(|assets| select_current_platform_update_asset(assets, &latest_version));
+    let download_url = selected_asset
+        .and_then(|asset| asset.get("browser_download_url").and_then(|v| v.as_str()))
+        .filter(|url| is_safe_external_url(url))
+        .map(str::to_string);
+    let download_file_name = selected_asset
+        .and_then(|asset| asset.get("name").and_then(|v| v.as_str()))
+        .map(str::to_string);
+    let download_size = selected_asset.and_then(|asset| asset.get("size").and_then(|v| v.as_u64()));
+    let download_sha256 = selected_asset
+        .and_then(|asset| asset.get("digest").and_then(|v| v.as_str()))
+        .and_then(|digest| digest.strip_prefix("sha256:"))
+        .filter(|hex| hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(|hex| hex.to_ascii_lowercase());
 
+    let has_download = download_url.is_some();
     UpdateCheckResult {
         has_update,
         current_version: current_version.to_string(),
@@ -340,6 +445,14 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
             .to_string(),
         release_url,
         download_url,
+        download_file_name,
+        download_size,
+        download_sha256,
+        download_kind: if has_download {
+            download_kind.to_string()
+        } else {
+            "none".to_string()
+        },
         published_at: json
             .get("published_at")
             .and_then(|v| v.as_str())
@@ -388,18 +501,39 @@ pub fn verify_ed25519_file_signature(
 pub async fn download_update<R: Runtime>(
     app: &AppHandle<R>,
     download_url: &str,
+    expected_sha256: Option<&str>,
     target_dir: &Path,
 ) -> DownloadUpdateResult {
-    if !is_safe_external_url(download_url) {
+    if !is_safe_release_asset_url(download_url) {
         return DownloadUpdateResult {
             success: false,
             file_path: None,
             file_size: None,
             sha256: None,
             signature_verified: None,
+            checksum_verified: None,
             error: Some("כתובת הורדה לא תקינה".to_string()),
         };
     }
+
+    let expected_sha256 = match expected_sha256 {
+        Some(value) if value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            value.to_ascii_lowercase()
+        }
+        _ => {
+            return DownloadUpdateResult {
+                success: false,
+                file_path: None,
+                file_size: None,
+                sha256: None,
+                signature_verified: None,
+                checksum_verified: Some(false),
+                error: Some(
+                    "GitHub לא סיפק SHA-256 מהימן לקובץ הזה; ההורדה הישירה נחסמה".to_string(),
+                ),
+            };
+        }
+    };
 
     let client = match reqwest::Client::builder()
         .use_native_tls()
@@ -415,6 +549,7 @@ pub async fn download_update<R: Runtime>(
                 file_size: None,
                 sha256: None,
                 signature_verified: None,
+                checksum_verified: None,
                 error: Some(e.to_string()),
             };
         }
@@ -438,6 +573,7 @@ pub async fn download_update<R: Runtime>(
                 file_size: None,
                 sha256: None,
                 signature_verified: None,
+                checksum_verified: None,
                 error: Some(err_msg),
             };
         }
@@ -450,6 +586,7 @@ pub async fn download_update<R: Runtime>(
             file_size: None,
             sha256: None,
             signature_verified: None,
+            checksum_verified: None,
             error: Some(format!("HTTP {}", resp.status().as_u16())),
         };
     }
@@ -462,11 +599,22 @@ pub async fn download_update<R: Runtime>(
             file_size: None,
             sha256: None,
             signature_verified: None,
+            checksum_verified: None,
             error: Some("קובץ ההתקנה חורג מהגודל המרבי המותר".to_string()),
         };
     }
 
-    let _ = fs::create_dir_all(target_dir);
+    if let Err(e) = fs::create_dir_all(target_dir) {
+        return DownloadUpdateResult {
+            success: false,
+            file_path: None,
+            file_size: None,
+            sha256: None,
+            signature_verified: None,
+            checksum_verified: None,
+            error: Some(format!("לא ניתן ליצור תיקיית עדכונים: {e}")),
+        };
+    }
     let raw_name = download_url
         .split('?')
         .next()
@@ -496,6 +644,7 @@ pub async fn download_update<R: Runtime>(
                 file_size: None,
                 sha256: None,
                 signature_verified: None,
+                checksum_verified: None,
                 error: Some(e.to_string()),
             };
         }
@@ -518,6 +667,7 @@ pub async fn download_update<R: Runtime>(
                     file_size: None,
                     sha256: None,
                     signature_verified: None,
+                    checksum_verified: None,
                     error: Some(e.to_string()),
                 };
             }
@@ -531,6 +681,7 @@ pub async fn download_update<R: Runtime>(
                 file_size: None,
                 sha256: None,
                 signature_verified: None,
+                checksum_verified: None,
                 error: Some("קובץ ההתקנה חורג מהגודל המרבי המותר".to_string()),
             };
         }
@@ -542,6 +693,7 @@ pub async fn download_update<R: Runtime>(
                 file_size: None,
                 sha256: None,
                 signature_verified: None,
+                checksum_verified: None,
                 error: Some(e.to_string()),
             };
         }
@@ -567,11 +719,7 @@ pub async fn download_update<R: Runtime>(
         }
     }
 
-    let _ = file.flush();
-    drop(file);
-
-    // Verify PE magic header ("MZ") for .exe installers
-    if safe_name.to_ascii_lowercase().ends_with(".exe") && !has_pe_magic_header(&tmp_path) {
+    if let Err(e) = file.flush().and_then(|_| file.sync_all()) {
         let _ = fs::remove_file(&tmp_path);
         return DownloadUpdateResult {
             success: false,
@@ -579,7 +727,32 @@ pub async fn download_update<R: Runtime>(
             file_size: None,
             sha256: None,
             signature_verified: None,
-            error: Some("הקובץ שהורד אינו קובץ התקנה תקין (PE/MZ)".to_string()),
+            checksum_verified: None,
+            error: Some(format!("שמירת קובץ העדכון נכשלה: {e}")),
+        };
+    }
+    drop(file);
+
+    // Basic format validation: PE header for installers, ZIP directory and app
+    // executable for portable bundles. This is not a cryptographic signature.
+    let lower_name = safe_name.to_ascii_lowercase();
+    let valid_payload = if lower_name.ends_with(".exe") {
+        has_pe_magic_header(&tmp_path)
+    } else if lower_name.ends_with(".zip") {
+        has_valid_portable_zip(&tmp_path)
+    } else {
+        false
+    };
+    if !valid_payload {
+        let _ = fs::remove_file(&tmp_path);
+        return DownloadUpdateResult {
+            success: false,
+            file_path: None,
+            file_size: None,
+            sha256: None,
+            signature_verified: None,
+            checksum_verified: None,
+            error: Some("קובץ העדכון אינו תקין או שאינו מכיל את מבנה התוכנה הצפוי".to_string()),
         };
     }
 
@@ -591,12 +764,25 @@ pub async fn download_update<R: Runtime>(
             file_size: None,
             sha256: None,
             signature_verified: None,
+            checksum_verified: None,
             error: Some(e.to_string()),
         };
     }
 
     let digest = hasher.finalize();
     let sha256_hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    if sha256_hex != expected_sha256 {
+        let _ = fs::remove_file(&final_path);
+        return DownloadUpdateResult {
+            success: false,
+            file_path: None,
+            file_size: None,
+            sha256: Some(sha256_hex),
+            signature_verified: None,
+            checksum_verified: Some(false),
+            error: Some("אימות SHA-256 נכשל. קובץ העדכון לא יופעל".to_string()),
+        };
+    }
 
     let _ = app.emit(
         "tok:update-download-progress",
@@ -615,6 +801,7 @@ pub async fn download_update<R: Runtime>(
         file_size: Some(transferred),
         sha256: Some(sha256_hex),
         signature_verified: None,
+        checksum_verified: Some(true),
         error: None,
     }
 }
@@ -646,6 +833,44 @@ pub fn has_pe_magic_header(file_path: &Path) -> bool {
         .and_then(|mut f| f.read_exact(&mut magic))
         .is_ok()
         && &magic == b"MZ"
+}
+
+/// Validate the portable archive structure without extracting it. Extraction is
+/// deliberately left to the user after closing the running portable application.
+pub fn has_valid_portable_zip(file_path: &Path) -> bool {
+    let Ok(file) = File::open(file_path) else {
+        return false;
+    };
+    let Ok(mut archive) = zip::ZipArchive::new(file) else {
+        return false;
+    };
+    let mut has_app_executable = false;
+    for index in 0..archive.len() {
+        let Ok(entry) = archive.by_index(index) else {
+            return false;
+        };
+        let Ok(name) = entry.name() else {
+            return false;
+        };
+        let name: &str = name.as_ref();
+        let path = Path::new(name);
+        if path.is_absolute()
+            || path.components().any(|part| {
+                matches!(
+                    part,
+                    std::path::Component::ParentDir | std::path::Component::Prefix(_)
+                )
+            })
+        {
+            return false;
+        }
+        if name.eq_ignore_ascii_case("TypesetOK.exe")
+            || name.to_ascii_lowercase().ends_with("/typesetok.exe")
+        {
+            has_app_executable = true;
+        }
+    }
+    has_app_executable
 }
 
 #[allow(dead_code)]
@@ -871,6 +1096,19 @@ pub fn scan_usb_roots(roots: &[PathBuf], current_version: &str) -> Vec<OfflineUp
 }
 
 pub fn apply_installer(file_path: &Path, silent: bool) -> ApplyUpdateResult {
+    if file_path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+    {
+        return ApplyUpdateResult {
+            success: false,
+            error: Some(
+                "עדכון הגרסה הניידת הוא קובץ ZIP ויש להחליף את תיקיית התוכנה לאחר סגירתה"
+                    .to_string(),
+            ),
+        };
+    }
     if !file_path.is_file() {
         return ApplyUpdateResult {
             success: false,
@@ -900,6 +1138,33 @@ pub fn apply_installer(file_path: &Path, silent: bool) -> ApplyUpdateResult {
 mod tests {
     use super::*;
     use std::env;
+
+    #[test]
+    fn desktop_asset_selection_is_exact_and_never_uses_offline_or_cli_assets() {
+        let assets = vec![
+            serde_json::json!({"name":"TypesetOK-v0.40.4-Setup-Offline.exe","browser_download_url":"https://github.com/TypesetOK/typesetok/releases/download/v0.40.4/offline.exe","size":900}),
+            serde_json::json!({"name":"tok-cli-v0.40.4-windows-x64.zip","browser_download_url":"https://github.com/TypesetOK/typesetok/releases/download/v0.40.4/cli.zip","size":100}),
+            serde_json::json!({"name":"TypesetOK-v0.40.4-windows-desktop-app.zip","browser_download_url":"https://github.com/TypesetOK/typesetok/releases/download/v0.40.4/portable.zip","size":200}),
+            serde_json::json!({"name":"TypesetOK-v0.40.4-Setup.exe","browser_download_url":"https://github.com/TypesetOK/typesetok/releases/download/v0.40.4/setup.exe","size":300}),
+        ];
+        let installed = select_desktop_update_asset(&assets, "0.40.4", true).unwrap();
+        assert_eq!(installed["name"], "TypesetOK-v0.40.4-Setup.exe");
+        let portable = select_desktop_update_asset(&assets, "0.40.4", false).unwrap();
+        assert_eq!(
+            portable["name"],
+            "TypesetOK-v0.40.4-windows-desktop-app.zip"
+        );
+    }
+
+    #[test]
+    fn desktop_asset_selection_returns_none_when_exact_asset_is_missing() {
+        let assets = vec![
+            serde_json::json!({"name":"TypesetOK-v0.40.4-Setup-Offline.exe","browser_download_url":"https://github.com/TypesetOK/typesetok/releases/download/v0.40.4/offline.exe"}),
+            serde_json::json!({"name":"tok-cli-v0.40.4-windows-x64.zip","browser_download_url":"https://github.com/TypesetOK/typesetok/releases/download/v0.40.4/cli.zip"}),
+        ];
+        assert!(select_desktop_update_asset(&assets, "0.40.4", true).is_none());
+        assert!(select_desktop_update_asset(&assets, "0.40.4", false).is_none());
+    }
 
     #[test]
     fn compare_versions_orders_semver_correctly() {
@@ -1005,6 +1270,36 @@ mod tests {
         fs::write(&corrupt_path, &corrupt_buf).unwrap();
         assert!(!is_valid_pe_installer(&corrupt_path));
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn portable_zip_validation_requires_typesetok_exe_and_rejects_traversal() {
+        let dir = env::temp_dir().join(format!("tok_updater_zip_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let valid_path = dir.join("portable.zip");
+        {
+            let file = File::create(&valid_path).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            zip.start_file("TypesetOK.exe", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(b"MZ").unwrap();
+            zip.finish().unwrap();
+        }
+        assert!(has_valid_portable_zip(&valid_path));
+
+        let invalid_path = dir.join("unsafe.zip");
+        {
+            let file = File::create(&invalid_path).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            zip.start_file("../TypesetOK.exe", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(b"MZ").unwrap();
+            zip.finish().unwrap();
+        }
+        assert!(!has_valid_portable_zip(&invalid_path));
         let _ = fs::remove_dir_all(&dir);
     }
 

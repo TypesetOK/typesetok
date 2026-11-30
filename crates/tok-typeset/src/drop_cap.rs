@@ -189,7 +189,8 @@ impl HebrewDropCapShaper {
         }
 
         let requested_family = config.font_family.as_deref().unwrap_or(DEFAULT_FAMILY);
-        let lines_span = config.lines.max(1);
+        // A drop cap spans 2 to 4 lines; anything larger swallows the paragraph.
+        let lines_span = config.lines.clamp(2, 4);
         let window_height = (lines_span as f32) * line_height_pt.max(1.0);
 
         let mut font_size = config
@@ -229,7 +230,7 @@ impl HebrewDropCapShaper {
         let max_allowed_h = window_height * 0.94;
         let max_allowed_w = (column_width_pt - config.margin_pt.max(0.0) - 24.0).max(20.0);
 
-        let v_scale = if config.font_size_pt.is_none() && vertical_span > max_allowed_h {
+        let v_scale = if vertical_span > max_allowed_h {
             max_allowed_h / vertical_span
         } else {
             1.0

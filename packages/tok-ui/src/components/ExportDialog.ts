@@ -161,7 +161,7 @@ export class ExportDialog {
     const o = this.options;
 
     const card = el('div', 'tok-dialog');
-    card.style.width = '820px';
+    card.style.width = '920px';
     card.style.maxWidth = '96vw';
     card.style.maxHeight = '92vh';
 
@@ -294,7 +294,7 @@ export class ExportDialog {
 
     // ---- Real page preview and a short print check ----
     const side = el('aside', 'tok-export-side', { 'aria-label': t('exportCheckAria') });
-    side.style.width = '290px';
+    side.style.width = '340px';
     const preview = el('div', 'tok-export-preview', { role: 'img', 'aria-label': `${t('exportPreview')}: ${this.context.spreadLabels.join(' – ')}` });
     preview.appendChild(this.buildPagePreview());
     side.appendChild(preview);
@@ -375,8 +375,8 @@ export class ExportDialog {
         ? 'warning'
         : 'clean'
       : this.context.preflightStatus;
-    const card = el('div', 'tok-card', { style: 'display:flex;flex-direction:column;gap:8px' });
-    const head = el('div', 'tok-check-head');
+    const card = el('div', 'tok-card', { style: 'display:flex;flex-direction:column;gap:12px;padding:16px' });
+    const head = el('div', 'tok-check-head', { style: 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px' });
     head.appendChild(el('span', undefined, undefined, t('exportCheckTitle')));
     const badgeClass = status === 'clean' ? 'tok-badge-success' : status === 'warning' ? 'tok-badge-warning' : 'tok-badge-error';
     const badge = el('span', `tok-badge ${badgeClass}`);

@@ -205,10 +205,10 @@ describe('GitHub Issue #20 Regression Tests: All Bugs Verified', () => {
       assert.ok(appTs.includes("onExportPdf: () => this.handleSystemAction('export-pdf')"), 'App wires onExportPdf to status bar');
     });
 
-    it('Window close guard in Tauri main uses api.prevent_close() and native confirmation dialog', () => {
+    it('Window close guard in Tauri main uses api.prevent_close() and asks the app to confirm', () => {
       const mainRs = fs.readFileSync(path.join(rootDir, 'crates/tok-desktop/src/main.rs'), 'utf-8');
       assert.ok(mainRs.includes('api.prevent_close()'), 'Main prevents close when dirty');
-      assert.ok(mainRs.includes('MessageDialogButtons::YesNo'), 'Main prompts user before closing dirty document');
+      assert.ok(mainRs.includes('close-requested') && !mainRs.includes('MessageDialogButtons'), 'Main prompts user before closing dirty document (confirmation is shown by the app, not a native box)');
     });
 
     it('Flow id main and primary are mapped to gemara in typesetBridge and app.ts', async () => {

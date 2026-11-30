@@ -1,19 +1,12 @@
 import { t, i18n } from '../i18n';
 import { el, iconButton, button, kbd } from '../ui';
 import { ModalController } from './ModalController';
-import { getHostBridge } from '../platform/hostBridge.js';
 
 export interface PdfPreviewModalCallbacks {
   /** Back to the export settings (also what Esc / the close button do). */
   onBack: () => void;
   /** Export the file with the settings that were previewed. */
   onExport: () => void;
-}
-
-function tauriPreviewAssetUrl(): string {
-  const isWin = typeof navigator !== 'undefined' && /win/i.test(navigator.platform || navigator.userAgent || '');
-  const base = isWin ? 'http://tok-asset.localhost/preview/latest.pdf' : 'tok-asset://localhost/preview/latest.pdf';
-  return `${base}?t=${Date.now()}`;
 }
 
 function base64ToBlobUrl(base64: string): string {
@@ -61,10 +54,10 @@ export class PdfPreviewModal {
     if (!this.isVisible) return;
     this.releaseUrl();
     try {
-      const isTauri = getHostBridge().kind === 'tauri';
-      this.state = isTauri
-        ? { kind: 'ready', url: tauriPreviewAssetUrl(), revokeOnClose: false }
-        : { kind: 'ready', url: base64ToBlobUrl(base64), revokeOnClose: true };
+      // A blob: URL works in every host. The embedded system PDF viewer refuses
+      // to render a document served from the custom tok-asset: scheme inside an
+      // iframe ("content is blocked"), so the bytes are always wrapped in a blob.
+      this.state = { kind: 'ready', url: base64ToBlobUrl(base64), revokeOnClose: true };
     } catch (err: any) {
       this.state = { kind: 'error', message: err?.message ?? String(err) };
     }

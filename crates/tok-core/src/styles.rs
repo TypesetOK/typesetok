@@ -145,6 +145,10 @@ fn default_drop_cap_chars() -> usize {
     1
 }
 
+fn default_drop_cap_whole_word() -> bool {
+    true
+}
+
 fn default_drop_cap_weight() -> u16 {
     FONT_WEIGHT_BOLD
 }
@@ -211,7 +215,7 @@ pub struct DropCapConfig {
     #[serde(default = "default_drop_cap_chars")]
     pub characters_count: usize,
     /// If true, the entire first word is used as opening word (traditional Hebrew "חלון").
-    #[serde(default = "default_true")]
+    #[serde(default = "default_drop_cap_whole_word")]
     pub whole_word: bool,
     /// Font family for the drop cap (None = inherits paragraph font).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -233,7 +237,7 @@ impl Default for DropCapConfig {
             enabled: true,
             lines: 3,
             characters_count: 1,
-            whole_word: true,
+            whole_word: default_drop_cap_whole_word(),
             font_family: None,
             font_weight: FONT_WEIGHT_BOLD,
             margin_pt: 6.0,

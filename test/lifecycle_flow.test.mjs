@@ -41,7 +41,7 @@ describe('Phase 3 Lifecycle Integration: Window Closing, Safe Exit, and Guards',
     assert.ok(mainRs.includes('WindowEvent::CloseRequested'), 'Main window must handle CloseRequested');
     assert.ok(mainRs.includes('api.prevent_close()'), 'Close event must be prevented when dirty');
     assert.ok(mainRs.includes('is_dirty'), 'Close event must check is_dirty state');
-    assert.ok(mainRs.includes('MessageDialogButtons::YesNo'), 'Main must show confirmation dialog when dirty');
+    assert.ok(mainRs.includes('close-requested') && !mainRs.includes('MessageDialogButtons'), 'Main must show confirmation dialog when dirty (confirmation is shown by the app, not a native box)');
   });
 
   test('4. Duplicate close requests and deadlocks are prevented with active guard', () => {

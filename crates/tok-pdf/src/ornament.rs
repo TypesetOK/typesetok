@@ -65,6 +65,30 @@ impl BuiltinOrnaments {
             default_height_pt: 22.0,
             svg: r#"<svg viewBox="0 0 120 36"><path d="M12 18 Q20 4 36 6 L84 6 Q100 4 108 18 Q100 32 84 30 L36 30 Q20 32 12 18 Z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="18" r="2.2" fill="currentColor"/><circle cx="112" cy="18" r="2.2" fill="currentColor"/></svg>"#,
         },
+        BuiltinOrnamentSpec {
+            id: "folio_circle",
+            label_he: "עיגול למספור",
+            label_en: "Folio Circle",
+            default_width_pt: 28.0,
+            default_height_pt: 28.0,
+            svg: r#"<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="20" cy="7" r="1.2" fill="currentColor"/><circle cx="33" cy="20" r="1.2" fill="currentColor"/><circle cx="20" cy="33" r="1.2" fill="currentColor"/><circle cx="7" cy="20" r="1.2" fill="currentColor"/></svg>"#,
+        },
+        BuiltinOrnamentSpec {
+            id: "folio_ring",
+            label_he: "טבעת כפולה למספור",
+            label_en: "Folio Double Ring",
+            default_width_pt: 28.0,
+            default_height_pt: 28.0,
+            svg: r#"<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="20" cy="20" r="14.5" fill="none" stroke="currentColor" stroke-width="0.8"/></svg>"#,
+        },
+        BuiltinOrnamentSpec {
+            id: "folio_diamond",
+            label_he: "מעוין למספור",
+            label_en: "Folio Diamond",
+            default_width_pt: 28.0,
+            default_height_pt: 28.0,
+            svg: r#"<svg viewBox="0 0 40 40"><polygon points="20,2 38,20 20,38 2,20" fill="none" stroke="currentColor" stroke-width="1.4"/><polygon points="20,7 33,20 20,33 7,20" fill="none" stroke="currentColor" stroke-width="0.8"/></svg>"#,
+        },
     ];
 
     pub fn find(id: &str) -> Option<&'static BuiltinOrnamentSpec> {

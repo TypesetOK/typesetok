@@ -20,7 +20,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tok_engine_service::WorkspaceSession;
 
 fn find_startup_file_arg() -> Option<String> {
@@ -132,7 +131,8 @@ fn main() {
             let _ = std::fs::create_dir_all(&user_data_dir);
 
             let reg_info = read_install_registry();
-            let projects_dir = resolve_projects_dir(reg_info.projects_dir.as_deref(), docs_fallback);
+            let projects_dir =
+                resolve_projects_dir(reg_info.projects_dir.as_deref(), docs_fallback);
 
             let settings_path = user_data_dir.join("settings.json");
             let settings_store = SettingsStore::load(settings_path);
@@ -226,23 +226,11 @@ fn main() {
                     return;
                 }
                 api.prevent_close();
-                let app_handle = app.clone();
-                let win_clone = window.clone();
-                std::thread::spawn(move || {
-                    let save_yes = app_handle
-                        .dialog()
-                        .message("במסמך קיימים שינויים שלא נשמרו.\nהאם לצאת ללא שמירה? (בחר 'כן' ליציאה ללא שמירה, 'לא' לחזרה למסמך)")
-                        .title("TypesetOK")
-                        .kind(MessageDialogKind::Warning)
-                        .buttons(MessageDialogButtons::YesNo)
-                        .blocking_show();
-                    if save_yes {
-                        if let Some(state) = app_handle.try_state::<AppState>() {
-                            state.is_dirty.store(false, Ordering::SeqCst);
-                        }
-                        let _ = win_clone.close();
-                    }
-                });
+                // The confirmation is shown by the app itself (themed), not by a native Windows box.
+                let _ = window.emit(
+                    "tok:event",
+                    serde_json::json!({ "type": "close-requested" }),
+                );
             }
         })
         .invoke_handler(tauri::generate_handler![
