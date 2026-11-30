@@ -71,7 +71,7 @@ impl BuiltinOrnaments {
             label_en: "Folio Circle",
             default_width_pt: 28.0,
             default_height_pt: 28.0,
-            svg: r#"<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>"#,
+            svg: r#"<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="20" cy="7" r="1.2" fill="currentColor"/><circle cx="33" cy="20" r="1.2" fill="currentColor"/><circle cx="20" cy="33" r="1.2" fill="currentColor"/><circle cx="7" cy="20" r="1.2" fill="currentColor"/></svg>"#,
         },
         BuiltinOrnamentSpec {
             id: "folio_ring",

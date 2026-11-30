@@ -118,7 +118,8 @@ pub fn is_safe_external_url(url: &str) -> bool {
 }
 
 fn is_safe_release_asset_url(url: &str) -> bool {
-    url.trim().starts_with("https://github.com/TypesetOK/typesetok/releases/download/")
+    url.trim()
+        .starts_with("https://github.com/TypesetOK/typesetok/releases/download/")
 }
 
 pub fn compare_versions(v1: &str, v2: &str) -> i32 {
@@ -224,8 +225,7 @@ pub fn is_installed_desktop() -> bool {
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     use winreg::RegKey;
 
-    const UNINSTALL_KEY: &str =
-        r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{E1B385C9-5D8A-4A73-98FB-364F36AA8C80}_is1";
+    const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{E1B385C9-5D8A-4A73-98FB-364F36AA8C80}_is1";
     let Ok(executable) = std::env::current_exe() else {
         return false;
     };
@@ -417,8 +417,7 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
     let download_file_name = selected_asset
         .and_then(|asset| asset.get("name").and_then(|v| v.as_str()))
         .map(str::to_string);
-    let download_size = selected_asset
-        .and_then(|asset| asset.get("size").and_then(|v| v.as_u64()));
+    let download_size = selected_asset.and_then(|asset| asset.get("size").and_then(|v| v.as_u64()));
     let download_sha256 = selected_asset
         .and_then(|asset| asset.get("digest").and_then(|v| v.as_str()))
         .and_then(|digest| digest.strip_prefix("sha256:"))
@@ -449,7 +448,11 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         download_file_name,
         download_size,
         download_sha256,
-        download_kind: if has_download { download_kind.to_string() } else { "none".to_string() },
+        download_kind: if has_download {
+            download_kind.to_string()
+        } else {
+            "none".to_string()
+        },
         published_at: json
             .get("published_at")
             .and_then(|v| v.as_str())

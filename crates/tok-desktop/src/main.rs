@@ -131,7 +131,8 @@ fn main() {
             let _ = std::fs::create_dir_all(&user_data_dir);
 
             let reg_info = read_install_registry();
-            let projects_dir = resolve_projects_dir(reg_info.projects_dir.as_deref(), docs_fallback);
+            let projects_dir =
+                resolve_projects_dir(reg_info.projects_dir.as_deref(), docs_fallback);
 
             let settings_path = user_data_dir.join("settings.json");
             let settings_store = SettingsStore::load(settings_path);
@@ -226,7 +227,10 @@ fn main() {
                 }
                 api.prevent_close();
                 // The confirmation is shown by the app itself (themed), not by a native Windows box.
-                let _ = window.emit("tok:event", serde_json::json!({ "type": "close-requested" }));
+                let _ = window.emit(
+                    "tok:event",
+                    serde_json::json!({ "type": "close-requested" }),
+                );
             }
         })
         .invoke_handler(tauri::generate_handler![
