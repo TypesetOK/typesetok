@@ -382,6 +382,9 @@ impl TypesettingEngine {
                 || p.first_line_indent_pt.is_some()
                 || p.indent_start_pt.is_some()
                 || p.indent_end_pt.is_some()
+                || p.center_last_line.is_some()
+                || p.hang_first_word_lines.is_some()
+                || p.tracking_em.is_some()
         });
         if has_special_patch {
             let profile = MeasureProfile::uniform(column_width_pt);
@@ -469,6 +472,27 @@ impl TypesettingEngine {
             .next_back()
             .or_else(|| base_style.map(|s| s.hang_first_word_lines))
             .unwrap_or(0);
+        let first_line_indent_pt = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.first_line_indent_pt)
+            .next_back()
+            .or_else(|| base_style.map(|s| s.first_line_indent_pt))
+            .unwrap_or(0.0);
+        let indent_start_pt = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.indent_start_pt)
+            .next_back()
+            .or_else(|| base_style.map(|s| s.indent_start_pt))
+            .unwrap_or(0.0);
+        let indent_end_pt = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.indent_end_pt)
+            .next_back()
+            .or_else(|| base_style.map(|s| s.indent_end_pt))
+            .unwrap_or(0.0);
 
         let line_height = if line_height_pt.is_finite() && line_height_pt > 0.0 {
             line_height_pt
@@ -805,6 +829,27 @@ impl TypesettingEngine {
             .next_back()
             .or_else(|| base_style.map(|s| s.hang_first_word_lines))
             .unwrap_or(0);
+        let first_line_indent_pt = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.first_line_indent_pt)
+            .next_back()
+            .or_else(|| base_style.map(|s| s.first_line_indent_pt))
+            .unwrap_or(0.0);
+        let indent_start_pt = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.indent_start_pt)
+            .next_back()
+            .or_else(|| base_style.map(|s| s.indent_start_pt))
+            .unwrap_or(0.0);
+        let indent_end_pt = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.indent_end_pt)
+            .next_back()
+            .or_else(|| base_style.map(|s| s.indent_end_pt))
+            .unwrap_or(0.0);
 
         // 1. Resolve bidi levels once for the whole paragraph.
         let bidi = BidiInfo::new(text, None);
@@ -1062,6 +1107,35 @@ impl TypesettingEngine {
             font_weight: base_weight,
         });
 
+        // Apply start/end indents and first-line indent to the measure profile.
+        if indent_start_pt.abs() > 0.001 || indent_end_pt.abs() > 0.001 {
+            let x_shift = if is_rtl { indent_end_pt } else { indent_start_pt };
+            let total_indent = indent_start_pt + indent_end_pt;
+            for (w, off) in effective_profile
+                .widths
+                .iter_mut()
+                .zip(effective_profile.offsets.iter_mut())
+            {
+                *w = (*w - total_indent).max(10.0);
+                *off += x_shift;
+            }
+        }
+        if first_line_indent_pt.abs() > 0.001 {
+            if effective_profile.widths.len() < 2 && effective_profile.repeat_last {
+                let last_w = *effective_profile.widths.last().unwrap_or(&300.0);
+                let last_off = *effective_profile.offsets.last().unwrap_or(&0.0);
+                effective_profile.widths.push(last_w);
+                effective_profile.offsets.push(last_off);
+            }
+            if !effective_profile.widths.is_empty() {
+                let fl = first_line_indent_pt.min((effective_profile.widths[0] - 20.0).max(0.0));
+                effective_profile.widths[0] = (effective_profile.widths[0] - fl).max(10.0);
+                if !is_rtl {
+                    effective_profile.offsets[0] += fl;
+                }
+            }
+        }
+
         // Apply hang_first_word_lines ("empty window" under the opening word) if >= 2.
         if hang_first_word_lines >= 2 {
             // Measure the first word (everything up to the first Glue) + one space.
@@ -1094,7 +1168,8 @@ impl TypesettingEngine {
                 }
                 for line_i in 1..n_lines {
                     let w = effective_profile.widths[line_i];
-                    let indent = first_word_w.min((w - 20.0).max(0.0));
+                    let indent = (first_word_w + first_line_indent_pt.max(0.0))
+                        .min((w - 20.0).max(0.0));
                     effective_profile.widths[line_i] = (w - indent).max(10.0);
                     if !is_rtl {
                         effective_profile.offsets[line_i] += indent;
