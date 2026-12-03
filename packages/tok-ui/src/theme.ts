@@ -66,6 +66,40 @@ function darkPalette(id: string, name: string, desc: string, defaultAccent: stri
 
 export const THEME_PALETTES: ThemePalette[] = [
   {
+    id: 'warm-paper',
+    dark: false,
+    defaultAccent: 'copper',
+    name: 'נייר חם ונחושת (Warm Paper)',
+    desc: 'ערכת ברירת מחדל ייעודית לספרי קודש — נייר קרם חם בגוון דפוס עם הדגשת נחושת',
+    appBg: '#F4EFE4',
+    surface1: '#FBF8F2',
+    surface2: '#F5F0E4',
+    surfaceHover: '#EBE3D3',
+    elevated: '#FBF8F2',
+    canvas: '#E5DEC9',
+    borderSubtle: '#DDD4C0',
+    borderStrong: '#C5B89E',
+    textPrimary: '#241D15',
+    textSecondary: '#5D5244',
+    textMuted: '#786B5A',
+    segBg: '#EAE2D2',
+    segActive: '#FBF8F2',
+    segShadow: '0 1px 2px rgba(36, 29, 21, 0.12)',
+    kbdBg: '#EDE5D5',
+    switchOff: '#968976',
+    success: '#1D6B45',
+    successSoft: '#E6F2EA',
+    warning: '#8A5300',
+    warningSoft: '#FBF0DC',
+    error: '#B42318',
+    errorSoft: '#FDECEA',
+    scrim: 'rgba(36, 29, 21, 0.42)',
+    shadowPage: '0 1px 2px rgba(36, 29, 21, 0.10), 0 12px 32px rgba(48, 36, 18, 0.16)',
+    shadowFloat: '0 4px 16px rgba(36, 29, 21, 0.12)',
+    shadowModal: '0 24px 64px rgba(36, 29, 21, 0.30)',
+    previewColors: ['#F4EFE4', '#FBF8F2', '#E5DEC9', '#8A5A2B']
+  },
+  {
     id: 'light',
     dark: false,
     defaultAccent: 'ink',
@@ -204,6 +238,11 @@ export interface AccentPreset {
 
 export const ACCENT_PRESETS: AccentPreset[] = [
   {
+    id: 'copper', name: 'נחושת (Copper)', value: '#8A5A2B', hover: '#704720',
+    light: { fill: '#8A5A2B', hover: '#704720', text: '#8A5A2B', soft: '#F4EAE0' },
+    dark: { fill: '#B57D45', hover: '#C68E55', text: '#E8BC8E', soft: '#3A2C1D' }
+  },
+  {
     id: 'ink', name: 'כחול דיו (Ink Blue)', value: '#1E4A9E', hover: '#163A7D',
     light: { fill: '#1E4A9E', hover: '#163A7D', text: '#1E4A9E', soft: '#E8EEF8' },
     dark: { fill: '#3D6FD6', hover: '#4F7FE0', text: '#9DBDFF', soft: '#243149' }
@@ -258,7 +297,7 @@ export const THEME_SETTINGS_VERSION = 2;
 const CSS_COLOR = /^#[0-9a-fA-F]{3,8}$/;
 
 export const DEFAULT_THEME_SETTINGS: ThemeSettings = {
-  paletteId: 'light',
+  paletteId: 'warm-paper',
   accentColor: ACCENT_PRESETS[0].value,
   canvasTone: '',
   density: 'comfortable',
