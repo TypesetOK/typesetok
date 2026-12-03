@@ -1396,6 +1396,19 @@ export class ContextualInspector {
       })
     ));
 
+    // Sidenotes / Marginalia (מסורת הש״ס / עין משפט / מראי מקומות בצד)
+    appCard.appendChild(el('div', 'tok-inspector-sub', { style: 'margin-top:8px;' }, 'הערות צד ומראי מקומות (Sidenotes)'));
+    appCard.appendChild(selectField('מיקום הערות צד בשוליים', [
+      { value: 'outer', label: 'שוליים חיצוניים (ברירת מחדל)' },
+      { value: 'spine', label: 'שולי השדרה (פנימיים)' },
+      { value: 'right', label: 'צד ימין קבוע' },
+      { value: 'left', label: 'צד שמאל קבוע' }
+    ], 'outer', (side) => {
+      this.callbacks.onDocumentChange({
+        cleanupOptions: { ...(this.documentSettings.cleanupOptions || {}), sidenoteMarginSide: side }
+      });
+    }));
+
     c.appendChild(appCard);
   }
 
