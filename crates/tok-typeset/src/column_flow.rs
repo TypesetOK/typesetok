@@ -1609,4 +1609,70 @@ mod tests {
         assert!(rule.1 >= pages[0].frames[1].rect.y - 0.1);
         assert!(rule.3 <= pages[0].frames[3].rect.y + 0.1);
     }
+
+    #[test]
+    fn heading_allowed_to_end_a_column_keeps_columns_even() {
+        let area = PhysicalRect::new(40.0, 40.0, 340.0, 120.0);
+        let p1 = make_para(0, 4, 14.0);
+        let mut head = make_para(1, 1, 16.0);
+        head.keep_with_next = true;
+        head.may_end_column = true;
+        let p2 = make_para(2, 4, 14.0);
+
+        let cfg = ColumnFlowConfig {
+            column_count: 2,
+            column_gutter_pt: 16.0,
+            column_distribution: ColumnDistributionMode::Balanced,
+            ..Default::default()
+        };
+        let pages =
+            ContinuousColumnPaginator::paginate_section(&[p1, head, p2], &[], &cfg, |_| area);
+        assert_eq!(pages.len(), 1);
+        assert_eq!(pages[0].frames.len(), 2);
+    }
+
+    #[test]
+    fn a_footnote_line_taller_than_the_page_still_comes_out() {
+        let area = PhysicalRect::new(40.0, 40.0, 340.0, 100.0);
+        let body = make_para(0, 1, 14.0);
+        let fn_pid = NodeId::new();
+        let tall_fn = vec![make_line(0, fn_pid, 150.0, "תמונה גבוהה בהערה")];
+        let cfg = ColumnFlowConfig {
+            column_count: 1,
+            ..Default::default()
+        };
+        let pages =
+            ContinuousColumnPaginator::paginate_section(&[body], &tall_fn, &cfg, |_| area);
+        assert!(!pages.is_empty());
+        let fn_lines_out: usize = pages
+            .iter()
+            .flat_map(|p| &p.frames)
+            .filter(|f| f.flow_id == cfg.footnote_flow_id)
+            .map(|f| f.lines.len())
+            .sum();
+        assert_eq!(fn_lines_out, 1);
+    }
+
+    #[test]
+    fn a_group_of_headings_is_never_cut_between_pages() {
+        let area = PhysicalRect::new(40.0, 40.0, 340.0, 100.0);
+        let p1 = make_para(0, 4, 16.0); // 64pt
+        let mut h1 = make_para(1, 1, 16.0);
+        h1.keep_with_next = true;
+        h1.column_span = ColumnSpanMode::SpanAllColumns;
+        let mut h2 = make_para(2, 1, 16.0);
+        h2.keep_with_next = true;
+        let p2 = make_para(3, 2, 16.0);
+        let cfg = ColumnFlowConfig {
+            column_count: 2,
+            column_gutter_pt: 12.0,
+            ..Default::default()
+        };
+        let pages =
+            ContinuousColumnPaginator::paginate_section(&[p1, h1, h2, p2], &[], &cfg, |_| area);
+        assert_eq!(pages.len(), 2);
+        // Both headings and p2 must start on page 2
+        let p1_lines_on_p1: usize = pages[0].frames.iter().map(|f| f.lines.len()).sum();
+        assert_eq!(p1_lines_on_p1, 4);
+    }
 }
