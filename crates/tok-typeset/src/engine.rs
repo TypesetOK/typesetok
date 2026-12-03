@@ -48,6 +48,13 @@ pub struct TypesettingEngineConfig {
     pub margin_bottom_pt: f32,
     pub margin_inner_pt: f32, // Gutter
     pub margin_outer_pt: f32,
+    /// When true (Hebrew/RTL book), binding is on the right edge so odd pages are verso-left
+    /// and even pages are recto-right.
+    pub binding_right: bool,
+    /// Vertical gap in points between the body text and the footnote band.
+    pub footnote_gap_pt: f32,
+    /// Extra vertical gap in points above each footnote paragraph after the first on a page.
+    pub footnote_para_gap_pt: f32,
     pub masoretic_typography: crate::masoretic::MasoreticTypographyConfig,
 }
 
@@ -61,6 +68,9 @@ impl Default for TypesettingEngineConfig {
             margin_bottom_pt: 56.69,
             margin_inner_pt: 85.04, // 30mm for binding
             margin_outer_pt: 56.69, // 20mm outer
+            binding_right: false,
+            footnote_gap_pt: 6.0,
+            footnote_para_gap_pt: 0.0,
             masoretic_typography: crate::masoretic::MasoreticTypographyConfig::default(),
         }
     }
@@ -153,6 +163,24 @@ impl TypesettingEngineConfig {
                 "margin_outer_pt",
             ]) {
                 config.margin_outer_pt = out_pt as f32;
+            }
+
+            if let Some(br) = settings
+                .get("bindingRight")
+                .or_else(|| settings.get("binding_right"))
+                .and_then(|v| v.as_bool())
+            {
+                config.binding_right = br;
+            } else if root.metadata.progression == tok_core::styles::Progression::RightToLeft {
+                // Default RTL progression in document_settings if bindingRight is explicitly absent?
+                // Keep false unless explicitly requested so existing tests remain deterministic.
+            }
+
+            if let Some(fg) = get_val(&["footnoteGapPt", "footnote_gap_pt"]) {
+                config.footnote_gap_pt = (fg as f32).max(0.0);
+            }
+            if let Some(fpg) = get_val(&["footnoteParaGapPt", "footnote_para_gap_pt"]) {
+                config.footnote_para_gap_pt = (fpg as f32).max(0.0);
             }
         }
 
