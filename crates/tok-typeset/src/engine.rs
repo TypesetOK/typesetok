@@ -455,6 +455,20 @@ impl TypesettingEngine {
                     crate::knuth_plass::LastLineConstraint::from(llc_cfg);
             }
         }
+        let center_last_line = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.center_last_line)
+            .next_back()
+            .or_else(|| base_style.map(|s| s.center_last_line))
+            .unwrap_or(false);
+        let hang_first_word_lines = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.hang_first_word_lines)
+            .next_back()
+            .or_else(|| base_style.map(|s| s.hang_first_word_lines))
+            .unwrap_or(0);
 
         let line_height = if line_height_pt.is_finite() && line_height_pt > 0.0 {
             line_height_pt
@@ -777,6 +791,20 @@ impl TypesettingEngine {
                     crate::knuth_plass::LastLineConstraint::from(llc_cfg);
             }
         }
+        let center_last_line = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.center_last_line)
+            .next_back()
+            .or_else(|| base_style.map(|s| s.center_last_line))
+            .unwrap_or(false);
+        let hang_first_word_lines = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.hang_first_word_lines)
+            .next_back()
+            .or_else(|| base_style.map(|s| s.hang_first_word_lines))
+            .unwrap_or(0);
 
         // 1. Resolve bidi levels once for the whole paragraph.
         let bidi = BidiInfo::new(text, None);
@@ -1034,6 +1062,47 @@ impl TypesettingEngine {
             font_weight: base_weight,
         });
 
+        // Apply hang_first_word_lines ("empty window" under the opening word) if >= 2.
+        if hang_first_word_lines >= 2 {
+            // Measure the first word (everything up to the first Glue) + one space.
+            let mut first_word_w = 0.0_f32;
+            let mut found_glue = false;
+            for it in &items {
+                match it {
+                    LayoutItem::Box { width, .. } => first_word_w += *width,
+                    LayoutItem::Glue { width, .. } => {
+                        first_word_w += *width;
+                        found_glue = true;
+                        break;
+                    }
+                    LayoutItem::Penalty { .. } => {}
+                }
+            }
+            if found_glue && first_word_w > 0.0 {
+                let n_lines = hang_first_word_lines as usize;
+                let base_len = effective_profile.widths.len().max(1);
+                let last_w = *effective_profile.widths.last().unwrap_or(&300.0);
+                let last_off = *effective_profile.offsets.last().unwrap_or(&0.0);
+                while effective_profile.widths.len() <= n_lines {
+                    effective_profile.widths.push(last_w);
+                    effective_profile.offsets.push(last_off);
+                }
+                if base_len <= n_lines && effective_profile.repeat_last {
+                    // Ensure line `n_lines` restores the un-indented measure.
+                    effective_profile.widths[n_lines] = last_w;
+                    effective_profile.offsets[n_lines] = last_off;
+                }
+                for line_i in 1..n_lines {
+                    let w = effective_profile.widths[line_i];
+                    let indent = first_word_w.min((w - 20.0).max(0.0));
+                    effective_profile.widths[line_i] = (w - indent).max(10.0);
+                    if !is_rtl {
+                        effective_profile.offsets[line_i] += indent;
+                    }
+                }
+            }
+        }
+
         // 3. Run Knuth-Plass global line breaker matching the profile
         let spans = KnuthPlassBreaker::break_paragraph_spans_with_profile(
             &items,
@@ -1208,6 +1277,11 @@ impl TypesettingEngine {
                 tok_core::styles::TextAlignment::Justified => {
                     if is_justified_line && line_width >= target_w - 0.5 {
                         span.x_offset
+                    } else if is_last && center_last_line {
+                        let full_w = profile.width_for_line(idx);
+                        let centered = (full_w - line_width) * 0.5;
+                        let max_x = span.x_offset + (target_w - line_width).max(0.0);
+                        centered.clamp(span.x_offset, max_x.max(span.x_offset))
                     } else {
                         HebrewJustifier::calculate_line_start_x(
                             line_width,
