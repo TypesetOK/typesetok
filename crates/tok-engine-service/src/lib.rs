@@ -6,6 +6,7 @@
 //! single source of truth with an in-memory [`TypesettingEngine`] paragraph cache.
 
 pub mod document;
+pub mod docx_import;
 pub mod error;
 pub mod export;
 pub mod io;
