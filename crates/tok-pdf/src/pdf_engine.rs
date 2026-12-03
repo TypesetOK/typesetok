@@ -1222,6 +1222,130 @@ impl PdfPrePressEngine {
 
         for frame in &p_box.frames {
             for line in &frame.lines {
+                if let Some(ref row_box) = line.table_row {
+                    let row_x = origin_x + frame.rect.x + line.x_offset;
+                    let row_top_layout = frame.rect.y + line.baseline_y - line.height;
+                    let row_h = row_box.rect.height;
+                    let row_w = row_box.rect.width;
+                    let row_top_pdf = origin_y + (page_h - row_top_layout);
+                    let row_bot_pdf = origin_y + (page_h - (row_top_layout + row_h));
+
+                    if row_box.rules != tok_core::model::TableRules::None {
+                        content.set_line_width(0.5);
+                        content.set_stroke_cmyk(0.0, 0.0, 0.0, 1.0);
+                        if row_box.draw_top_rule {
+                            content.move_to(row_x, row_top_pdf);
+                            content.line_to(row_x + row_w, row_top_pdf);
+                        }
+                        content.move_to(row_x, row_bot_pdf);
+                        content.line_to(row_x + row_w, row_bot_pdf);
+                        if row_box.rules == tok_core::model::TableRules::All {
+                            for &cx in &row_box.col_xs {
+                                content.move_to(row_x + cx, row_top_pdf);
+                                content.line_to(row_x + cx, row_bot_pdf);
+                            }
+                        }
+                        content.stroke();
+                    }
+
+                    for cell in &row_box.cells {
+                        for cell_line in &cell.lines {
+                            let cell_base_y = origin_y
+                                + (page_h
+                                    - (row_top_layout + cell.rect.y + cell_line.baseline_y));
+                            let cell_origin_x =
+                                origin_x + frame.rect.x + line.x_offset + cell.rect.x;
+                            if cell_line.glyphs.is_empty() {
+                                continue;
+                            }
+                            let c_slots: Vec<usize> = cell_line
+                                .fonts
+                                .iter()
+                                .map_while(|name| registry.by_family.get(name.as_str()).copied())
+                                .collect();
+                            content.begin_text();
+                            let mut c_writer = LineTextWriter::default();
+                            let mut c_fake_bold = false;
+                            for g in &cell_line.glyphs {
+                                let Some((slot, gid)) = glyph_target(
+                                    cell_line,
+                                    g,
+                                    &c_slots,
+                                    || registry.legacy,
+                                    legacy_face,
+                                ) else {
+                                    continue;
+                                };
+                                let Some(font) = embedded.get(slot) else {
+                                    continue;
+                                };
+                                let Some(cid) = font.cid(gid) else {
+                                    continue;
+                                };
+                                let size = g.height;
+                                if !(size.is_finite() && size > 0.0) {
+                                    continue;
+                                }
+                                let gx = cell_origin_x + g.x;
+                                if c_writer.pen.is_none() {
+                                    content.set_text_matrix([1.0, 0.0, 0.0, 1.0, gx, cell_base_y]);
+                                    c_writer.pen = Some(gx);
+                                }
+                                let glyph_color = cell_line.color_of(g).unwrap_or(&default_black);
+                                if *glyph_color != active_fill {
+                                    c_writer.flush(&mut content);
+                                    Self::apply_fill_color(
+                                        &mut content,
+                                        glyph_color,
+                                        color_profile,
+                                        spot_colors,
+                                    );
+                                    active_fill = glyph_color.clone();
+                                }
+                                if g.fake_bold != c_fake_bold {
+                                    c_writer.flush(&mut content);
+                                    if g.fake_bold {
+                                        Self::apply_stroke_color(
+                                            &mut content,
+                                            glyph_color,
+                                            color_profile,
+                                            spot_colors,
+                                        );
+                                        content.set_line_width((size * 0.03).max(0.15));
+                                        content.set_text_rendering_mode(
+                                            pdf_writer::types::TextRenderingMode::FillStroke,
+                                        );
+                                    } else {
+                                        content.set_text_rendering_mode(
+                                            pdf_writer::types::TextRenderingMode::Fill,
+                                        );
+                                    }
+                                    c_fake_bold = g.fake_bold;
+                                }
+                                if c_writer.font != Some((slot, size)) {
+                                    c_writer.flush(&mut content);
+                                    content.set_font(Name(font.resource.as_bytes()), size);
+                                    c_writer.font = Some((slot, size));
+                                }
+                                let adv = font
+                                    .subset
+                                    .cid_widths_1000
+                                    .get(usize::from(cid))
+                                    .copied()
+                                    .unwrap_or(0.0);
+                                c_writer.push(gx, cid, adv, size);
+                            }
+                            c_writer.flush(&mut content);
+                            if c_fake_bold {
+                                content.set_text_rendering_mode(
+                                    pdf_writer::types::TextRenderingMode::Fill,
+                                );
+                            }
+                            content.end_text();
+                        }
+                    }
+                    continue;
+                }
                 let base_y = origin_y + (page_h - (frame.rect.y + line.baseline_y));
 
                 if line.glyphs.is_empty() {
