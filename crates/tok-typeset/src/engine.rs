@@ -1282,6 +1282,14 @@ impl TypesettingEngine {
 
     /// Solves or calculates the content rectangle for a given spread side (Recto / Verso).
     pub fn content_rect_for_side(&self, side: SpreadSide) -> PhysicalRect {
+        let effective_side = if self.config.binding_right {
+            match side {
+                SpreadSide::Recto => SpreadSide::Verso,
+                SpreadSide::Verso => SpreadSide::Recto,
+            }
+        } else {
+            side
+        };
         let page_config = PageGeometryConfig::new(
             self.config.page_width_pt,
             self.config.page_height_pt,
@@ -1289,7 +1297,7 @@ impl TypesettingEngine {
             self.config.margin_outer_pt,
             self.config.margin_top_pt,
             self.config.margin_bottom_pt,
-            side,
+            effective_side,
         );
         let mut solver = GeometricConstraintSolver::new();
         let page_model = PageConstraintModel::new();
@@ -1297,7 +1305,7 @@ impl TypesettingEngine {
             let r = page_model.get_content_rect(&solver);
             PhysicalRect::new(r.x, r.y, r.width, r.height)
         } else {
-            let (margin_left, margin_right) = match side {
+            let (margin_left, margin_right) = match effective_side {
                 SpreadSide::Recto => (self.config.margin_inner_pt, self.config.margin_outer_pt),
                 SpreadSide::Verso => (self.config.margin_outer_pt, self.config.margin_inner_pt),
             };
