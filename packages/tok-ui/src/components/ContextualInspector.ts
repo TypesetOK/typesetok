@@ -1271,6 +1271,34 @@ export class ContextualInspector {
       appCard.appendChild(item);
     }
 
+    appCard.appendChild(el('div', 'tok-inspector-sub', { style: 'margin-top:8px;' }, 'מפריד ורווחי הערות שוליים'));
+    appCard.appendChild(this.row(
+      this.createScrubber('רוחב קו מפריד', this.documentSettings.footnoteSeparatorPct ?? 33, '%', 10, 100, (v) => {
+        const pct = Math.round(v);
+        this.documentSettings.footnoteSeparatorPct = pct;
+        this.callbacks.onDocumentChange({ footnoteSeparatorPct: pct });
+      }),
+      this.createScrubber('רווח מעל הערות', this.documentSettings.footnoteGapPt ?? 6, 'pt', 0, 36, (v) => {
+        this.documentSettings.footnoteGapPt = v;
+        this.callbacks.onDocumentChange({ footnoteGapPt: v });
+      })
+    ));
+    appCard.appendChild(this.row(
+      this.createScrubber('רווח בין הערות', this.documentSettings.footnoteParaGapPt ?? 0, 'pt', 0, 24, (v) => {
+        this.documentSettings.footnoteParaGapPt = v;
+        this.callbacks.onDocumentChange({ footnoteParaGapPt: v });
+      }),
+      selectField('עיטור למפריד', [
+        { value: '', label: 'ללא עיטור (קו חלק)' },
+        { value: 'menorah_divider', label: 'עיטור אמצעי קלאסי' },
+        { value: 'floral_parasha', label: 'עיטור פרחים' },
+        { value: 'star_tailpiece', label: 'כוכב / סיום' }
+      ], this.documentSettings.footnoteSeparatorOrnament || '', (val) => {
+        this.documentSettings.footnoteSeparatorOrnament = val;
+        this.callbacks.onDocumentChange({ footnoteSeparatorOrnament: val });
+      })
+    ));
+
     c.appendChild(appCard);
   }
 
