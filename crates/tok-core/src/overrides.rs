@@ -54,6 +54,12 @@ pub struct LayoutLockOverrides {
     /// by Knuth-Plass or spacing recalculations.
     #[serde(default)]
     pub is_frozen: bool,
+
+    /// Permit a heading (`keep_with_next`) to end a non-final column on a page when
+    /// keeping it with the next paragraph would cause severe column imbalance.
+    /// Never permits ending the final column of a page.
+    #[serde(default)]
+    pub may_end_column: bool,
 }
 
 impl LayoutLockOverrides {
