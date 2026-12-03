@@ -5,6 +5,7 @@ import type { PreflightReport, PreflightCheckItem, PreflightIssue, PreflightStat
 
 export interface PreflightModalCallbacks {
   onClose: () => void;
+  onWaiveIssue?: (code: string, reason?: string) => void;
 }
 
 interface CheckCopy {
@@ -391,6 +392,20 @@ export class PreflightModal {
         const sug = isEn ? issue.suggestion : issue.suggestion_he;
         if (sug) {
           row.appendChild(el('span', undefined, { style: 'color:var(--tok-accent-text);font-size:11px' }, sug));
+        }
+        if (issue.severity === 'Warning' && this.callbacks.onWaiveIssue) {
+          const code = issue.check_id || issue.location || issue.message;
+          const waiveBtn = button(isEn ? 'Waive warning' : 'וותר על אזהרה', {
+            className: 'tok-btn tok-btn-sm tok-btn-secondary',
+            style: 'align-self:flex-start;margin-top:4px;',
+            onClick: () => {
+              this.callbacks.onWaiveIssue?.(code, isEn ? issue.message : issue.message_he);
+              row.style.opacity = '0.45';
+              waiveBtn.setAttribute('disabled', 'true');
+              waiveBtn.textContent = isEn ? 'Waived' : 'אושר ויתור';
+            }
+          });
+          row.appendChild(waiveBtn);
         }
         list.appendChild(row);
       }
