@@ -883,7 +883,13 @@ impl TypesettingEngine {
         let mut fonts: Vec<String> = Vec::new();
         let space_font = font_slot(&mut fonts, session.family_of(session.space_choice()));
         let space_gid = session.space_glyph_id().unwrap_or(3);
-        let base_space = font_size * SPACE_EM;
+        let tracking_em = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.tracking_em)
+            .next_back()
+            .unwrap_or(0.0);
+        let base_space = (font_size * SPACE_EM * (1.0 + tracking_em * 10.0)).max(font_size * 0.08);
 
         // Map byte offsets to active span index in O(chars + spans)
         let span_at_byte: Vec<Option<usize>> = if paragraph.spans.is_empty() {
@@ -1052,6 +1058,18 @@ impl TypesettingEngine {
                     level % 2 == 1,
                     &extra_features,
                 );
+                let tracking_pt = tracking_em * run_font_size;
+                if tracking_pt.abs() > 0.0001 {
+                    let mut added_w = 0.0_f32;
+                    for g in &mut run.glyphs {
+                        if g.x_advance > 0.0 {
+                            let delta = tracking_pt.max(-g.x_advance * 0.5);
+                            g.x_advance += delta;
+                            added_w += delta;
+                        }
+                    }
+                    run.total_width_pt = (run.total_width_pt + added_w).max(0.0);
+                }
                 for g in &mut run.glyphs {
                     g.cluster += run_start as u32;
                     g.y_offset += baseline_shift;
@@ -2064,17 +2082,35 @@ impl TypesettingEngine {
                 || style_forces_even
                 || (is_new_section && p_idx == 0 && sec_idx > 0 && sec_starts_on_even);
 
-            let (keep_with_next, orphan_control, widow_control, space_before, space_after) = style
-                .map(|style| {
+            let eff_style = p.effective_style(&doc.paragraph_styles);
+            let (keep_with_next, orphan_control, widow_control, space_before, space_after) =
+                if style.is_some() {
                     (
-                        style.keep_with_next,
-                        style.orphan_control,
-                        style.widow_control,
-                        style.space_before_pt.max(0.0),
-                        style.space_after_pt.max(0.0),
+                        eff_style.keep_with_next,
+                        eff_style.orphan_control,
+                        eff_style.widow_control,
+                        eff_style.space_before_pt.max(0.0),
+                        eff_style.space_after_pt.max(0.0),
                     )
-                })
-                .unwrap_or((false, 2, 2, 0.0, 0.0));
+                } else {
+                    (
+                        false,
+                        2,
+                        2,
+                        p.style_patches
+                            .iter()
+                            .filter_map(|sp| sp.space_before_pt)
+                            .next_back()
+                            .unwrap_or(0.0)
+                            .max(0.0),
+                        p.style_patches
+                            .iter()
+                            .filter_map(|sp| sp.space_after_pt)
+                            .next_back()
+                            .unwrap_or(0.0)
+                            .max(0.0),
+                    )
+                };
 
             if p_lines.is_empty() {
                 if p.has_forced_page_break_before()
@@ -3068,17 +3104,35 @@ impl TypesettingEngine {
                 || style_forces_even
                 || (is_new_section && p_idx == 0 && sec_idx > 0 && sec_starts_on_even);
 
-            let (keep_with_next, orphan_control, widow_control, space_before, space_after) = style
-                .map(|style| {
+            let eff_style = p.effective_style(&doc.paragraph_styles);
+            let (keep_with_next, orphan_control, widow_control, space_before, space_after) =
+                if style.is_some() {
                     (
-                        style.keep_with_next,
-                        style.orphan_control,
-                        style.widow_control,
-                        style.space_before_pt.max(0.0),
-                        style.space_after_pt.max(0.0),
+                        eff_style.keep_with_next,
+                        eff_style.orphan_control,
+                        eff_style.widow_control,
+                        eff_style.space_before_pt.max(0.0),
+                        eff_style.space_after_pt.max(0.0),
                     )
-                })
-                .unwrap_or((false, 2, 2, 0.0, 0.0));
+                } else {
+                    (
+                        false,
+                        2,
+                        2,
+                        p.style_patches
+                            .iter()
+                            .filter_map(|sp| sp.space_before_pt)
+                            .next_back()
+                            .unwrap_or(0.0)
+                            .max(0.0),
+                        p.style_patches
+                            .iter()
+                            .filter_map(|sp| sp.space_after_pt)
+                            .next_back()
+                            .unwrap_or(0.0)
+                            .max(0.0),
+                    )
+                };
 
             if p_lines.is_empty() {
                 if p.has_forced_page_break_before()
