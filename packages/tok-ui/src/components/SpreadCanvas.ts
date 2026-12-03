@@ -19,12 +19,12 @@ import { fitJustifiedLines } from '../engine/lineFit';
  *   - odd index  -> verso, ע״ב, right side
  * These helpers are the single source of truth for the canvas and the page list.
  */
-export function isRectoPage(pageIndex: number): boolean {
-  return pageIndex % 2 === 0;
+export function isRectoPage(pageIndex: number, bindingRight = false): boolean {
+  return bindingRight ? pageIndex % 2 === 1 : pageIndex % 2 === 0;
 }
 
-export function isRightHandPage(pageIndex: number): boolean {
-  return !isRectoPage(pageIndex);
+export function isRightHandPage(pageIndex: number, bindingRight = false): boolean {
+  return !isRectoPage(pageIndex, bindingRight);
 }
 
 /** Groups page positions into spreads, each listed right-to-left: [[0], [1, 2], [3, 4], ...]. */
@@ -118,6 +118,13 @@ export class SpreadCanvas {
   private showBaseline = false;
   private showJustificationHeatmap = false;
   private activePageIndex = 0;
+  private bindingRight = false;
+
+  public setBindingRight(bindingRight: boolean): void {
+    if (this.bindingRight !== bindingRight) {
+      this.bindingRight = bindingRight;
+    }
+  }
   private pages: PageDescriptor[] = [];
   private selectedFrameId: string | null = null;
   private selectedFrameIds: Set<string> = new Set();
@@ -720,8 +727,10 @@ export class SpreadCanvas {
   }
 
   private hydratePageSheet(sheet: HTMLElement, page: PageDescriptor, position: number): void {
-    const isRecto = isRectoPage(position);
-    const isRightPage = isRightHandPage(position);
+    // Ensure images & ornaments inside the page render below text layers and fake-bold renders cleanly
+    sheet.style.setProperty('--tok-fake-bold-stroke', '0.03em currentColor');
+    const isRecto = isRectoPage(position, this.bindingRight);
+    const isRightPage = isRightHandPage(position, this.bindingRight);
     const amud = isRecto ? 'ע״א' : 'ע״ב';
 
     // Shading along the spine (the inner edge).

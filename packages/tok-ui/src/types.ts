@@ -20,6 +20,20 @@ export interface DocumentSettings {
   columnGapMm: number;
   columnDistribution?: 'balanced' | 'sequential';
   drawColumnRule?: boolean;
+  /** Hebrew/RTL binding on the right edge (swaps odd/even inner/outer margins). */
+  bindingRight?: boolean;
+  /** Vertical gap (pt) above footnote band. */
+  footnoteGapPt?: number;
+  /** Extra vertical gap (pt) between footnote paragraphs. */
+  footnoteParaGapPt?: number;
+  /** Relative width (%) of the footnote separator line (5..100). */
+  footnoteSeparatorPct?: number;
+  /** Optional ornament id centered on the footnote separator line. */
+  footnoteSeparatorOrnament?: string;
+  /** User-approved preflight waivers. */
+  preflightWaivers?: { code: string; reason?: string }[];
+  /** Sacred-text proofreading (Divine Names check, spellcheck off by default). */
+  sacredProofEnabled?: boolean;
   baselineGridPt: number;
   baselineOffsetPt: number;
   gematriaFormat: 'standard' | 'with-geresh' | 'talmudic';
