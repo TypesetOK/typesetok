@@ -194,6 +194,10 @@ pub struct TypesettingEngine {
     pub paragraph_cache: std::sync::RwLock<crate::layout_cache::ParagraphLayoutCache>,
 }
 
+/// A line break inside a paragraph (Shift+Enter in the editor, a manual line
+/// break in Word). The paragraph stays one paragraph.
+pub const LINE_BREAK: char = '\u{2028}';
+
 /// Whitespace that separates words. No-break spaces stay inside words.
 fn is_break_space(c: char) -> bool {
     c.is_whitespace() && !matches!(c, '\u{00A0}' | '\u{2007}' | '\u{202F}')
@@ -925,7 +929,24 @@ impl TypesettingEngine {
         let paragraph_family = session.family_of(FontChoice::Primary).map(str::to_string);
         let mut span_sessions: HashMap<String, ShapingSession<'_>> = HashMap::new();
 
-        let mut push_word = |start: usize, end: usize, gap: Option<usize>| {
+        let mut push_word = |start: usize, end: usize, gap: Option<usize>, break_before: bool| {
+            if break_before {
+                items.push(LayoutItem::Penalty {
+                    width: 0.0,
+                    penalty: KnuthPlassBreaker::FORCED_BREAK_PENALTY,
+                    flagged: false,
+                });
+                meta.push(ItemMeta {
+                    level: u8::from(is_rtl),
+                    font: space_font,
+                    offset: start as u32,
+                    font_size,
+                    color_index: 0,
+                    underline: false,
+                    italic: false,
+                    font_weight: base_weight,
+                });
+            }
             if let Some(gap) = gap {
                 let gap_span = span_idx_at(gap).and_then(|idx| paragraph.spans.get(idx));
                 let gap_color = gap_span
@@ -1094,10 +1115,22 @@ impl TypesettingEngine {
             }
         };
 
+        let mut words: Vec<(usize, usize, Option<usize>)> = Vec::new();
+        let mut soft_breaks: Vec<usize> = Vec::new();
         for (i, c) in text.char_indices() {
-            if is_break_space(c) {
+            if c == LINE_BREAK {
                 if let Some(start) = word_start.take() {
-                    push_word(start, i, gap_offset.take());
+                    words.push((start, i, gap_offset.take()));
+                }
+                gap_offset = None;
+                let has_before = !words.is_empty();
+                let has_after = !text[i + c.len_utf8()..].trim().is_empty();
+                if has_before && has_after && soft_breaks.last().copied() != Some(words.len()) {
+                    soft_breaks.push(words.len());
+                }
+            } else if is_break_space(c) {
+                if let Some(start) = word_start.take() {
+                    words.push((start, i, gap_offset.take()));
                     gap_offset = Some(i);
                 }
             } else if word_start.is_none() {
@@ -1105,7 +1138,11 @@ impl TypesettingEngine {
             }
         }
         if let Some(start) = word_start {
-            push_word(start, text.len(), gap_offset);
+            words.push((start, text.len(), gap_offset));
+        }
+        for (n, &(start, end, gap)) in words.iter().enumerate() {
+            let brk = soft_breaks.contains(&n);
+            push_word(start, end, if brk { None } else { gap }, brk);
         }
 
         // Forced break at end of paragraph
@@ -1268,6 +1305,7 @@ impl TypesettingEngine {
             let mut glyph_colors: Vec<u16> = Vec::new();
             let mut glyph_underlines: Vec<bool> = Vec::new();
             let mut glyph_italics: Vec<bool> = Vec::new();
+            let mut glyph_weights: Vec<u16> = Vec::new();
             for i in visual_order(&logical) {
                 match &items[i] {
                     LayoutItem::Box { glyphs, .. } => {
@@ -1278,6 +1316,7 @@ impl TypesettingEngine {
                         glyph_underlines
                             .extend(std::iter::repeat_n(meta[i].underline, glyphs.len()));
                         glyph_italics.extend(std::iter::repeat_n(meta[i].italic, glyphs.len()));
+                        glyph_weights.extend(std::iter::repeat_n(meta[i].font_weight, glyphs.len()));
                     }
                     LayoutItem::Glue { .. } => {
                         line_glyphs.push(PositionedGlyph {
@@ -1294,6 +1333,7 @@ impl TypesettingEngine {
                         glyph_colors.push(meta[i].color_index);
                         glyph_underlines.push(meta[i].underline);
                         glyph_italics.push(meta[i].italic);
+                        glyph_weights.push(meta[i].font_weight);
                     }
                     LayoutItem::Penalty { .. } => {}
                 }
@@ -1396,6 +1436,10 @@ impl TypesettingEngine {
                     let color_index = glyph_colors[gi];
                     let underline = glyph_underlines[gi];
                     let italic = glyph_italics[gi];
+                    let fake_bold = glyph_weights[gi] >= tok_core::styles::FONT_WEIGHT_BOLD - 100
+                        && fonts
+                            .get(usize::from(font_index))
+                            .is_some_and(|f| !f.to_ascii_lowercase().ends_with("bold"));
                     let b = GlyphBox {
                         glyph_id: g.glyph_id,
                         cluster: g.cluster,
@@ -1408,6 +1452,7 @@ impl TypesettingEngine {
                         color_index,
                         underline,
                         italic,
+                        fake_bold,
                         stretch: HebrewJustifier::glyph_stretch(
                             justify_tier,
                             justify_stretch_pt,
