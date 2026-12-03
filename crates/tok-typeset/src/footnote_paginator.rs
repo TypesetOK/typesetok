@@ -23,6 +23,8 @@ pub struct FootnotePaginatorConfig {
     pub min_band_height_pt: f32,
     /// Separation gap (pt) above footnote apparatus.
     pub separator_gap_pt: f32,
+    /// Extra vertical gap (pt) above the first line of each footnote after the first on a page.
+    pub para_gap_pt: f32,
     /// Minimum lines for footnote orphan/widow control.
     pub orphan_control: u8,
     pub widow_control: u8,
@@ -37,6 +39,7 @@ impl Default for FootnotePaginatorConfig {
             max_height_ratio: 0.40,
             min_band_height_pt: 20.0,
             separator_gap_pt: 6.0,
+            para_gap_pt: 0.0,
             orphan_control: 2,
             widow_control: 2,
         }
@@ -52,6 +55,7 @@ impl FootnotePaginatorConfig {
             max_height_ratio: cfg.max_band_height_ratio,
             min_band_height_pt: 20.0,
             separator_gap_pt: cfg.space_above_pt,
+            para_gap_pt: 0.0,
             orphan_control: 2,
             widow_control: 2,
         }
@@ -83,7 +87,16 @@ impl DynamicFootnotePaginator {
         }
 
         let max_permitted_h = content_height * config.max_height_ratio;
-        let total_line_h: f32 = remaining_lines.iter().map(|l| l.height).sum();
+        let mut total_line_h: f32 = remaining_lines.iter().map(|l| l.height).sum();
+        if config.para_gap_pt > 0.0 {
+            let mut prev_pid = None;
+            for (i, l) in remaining_lines.iter().enumerate() {
+                if i > 0 && l.paragraph_id.is_some() && l.paragraph_id != prev_pid {
+                    total_line_h += config.para_gap_pt;
+                }
+                prev_pid = l.paragraph_id;
+            }
+        }
         if total_line_h <= 0.0 {
             return None;
         }
@@ -184,12 +197,24 @@ impl DynamicFootnotePaginator {
             };
 
             let mut curr_y = 0.0;
+            let mut prev_pid = None;
 
             while idx < remaining_lines.len() {
                 let line = &remaining_lines[idx];
-                if curr_y + line.height > allocated_height && curr_y > 0.0 {
+                let gap_above = if curr_y > 0.0
+                    && config.para_gap_pt > 0.0
+                    && line.paragraph_id.is_some()
+                    && line.paragraph_id != prev_pid
+                {
+                    config.para_gap_pt
+                } else {
+                    0.0
+                };
+                if curr_y + gap_above + line.height > allocated_height && curr_y > 0.0 {
                     break;
                 }
+                curr_y += gap_above;
+                prev_pid = line.paragraph_id;
 
                 let mut positioned = line.clone();
                 let dx = x_off - positioned.x_offset;
@@ -240,12 +265,24 @@ impl DynamicFootnotePaginator {
         let mut placed = Vec::new();
         let mut curr_y = 0.0;
         let mut idx = 0;
+        let mut prev_pid = None;
 
         while idx < remaining_lines.len() {
             let line = &remaining_lines[idx];
-            if curr_y + line.height > allocated_height && !placed.is_empty() {
+            let gap_above = if !placed.is_empty()
+                && config.para_gap_pt > 0.0
+                && line.paragraph_id.is_some()
+                && line.paragraph_id != prev_pid
+            {
+                config.para_gap_pt
+            } else {
+                0.0
+            };
+            if curr_y + gap_above + line.height > allocated_height && !placed.is_empty() {
                 break;
             }
+            curr_y += gap_above;
+            prev_pid = line.paragraph_id;
 
             let mut positioned_line = line.clone();
             positioned_line.baseline_y = curr_y + positioned_line.height;

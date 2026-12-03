@@ -2533,7 +2533,11 @@ impl TypesettingEngine {
                         draw_column_rule: sec.draw_column_rule,
                         is_rtl: is_doc_rtl,
                         footnote_flow_id: fn_flow_id,
-                        footnote_config: FootnotePaginatorConfig::default(),
+                        footnote_config: FootnotePaginatorConfig {
+                            separator_gap_pt: self.config.footnote_gap_pt,
+                            para_gap_pt: self.config.footnote_para_gap_pt,
+                            ..FootnotePaginatorConfig::default()
+                        },
                     };
                     let col_pages = ContinuousColumnPaginator::paginate_section(
                         &col_inputs,
@@ -3763,9 +3767,15 @@ impl TypesettingEngine {
                     if !remaining.is_empty() {
                         let p_cfg = doc
                             .find_apparatus(f_id)
-                            .map(FootnotePaginatorConfig::from_apparatus_config)
+                            .map(|c| {
+                                let mut fc = FootnotePaginatorConfig::from_apparatus_config(c);
+                                fc.para_gap_pt = self.config.footnote_para_gap_pt;
+                                fc
+                            })
                             .unwrap_or_else(|| FootnotePaginatorConfig {
                                 apparatus_id: f_id.to_string(),
+                                separator_gap_pt: self.config.footnote_gap_pt,
+                                para_gap_pt: self.config.footnote_para_gap_pt,
                                 ..Default::default()
                             });
                         apparatus_demands.push((f_id, remaining, p_cfg));
@@ -4429,9 +4439,15 @@ impl TypesettingEngine {
                 let notes_id = fn_alloc.flow_id.0.clone();
                 let p_cfg = doc
                     .find_apparatus(&notes_id)
-                    .map(FootnotePaginatorConfig::from_apparatus_config)
+                    .map(|c| {
+                        let mut fc = FootnotePaginatorConfig::from_apparatus_config(c);
+                        fc.para_gap_pt = self.config.footnote_para_gap_pt;
+                        fc
+                    })
                     .unwrap_or_else(|| FootnotePaginatorConfig {
                         apparatus_id: notes_id.clone(),
+                        separator_gap_pt: self.config.footnote_gap_pt,
+                        para_gap_pt: self.config.footnote_para_gap_pt,
                         ..Default::default()
                     });
 
