@@ -29,7 +29,8 @@ pub use header::{
 pub use id::{FractionalIndex, NodeId, Ulid};
 pub use model::{
     DocumentMetadata, DocumentModel, DocumentRoot, Flow, FlowId, FlowType, ImageAttachment,
-    ImagePageFill, OrnamentPlacement, OrnamentRef, ParagraphNode, SectionNode,
+    ImagePageFill, OrnamentPlacement, OrnamentRef, ParagraphNode, SectionNode, TableBlock,
+    TableCell, TableCellMerge, TableRow, TableRules,
 };
 pub use multi_flow_anchor::{AnchorDefinition, AnchorId, CommentaryLink, MultiFlowAnchorMap};
 pub use normalizer::{canonicalize_hebrew, HebrewMarkCategory, HebrewNormalizer};

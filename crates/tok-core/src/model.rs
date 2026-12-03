@@ -79,6 +79,59 @@ fn is_default_page_fill(v: &ImagePageFill) -> bool {
     *v == ImagePageFill::None
 }
 
+/// Border/rule rendering mode for a native table block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum TableRules {
+    #[default]
+    All,
+    RowsOnly,
+    None,
+}
+
+/// Cell merge span inside a [`TableBlock`] (0-based row and column from start side).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TableCellMerge {
+    pub row: usize,
+    pub col: usize,
+    pub row_span: usize,
+    pub col_span: usize,
+}
+
+/// A single cell in a native [`TableRow`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TableCell {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spans: Vec<crate::spans::TextSpan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alignment: Option<crate::styles::TextAlignment>,
+}
+
+/// A row in a native [`TableBlock`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TableRow {
+    pub cells: Vec<TableCell>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_header: bool,
+}
+
+/// Native table block attached to a paragraph (supported in both body and footnote flows).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TableBlock {
+    pub rows: Vec<TableRow>,
+    /// Proportional column widths (summing to ~1.0); empty = auto-fit by content.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub col_widths: Vec<f32>,
+    #[serde(default)]
+    pub rules: TableRules,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub col_alignments: Vec<crate::styles::TextAlignment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub merges: Vec<TableCellMerge>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub repeat_header: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum OrnamentPlacement {
     #[default]
@@ -122,6 +175,8 @@ pub struct ParagraphNode {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<ImageAttachment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<TableBlock>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ornament: Option<OrnamentRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inline_notes: Vec<crate::notes::InlineNote>,
@@ -144,6 +199,7 @@ impl ParagraphNode {
             numbering_scheme: None,
             number_label: None,
             image: None,
+            table: None,
             ornament: None,
             inline_notes: Vec::new(),
             sidenotes: Vec::new(),
@@ -162,6 +218,11 @@ impl ParagraphNode {
 
     pub fn with_image(mut self, image: ImageAttachment) -> Self {
         self.image = Some(image);
+        self
+    }
+
+    pub fn with_table(mut self, table: TableBlock) -> Self {
+        self.table = Some(table);
         self
     }
 
