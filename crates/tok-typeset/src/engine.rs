@@ -2207,7 +2207,7 @@ impl TypesettingEngine {
                 continue;
             }
 
-            let effective_space_before = prev_space_after.max(space_before);
+            let effective_space_before = prev_space_after + space_before;
             let total_lines = p_lines.len();
             for (l_idx, line) in p_lines.iter().cloned().enumerate() {
                 let char_offset = line
@@ -3229,7 +3229,7 @@ impl TypesettingEngine {
                 continue;
             }
 
-            let effective_space_before = prev_space_after.max(space_before);
+            let effective_space_before = prev_space_after + space_before;
             let total_lines = p_lines.len();
             for (l_idx, line) in p_lines.iter().enumerate() {
                 let char_offset = line
@@ -5030,7 +5030,7 @@ mod tests {
     }
 
     #[test]
-    fn test_paragraph_space_before_after_margin_collapsing() {
+    fn test_paragraph_space_before_after_add_up() {
         use tok_core::styles::ParagraphStyle;
 
         let mut doc = DocumentRoot::new("test");
@@ -5082,13 +5082,13 @@ mod tests {
         // Top of page: space_before collapses to 0.0
         assert_eq!(lines[0].baseline_y, 14.0);
 
-        // Collapsed margin between s1.after (10.0) and s2.before (6.0) is 10.0.max(6.0) = 10.0
-        // baseline = 14.0 + 10.0 + 14.0 = 38.0
-        assert_eq!(lines[1].baseline_y, 38.0);
+        // Additive margin between s1.after (10.0) and s2.before (6.0) is 10.0 + 6.0 = 16.0
+        // baseline = 14.0 + 16.0 + 14.0 = 44.0
+        assert_eq!(lines[1].baseline_y, 44.0);
 
-        // Collapsed margin between s2.after (4.0) and s3.before (15.0) is 4.0.max(15.0) = 15.0
-        // baseline = 38.0 + 15.0 + 14.0 = 67.0
-        assert_eq!(lines[2].baseline_y, 67.0);
+        // Additive margin between s2.after (4.0) and s3.before (15.0) is 4.0 + 15.0 = 19.0
+        // baseline = 44.0 + 19.0 + 14.0 = 77.0
+        assert_eq!(lines[2].baseline_y, 77.0);
     }
 
     #[test]
