@@ -661,6 +661,10 @@ export class ContextualInspector {
       this.documentSettings.drawColumnRule = v;
       this.callbacks.onDocumentChange({ drawColumnRule: v });
     }, { focusKey: 'draw-column-rule' }));
+    colCard.appendChild(switchRow('כריכה מימין (ספר עברי)', Boolean(this.documentSettings.bindingRight), (v) => {
+      this.documentSettings.bindingRight = v;
+      this.callbacks.onDocumentChange({ bindingRight: v });
+    }, { focusKey: 'binding-right' }));
     c.appendChild(colCard);
   }
 
@@ -876,6 +880,30 @@ export class ContextualInspector {
       this.typographySettings.columnSpan = span;
       this.callbacks.onTypographyChange({ columnSpan: span });
     }, { focusKey: 'span-all-columns' }));
+    spanCard.appendChild(switchRow('מרכז שורה אחרונה', Boolean(this.typographySettings.centerLastLine), (v) => {
+      this.typographySettings.centerLastLine = v;
+      this.callbacks.onTypographyChange({ centerLastLine: v, isOverride: true });
+    }, { focusKey: 'center-last-line' }));
+    spanCard.appendChild(this.createScrubber('חלון פתיחה (שורות מתחת למילה)', this.typographySettings.hangFirstWordLines ?? 0, 'שורות', 0, 6, (v) => {
+      const lines = Math.round(v);
+      this.typographySettings.hangFirstWordLines = lines;
+      this.callbacks.onTypographyChange({ hangFirstWordLines: lines, isOverride: true });
+    }));
+    spanCard.appendChild(el('div', 'tok-inspector-sub', undefined, 'פתיחת עמוד לפני פסקה'));
+    spanCard.appendChild(segmented('פתיחת עמוד', [
+      { id: 'Auto', label: 'רציף' },
+      { id: 'Page', label: 'עמוד חדש' },
+      { id: 'OddPage', label: 'אי־זוגי' },
+      { id: 'EvenPage', label: 'זוגי' }
+    ], this.typographySettings.breakBefore || 'Auto', (id) => {
+      const brk = id as 'Auto' | 'Page' | 'OddPage' | 'EvenPage';
+      this.typographySettings.breakBefore = brk;
+      this.callbacks.onTypographyChange({ breakBefore: brk, isOverride: true });
+    }, { fill: true }));
+    spanCard.appendChild(switchRow('התר סיום טור בכותרת (לא בעמוד)', Boolean(this.typographySettings.mayEndColumn), (v) => {
+      this.typographySettings.mayEndColumn = v;
+      this.callbacks.onTypographyChange({ mayEndColumn: v });
+    }, { focusKey: 'may-end-column' }));
     c.appendChild(spanCard);
 
     // 4. Three-tier Hebrew justification

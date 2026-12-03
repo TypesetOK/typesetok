@@ -168,6 +168,10 @@ export interface TypographySettings {
   columnSpan?: 'SingleColumn' | 'SpanAllColumns';
   keepLinesTogether: number; // Orphans/widows minimum lines
   dropCap?: DropCapSettings;
+  centerLastLine?: boolean;
+  hangFirstWordLines?: number;
+  breakBefore?: 'Auto' | 'Page' | 'OddPage' | 'EvenPage';
+  mayEndColumn?: boolean;
 }
 
 export interface MultiFlowItem {
