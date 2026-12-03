@@ -45,6 +45,18 @@ pub enum FlowType {
     Footnote,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum ImagePageFill {
+    #[default]
+    None,
+    Margins,
+    Page,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImageAttachment {
     /// Relative path inside `.tok` package, e.g. `images/fig1.png`.
@@ -57,6 +69,14 @@ pub struct ImageAttachment {
     pub alignment: crate::styles::TextAlignment,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caption: Option<String>,
+    #[serde(default, skip_serializing_if = "is_default_page_fill")]
+    pub page_fill: ImagePageFill,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub stretch: bool,
+}
+
+fn is_default_page_fill(v: &ImagePageFill) -> bool {
+    *v == ImagePageFill::None
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
