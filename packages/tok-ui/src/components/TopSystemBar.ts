@@ -3,10 +3,13 @@ import { t, i18n } from '../i18n';
 import { el, icon, iconButton, kbd, button } from '../ui';
 import { getHostBridge } from '../platform/hostBridge.js';
 
+export type WorkspaceMode = 'writing' | 'normal' | 'typesetting';
+
 export interface TopSystemBarCallbacks {
   onMenuAction: (action: string, data?: unknown) => void;
   onOpenCommandPalette: () => void;
   onViewModeChange: (mode: ViewMode) => void;
+  onWorkspaceModeChange?: (mode: WorkspaceMode) => void;
   onExportPdf?: () => void;
   onOpenProjects?: () => void;
   onToggleLanguage?: () => void;
@@ -54,6 +57,7 @@ const MENU_ITEMS: MenuItem[] = [
 export class TopSystemBar {
   public element: HTMLElement;
   private currentMode: ViewMode = 'canvas';
+  private workspaceMode: WorkspaceMode = 'normal';
   private callbacks: TopSystemBarCallbacks;
   private activeDropdown: HTMLElement | null = null;
   private activeAnchor: HTMLElement | null = null;
@@ -230,6 +234,30 @@ export class TopSystemBar {
       views.appendChild(b);
     }
     start.appendChild(views);
+
+    const wsModes: { id: WorkspaceMode; label: string }[] = [
+      { id: 'writing', label: 'כתיבה' },
+      { id: 'normal', label: 'רגיל' },
+      { id: 'typesetting', label: 'עימוד' }
+    ];
+    const wsGroup = el('div', 'tok-seg tok-seg-compact', { role: 'group', 'aria-label': 'מצב עבודה' });
+    for (const wm of wsModes) {
+      const wb = el('button', 'tok-seg-btn', {
+        type: 'button',
+        'aria-pressed': String(this.workspaceMode === wm.id),
+        'data-workspace-mode': wm.id
+      }, wm.label);
+      wb.addEventListener('click', () => {
+        if (this.workspaceMode === wm.id) return;
+        this.workspaceMode = wm.id;
+        wsGroup.querySelectorAll('button').forEach((btn) => {
+          btn.setAttribute('aria-pressed', String(btn.getAttribute('data-workspace-mode') === wm.id));
+        });
+        this.callbacks.onWorkspaceModeChange?.(wm.id);
+      });
+      wsGroup.appendChild(wb);
+    }
+    start.appendChild(wsGroup);
 
     const search = el('button', 'tok-search-pill', { type: 'button', 'aria-keyshortcuts': 'Control+K' });
     search.appendChild(icon('search', 14));

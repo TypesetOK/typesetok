@@ -1,7 +1,7 @@
 import { getAppVersion } from './appInfo';
 import { getHostBridge } from './platform/hostBridge.js';
 import { hostSettings } from './platform/hostSettings.js';
-import { TopSystemBar } from './components/TopSystemBar';
+import { TopSystemBar, WorkspaceMode } from './components/TopSystemBar';
 import { StructureBar } from './components/StructureBar';
 import { ContextualInspector, ManualMarkType } from './components/ContextualInspector';
 import { ActionHud } from './components/ActionHud';
@@ -353,6 +353,7 @@ export class TypesetOkApp {
       onMenuAction: (action, data) => this.handleSystemAction(action, data),
       onOpenCommandPalette: () => this.commandPalette.show(),
       onViewModeChange: (mode) => this.setViewMode(mode),
+      onWorkspaceModeChange: (mode) => this.setWorkspaceMode(mode),
       onExportPdf: () => this.handleSystemAction('export-pdf'),
       onOpenProjects: () => this.welcomeModal.show(),
       onOpenSettings: () => this.settingsModal.show(),
@@ -3762,6 +3763,24 @@ export class TypesetOkApp {
     };
     const name = templateNames[newTemplate] || newTemplate;
     this.showToast(tf('toastTemplateSwitched', { name }));
+  }
+
+  public setWorkspaceMode(mode: WorkspaceMode): void {
+    document.documentElement.dataset.workspaceMode = mode;
+    if (mode === 'writing') {
+      this.inspector.element.style.display = 'none';
+      this.structureBar.element.style.display = 'none';
+      this.setViewMode('story');
+      this.topBar?.setViewMode('story');
+    } else if (mode === 'typesetting') {
+      this.structureBar.element.style.display = '';
+      this.inspector.element.style.display = '';
+      this.setViewMode('canvas');
+      this.topBar?.setViewMode('canvas');
+    } else {
+      this.structureBar.element.style.display = '';
+      this.inspector.element.style.display = '';
+    }
   }
 
   public setViewMode(mode: ViewMode): void {
