@@ -1410,6 +1410,28 @@ export class ContextualInspector {
     }));
 
     c.appendChild(appCard);
+
+    // Sacred Engine Tools (torah_index, tanakh/masoretic, optical_margin)
+    const toolsCard = this.createCard('כלי קודש וטיפוגרפיה מתקדמת (v0.40.3)');
+    toolsCard.appendChild(switchRow('יישור שוליים אופטי (Optical Margin)', true, (v) => {
+      this.callbacks.onDocumentChange({
+        cleanupOptions: { ...(this.documentSettings.cleanupOptions || {}), opticalMarginEnabled: v }
+      });
+    }, { description: 'תליית גרשיים וסימני פיסוק מעבר לקו השוליים ליישור חזותי מושלם' }));
+    toolsCard.appendChild(switchRow('טעמי מקרא וניקוד מסורתי (Masoretic)', true, (v) => {
+      this.callbacks.onDocumentChange({
+        cleanupOptions: { ...(this.documentSettings.cleanupOptions || {}), masoreticTypography: v }
+      });
+    }, { description: 'דיוק OpenType mark/mkmk ונו״ן הפוכה (U+05C6) בפסוקי תנ״ך' }));
+    toolsCard.appendChild(button('חלץ מפתחות תורניים אוטומטיים (Torah Index)', {
+      className: 'tok-btn tok-btn-secondary tok-btn-block tok-btn-sm',
+      onClick: () => {
+        this.callbacks.onDocumentChange({
+          cleanupOptions: { ...(this.documentSettings.cleanupOptions || {}), buildTorahIndex: Date.now() }
+        });
+      }
+    }));
+    c.appendChild(toolsCard);
   }
 
   private appendLiveGrepCard(c: HTMLElement): void {
