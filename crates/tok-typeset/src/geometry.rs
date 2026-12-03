@@ -75,6 +75,10 @@ pub struct GlyphBox {
     pub underline: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub italic: bool,
+    /// True when bold weight was requested but the resolved font face is not a Bold face,
+    /// instructing renderers (PDF / Canvas) to synthesize bold via stroke+fill.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fake_bold: bool,
     /// Horizontal widening of the glyph shape as a fraction of its natural width
     /// (`0.12` = drawn 12% wider). Set only for Ahalterm letters widened by
     /// justification Tier 2; `width` already holds the whole advance, so the
