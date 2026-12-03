@@ -397,7 +397,7 @@ export class PreflightModal {
           const code = issue.check_id || issue.location || issue.message;
           const waiveBtn = button(isEn ? 'Waive warning' : 'וותר על אזהרה', {
             className: 'tok-btn tok-btn-sm tok-btn-secondary',
-            style: 'align-self:flex-start;margin-top:4px;',
+            attrs: { style: 'align-self:flex-start;margin-top:4px;' },
             onClick: () => {
               this.callbacks.onWaiveIssue?.(code, isEn ? issue.message : issue.message_he);
               row.style.opacity = '0.45';

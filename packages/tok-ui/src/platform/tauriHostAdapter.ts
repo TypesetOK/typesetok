@@ -84,6 +84,8 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'showImportManyDialog',
   'showImportFolderDialog',
   'scanImportFolder',
+  'listLocalOrnaments',
+  'importLocalOrnament',
   'getStartupFile',
   'readImportFile',
   'decompressRaw',
@@ -418,6 +420,12 @@ export class TauriHostAdapter implements TokHostBridge {
   }
   public scanImportFolder(folderPath: string, recursive = true) {
     return this.invokeCmd('tok_scan_import_folder', { folderPath, recursive });
+  }
+  public listLocalOrnaments() {
+    return this.invokeCmd<Array<{ id: string; name: string; path: string; format: string; size_bytes: number }>>('tok_list_local_ornaments');
+  }
+  public importLocalOrnament(filePath: string) {
+    return this.invokeCmd('tok_import_local_ornament', { filePath });
   }
   public getStartupFile(): Promise<string | null> {
     if (!this.has('getStartupFile')) {

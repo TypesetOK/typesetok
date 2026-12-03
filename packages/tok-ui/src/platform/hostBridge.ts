@@ -164,6 +164,8 @@ export interface TokHostMethods {
   }) => Promise<string[]>;
   showImportFolderDialog?: () => Promise<string | null>;
   scanImportFolder?: (folderPath: string, recursive?: boolean) => Promise<ScannedImportFile[]>;
+  listLocalOrnaments?: () => Promise<Array<{ id: string; name: string; path: string; format: string; size_bytes: number }>>;
+  importLocalOrnament?: (filePath: string) => Promise<unknown>;
   getStartupFile: () => Promise<string | null>;
   readImportFile: (filePath: string) => Promise<{
     fileName: string;
@@ -419,6 +421,16 @@ export class ElectronHostAdapter implements TokHostBridge {
     return typeof this.raw.scanImportFolder === 'function'
       ? this.call('scanImportFolder', folderPath, recursive)
       : Promise.resolve([]);
+  }
+  public listLocalOrnaments(): Promise<Array<{ id: string; name: string; path: string; format: string; size_bytes: number }>> {
+    return typeof this.raw.listLocalOrnaments === 'function'
+      ? this.call('listLocalOrnaments')
+      : Promise.resolve([]);
+  }
+  public importLocalOrnament(filePath: string): Promise<unknown> {
+    return typeof this.raw.importLocalOrnament === 'function'
+      ? this.call('importLocalOrnament', filePath)
+      : Promise.resolve(null);
   }
   public getStartupFile(): Promise<string | null> {
     return typeof this.raw.getStartupFile === 'function'

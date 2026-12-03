@@ -137,6 +137,7 @@ mod tests {
     fn test_lock_overrides_serde() {
         let locks = LayoutLockOverrides {
             keep_lines_together: true,
+            may_end_column: false,
             force_page_break_before: true,
             force_page_break_after: false,
             force_odd_page_break_before: true,

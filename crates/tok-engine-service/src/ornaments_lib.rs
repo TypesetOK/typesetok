@@ -59,7 +59,10 @@ pub fn list_local_ornaments(dir: &Path) -> std::io::Result<Vec<LocalOrnamentEntr
 }
 
 /// Copies a local ornament file into `dest_dir`, sanitizing its filename.
-pub fn import_local_ornament(src_path: &Path, dest_dir: &Path) -> std::io::Result<LocalOrnamentEntry> {
+pub fn import_local_ornament(
+    src_path: &Path,
+    dest_dir: &Path,
+) -> std::io::Result<LocalOrnamentEntry> {
     let ext = src_path
         .extension()
         .and_then(|e| e.to_str())

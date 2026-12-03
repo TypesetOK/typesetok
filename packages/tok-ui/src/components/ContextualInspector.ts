@@ -630,7 +630,7 @@ export class ContextualInspector {
       }));
       card.appendChild(button('ספריית עיטורים מקומית (PNG/JPEG/SVG)', {
         className: 'tok-btn tok-btn-secondary tok-btn-block tok-btn-sm',
-        style: 'margin-top:6px;',
+        attrs: { style: 'margin-top:6px;' },
         onClick: () => this.callbacks.onOpenOrnamentsPicker?.()
       }));
     }
@@ -638,7 +638,7 @@ export class ContextualInspector {
     const nav = el('div', undefined, { style: 'display:flex;justify-content:space-between;gap:6px;margin-top:8px;' });
     nav.appendChild(button('הקודם', {
       className: 'tok-btn tok-btn-sm',
-      disabled: this.wizardStep <= 1,
+      attrs: { disabled: this.wizardStep <= 1 },
       onClick: () => {
         if (this.wizardStep > 1) {
           this.wizardStep -= 1;
@@ -1412,7 +1412,7 @@ export class ContextualInspector {
     c.appendChild(appCard);
 
     // Sacred Engine Tools (torah_index, tanakh/masoretic, optical_margin)
-    const toolsCard = this.createCard('כלי קודש וטיפוגרפיה מתקדמת (v0.40.3)');
+    const toolsCard = this.createCard('כלי קודש וטיפוגרפיה מתקדמת');
     toolsCard.appendChild(switchRow('יישור שוליים אופטי (Optical Margin)', true, (v) => {
       this.callbacks.onDocumentChange({
         cleanupOptions: { ...(this.documentSettings.cleanupOptions || {}), opticalMarginEnabled: v }

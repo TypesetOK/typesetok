@@ -1251,8 +1251,7 @@ impl PdfPrePressEngine {
                     for cell in &row_box.cells {
                         for cell_line in &cell.lines {
                             let cell_base_y = origin_y
-                                + (page_h
-                                    - (row_top_layout + cell.rect.y + cell_line.baseline_y));
+                                + (page_h - (row_top_layout + cell.rect.y + cell_line.baseline_y));
                             let cell_origin_x =
                                 origin_x + frame.rect.x + line.x_offset + cell.rect.x;
                             if cell_line.glyphs.is_empty() {
@@ -2295,6 +2294,7 @@ mod tests {
             color_index: 1,
             underline: true,
             italic: false,
+            fake_bold: false,
             stretch: 0.0,
         };
         let line = LineBox {

@@ -1467,7 +1467,11 @@ pub fn tok_apply_preflight_waivers(
 pub fn tok_list_local_ornaments(
     state: State<'_, AppState>,
 ) -> Result<Vec<tok_engine_service::ornaments_lib::LocalOrnamentEntry>, String> {
-    let ornaments_dir = state.fonts_dir.parent().unwrap_or(&state.fonts_dir).join("ornaments");
+    let ornaments_dir = state
+        .fonts_dir
+        .parent()
+        .unwrap_or(&state.fonts_dir)
+        .join("ornaments");
     tok_engine_service::ornaments_lib::list_local_ornaments(&ornaments_dir)
         .map_err(|e| e.to_string())
 }
@@ -1478,7 +1482,11 @@ pub fn tok_import_local_ornament(
     file_path: String,
 ) -> Result<tok_engine_service::ornaments_lib::LocalOrnamentEntry, String> {
     let resolved = authorize_read_path(&state, &file_path)?;
-    let ornaments_dir = state.fonts_dir.parent().unwrap_or(&state.fonts_dir).join("ornaments");
+    let ornaments_dir = state
+        .fonts_dir
+        .parent()
+        .unwrap_or(&state.fonts_dir)
+        .join("ornaments");
     tok_engine_service::ornaments_lib::import_local_ornament(&resolved, &ornaments_dir)
         .map_err(|e| e.to_string())
 }

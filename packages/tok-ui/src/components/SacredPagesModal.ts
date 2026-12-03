@@ -1,5 +1,5 @@
 import { ModalController } from './ModalController';
-import { el, button, selectField, switchRow } from '../ui';
+import { el, button, iconButton, selectField, switchRow } from '../ui';
 
 export interface SacredPagesCallbacks {
   onInsertDedication: (spec: {
@@ -21,8 +21,10 @@ export interface SacredPagesCallbacks {
 }
 
 export class SacredPagesModal {
+  public element: HTMLElement;
   private modal: ModalController;
   private callbacks: SacredPagesCallbacks;
+  private isVisible = false;
   private mode: 'dedication' | 'divider' = 'dedication';
 
   private dedKind: 'ilui_nishmat' | 'refuah_shleima' | 'hatzlacha' | 'general_dedication' = 'ilui_nishmat';
@@ -38,24 +40,40 @@ export class SacredPagesModal {
 
   constructor(callbacks: SacredPagesCallbacks) {
     this.callbacks = callbacks;
-    this.modal = new ModalController({
-      id: 'tok-sacred-pages-modal',
-      title: 'עמודי שער, הקדשה וחוצץ',
-      maxWidth: '540px',
-    });
+    this.element = el('div', 'tok-overlay tok-sacred-pages-overlay');
+    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
   }
 
   public show(): void {
+    this.isVisible = true;
+    this.element.dir = 'rtl';
     this.render();
-    this.modal.open();
+    this.element.classList.add('tok-open');
+    this.modal.opened();
   }
 
   public hide(): void {
-    this.modal.close();
+    if (!this.isVisible) return;
+    this.isVisible = false;
+    this.element.classList.remove('tok-open');
+    this.modal.closed();
   }
 
   private render(): void {
-    const body = el('div', 'tok-modal-form', { dir: 'rtl', style: 'display:flex;flex-direction:column;gap:12px;' });
+    const focusKey = this.modal.captureFocus();
+    this.element.innerHTML = '';
+
+    const dialog = el('div', 'tok-dialog tok-modal-card', {
+      style: 'max-width:540px;width:90%;margin:auto;'
+    });
+    const head = el('div', 'tok-modal-header', {
+      style: 'display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--tok-border-subtle);'
+    });
+    head.appendChild(el('h2', undefined, { 'data-modal-title': 'true', style: 'margin:0;font-size:17px;font-weight:700;' }, 'עמודי שער, הקדשה וחוצץ'));
+    head.appendChild(iconButton('close', 'סגור', () => this.hide(), { size: 16 }));
+    dialog.appendChild(head);
+
+    const body = el('div', 'tok-modal-form', { dir: 'rtl', style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;' });
 
     const tabs = el('div', 'tok-seg tok-seg-compact');
     const bDed = el('button', 'tok-seg-btn', { type: 'button', 'aria-pressed': String(this.mode === 'dedication') }, 'דף הקדשה / עילוי נשמת');
@@ -129,7 +147,9 @@ export class SacredPagesModal {
     }));
     body.appendChild(footer);
 
-    this.modal.setBody(body);
+    dialog.appendChild(body);
+    this.element.appendChild(dialog);
+    this.modal.afterRender(focusKey);
   }
 
   private textField(label: string, value: string, onChange: (val: string) => void, placeholder = ''): HTMLElement {

@@ -169,7 +169,7 @@ export class CustomFlowModal {
 
     // 5. Tzurat HaDaf / Multi-Flow Engine Presets (multi_flow + co_pagination + polygon_flow)
     const presetGroup = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:6px;margin-top:4px;' });
-    presetGroup.appendChild(el('label', undefined, { style: 'font-size:12px;font-weight:600;' }, 'תבניות צורת הדף (מנוע v0.40.3: multi_flow / polygon_flow)'));
+    presetGroup.appendChild(el('label', undefined, { style: 'font-size:12px;font-weight:600;' }, 'תבניות צורת הדף (multi_flow / polygon_flow)'));
     const presetsWrap = el('div', undefined, { style: 'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;' });
     const tzuratPresets: Array<{ id: TzuratHaDafPreset; label: string; placement: FlowPlacementType }> = [
       { id: 'rashi-tosafot', label: 'רש״י / תוספות (גמרא)', placement: 'split-edges' },

@@ -1036,7 +1036,10 @@ impl ContinuousColumnPaginator {
             }
         }
         if idx < items.len() {
-            let need = items[idx].orphan_lines.max(1).min(items[idx].para_line_count);
+            let need = items[idx]
+                .orphan_lines
+                .max(1)
+                .min(items[idx].para_line_count);
             let p_idx = items[idx].para_idx;
             let mut taken = 0usize;
             while idx < items.len() && items[idx].para_idx == p_idx && taken < need {
@@ -1171,11 +1174,9 @@ impl ContinuousColumnPaginator {
                     // No body lines remain: allow footnotes to use the full page height.
                     fn_cfg.max_height_ratio = 1.0;
                 }
-                if let Some(target_fn_h) = DynamicFootnotePaginator::calculate_target_height(
-                    fn_rem,
-                    area.height,
-                    &fn_cfg,
-                ) {
+                if let Some(target_fn_h) =
+                    DynamicFootnotePaginator::calculate_target_height(fn_rem, area.height, &fn_cfg)
+                {
                     let fn_slice = DynamicFootnotePaginator::slice_for_allocated_band(
                         fn_rem,
                         target_fn_h,
@@ -1641,8 +1642,7 @@ mod tests {
             column_count: 1,
             ..Default::default()
         };
-        let pages =
-            ContinuousColumnPaginator::paginate_section(&[body], &tall_fn, &cfg, |_| area);
+        let pages = ContinuousColumnPaginator::paginate_section(&[body], &tall_fn, &cfg, |_| area);
         assert!(!pages.is_empty());
         let fn_lines_out: usize = pages
             .iter()
@@ -1655,8 +1655,8 @@ mod tests {
 
     #[test]
     fn a_group_of_headings_is_never_cut_between_pages() {
-        let area = PhysicalRect::new(40.0, 40.0, 340.0, 100.0);
-        let p1 = make_para(0, 4, 16.0); // 64pt
+        let area = PhysicalRect::new(40.0, 40.0, 340.0, 75.0);
+        let p1 = make_para(0, 4, 16.0); // 32pt across 2 columns
         let mut h1 = make_para(1, 1, 16.0);
         h1.keep_with_next = true;
         h1.column_span = ColumnSpanMode::SpanAllColumns;

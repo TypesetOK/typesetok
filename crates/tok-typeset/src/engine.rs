@@ -171,7 +171,7 @@ impl TypesettingEngineConfig {
                 .and_then(|v| v.as_bool())
             {
                 config.binding_right = br;
-            } else if root.metadata.progression == tok_core::styles::Progression::RightToLeft {
+            } else if root.metadata.progression == tok_core::styles::Progression::Rtl {
                 // Default RTL progression in document_settings if bindingRight is explicitly absent?
                 // Keep false unless explicitly requested so existing tests remain deterministic.
             }
@@ -462,35 +462,35 @@ impl TypesettingEngine {
                     crate::knuth_plass::LastLineConstraint::from(llc_cfg);
             }
         }
-        let center_last_line = paragraph
+        let _center_last_line = paragraph
             .style_patches
             .iter()
             .filter_map(|p| p.center_last_line)
             .next_back()
             .or_else(|| base_style.map(|s| s.center_last_line))
             .unwrap_or(false);
-        let hang_first_word_lines = paragraph
+        let _hang_first_word_lines = paragraph
             .style_patches
             .iter()
             .filter_map(|p| p.hang_first_word_lines)
             .next_back()
             .or_else(|| base_style.map(|s| s.hang_first_word_lines))
             .unwrap_or(0);
-        let first_line_indent_pt = paragraph
+        let _first_line_indent_pt = paragraph
             .style_patches
             .iter()
             .filter_map(|p| p.first_line_indent_pt)
             .next_back()
             .or_else(|| base_style.map(|s| s.first_line_indent_pt))
             .unwrap_or(0.0);
-        let indent_start_pt = paragraph
+        let _indent_start_pt = paragraph
             .style_patches
             .iter()
             .filter_map(|p| p.indent_start_pt)
             .next_back()
             .or_else(|| base_style.map(|s| s.indent_start_pt))
             .unwrap_or(0.0);
-        let indent_end_pt = paragraph
+        let _indent_end_pt = paragraph
             .style_patches
             .iter()
             .filter_map(|p| p.indent_end_pt)
@@ -592,6 +592,8 @@ impl TypesettingEngine {
                             tok_core::styles::TextAlignment::Left
                         },
                         adjustment_ratio: None,
+                        table_row: None,
+                        inline_image: None,
                     });
 
                     for (i, mut bl) in body_lines.into_iter().enumerate() {
@@ -694,11 +696,7 @@ impl TypesettingEngine {
                 if c_idx >= num_cols {
                     break;
                 }
-                let visual_col = if is_rtl {
-                    num_cols - 1 - c_idx
-                } else {
-                    c_idx
-                };
+                let visual_col = if is_rtl { num_cols - 1 - c_idx } else { c_idx };
                 let cell_x = col_xs[visual_col];
                 let cell_w = col_widths[c_idx];
                 let inner_w = (cell_w - 2.0 * pad_x).max(8.0);
@@ -747,11 +745,7 @@ impl TypesettingEngine {
                 if content_h > max_cell_h {
                     max_cell_h = content_h;
                 }
-                cell_boxes.push((
-                    cell_x,
-                    cell_w,
-                    cell_lines,
-                ));
+                cell_boxes.push((cell_x, cell_w, cell_lines));
             }
 
             let placed_cells = cell_boxes
@@ -1367,7 +1361,11 @@ impl TypesettingEngine {
 
         // Apply start/end indents and first-line indent to the measure profile.
         if indent_start_pt.abs() > 0.001 || indent_end_pt.abs() > 0.001 {
-            let x_shift = if is_rtl { indent_end_pt } else { indent_start_pt };
+            let x_shift = if is_rtl {
+                indent_end_pt
+            } else {
+                indent_start_pt
+            };
             let total_indent = indent_start_pt + indent_end_pt;
             for (w, off) in effective_profile
                 .widths
@@ -1426,8 +1424,8 @@ impl TypesettingEngine {
                 }
                 for line_i in 1..n_lines {
                     let w = effective_profile.widths[line_i];
-                    let indent = (first_word_w + first_line_indent_pt.max(0.0))
-                        .min((w - 20.0).max(0.0));
+                    let indent =
+                        (first_word_w + first_line_indent_pt.max(0.0)).min((w - 20.0).max(0.0));
                     effective_profile.widths[line_i] = (w - indent).max(10.0);
                     if !is_rtl {
                         effective_profile.offsets[line_i] += indent;
@@ -1519,7 +1517,8 @@ impl TypesettingEngine {
                         glyph_underlines
                             .extend(std::iter::repeat_n(meta[i].underline, glyphs.len()));
                         glyph_italics.extend(std::iter::repeat_n(meta[i].italic, glyphs.len()));
-                        glyph_weights.extend(std::iter::repeat_n(meta[i].font_weight, glyphs.len()));
+                        glyph_weights
+                            .extend(std::iter::repeat_n(meta[i].font_weight, glyphs.len()));
                     }
                     LayoutItem::Glue { .. } => {
                         line_glyphs.push(PositionedGlyph {
@@ -1683,6 +1682,8 @@ impl TypesettingEngine {
                 colors: colors.clone(),
                 visual_runs,
                 adjustment_ratio: Some(span.adjustment_ratio),
+                table_row: None,
+                inline_image: None,
             });
         }
 
@@ -2311,17 +2312,15 @@ impl TypesettingEngine {
                     || s.page_break_mode == tok_core::overrides::PageBreakMode::OddPage
                     || doc_forces_odd_sections
             });
-            let sec_starts_on_even = sec.is_some_and(|s| {
-                s.page_break_mode == tok_core::overrides::PageBreakMode::EvenPage
-            });
+            let sec_starts_on_even = sec
+                .is_some_and(|s| s.page_break_mode == tok_core::overrides::PageBreakMode::EvenPage);
 
             let style = doc.paragraph_styles.iter().find(|s| s.id == p.style_id);
-            let eff_break_before = p
-                .effective_style(&doc.paragraph_styles)
-                .break_before;
+            let eff_break_before = p.effective_style(&doc.paragraph_styles).break_before;
             let style_forces_odd = style.is_some_and(|s| s.force_odd_page)
                 || eff_break_before == tok_core::overrides::PageBreakMode::OddPage;
-            let style_forces_even = eff_break_before == tok_core::overrides::PageBreakMode::EvenPage;
+            let style_forces_even =
+                eff_break_before == tok_core::overrides::PageBreakMode::EvenPage;
 
             let force_odd_before = p.has_forced_odd_page_break_before()
                 || style_forces_odd
@@ -2702,10 +2701,7 @@ impl TypesettingEngine {
                                 .overrides
                                 .as_ref()
                                 .is_some_and(|o| o.keep_lines_together),
-                            may_end_column: p
-                                .overrides
-                                .as_ref()
-                                .is_some_and(|o| o.may_end_column),
+                            may_end_column: p.overrides.as_ref().is_some_and(|o| o.may_end_column),
                             orphan_control: style.orphan_control,
                             widow_control: style.widow_control,
                             break_before,
@@ -3341,17 +3337,15 @@ impl TypesettingEngine {
                     || s.page_break_mode == tok_core::overrides::PageBreakMode::OddPage
                     || doc_forces_odd_sections
             });
-            let sec_starts_on_even = sec.is_some_and(|s| {
-                s.page_break_mode == tok_core::overrides::PageBreakMode::EvenPage
-            });
+            let sec_starts_on_even = sec
+                .is_some_and(|s| s.page_break_mode == tok_core::overrides::PageBreakMode::EvenPage);
 
             let style = doc.paragraph_styles.iter().find(|s| s.id == p.style_id);
-            let eff_break_before = p
-                .effective_style(&doc.paragraph_styles)
-                .break_before;
+            let eff_break_before = p.effective_style(&doc.paragraph_styles).break_before;
             let style_forces_odd = style.is_some_and(|s| s.force_odd_page)
                 || eff_break_before == tok_core::overrides::PageBreakMode::OddPage;
-            let style_forces_even = eff_break_before == tok_core::overrides::PageBreakMode::EvenPage;
+            let style_forces_even =
+                eff_break_before == tok_core::overrides::PageBreakMode::EvenPage;
 
             let force_odd_before = p.has_forced_odd_page_break_before()
                 || style_forces_odd
@@ -4499,6 +4493,7 @@ impl TypesettingEngine {
                                         color_index: orig_g.color_index,
                                         underline: orig_g.underline,
                                         italic: orig_g.italic,
+                                        fake_bold: orig_g.fake_bold,
                                         stretch: HebrewJustifier::glyph_stretch(
                                             justify_tier,
                                             justify_stretch_pt,
@@ -5481,9 +5476,9 @@ mod tests {
         let lines = &pages[0].frames[0].lines;
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].baseline_y, 14.0);
-        // Margins collapsed: 5.0.max(12.0).max(8.0).max(6.0) = 12.0
-        // baseline = 14.0 + 12.0 + 14.0 = 40.0
-        assert_eq!(lines[1].baseline_y, 40.0);
+        // Additive margins: 5.0.max(12.0).max(8.0) = 12.0 carried from empty para, plus s2.before (6.0) = 18.0
+        // baseline = 14.0 + 18.0 + 14.0 = 46.0
+        assert_eq!(lines[1].baseline_y, 46.0);
     }
 
     #[test]

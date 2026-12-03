@@ -358,7 +358,7 @@ export class ImportTemplateModal {
           ? `Auto-detected layout (${pct}): ${rec.recommendedTemplateType}`
           : `מנתח העימוד האוטומטי זיהה תבנית (${pct}): ${rec.recommendedTemplateType}`
       ));
-      body.appendChild(analyzerBanner);
+      container.appendChild(analyzerBanner);
     }
 
     for (const opt of TEMPLATE_OPTIONS) {

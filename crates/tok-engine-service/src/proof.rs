@@ -32,10 +32,23 @@ pub fn apply_preflight_waivers(report: &mut PreflightReport, waivers: &[Prefligh
     report
         .issues
         .retain(|issue| !waived_codes.contains(issue.code.as_str()));
-    report.passed = !report
+    report.error_count = report
         .issues
         .iter()
-        .any(|i| matches!(i.severity, tok_pdf::preflight::PreflightSeverity::Error));
+        .filter(|i| i.severity == tok_pdf::preflight::PreflightStatus::Fail)
+        .count();
+    report.warning_count = report
+        .issues
+        .iter()
+        .filter(|i| i.severity == tok_pdf::preflight::PreflightStatus::Warning)
+        .count();
+    report.overall_status = if report.error_count > 0 {
+        tok_pdf::preflight::PreflightStatus::Fail
+    } else if report.warning_count > 0 {
+        tok_pdf::preflight::PreflightStatus::Warning
+    } else {
+        tok_pdf::preflight::PreflightStatus::Pass
+    };
 }
 
 /// Scans all paragraphs in `root` for sacred-text proofreading issues:

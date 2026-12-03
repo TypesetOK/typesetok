@@ -149,10 +149,7 @@ const _: fn() = || {
 
 /// Applies custom footnote separator width (`footnoteSeparatorPct` / `footnoteSeparatorWidthRatio`)
 /// and optional center ornament (`footnoteSeparatorOrnament`) from `document_settings` onto pages.
-fn apply_footnote_separator_rules(
-    root: &DocumentRoot,
-    pages: &mut [PageLayoutBox],
-) {
+fn apply_footnote_separator_rules(root: &DocumentRoot, pages: &mut [PageLayoutBox]) {
     let Some(ref settings) = root.metadata.document_settings else {
         return;
     };
@@ -175,7 +172,7 @@ fn apply_footnote_separator_rules(
         return;
     }
     let ratio = ratio_opt.unwrap_or(0.33).clamp(0.05, 1.0) as f32;
-    let is_rtl = root.metadata.progression == tok_core::styles::Progression::RightToLeft;
+    let is_rtl = root.metadata.progression == tok_core::styles::Progression::Rtl;
 
     for page in pages.iter_mut() {
         let mut fn_frames: Vec<(f32, f32, f32)> = page

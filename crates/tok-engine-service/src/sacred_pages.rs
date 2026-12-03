@@ -64,7 +64,7 @@ fn ensure_centered_style(root: &mut DocumentRoot, id: &str, name: &str, size_pt:
         line_height_pt: size_pt * 1.4,
         font_weight: if bold { 700 } else { 400 },
         alignment: TextAlignment::Center,
-        direction: Some(Progression::RightToLeft),
+        direction: Some(Progression::Rtl),
         column_span: ColumnSpanMode::SpanAllColumns,
         space_before_pt: 6.0,
         space_after_pt: 8.0,
@@ -150,7 +150,8 @@ pub fn insert_dedication_section(
         flow.add_paragraph(date_p);
     }
 
-    let mut sec = SectionNode::new(vec![flow]);
+    let mut sec = SectionNode::new("Dedication", "default");
+    sec.flows = vec![flow];
     sec.page_break_mode = if spec.start_on_odd_page {
         PageBreakMode::OddPage
     } else {
@@ -202,7 +203,8 @@ pub fn insert_divider_section(
         ));
     }
 
-    let mut sec = SectionNode::new(vec![flow]);
+    let mut sec = SectionNode::new("Divider", "default");
+    sec.flows = vec![flow];
     sec.page_break_mode = if spec.start_on_odd_page {
         PageBreakMode::OddPage
     } else {
@@ -210,6 +212,8 @@ pub fn insert_divider_section(
     };
     sec.start_on_odd_page = spec.start_on_odd_page;
 
-    let idx = insert_index.unwrap_or(root.sections.len()).min(root.sections.len());
+    let idx = insert_index
+        .unwrap_or(root.sections.len())
+        .min(root.sections.len());
     root.sections.insert(idx, sec);
 }
