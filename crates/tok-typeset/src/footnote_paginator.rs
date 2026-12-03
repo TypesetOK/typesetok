@@ -106,7 +106,7 @@ impl DynamicFootnotePaginator {
 
         let target_h = vertical_demand
             .max(config.min_band_height_pt)
-            .min(max_permitted_h);
+            .min(max_permitted_h.max(remaining_lines[0].height.min(content_height)));
         Some(target_h)
     }
 

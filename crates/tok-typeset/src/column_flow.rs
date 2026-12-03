@@ -1166,15 +1166,20 @@ impl ContinuousColumnPaginator {
 
             let fn_rem = &footnote_lines[fn_cursor..];
             let (main_budget_h, fn_frame_opt) = if !fn_rem.is_empty() {
+                let mut fn_cfg = config.footnote_config.clone();
+                if cursor >= items.len() {
+                    // No body lines remain: allow footnotes to use the full page height.
+                    fn_cfg.max_height_ratio = 1.0;
+                }
                 if let Some(target_fn_h) = DynamicFootnotePaginator::calculate_target_height(
                     fn_rem,
                     area.height,
-                    &config.footnote_config,
+                    &fn_cfg,
                 ) {
                     let fn_slice = DynamicFootnotePaginator::slice_for_allocated_band(
                         fn_rem,
                         target_fn_h,
-                        &config.footnote_config,
+                        &fn_cfg,
                     );
                     if fn_slice.lines_consumed > 0 {
                         let used_fn_h = fn_slice.actual_height_pt.max(
@@ -1199,9 +1204,16 @@ impl ContinuousColumnPaginator {
                         fn_cursor += fn_slice.lines_consumed;
                         (main_h, Some(fn_frame))
                     } else {
+                        if cursor >= items.len() {
+                            // Guarantee forward progress even if footnote line height exceeds area.height
+                            fn_cursor += 1;
+                        }
                         (area.height, None)
                     }
                 } else {
+                    if cursor >= items.len() {
+                        fn_cursor += 1;
+                    }
                     (area.height, None)
                 }
             } else {
