@@ -1146,6 +1146,13 @@ impl PdfPrePressEngine {
             .collect();
         fn_frames.sort_by(|a, b| a.rect.y.total_cmp(&b.rect.y));
         for (app_idx, fn_frame) in fn_frames.iter().enumerate() {
+            let rule_y_layout = fn_frame.rect.y - 2.5;
+            let has_custom_rule = p_box.column_rules.iter().any(|&(x1, y1, x2, y2)| {
+                (y1 - y2).abs() < 0.5 && (y1 - rule_y_layout).abs() < 6.0 && (x2 - x1).abs() > 2.0
+            });
+            if has_custom_rule {
+                continue;
+            }
             let ratio = if app_idx == 0 { 0.33_f32 } else { 0.18_f32 };
             let line_w = if app_idx == 0 { 0.5_f32 } else { 0.35_f32 };
             let rule_len = (fn_frame.rect.width * ratio).max(24.0);
@@ -1159,10 +1166,10 @@ impl PdfPrePressEngine {
             content.stroke();
         }
 
-        // Draw vertical column separator rules computed by the layout engine
+        // Draw column and footnote separator rules in full black (0.5pt)
         for &(x1, y1, x2, y2) in &p_box.column_rules {
-            content.set_line_width(0.4);
-            content.set_stroke_cmyk(0.0, 0.0, 0.0, 0.65);
+            content.set_line_width(0.5);
+            content.set_stroke_cmyk(0.0, 0.0, 0.0, 1.0);
             content.move_to(origin_x + x1, origin_y + (page_h - y1));
             content.line_to(origin_x + x2, origin_y + (page_h - y2));
             content.stroke();
