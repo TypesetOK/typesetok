@@ -187,6 +187,23 @@ impl ParagraphLayoutCache {
             if let Some(tr) = patch.tracking_em {
                 tr.to_bits().hash(&mut hasher);
             }
+            if let Some(cll) = patch.center_last_line {
+                cll.hash(&mut hasher);
+            }
+            if let Some(hfw) = patch.hang_first_word_lines {
+                hfw.hash(&mut hasher);
+            }
+        }
+        if let Some(ref tbl) = p.table {
+            tbl.rows.len().hash(&mut hasher);
+            for row in &tbl.rows {
+                row.is_header.hash(&mut hasher);
+                for cell in &row.cells {
+                    cell.text.hash(&mut hasher);
+                }
+            }
+            (tbl.rules as u8).hash(&mut hasher);
+            tbl.repeat_header.hash(&mut hasher);
         }
         if let Some(ref img) = p.image {
             img.asset_path.hash(&mut hasher);
@@ -260,6 +277,8 @@ impl ParagraphLayoutCache {
         (s.ahalterm_stretch as u8).hash(&mut hasher);
         hash_color(&s.color, &mut hasher);
         (s.column_span as u8).hash(&mut hasher);
+        s.center_last_line.hash(&mut hasher);
+        s.hang_first_word_lines.hash(&mut hasher);
         if let Some(dc) = &s.drop_cap {
             dc.enabled.hash(&mut hasher);
             dc.lines.hash(&mut hasher);
