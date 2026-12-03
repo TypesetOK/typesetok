@@ -149,6 +149,20 @@ export class ImportTemplateModal {
       return;
     }
 
+    if (this.layoutRecommendation) {
+      const rec = this.layoutRecommendation;
+      const pct = formatConfidencePercent(rec.confidence);
+      const analyzerBanner = el('div', 'tok-layout-analyzer-banner', {
+        style: 'background:var(--tok-success-soft, #E6F2EA);border:1px solid var(--tok-status-success, #1D6B45);border-radius:8px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px;'
+      });
+      analyzerBanner.appendChild(el('span', undefined, { style: 'font-weight:600;color:var(--tok-status-success, #1D6B45);' },
+        isEn
+          ? `Auto-detected layout (${pct}): ${rec.recommendedTemplateType}`
+          : `מנתח העימוד האוטומטי זיהה תבנית (${pct}): ${rec.recommendedTemplateType}`
+      ));
+      body.appendChild(analyzerBanner);
+    }
+
     for (const opt of TEMPLATE_OPTIONS) {
       const rec = this.layoutRecommendation;
       const isRecommended = rec?.recommendedTemplateType === opt.id;
@@ -333,6 +347,20 @@ export class ImportTemplateModal {
     const baseWrap = el('label', undefined, { style: fieldStyle });
     baseWrap.appendChild(el('span', undefined, { style: 'font-weight:600;' }, isEn ? 'Base Layout' : 'מבנה בסיס'));
     const baseSelect = el('select', undefined, { style: inputStyle }) as HTMLSelectElement;
+    if (this.layoutRecommendation) {
+      const rec = this.layoutRecommendation;
+      const pct = formatConfidencePercent(rec.confidence);
+      const analyzerBanner = el('div', 'tok-layout-analyzer-banner', {
+        style: 'background:var(--tok-success-soft, #E6F2EA);border:1px solid var(--tok-status-success, #1D6B45);border-radius:8px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px;'
+      });
+      analyzerBanner.appendChild(el('span', undefined, { style: 'font-weight:600;color:var(--tok-status-success, #1D6B45);' },
+        isEn
+          ? `Auto-detected layout (${pct}): ${rec.recommendedTemplateType}`
+          : `מנתח העימוד האוטומטי זיהה תבנית (${pct}): ${rec.recommendedTemplateType}`
+      ));
+      body.appendChild(analyzerBanner);
+    }
+
     for (const opt of TEMPLATE_OPTIONS) {
       const o = el('option', undefined, { value: opt.id }, t(opt.titleKey)) as HTMLOptionElement;
       baseSelect.appendChild(o);
