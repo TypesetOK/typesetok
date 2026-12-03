@@ -11,6 +11,7 @@ pub mod error;
 pub mod export;
 pub mod io;
 pub mod layout_analysis;
+pub mod ornaments_lib;
 pub mod proof;
 pub mod sacred_pages;
 pub mod session;
