@@ -32,6 +32,25 @@ fn cluster_character(text: &str, byte_offset: u32) -> Option<char> {
         .and_then(|s| s.chars().next())
 }
 
+/// Some Hebrew fonts (such as FrankRuehl DP) define blank glyphs with a positive
+/// advance for Geresh (U+05F3) and Gershayim (U+05F4). When the glyph has no
+/// outline bounding box, substitute `'` or `"` from the same font face while
+/// keeping the underlying text character unchanged.
+fn blank_mark_substitute(face: &Face, c: char, glyph_id: u32) -> Option<(u32, u16)> {
+    let alt = match c {
+        '\u{05F3}' => '\'',
+        '\u{05F4}' => '"',
+        _ => return None,
+    };
+    let gid = rustybuzz::ttf_parser::GlyphId(u16::try_from(glyph_id).ok()?);
+    if face.glyph_bounding_box(gid).is_some() {
+        return None;
+    }
+    let alt_gid = face.glyph_index(alt)?;
+    face.glyph_bounding_box(alt_gid)?;
+    Some((u32::from(alt_gid.0), face.glyph_hor_advance(alt_gid)?))
+}
+
 pub struct TextShaper;
 
 impl TextShaper {
@@ -124,10 +143,18 @@ impl TextShaper {
                 x_adv = font_size_pt * 0.55;
             }
 
+            let mut glyph_id = info.glyph_id;
+            if let Some(c) = character {
+                if let Some((alt_gid, alt_adv)) = blank_mark_substitute(face, c, glyph_id) {
+                    glyph_id = alt_gid;
+                    x_adv = (alt_adv as f32) * scale;
+                }
+            }
+
             total_width_pt += x_adv;
 
             glyphs.push(PositionedGlyph {
-                glyph_id: info.glyph_id,
+                glyph_id,
                 cluster: info.cluster,
                 x_advance: x_adv,
                 y_advance: y_adv,
