@@ -628,6 +628,163 @@ impl TypesettingEngine {
 
     /// Reserves synthetic empty lines for `ParagraphNode::image` and `ParagraphNode::ornament`
     /// so every paginator accounts for their vertical height before placing overlays.
+    /// Shapes a native [`tok_core::TableBlock`] attached to `paragraph` into row-level [`LineBox`]es.
+    /// Each row becomes one `LineBox` carrying a [`crate::geometry::PlacedTableRowBox`] so it
+    /// paginates seamlessly in both body text and footnote bands.
+    #[allow(clippy::too_many_arguments)]
+    fn append_table_lines(
+        session: &ShapingSession<'_>,
+        paragraph: &ParagraphNode,
+        base_style: Option<&tok_core::styles::ParagraphStyle>,
+        max_width_pt: f32,
+        font_size_pt: f32,
+        line_height_pt: f32,
+        masoretic_config: Option<&crate::masoretic::MasoreticTypographyConfig>,
+        lines: &mut Vec<LineBox>,
+    ) {
+        let Some(ref table) = paragraph.table else {
+            return;
+        };
+        if table.rows.is_empty() || max_width_pt <= 0.0 {
+            return;
+        }
+        let num_cols = table
+            .rows
+            .iter()
+            .map(|r| r.cells.len())
+            .max()
+            .unwrap_or(0)
+            .max(1);
+        let col_widths: Vec<f32> = if table.col_widths.len() == num_cols {
+            let sum: f32 = table.col_widths.iter().sum();
+            if sum > 0.0 {
+                table
+                    .col_widths
+                    .iter()
+                    .map(|w| (w / sum) * max_width_pt)
+                    .collect()
+            } else {
+                vec![max_width_pt / num_cols as f32; num_cols]
+            }
+        } else {
+            vec![max_width_pt / num_cols as f32; num_cols]
+        };
+
+        let is_rtl = base_style
+            .and_then(|s| s.direction)
+            .map(|d| d != tok_core::styles::Progression::Ltr)
+            .unwrap_or(true);
+
+        let mut col_xs = Vec::with_capacity(num_cols + 1);
+        let mut x_acc = 0.0_f32;
+        col_xs.push(0.0);
+        for w in &col_widths {
+            x_acc += *w;
+            col_xs.push(x_acc);
+        }
+
+        let pad_x = 4.0_f32;
+        let pad_y = 2.5_f32;
+
+        for (r_idx, row) in table.rows.iter().enumerate() {
+            let mut cell_boxes = Vec::with_capacity(num_cols);
+            let mut max_cell_h = line_height_pt.max(font_size_pt * 1.2);
+
+            for (c_idx, cell) in row.cells.iter().enumerate() {
+                if c_idx >= num_cols {
+                    break;
+                }
+                let visual_col = if is_rtl {
+                    num_cols - 1 - c_idx
+                } else {
+                    c_idx
+                };
+                let cell_x = col_xs[visual_col];
+                let cell_w = col_widths[c_idx];
+                let inner_w = (cell_w - 2.0 * pad_x).max(8.0);
+
+                let mut cell_para = ParagraphNode::new(
+                    tok_core::id::FractionalIndex::new(format!("r{r_idx}c{c_idx}")),
+                    paragraph.style_id.clone(),
+                    &cell.text,
+                );
+                cell_para.spans = cell.spans.clone();
+                if row.is_header {
+                    cell_para.style_patches.push(tok_core::styles::StylePatch {
+                        font_weight: Some(tok_core::styles::FONT_WEIGHT_BOLD),
+                        ..Default::default()
+                    });
+                }
+                if let Some(al) = cell
+                    .alignment
+                    .or_else(|| table.col_alignments.get(c_idx).copied())
+                {
+                    cell_para.style_patches.push(tok_core::styles::StylePatch {
+                        alignment: Some(al),
+                        ..Default::default()
+                    });
+                }
+
+                let mut cell_lines = Self::typeset_with_session_shaped_full(
+                    session,
+                    &cell_para,
+                    base_style,
+                    &MeasureProfile::uniform(inner_w),
+                    font_size_pt,
+                    line_height_pt,
+                    masoretic_config,
+                );
+                let mut cy = pad_y;
+                for cl in &mut cell_lines {
+                    cl.baseline_y = cy + cl.height;
+                    cl.x_offset += pad_x;
+                    for g in &mut cl.glyphs {
+                        g.x += pad_x;
+                    }
+                    cy += cl.height;
+                }
+                let content_h = (cy + pad_y).max(line_height_pt + 2.0 * pad_y);
+                if content_h > max_cell_h {
+                    max_cell_h = content_h;
+                }
+                cell_boxes.push((
+                    cell_x,
+                    cell_w,
+                    cell_lines,
+                ));
+            }
+
+            let placed_cells = cell_boxes
+                .into_iter()
+                .map(|(cx, cw, clines)| crate::geometry::PlacedTableCellBox {
+                    rect: PhysicalRect::new(cx, 0.0, cw, max_cell_h),
+                    lines: clines,
+                    is_header: row.is_header,
+                })
+                .collect();
+
+            let row_box = crate::geometry::PlacedTableRowBox {
+                rect: PhysicalRect::new(0.0, 0.0, max_width_pt, max_cell_h),
+                cells: placed_cells,
+                rules: table.rules,
+                col_xs: col_xs.clone(),
+                is_header: row.is_header,
+                draw_top_rule: r_idx == 0,
+            };
+
+            lines.push(LineBox {
+                line_index: lines.len(),
+                paragraph_id: Some(paragraph.id),
+                baseline_y: max_cell_h,
+                height: max_cell_h,
+                width: max_width_pt,
+                is_rtl,
+                table_row: Some(row_box),
+                ..Default::default()
+            });
+        }
+    }
+
     fn append_attachment_lines(
         paragraph: &ParagraphNode,
         max_width_pt: f32,
@@ -758,11 +915,24 @@ impl TypesettingEngine {
             return Vec::new();
         }
         if text.trim().is_empty() {
-            if paragraph.image.is_none() && paragraph.ornament.is_none() {
+            if paragraph.image.is_none()
+                && paragraph.ornament.is_none()
+                && paragraph.table.is_none()
+            {
                 return Vec::new();
             }
             let mut out = Vec::new();
             Self::append_attachment_lines(paragraph, profile.width_for_line(0), true, &mut out);
+            Self::append_table_lines(
+                session,
+                paragraph,
+                base_style,
+                profile.width_for_line(0),
+                font_size_pt,
+                line_height_pt,
+                masoretic_config,
+                &mut out,
+            );
             return out;
         }
         let default_masoretic_cfg = crate::masoretic::MasoreticTypographyConfig::default();

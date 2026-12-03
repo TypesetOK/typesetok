@@ -137,6 +137,12 @@ pub struct LineBox {
     /// the Justification Heatmap / H&J Violations diagnostic overlay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adjustment_ratio: Option<f32>,
+    /// Native table row layout attached to this line (used in both body and footnote flows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table_row: Option<PlacedTableRowBox>,
+    /// Native image attachment positioned at this line (used in footnote flows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inline_image: Option<PlacedImageBox>,
 }
 
 impl LineBox {
@@ -184,6 +190,30 @@ pub struct BreakToken {
     pub char_offset: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paragraph_id: Option<tok_core::id::NodeId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlacedTableCellBox {
+    /// Cell rectangle relative to the owning row's top-left `(0, 0)`.
+    pub rect: PhysicalRect,
+    /// Shaped lines inside this cell (positions relative to cell's top-left).
+    pub lines: Vec<LineBox>,
+    #[serde(default)]
+    pub is_header: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlacedTableRowBox {
+    /// Row dimensions (`x` = 0, `y` = 0, `width`, `height` in pt).
+    pub rect: PhysicalRect,
+    pub cells: Vec<PlacedTableCellBox>,
+    pub rules: tok_core::model::TableRules,
+    /// Column boundary X coordinates relative to row left edge (len = cols + 1).
+    pub col_xs: Vec<f32>,
+    #[serde(default)]
+    pub is_header: bool,
+    #[serde(default)]
+    pub draw_top_rule: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
