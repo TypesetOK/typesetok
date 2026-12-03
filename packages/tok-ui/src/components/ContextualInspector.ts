@@ -57,6 +57,8 @@ export interface InspectorCallbacks {
   onGrepRulesChange?: (rules: GrepRuleData[]) => void;
   onFootnoteApparatusesChange?: (apparatuses: FootnoteApparatusConfigData[]) => void;
   onMultiFlowAnchorsChange?: (anchors: MultiFlowAnchorLink[]) => void;
+  onOpenSacredPages?: () => void;
+  onOpenOrnamentsPicker?: () => void;
 }
 
 const FLOW_COLORS: Record<string, string> = { gemara: '#1E4A9E', rashi: '#B45309', tosafot: '#15803D', notes: '#7C3AED' };
@@ -69,6 +71,7 @@ export class ContextualInspector {
   private savedScrollTop = 0;
   private callbacks: InspectorCallbacks;
   private isCollapsed = false;
+  private wizardStep = 1;
   private grepRules: GrepRuleData[] = getBuiltinGrepRules();
   private footnoteApparatuses: FootnoteApparatusConfigData[] = [];
   private multiFlowAnchors: MultiFlowAnchorLink[] = [];
@@ -561,7 +564,101 @@ export class ContextualInspector {
   // =========================================================================
   // Section 2: Document Setup (page size, margins, baseline grid, columns)
   // =========================================================================
+  private appendSacredWizardCard(c: HTMLElement): void {
+    const card = this.createCard(`אשף עיצוב לספר קודש (שלב ${this.wizardStep} מתוך 4)`);
+    const stepLabels = [
+      '1. גודל וכריכה',
+      '2. טורים ומפריד',
+      '3. גופן וחלון פתיחה',
+      '4. עמודי שער והקדשה'
+    ];
+    const desc = el('div', 'tok-inspector-sub', undefined, stepLabels[this.wizardStep - 1]);
+    card.appendChild(desc);
+
+    if (this.wizardStep === 1) {
+      card.appendChild(button('קבע פורמט ספר קודש קלאסי (17×24 + כריכה מימין)', {
+        className: 'tok-btn tok-btn-primary tok-btn-block tok-btn-sm',
+        onClick: () => {
+          this.documentSettings.pageSize = '17x24';
+          this.documentSettings.pageWidthMm = 170;
+          this.documentSettings.pageHeightMm = 240;
+          this.documentSettings.bindingRight = true;
+          this.callbacks.onDocumentChange({
+            pageSize: '17x24',
+            pageWidthMm: 170,
+            pageHeightMm: 240,
+            bindingRight: true
+          });
+          this.render();
+        }
+      }));
+    } else if (this.wizardStep === 2) {
+      card.appendChild(button('2 טורים מאוזנים + קו הפרדה + מפריד הערות 33%', {
+        className: 'tok-btn tok-btn-primary tok-btn-block tok-btn-sm',
+        onClick: () => {
+          this.documentSettings.columns = 2;
+          this.documentSettings.columnDistribution = 'balanced';
+          this.documentSettings.drawColumnRule = true;
+          this.documentSettings.footnoteSeparatorPct = 33;
+          this.callbacks.onDocumentChange({
+            columns: 2,
+            columnDistribution: 'balanced',
+            drawColumnRule: true,
+            footnoteSeparatorPct: 33
+          });
+          this.render();
+        }
+      }));
+    } else if (this.wizardStep === 3) {
+      card.appendChild(button('החל חלון פתיחה (2 שורות) + שורה אחרונה ממורכזת', {
+        className: 'tok-btn tok-btn-primary tok-btn-block tok-btn-sm',
+        onClick: () => {
+          this.typographySettings.hangFirstWordLines = 2;
+          this.typographySettings.centerLastLine = true;
+          this.callbacks.onTypographyChange({
+            hangFirstWordLines: 2,
+            centerLastLine: true,
+            isOverride: true
+          });
+          this.render();
+        }
+      }));
+    } else {
+      card.appendChild(button('פתח אשף עמודי הקדשה / שער / חוצץ', {
+        className: 'tok-btn tok-btn-primary tok-btn-block tok-btn-sm',
+        onClick: () => this.callbacks.onOpenSacredPages?.()
+      }));
+      card.appendChild(button('ספריית עיטורים מקומית (PNG/JPEG/SVG)', {
+        className: 'tok-btn tok-btn-secondary tok-btn-block tok-btn-sm',
+        style: 'margin-top:6px;',
+        onClick: () => this.callbacks.onOpenOrnamentsPicker?.()
+      }));
+    }
+
+    const nav = el('div', undefined, { style: 'display:flex;justify-content:space-between;gap:6px;margin-top:8px;' });
+    nav.appendChild(button('הקודם', {
+      className: 'tok-btn tok-btn-sm',
+      disabled: this.wizardStep <= 1,
+      onClick: () => {
+        if (this.wizardStep > 1) {
+          this.wizardStep -= 1;
+          this.render();
+        }
+      }
+    }));
+    nav.appendChild(button(this.wizardStep < 4 ? 'הבא' : 'סיום', {
+      className: 'tok-btn tok-btn-sm',
+      onClick: () => {
+        this.wizardStep = this.wizardStep < 4 ? this.wizardStep + 1 : 1;
+        this.render();
+      }
+    }));
+    card.appendChild(nav);
+    c.appendChild(card);
+  }
+
   private appendDocumentSection(c: HTMLElement): void {
+    this.appendSacredWizardCard(c);
 
     // 1. Page size
     const sizeCard = this.createCard(t('inspPageSize'));
