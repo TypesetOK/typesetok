@@ -1482,3 +1482,20 @@ pub fn tok_import_local_ornament(
     tok_engine_service::ornaments_lib::import_local_ornament(&resolved, &ornaments_dir)
         .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub fn tok_import_docx_enhanced(
+    input: tok_engine_service::docx_import::DocxImportInput,
+) -> Result<Value, String> {
+    let root = tok_engine_service::docx_import::import_docx_to_document(&input);
+    serde_json::to_value(root).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn tok_proofread_sacred_text(
+    doc_json: Value,
+) -> Result<Vec<tok_engine_service::proof::SacredProofIssue>, String> {
+    let root: tok_core::model::DocumentRoot =
+        serde_json::from_value(doc_json).map_err(|e| e.to_string())?;
+    Ok(tok_engine_service::proof::proofread_sacred_text(&root))
+}

@@ -297,6 +297,8 @@ fn main() {
             commands::tok_apply_preflight_waivers,
             commands::tok_list_local_ornaments,
             commands::tok_import_local_ornament,
+            commands::tok_import_docx_enhanced,
+            commands::tok_proofread_sacred_text,
             commands::tok_send_command,
             commands::tok_report_startup_trace,
             commands::analyze_page_layout,
