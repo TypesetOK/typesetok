@@ -4,12 +4,14 @@ import { IconName } from '../icons';
 import { ModalController } from './ModalController';
 
 export type FlowPlacementType = 'split-edges' | 'bottom' | 'margin-outer' | 'free';
+export type TzuratHaDafPreset = 'rashi-tosafot' | 'shulchan-aruch' | 'polygon-wrap' | 'custom';
 
 export interface CustomFlowData {
   name: string;
   role: string;
   color: string;
   placement: FlowPlacementType;
+  preset?: TzuratHaDafPreset;
 }
 
 export interface CustomFlowModalCallbacks {
@@ -34,6 +36,7 @@ export class CustomFlowModal {
 
   private selectedColor = PRESET_COLORS[0].hex;
   private selectedPlacement: FlowPlacementType = 'split-edges';
+  private selectedPreset: TzuratHaDafPreset = 'custom';
 
   constructor(callbacks: CustomFlowModalCallbacks) {
     this.callbacks = callbacks;
@@ -163,6 +166,29 @@ export class CustomFlowModal {
       placeGroup.appendChild(optBtn);
     }
     body.appendChild(placeGroup);
+
+    // 5. Tzurat HaDaf / Multi-Flow Engine Presets (multi_flow + co_pagination + polygon_flow)
+    const presetGroup = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:6px;margin-top:4px;' });
+    presetGroup.appendChild(el('label', undefined, { style: 'font-size:12px;font-weight:600;' }, 'תבניות צורת הדף (מנוע v0.40.3: multi_flow / polygon_flow)'));
+    const presetsWrap = el('div', undefined, { style: 'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;' });
+    const tzuratPresets: Array<{ id: TzuratHaDafPreset; label: string; placement: FlowPlacementType }> = [
+      { id: 'rashi-tosafot', label: 'רש״י / תוספות (גמרא)', placement: 'split-edges' },
+      { id: 'shulchan-aruch', label: 'שו״ע ונושאי כלים', placement: 'split-edges' },
+      { id: 'polygon-wrap', label: 'עטיפת L (Polygon Flow)', placement: 'margin-outer' }
+    ];
+    for (const tp of tzuratPresets) {
+      const active = this.selectedPreset === tp.id;
+      presetsWrap.appendChild(button(tp.label, {
+        className: `tok-btn tok-btn-sm ${active ? 'tok-btn-primary' : 'tok-btn-secondary'}`,
+        onClick: () => {
+          this.selectedPreset = tp.id;
+          this.selectedPlacement = tp.placement;
+          this.render();
+        }
+      }));
+    }
+    presetGroup.appendChild(presetsWrap);
+    body.appendChild(presetGroup);
 
     dialog.appendChild(body);
 
