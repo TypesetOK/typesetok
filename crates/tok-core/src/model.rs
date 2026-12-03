@@ -295,6 +295,12 @@ impl ParagraphNode {
         })
     }
 
+    pub fn has_forced_even_page_break_before(&self) -> bool {
+        self.overrides
+            .as_ref()
+            .is_some_and(|o| o.page_break_mode == crate::overrides::PageBreakMode::EvenPage)
+    }
+
     pub fn has_forced_page_break_after(&self) -> bool {
         self.overrides
             .as_ref()
