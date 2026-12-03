@@ -1168,6 +1168,51 @@ impl PdfPrePressEngine {
             content.stroke();
         }
 
+        // Draw placed raster images and vector ornaments BELOW the text layer so
+        // scanned borders/frames with white backgrounds never obscure text lines.
+        for placed_img in &p_box.images {
+            if let Some((res_name, _)) = image_xobjects.get(&placed_img.asset_path) {
+                let w = placed_img.rect.width.max(1.0);
+                let h = placed_img.rect.height.max(1.0);
+                let pdf_x = origin_x + placed_img.rect.x;
+                let pdf_y = origin_y + (page_h - (placed_img.rect.y + h));
+                content
+                    .save_state()
+                    .transform([w, 0.0, 0.0, h, pdf_x, pdf_y])
+                    .x_object(Name(res_name.as_bytes()))
+                    .restore_state();
+            }
+        }
+
+        for orn in &p_box.ornaments {
+            let custom_svg = orn.asset_path.as_ref().and_then(|ap| {
+                let norm = ap.trim_start_matches('/').trim_start_matches("assets/");
+                ornament_assets
+                    .get(ap)
+                    .or_else(|| ornament_assets.get(norm))
+                    .or_else(|| ornament_assets.get(&format!("ornaments/{}", norm)))
+                    .map(String::as_str)
+            });
+            let svg_opt = custom_svg.or_else(|| BuiltinOrnaments::get_svg(&orn.ornament_id));
+            if let Some(svg) = svg_opt {
+                let w = orn.rect.width.max(1.0);
+                let h = orn.rect.height.max(1.0);
+                let pdf_x = origin_x + orn.rect.x;
+                let pdf_y = origin_y + (page_h - (orn.rect.y + h));
+                let _ = SvgVectorCompiler::compile_into_content(
+                    svg,
+                    pdf_x,
+                    pdf_y,
+                    w,
+                    h,
+                    &orn.color,
+                    color_profile,
+                    spot_colors,
+                    &mut content,
+                );
+            }
+        }
+
         for frame in &p_box.frames {
             for line in &frame.lines {
                 let base_y = origin_y + (page_h - (frame.rect.y + line.baseline_y));
@@ -1445,51 +1490,6 @@ impl PdfPrePressEngine {
                     }
                     content.end_text();
                 }
-            }
-        }
-
-        // Draw placed raster images using emitted XObject resources
-        for placed_img in &p_box.images {
-            if let Some((res_name, _)) = image_xobjects.get(&placed_img.asset_path) {
-                let w = placed_img.rect.width.max(1.0);
-                let h = placed_img.rect.height.max(1.0);
-                let pdf_x = origin_x + placed_img.rect.x;
-                let pdf_y = origin_y + (page_h - (placed_img.rect.y + h));
-                content
-                    .save_state()
-                    .transform([w, 0.0, 0.0, h, pdf_x, pdf_y])
-                    .x_object(Name(res_name.as_bytes()))
-                    .restore_state();
-            }
-        }
-
-        // Compile and emit placed vector ornaments (custom asset SVG or built-in sacred preset)
-        for orn in &p_box.ornaments {
-            let custom_svg = orn.asset_path.as_ref().and_then(|ap| {
-                let norm = ap.trim_start_matches('/').trim_start_matches("assets/");
-                ornament_assets
-                    .get(ap)
-                    .or_else(|| ornament_assets.get(norm))
-                    .or_else(|| ornament_assets.get(&format!("ornaments/{}", norm)))
-                    .map(String::as_str)
-            });
-            let svg_opt = custom_svg.or_else(|| BuiltinOrnaments::get_svg(&orn.ornament_id));
-            if let Some(svg) = svg_opt {
-                let w = orn.rect.width.max(1.0);
-                let h = orn.rect.height.max(1.0);
-                let pdf_x = origin_x + orn.rect.x;
-                let pdf_y = origin_y + (page_h - (orn.rect.y + h));
-                let _ = SvgVectorCompiler::compile_into_content(
-                    svg,
-                    pdf_x,
-                    pdf_y,
-                    w,
-                    h,
-                    &orn.color,
-                    color_profile,
-                    spot_colors,
-                    &mut content,
-                );
             }
         }
 
