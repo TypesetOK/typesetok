@@ -23,6 +23,10 @@ use tok_core::styles::{Color, ColumnDistributionMode, ColumnSpanMode, TextAlignm
 /// Minimum permitted physical width (pt) per column before column count is automatically reduced.
 pub const MIN_COLUMN_WIDTH_PT: f32 = 36.0;
 
+/// Small penalty when a heading explicitly permitted via `may_end_column` finishes
+/// a non-final column; even columns without it are still preferred.
+pub const HEADING_AT_COLUMN_END_MPT: Mpt = Mpt(3_000);
+
 /// Tolerance threshold (2.0 pt = 2000 mpt) for column bottom balance verification.
 pub const COLUMN_BALANCE_TOLERANCE_MPT: Mpt = Mpt(2_000);
 
@@ -110,6 +114,7 @@ pub struct ColumnParagraphInput {
     pub space_after_pt: f32,
     pub keep_with_next: bool,
     pub keep_together: bool,
+    pub may_end_column: bool,
     pub orphan_control: u8,
     pub widow_control: u8,
     pub break_before: PageBreakMode,
@@ -133,6 +138,7 @@ pub struct ColumnLineItem {
     pub advance_after_mpt: Mpt,
     pub keep_with_next: bool,
     pub keep_together: bool,
+    pub may_end_column: bool,
     pub orphan_lines: usize,
     pub widow_lines: usize,
     pub break_before: PageBreakMode,
@@ -274,7 +280,11 @@ impl ColumnBalanceSolver {
             // Slight preference for paragraph boundaries over intra-paragraph splits when heights tie.
             Some((Mpt(200), false))
         } else if prev.keep_with_next {
-            Some((Mpt(100_000), false))
+            if prev.may_end_column {
+                Some((HEADING_AT_COLUMN_END_MPT, false))
+            } else {
+                Some((Mpt(10_000_000), false))
+            }
         } else {
             Some((Mpt::ZERO, false))
         }
@@ -950,6 +960,7 @@ impl ContinuousColumnPaginator {
                     advance_after_mpt,
                     keep_with_next: p.keep_with_next,
                     keep_together: p.keep_together,
+                    may_end_column: p.may_end_column,
                     orphan_lines: p.orphan_control.max(1) as usize,
                     widow_lines: p.widow_control.max(1) as usize,
                     break_before: if l_idx == 0 {
@@ -978,6 +989,40 @@ impl ContinuousColumnPaginator {
 
     /// Computes how many items from `slice` can fit across `num_cols` columns of height `col_max_h`,
     /// stopping at any forced page break after index 0.
+    /// Computes the total height (pt) of a consecutive group of `keep_with_next` headings
+    /// starting at `at`, plus the first `orphan_lines` (at least 1) of the following paragraph.
+    fn heading_group_height(items: &[ColumnLineItem], at: usize) -> f32 {
+        let mut h = 0.0_f32;
+        let mut idx = at;
+        while idx < items.len() && items[idx].keep_with_next {
+            let p_idx = items[idx].para_idx;
+            while idx < items.len() && items[idx].para_idx == p_idx {
+                if idx > at {
+                    h += items[idx].advance_before_mpt.to_pt();
+                }
+                h += items[idx].base_height_mpt.to_pt();
+                idx += 1;
+            }
+            if idx < items.len() {
+                h += items[idx - 1].advance_after_mpt.to_pt();
+            }
+        }
+        if idx < items.len() {
+            let need = items[idx].orphan_lines.max(1).min(items[idx].para_line_count);
+            let p_idx = items[idx].para_idx;
+            let mut taken = 0usize;
+            while idx < items.len() && items[idx].para_idx == p_idx && taken < need {
+                if taken > 0 {
+                    h += items[idx].advance_before_mpt.to_pt();
+                }
+                h += items[idx].base_height_mpt.to_pt();
+                idx += 1;
+                taken += 1;
+            }
+        }
+        h
+    }
+
     fn greedy_page_capacity(
         slice: &[ColumnLineItem],
         prefix: &PrefixMetrics,
@@ -1143,6 +1188,12 @@ impl ContinuousColumnPaginator {
                 if placed_any_on_page
                     && (items[cursor].force_odd_page
                         || items[cursor].break_before != PageBreakMode::Auto)
+                {
+                    break;
+                }
+                if placed_any_on_page
+                    && items[cursor].keep_with_next
+                    && y_cursor + Self::heading_group_height(&items, cursor) > page_bottom_y + 0.5
                 {
                     break;
                 }
@@ -1320,6 +1371,7 @@ mod tests {
             space_after_pt: 0.0,
             keep_with_next: false,
             keep_together: false,
+            may_end_column: false,
             orphan_control: 2,
             widow_control: 2,
             break_before: PageBreakMode::Auto,

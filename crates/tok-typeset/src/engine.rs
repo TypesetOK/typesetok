@@ -2499,6 +2499,10 @@ impl TypesettingEngine {
                                 .overrides
                                 .as_ref()
                                 .is_some_and(|o| o.keep_lines_together),
+                            may_end_column: p
+                                .overrides
+                                .as_ref()
+                                .is_some_and(|o| o.may_end_column),
                             orphan_control: style.orphan_control,
                             widow_control: style.widow_control,
                             break_before,
