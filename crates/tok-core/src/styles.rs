@@ -304,6 +304,13 @@ pub struct ParagraphStyle {
     /// Whether this paragraph spans across all columns in a multi-column section.
     #[serde(default)]
     pub column_span: ColumnSpanMode,
+    /// When true, the last line of a justified paragraph is centered instead of aligned to start.
+    #[serde(default)]
+    pub center_last_line: bool,
+    /// Number of lines after the first line to indent by the width of the first word + space
+    /// (Hebrew opening-word "window" / חלון ריק). `0` = disabled; `2+` = enabled.
+    #[serde(default)]
+    pub hang_first_word_lines: u8,
 }
 
 impl Default for ParagraphStyle {
@@ -334,6 +341,8 @@ impl Default for ParagraphStyle {
             last_line_constraint: None,
             opentype_features: None,
             column_span: ColumnSpanMode::SingleColumn,
+            center_last_line: false,
+            hang_first_word_lines: 0,
         }
     }
 }
@@ -401,6 +410,12 @@ impl ParagraphStyle {
         }
         if let Some(v) = patch.column_span {
             self.column_span = v;
+        }
+        if let Some(v) = patch.center_last_line {
+            self.center_last_line = v;
+        }
+        if let Some(v) = patch.hang_first_word_lines {
+            self.hang_first_word_lines = v;
         }
     }
 }
@@ -654,6 +669,10 @@ pub struct StylePatch {
     pub break_before: Option<crate::overrides::PageBreakMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column_span: Option<ColumnSpanMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub center_last_line: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hang_first_word_lines: Option<u8>,
 }
 
 impl StylePatch {
