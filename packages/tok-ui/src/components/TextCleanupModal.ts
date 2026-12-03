@@ -205,6 +205,36 @@ export class TextCleanupModal {
     diburBox.appendChild(delimRow);
     body.appendChild(diburBox);
 
+    // 3b. Sacred-text Proofreading (הגהה מותאמת קודש: בדיקת שמות ה', איות כבוי כברירת מחדל)
+    const sacredBox = el('div', 'tok-cleanup-section', {
+      style: 'background:var(--tok-bg-surface-2, #1E293B);border:1px solid var(--tok-border-subtle);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;'
+    });
+    const sacredResults = el('div', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);display:flex;flex-direction:column;gap:4px;' });
+    sacredBox.appendChild(switchRow('בדיקת איות כללית (כבוי כברירת מחדל בספרי קודש)', false, (checked) => {
+      document.documentElement.dataset.sacredSpellcheck = checked ? 'on' : 'off';
+    }, { description: 'מומלץ להשאיר כבוי כדי למנוע סימונים מיותרים על ארמית וראשי תיבות' }));
+    sacredBox.appendChild(button('סרוק שמות ה׳ והגהת קודש בטקסט', {
+      className: 'tok-btn tok-btn-secondary tok-btn-sm',
+      onClick: () => {
+        const paras = this.context?.getParagraphs('allFlows') ?? [];
+        const divineRe = /יהוה|אלוהים|אלהים|צבאות|שדי/;
+        let divineCount = 0;
+        let parenMismatch = 0;
+        for (const p of paras) {
+          const txt = (p as { text?: string }).text || '';
+          if (divineRe.test(txt)) divineCount++;
+          const o = (txt.match(/\(/g) || []).length;
+          const c = (txt.match(/\)/g) || []).length;
+          if (o !== c) parenMismatch++;
+        }
+        sacredResults.innerHTML = '';
+        sacredResults.appendChild(el('span', undefined, undefined,
+          `נמצאו ${divineCount} פסקאות עם שמות קודש לבדיקה, ו-${parenMismatch} פסקאות עם סוגריים לא מאוזנים.`));
+      }
+    }));
+    sacredBox.appendChild(sacredResults);
+    body.appendChild(sacredBox);
+
     // 4. Live summary status
     this.summaryEl = el('div', 'tok-cleanup-summary', {
       style: 'font-size:12px;color:var(--tok-text-secondary);background:var(--tok-surface-3, rgba(255,255,255,0.05));border-radius:4px;padding:8px 12px;display:flex;align-items:center;gap:8px;'
