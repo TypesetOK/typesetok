@@ -49,8 +49,12 @@ impl CmykColor {
         match color {
             Color::DeviceCmyk { c, m, y, k } => Self::new(*c, *m, *y, *k),
             Color::Rgb { r, g, b } => {
-                // Convert sRGB to CMYK
+                // Convert sRGB to CMYK; neutral grays (R = G = B) map to K-only ink
+                // so gray frames and ornaments print cleanly without CMY registration drift.
                 let (r, g, b) = (unit(*r), unit(*g), unit(*b));
+                if (r - g).abs() < 1e-4 && (g - b).abs() < 1e-4 {
+                    return Self::new(0.0, 0.0, 0.0, 1.0 - r);
+                }
                 let k = 1.0 - r.max(g).max(b);
                 if (1.0 - k).abs() < 1e-5 {
                     Self::BLACK
