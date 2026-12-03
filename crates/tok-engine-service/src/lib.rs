@@ -10,6 +10,7 @@ pub mod error;
 pub mod export;
 pub mod io;
 pub mod layout_analysis;
+pub mod sacred_pages;
 pub mod session;
 
 pub use document::{
