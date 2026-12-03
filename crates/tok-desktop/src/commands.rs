@@ -1427,3 +1427,58 @@ pub fn tok_report_startup_trace(
         });
     }
 }
+
+#[tauri::command]
+pub fn tok_insert_dedication_section(
+    mut doc_json: Value,
+    spec: tok_engine_service::sacred_pages::DedicationSpec,
+    insert_index: Option<usize>,
+) -> Result<Value, String> {
+    let mut root: tok_core::model::DocumentRoot =
+        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
+    tok_engine_service::sacred_pages::insert_dedication_section(&mut root, &spec, insert_index);
+    serde_json::to_value(root).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn tok_insert_divider_section(
+    mut doc_json: Value,
+    spec: tok_engine_service::sacred_pages::DividerSpec,
+    insert_index: Option<usize>,
+) -> Result<Value, String> {
+    let mut root: tok_core::model::DocumentRoot =
+        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
+    tok_engine_service::sacred_pages::insert_divider_section(&mut root, &spec, insert_index);
+    serde_json::to_value(root).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn tok_apply_preflight_waivers(
+    report_json: Value,
+    waivers: Vec<tok_engine_service::proof::PreflightWaiver>,
+) -> Result<Value, String> {
+    let mut report: tok_pdf::preflight::PreflightReport =
+        serde_json::from_value(report_json).map_err(|e| e.to_string())?;
+    tok_engine_service::proof::apply_preflight_waivers(&mut report, &waivers);
+    serde_json::to_value(report).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn tok_list_local_ornaments(
+    state: State<'_, AppState>,
+) -> Result<Vec<tok_engine_service::ornaments_lib::LocalOrnamentEntry>, String> {
+    let ornaments_dir = state.fonts_dir.parent().unwrap_or(&state.fonts_dir).join("ornaments");
+    tok_engine_service::ornaments_lib::list_local_ornaments(&ornaments_dir)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn tok_import_local_ornament(
+    state: State<'_, AppState>,
+    file_path: String,
+) -> Result<tok_engine_service::ornaments_lib::LocalOrnamentEntry, String> {
+    let resolved = authorize_read_path(&state, &file_path)?;
+    let ornaments_dir = state.fonts_dir.parent().unwrap_or(&state.fonts_dir).join("ornaments");
+    tok_engine_service::ornaments_lib::import_local_ornament(&resolved, &ornaments_dir)
+        .map_err(|e| e.to_string())
+}
