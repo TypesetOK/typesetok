@@ -218,23 +218,6 @@ export class TopSystemBar {
     });
     start.appendChild(menuBtn);
 
-    const views = el('div', 'tok-seg tok-seg-compact', { role: 'group', 'aria-label': t('topBarViewMode') });
-    const modes: { id: ViewMode; label: string }[] = [
-      { id: 'canvas', label: t('topBarViewCanvas') },
-      { id: 'split', label: t('topBarViewSplit') },
-      { id: 'story', label: t('topBarViewStory') }
-    ];
-    for (const m of modes) {
-      const b = el('button', 'tok-seg-btn', { type: 'button', 'aria-pressed': String(this.currentMode === m.id), 'data-view': m.id }, m.label);
-      b.addEventListener('click', () => {
-        if (this.currentMode === m.id) return;
-        this.setViewMode(m.id);
-        this.callbacks.onViewModeChange(m.id);
-      });
-      views.appendChild(b);
-    }
-    start.appendChild(views);
-
     const wsModes: { id: WorkspaceMode; label: string }[] = [
       { id: 'writing', label: 'כתיבה' },
       { id: 'normal', label: 'רגיל' },

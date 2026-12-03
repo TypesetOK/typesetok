@@ -134,6 +134,9 @@ export class TypesetOkApp {
   private actionHud!: ActionHud;
   private commandPalette!: CommandPalette;
   private storyEditor!: StoryEditor;
+  private inlineStoryEditor: StoryEditor | null = null;
+  private inlineEditFlowId: string | null = null;
+  private inlineOutsideClickHandler: ((e: MouseEvent) => void) | null = null;
   private storyContainer!: HTMLElement;
   private storyHeader!: HTMLElement;
   private storyFlowChip!: HTMLButtonElement;
@@ -459,11 +462,10 @@ export class TypesetOkApp {
       },
       onZoomChange: (z) => this.statusBar?.updateStats({ zoom: z }),
       onSelectFrameFlow: (flowId, paraId) => this.handleCanvasFrameSelect(flowId, paraId),
-      onFrameDoubleClick: (flowId, paraId) => {
+      onFrameDoubleClick: (flowId, paraId, frameEl) => {
         this.handleCanvasFrameSelect(flowId, paraId);
-        if (this.currentViewMode === 'canvas') {
-          this.setViewMode('split');
-          this.topBar?.setViewMode('split');
+        if (frameEl) {
+          this.startInlinePageEdit(flowId, paraId, frameEl);
         }
       }
     });
@@ -1791,17 +1793,133 @@ export class TypesetOkApp {
     }
   }
 
-  /** Undo/redo in the story editor. */
+  /** Returns the currently active StoryEditor (inline page editor when open, otherwise the backing editor). */
+  private getActiveEditor(): StoryEditor {
+    return this.inlineStoryEditor || this.storyEditor;
+  }
+
+  /** Opens inline WYSIWYG editing directly inside a frame on the page. */
+  private startInlinePageEdit(flowId: string, paraId: string | undefined, frameEl: HTMLElement): void {
+    const canonicalFlowId = (flowId === 'main' || flowId === 'primary') ? 'gemara' : flowId;
+    if (this.inlineStoryEditor) {
+      this.endInlinePageEdit(false);
+    }
+
+    const mount = this.canvas.startInlineEdit(frameEl, canonicalFlowId);
+    if (!mount) return;
+
+    const editor = new StoryEditor(mount);
+    this.inlineStoryEditor = editor;
+    this.inlineEditFlowId = canonicalFlowId;
+
+    const paras = this.documentState?.flows?.[canonicalFlowId] || [];
+    editor.loadStory(paras, true);
+
+    const syncInline = (updated?: StoryParagraph[]) => {
+      if (!this.inlineEditFlowId) return;
+      const story = updated || editor.getStory();
+      this.documentState.flows[this.inlineEditFlowId] = story;
+      if (this.inlineEditFlowId === this.activeFlowId && this.storyEditor) {
+        this.storyEditor.loadStory(story, false);
+      }
+      this.setDirty(true);
+      this.scheduleWordCountUpdate();
+    };
+    editor.onTextChange(() => syncInline());
+    editor.onStoryChange((updatedParas) => syncInline(updatedParas));
+
+    const editorEl = editor.getElement();
+    editorEl.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.endInlinePageEdit(true);
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
+        e.preventDefault();
+        this.toggleFindReplaceBar(true);
+      }
+    });
+
+    // Focus the clicked paragraph inside the inline editor.
+    requestAnimationFrame(() => {
+      if (!this.inlineStoryEditor) return;
+      const targetPara = paraId
+        ? editorEl.querySelector<HTMLElement>(`p[data-para-id="${CSS.escape(paraId)}"]`)
+        : editorEl.querySelector<HTMLElement>('p[data-para-id]');
+      if (targetPara) {
+        targetPara.scrollIntoView({ block: 'nearest' });
+        editor.setStorySelection({
+          paraId: targetPara.dataset.paraId || paraId || '',
+          start: 0,
+          end: 0,
+          isCollapsed: true
+        });
+      }
+      editorEl.focus();
+    });
+
+    // Commit and close when clicking outside the inline editor (excluding toolbars/inspector/HUD).
+    const onOutsideMouseDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (
+        target.closest('.tok-inline-frame-editor') ||
+        target.closest('.tok-action-hud') ||
+        target.closest('.tok-inspector') ||
+        target.closest('.tok-top-bar') ||
+        target.closest('.tok-structure-bar') ||
+        target.closest('.tok-modal-backdrop')
+      ) {
+        return;
+      }
+      this.endInlinePageEdit(true);
+    };
+    this.inlineOutsideClickHandler = onOutsideMouseDown;
+    requestAnimationFrame(() => {
+      if (this.inlineOutsideClickHandler === onOutsideMouseDown) {
+        document.addEventListener('mousedown', onOutsideMouseDown, true);
+      }
+    });
+  }
+
+  /** Commits any inline page edits and returns the frame to normal typeset view. */
+  private endInlinePageEdit(repaginate = true): void {
+    if (this.inlineOutsideClickHandler) {
+      document.removeEventListener('mousedown', this.inlineOutsideClickHandler, true);
+      this.inlineOutsideClickHandler = null;
+    }
+    if (this.inlineStoryEditor) {
+      if (this.inlineEditFlowId) {
+        const finalStory = this.inlineStoryEditor.getStory(true);
+        this.documentState.flows[this.inlineEditFlowId] = finalStory;
+        if (this.inlineEditFlowId === this.activeFlowId && this.storyEditor) {
+          this.storyEditor.loadStory(finalStory, false);
+        }
+      }
+      this.inlineStoryEditor.destroy();
+      this.inlineStoryEditor = null;
+      this.inlineEditFlowId = null;
+    }
+    this.canvas.stopInlineEdit();
+    if (repaginate) {
+      this.scheduleRepaginate(0);
+    }
+  }
+
+  /** Undo/redo in the active editor (inline page editor or backing story editor). */
   private runEditCommand(command: 'undo' | 'redo'): void {
-    if (this.storyEditor) {
+    const editor = this.getActiveEditor();
+    if (editor) {
       if (command === 'undo') {
-        this.storyEditor.undo();
+        editor.undo();
       } else {
-        this.storyEditor.redo();
+        editor.redo();
       }
       this.updateFormattingToolbarState();
       this.scheduleWordCountUpdate();
-      this.scheduleRepaginate();
+      if (!this.inlineStoryEditor) {
+        this.scheduleRepaginate();
+      }
     }
   }
 
@@ -2746,15 +2864,16 @@ export class TypesetOkApp {
     paraPatch: Partial<ParagraphStylePatch> | null,
     styleId?: string
   ): void {
-    const sel = this.storyEditor?.getStorySelection();
-    if (sel && this.currentViewMode !== 'canvas') {
+    const activeEditor = this.getActiveEditor();
+    const sel = activeEditor?.getStorySelection();
+    if (sel && (this.inlineStoryEditor || this.currentViewMode !== 'canvas')) {
       if (styleId) {
-        this.storyEditor.setParagraphStyle(sel.paraId, styleId);
+        activeEditor.setParagraphStyle(sel.paraId, styleId);
       }
       if (charFmt && !sel.isCollapsed) {
-        this.storyEditor.formatSelection(charFmt);
+        activeEditor.formatSelection(charFmt);
       } else if (paraPatch) {
-        this.storyEditor.setParagraphPatch(sel.paraId, paraPatch);
+        activeEditor.setParagraphPatch(sel.paraId, paraPatch);
       }
       this.updateFormattingToolbarState();
       this.syncAndScheduleRepaginate();
@@ -2806,20 +2925,21 @@ export class TypesetOkApp {
       highlight: { italic: true, color: '#92400E' }
     };
 
-    const sel = this.storyEditor?.getStorySelection();
-    if (sel && this.currentViewMode !== 'canvas') {
+    const activeEditor = this.getActiveEditor();
+    const sel = activeEditor?.getStorySelection();
+    if (sel && (this.inlineStoryEditor || this.currentViewMode !== 'canvas')) {
       if (markType === 'clear') {
-        this.storyEditor.clearFormattingSelection();
+        activeEditor.clearFormattingSelection();
       } else if (!sel.isCollapsed) {
-        this.storyEditor.formatSelection(formatMap[markType]);
+        activeEditor.formatSelection(formatMap[markType]);
       } else {
         // If caret is collapsed on a paragraph, mark the first word(s) or notify user
-        const p = this.storyEditor.getParagraph(sel.paraId);
+        const p = activeEditor.getParagraph(sel.paraId);
         if (p && markType === 'dibur') {
           const wordsMatch = p.text.match(/^\S+(?:\s+\S+){0,4}/);
           if (wordsMatch) {
             p.spans = formatRangeInSpans(p.spans || [], 0, wordsMatch[0].length, formatMap.dibur, p.text.length);
-            this.storyEditor.loadStory(this.storyEditor.getStory());
+            activeEditor.loadStory(activeEditor.getStory());
           }
         }
       }
@@ -2896,7 +3016,17 @@ export class TypesetOkApp {
   }
 
   public syncAndScheduleRepaginate(forceReset = false, delayMs = 100): void {
-    if (this.storyEditor && this.activeFlowId) {
+    if (this.inlineStoryEditor && this.inlineEditFlowId) {
+      const story = this.inlineStoryEditor.getStory(true);
+      this.documentState.flows[this.inlineEditFlowId] = story;
+      if (this.inlineEditFlowId === this.activeFlowId && this.storyEditor) {
+        this.storyEditor.loadStory(story, false);
+      }
+      this.setDirty(true);
+      this.scheduleWordCountUpdate();
+      if (!forceReset) return;
+      this.endInlinePageEdit(false);
+    } else if (this.storyEditor && this.activeFlowId) {
       this.documentState.flows[this.activeFlowId] = this.storyEditor.getStory(true);
     }
     this.setDirty(true);
@@ -3770,8 +3900,8 @@ export class TypesetOkApp {
     if (mode === 'writing') {
       this.inspector.element.style.display = 'none';
       this.structureBar.element.style.display = 'none';
-      this.setViewMode('story');
-      this.topBar?.setViewMode('story');
+      this.setViewMode('canvas');
+      this.topBar?.setViewMode('canvas');
     } else if (mode === 'typesetting') {
       this.structureBar.element.style.display = '';
       this.inspector.element.style.display = '';
