@@ -147,6 +147,82 @@ const _: fn() = || {
     assert_send::<WorkspaceSession>();
 };
 
+/// Applies custom footnote separator width (`footnoteSeparatorPct` / `footnoteSeparatorWidthRatio`)
+/// and optional center ornament (`footnoteSeparatorOrnament`) from `document_settings` onto pages.
+fn apply_footnote_separator_rules(
+    root: &DocumentRoot,
+    pages: &mut [PageLayoutBox],
+) {
+    let Some(ref settings) = root.metadata.document_settings else {
+        return;
+    };
+    let ratio_opt = settings
+        .get("footnoteSeparatorWidthRatio")
+        .and_then(|v| v.as_f64())
+        .or_else(|| {
+            settings
+                .get("footnoteSeparatorPct")
+                .and_then(|v| v.as_f64())
+                .map(|pct| pct / 100.0)
+        });
+    let ornament_id = settings
+        .get("footnoteSeparatorOrnament")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    if ratio_opt.is_none() && ornament_id.is_none() {
+        return;
+    }
+    let ratio = ratio_opt.unwrap_or(0.33).clamp(0.05, 1.0) as f32;
+    let is_rtl = root.metadata.progression == tok_core::styles::Progression::RightToLeft;
+
+    for page in pages.iter_mut() {
+        let mut fn_frames: Vec<(f32, f32, f32)> = page
+            .frames
+            .iter()
+            .filter(|f| {
+                !f.lines.is_empty()
+                    && (f.flow_id == "notes"
+                        || f.flow_id == "footnote"
+                        || f.flow_id == "sources"
+                        || f.flow_id == "biurim"
+                        || f.flow_id.contains("note")
+                        || f.flow_id.contains("apparatus"))
+            })
+            .map(|f| (f.rect.x, f.rect.y, f.rect.width))
+            .collect();
+        fn_frames.sort_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some(&(fx, fy, fw)) = fn_frames.first() {
+            let rule_y = fy - 2.5;
+            let rule_len = (fw * ratio).max(18.0);
+            let (x1, x2) = if is_rtl {
+                (fx + fw - rule_len, fx + fw)
+            } else {
+                (fx, fx + rule_len)
+            };
+            page.column_rules.push((x1, rule_y, x2, rule_y));
+            if let Some(orn_id) = ornament_id {
+                let orn_w = 18.0_f32.min(rule_len * 0.5);
+                let orn_h = 8.0_f32;
+                let mid_x = (x1 + x2) * 0.5 - orn_w * 0.5;
+                page.ornaments
+                    .push(tok_typeset::geometry::PlacedOrnamentBox {
+                        ornament_id: orn_id.to_string(),
+                        asset_path: None,
+                        rect: tok_typeset::geometry::PhysicalRect::new(
+                            mid_x,
+                            rule_y - orn_h * 0.5,
+                            orn_w,
+                            orn_h,
+                        ),
+                        color: tok_core::styles::Color::default(),
+                    });
+            }
+        }
+    }
+}
+
 impl Default for WorkspaceSession {
     fn default() -> Self {
         Self::new()
@@ -261,7 +337,8 @@ impl WorkspaceSession {
             self.last_pages.clear();
         }
 
-        let pages = self.engine.typeset_document(root);
+        let mut pages = self.engine.typeset_document(root);
+        apply_footnote_separator_rules(root, &mut pages);
         let manifest = manifest_for_root(root);
 
         let preflight = if with_preflight {
