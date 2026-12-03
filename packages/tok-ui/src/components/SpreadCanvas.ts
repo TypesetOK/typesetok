@@ -98,7 +98,7 @@ export interface SpreadCanvasCallbacks {
   /** User clicked on an interactive text frame on the canvas. */
   onSelectFrameFlow?: (flowId: string, paraId?: string) => void;
   /** User double clicked on an interactive text frame on the canvas. */
-  onFrameDoubleClick?: (flowId: string, paraId?: string) => void;
+  onFrameDoubleClick?: (flowId: string, paraId?: string, frameEl?: HTMLElement) => void;
 }
 
 export class SpreadCanvas {
@@ -130,6 +130,8 @@ export class SpreadCanvas {
   private selectedFrameIds: Set<string> = new Set();
   private frameRects: Map<string, FrameRect> = new Map();
   private lockedFrameIds: Set<string> = new Set();
+  private activeInlineEditEl: HTMLElement | null = null;
+  private activeInlineEditFrame: HTMLElement | null = null;
   private virtualizer: PageDomVirtualizer;
   private layerVisibility: Record<string, boolean> = {
     'text-main': true,
@@ -845,10 +847,12 @@ export class SpreadCanvas {
 
         fr.addEventListener('dblclick', (e) => {
           e.stopPropagation();
+          const layerId = fr.dataset.layerId || this.flowToLayerId(flowId);
+          if (this.isLayerLocked(layerId) || !this.isLayerVisible(layerId)) return;
           const target = e.target as HTMLElement | null;
           const paraEl = target?.closest('[data-para-id]') as HTMLElement | null;
           const paraId = paraEl?.dataset?.paraId;
-          this.callbacks.onFrameDoubleClick?.(flowId, paraId);
+          this.callbacks.onFrameDoubleClick?.(flowId, paraId, fr);
         });
 
         fr.addEventListener('click', (e) => {
@@ -948,6 +952,14 @@ export class SpreadCanvas {
     inner.innerHTML = (params.label ? `<div class="tok-frame-label" data-layer-id="decorations">${escapeHtml(params.label)}</div>` : '') + (params.text ? escapeHtml(params.text) : '');
     frame.appendChild(inner);
     this.ensureFrameRect(frame, params.id, params.flowId);
+
+    frame.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      if (this.isLayerLocked(layerId) || !this.isLayerVisible(layerId)) return;
+      const target = e.target as HTMLElement | null;
+      const paraEl = target?.closest('[data-para-id]') as HTMLElement | null;
+      this.callbacks.onFrameDoubleClick?.(params.flowId, paraEl?.dataset?.paraId, frame);
+    });
 
     frame.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1650,6 +1662,58 @@ export class SpreadCanvas {
         this.callbacks.onPageChange(page);
       });
     }, { passive: true });
+  }
+
+  /**
+   * Opens an inline editing overlay directly inside a frame on the page.
+   * Returns the mount container for the inline StoryEditor.
+   */
+  public startInlineEdit(frameEl: HTMLElement, flowId: string): HTMLElement | null {
+    this.stopInlineEdit();
+    if (!frameEl || !frameEl.isConnected) return null;
+    const canonicalFlow = (flowId === 'main' || flowId === 'primary') ? 'gemara' : flowId;
+
+    // Match the base typography of the frame so editing on the page feels seamless.
+    const firstLine = frameEl.querySelector<HTMLElement>('.tok-line-box, p');
+    const computed = window.getComputedStyle(firstLine || frameEl);
+
+    const overlay = el('div', 'tok-inline-frame-editor', {
+      'data-inline-flow-id': canonicalFlow
+    });
+    if (computed.fontFamily) overlay.style.fontFamily = computed.fontFamily;
+    if (computed.fontSize) overlay.style.fontSize = computed.fontSize;
+    if (computed.lineHeight && computed.lineHeight !== 'normal') {
+      overlay.style.lineHeight = computed.lineHeight;
+    }
+
+    // Keep pointer, wheel, and keyboard events inside the inline editor from triggering
+    // frame drag, canvas pan, or double-click handlers.
+    for (const evt of ['click', 'dblclick', 'mousedown', 'pointerdown'] as const) {
+      overlay.addEventListener(evt, (e) => e.stopPropagation());
+    }
+
+    frameEl.classList.add('tok-frame-editing');
+    frameEl.appendChild(overlay);
+    this.activeInlineEditEl = overlay;
+    this.activeInlineEditFrame = frameEl;
+    return overlay;
+  }
+
+  /** Closes the active inline frame editor overlay, if any. */
+  public stopInlineEdit(): void {
+    if (this.activeInlineEditEl) {
+      this.activeInlineEditEl.remove();
+      this.activeInlineEditEl = null;
+    }
+    if (this.activeInlineEditFrame) {
+      this.activeInlineEditFrame.classList.remove('tok-frame-editing');
+      this.activeInlineEditFrame = null;
+    }
+  }
+
+  /** Whether an inline frame editor is currently active on the canvas. */
+  public isInlineEditing(): boolean {
+    return this.activeInlineEditEl !== null && this.activeInlineEditEl.isConnected;
   }
 
   private flowTitle(flowId: string): string {
