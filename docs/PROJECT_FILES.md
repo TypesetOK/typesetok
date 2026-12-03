@@ -25,7 +25,7 @@
 | [`ROADMAP.md`](../ROADMAP.md) | מפת קוד, יעדי פיתוח ורעיונות עתידיים |
 | [`CONTRIBUTING.md`](../CONTRIBUTING.md) | מדריך תרומה לקוד, חוקי טיפוגרפיה ובדיקות חובה |
 | [`CODE_OF_CONDUCT.md`](../CODE_OF_CONDUCT.md) | קוד ההתנהגות של קהילת הפרויקט |
-| [`LICENSE.md`](../LICENSE.md) | נוסח הרישיון המשפטי `TOK-NCCL v1.2` |
+| [`LICENSE.md`](../LICENSE.md) | נוסח הרישיון המשפטי `TOK-NCCL v1.3` |
 | [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) | פירוט רישיונות וזכויות יוצרים של ספריות צד-שלישי וגופנים |
 | [`TEST_INFRA.md`](../TEST_INFRA.md) | אפיון תשתית בדיקות ה-E2E (4 שכבות כיסוי) |
 

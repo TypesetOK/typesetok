@@ -180,8 +180,8 @@ For contribution guidelines and community standards, see [`CONTRIBUTING.md`](./C
 
 ## 7. License & Third-Party Notices
 
-- The source code of **TypesetOK (TOK)** is distributed under the **TypesetOK Non-Commercial Copyleft License v1.2 (`TOK-NCCL v1.2`)**.
-- This is a **Source-Available Non-Commercial** license (not an OSI-approved Open Source license). Subject to the license terms (attribution, full Copyleft on derivatives, and an automatic, irrevocable grant to the upstream project for code in forks), it permits:
+- The source code of **TypesetOK (TOK)** is distributed under the **TypesetOK Non-Commercial Copyleft License v1.3 (`TOK-NCCL v1.3`)**.
+- This is a **Source-Available Non-Commercial** license (not an OSI-approved Open Source license). Subject to the license terms (attribution, full Copyleft on derivatives, **prohibition on distributing any standalone fork or derivative work as standalone software without prior express written permission from the Original Author/Licensor**, and an automatic, irrevocable grant to the upstream project for code in forks), it permits:
   - Personal, academic, research, educational, and community non-profit use;
   - Typesetting and distribution **At-Cost only** — covering actual direct expenses only, with no profit, marketing margin, or typesetting fee;
   - **Self-Authored Book** — an individual personally typesetting a book of which they are the original author/owner for sale (professional typesetters, print shops, typesetting institutes, commercial publishers, and any circumvention attempts are prohibited without a commercial license).
