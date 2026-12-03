@@ -1217,6 +1217,7 @@ impl PdfPrePressEngine {
                 // vertical mark offsets with the text rise, so the stream does
                 // not need a matrix per glyph.
                 let mut underlines: Vec<(f32, f32, f32, f32, Color)> = Vec::new();
+                let mut active_fake_bold = false;
                 content.begin_text();
                 let mut writer = LineTextWriter::default();
                 for g in &line.glyphs {
@@ -1250,6 +1251,34 @@ impl PdfPrePressEngine {
                             spot_colors,
                         );
                         active_fill = glyph_color.clone();
+                        if active_fake_bold {
+                            Self::apply_stroke_color(
+                                &mut content,
+                                glyph_color,
+                                color_profile,
+                                spot_colors,
+                            );
+                        }
+                    }
+                    if g.fake_bold != active_fake_bold {
+                        writer.flush(&mut content);
+                        if g.fake_bold {
+                            Self::apply_stroke_color(
+                                &mut content,
+                                glyph_color,
+                                color_profile,
+                                spot_colors,
+                            );
+                            content.set_line_width((size * 0.03).max(0.15));
+                            content.set_text_rendering_mode(
+                                pdf_writer::types::TextRenderingMode::FillStroke,
+                            );
+                        } else {
+                            content.set_text_rendering_mode(
+                                pdf_writer::types::TextRenderingMode::Fill,
+                            );
+                        }
+                        active_fake_bold = g.fake_bold;
                     }
                     if writer.font != Some((slot, size)) {
                         writer.flush(&mut content);
@@ -1306,6 +1335,9 @@ impl PdfPrePressEngine {
                     }
                 }
                 writer.flush(&mut content);
+                if active_fake_bold {
+                    content.set_text_rendering_mode(pdf_writer::types::TextRenderingMode::Fill);
+                }
                 if writer.rise != 0.0 {
                     // Text rise is graphics state: do not leak it to the next line.
                     content.set_rise(0.0);
