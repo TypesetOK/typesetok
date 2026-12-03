@@ -261,7 +261,7 @@ impl ColumnBalanceSolver {
         let same_para = prev.para_idx == next.para_idx;
 
         if same_para {
-            if prev.keep_together {
+            if prev.keep_together || prev.keep_with_next {
                 return None;
             }
             let orphan_min = next.orphan_lines.min(next.para_line_count);
@@ -561,6 +561,19 @@ impl ColumnBalanceSolver {
                     break;
                 }
                 end += 1;
+            }
+            // Never split inside or immediately after a heading unless may_end_column allows it.
+            let mut back = end;
+            while back > cur + 1
+                && back < m
+                && ((items[back - 1].keep_with_next && !items[back - 1].may_end_column)
+                    || (items[back - 1].para_idx == items[back].para_idx
+                        && items[back].keep_with_next))
+            {
+                back -= 1;
+            }
+            if back > cur && back < end {
+                end = back;
             }
             cur = end;
             bounds.push(cur);
@@ -989,6 +1002,21 @@ impl ContinuousColumnPaginator {
 
     /// Computes how many items from `slice` can fit across `num_cols` columns of height `col_max_h`,
     /// stopping at any forced page break after index 0.
+    /// Returns the height of a trailing SpanAllColumns ornament-only paragraph at `at`, if any,
+    /// so the preceding text band does not strand the ornament alone at the top of the next page.
+    fn trailing_ornament_height(items: &[ColumnLineItem], at: usize) -> Option<f32> {
+        let item = items.get(at)?;
+        if item.column_span == ColumnSpanMode::SpanAllColumns
+            && item.ornament.is_some()
+            && item.line.text.trim().is_empty()
+            && item.para_line_count == 1
+        {
+            Some(item.advance_before_mpt.to_pt() + item.base_height_mpt.to_pt())
+        } else {
+            None
+        }
+    }
+
     /// Computes the total height (pt) of a consecutive group of `keep_with_next` headings
     /// starting at `at`, plus the first `orphan_lines` (at least 1) of the following paragraph.
     fn heading_group_height(items: &[ColumnLineItem], at: usize) -> f32 {
@@ -1050,6 +1078,15 @@ impl ContinuousColumnPaginator {
                     break;
                 }
                 cur += 1;
+            }
+            // Don't leave a heading stranded at the end of a column unless may_end_column permits
+            // it on a non-final column. Never leave a heading at the bottom of the final column.
+            while cur > col_start
+                && cur < slice.len()
+                && slice[cur - 1].keep_with_next
+                && !(slice[cur - 1].may_end_column && col + 1 < num_cols)
+            {
+                cur -= 1;
             }
             // Don't leave orphan/widow or break inside keep_together between columns unless at last column/page
             if cur > col_start && cur < slice.len() && col + 1 == num_cols {
@@ -1263,12 +1300,21 @@ impl ContinuousColumnPaginator {
                     let slice = &items[cursor..run_end];
                     let prefix = PrefixMetrics::new(slice);
                     let eff_avail = avail_h.max(items[cursor].line.height);
-                    let take = Self::greedy_page_capacity(
+                    let mut take = Self::greedy_page_capacity(
                         slice,
                         &prefix,
                         col_count,
                         Mpt::from_pt(eff_avail),
                     );
+                    if cursor + take == run_end {
+                        if let Some(orn_need) = Self::trailing_ornament_height(&items, run_end) {
+                            let used_band = prefix.range_height(0, take).to_pt();
+                            if used_band + orn_need > eff_avail + 0.5 && take > 2 {
+                                // Pull the last line(s) with the ornament onto the next page
+                                take = (take - 2).max(1);
+                            }
+                        }
+                    }
                     let band_rects: Vec<PhysicalRect> = col_rects_full
                         .iter()
                         .map(|r| PhysicalRect::new(r.x, y_cursor, r.width, eff_avail))
