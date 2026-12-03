@@ -1370,6 +1370,14 @@ impl ContinuousColumnPaginator {
             }
 
             if let Some(fn_frame) = fn_frame_opt {
+                for l in &fn_frame.lines {
+                    if let Some(ref img) = l.inline_image {
+                        let mut placed = img.clone();
+                        placed.rect.x = fn_frame.rect.x + l.x_offset + img.rect.x;
+                        placed.rect.y = fn_frame.rect.y + l.baseline_y - l.height + img.rect.y;
+                        page_images.push(placed);
+                    }
+                }
                 page_frames.push(fn_frame);
             }
 

@@ -812,13 +812,46 @@ impl TypesettingEngine {
         }
         if let Some(ref img) = paragraph.image {
             let h = img.height_pt.max(1.0);
+            let w = img.width_pt.min(max_width_pt).max(1.0);
+            let dpi_x = if w > 0.0 && img.intrinsic_width_px > 0 {
+                (img.intrinsic_width_px as f32) * 72.0 / w
+            } else {
+                300.0
+            };
+            let dpi_y = if h > 0.0 && img.intrinsic_height_px > 0 {
+                (img.intrinsic_height_px as f32) * 72.0 / h
+            } else {
+                300.0
+            };
+            let x_off = match img.alignment {
+                tok_core::styles::TextAlignment::Center => (max_width_pt - w).max(0.0) * 0.5,
+                tok_core::styles::TextAlignment::Right => (max_width_pt - w).max(0.0),
+                tok_core::styles::TextAlignment::Left => 0.0,
+                tok_core::styles::TextAlignment::Justified => {
+                    if is_rtl {
+                        (max_width_pt - w).max(0.0)
+                    } else {
+                        0.0
+                    }
+                }
+            };
             lines.push(LineBox {
                 line_index: lines.len(),
                 paragraph_id: Some(paragraph.id),
                 baseline_y: h,
                 height: h,
-                width: img.width_pt.min(max_width_pt).max(1.0),
+                width: w,
+                x_offset: x_off,
                 is_rtl,
+                inline_image: Some(crate::geometry::PlacedImageBox {
+                    asset_path: img.asset_path.clone(),
+                    rect: PhysicalRect::new(0.0, 0.0, w, h),
+                    intrinsic_width_px: img.intrinsic_width_px,
+                    intrinsic_height_px: img.intrinsic_height_px,
+                    effective_dpi_x: dpi_x,
+                    effective_dpi_y: dpi_y,
+                    paragraph_id: Some(paragraph.id),
+                }),
                 ..Default::default()
             });
             modified = true;
