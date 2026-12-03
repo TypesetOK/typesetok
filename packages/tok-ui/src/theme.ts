@@ -282,6 +282,7 @@ export const ACCENT_PRESETS: AccentPreset[] = [
 /** Desk color behind the pages. '' follows the theme. */
 export const CANVAS_TONE_PRESETS = [
   { id: 'theme', name: 'לפי ערכת הנושא (Theme default)', value: '' },
+  { id: 'parchment', name: 'קלף חם (Warm Parchment)', value: '#E5DEC9' },
   { id: 'stone', name: 'אבן בהירה (Light Stone)', value: '#E4E2DB' },
   { id: 'gray', name: 'אפור (Gray)', value: '#BDBAB2' },
   { id: 'navy', name: 'כחול לילה (Deep Navy)', value: '#0B132B' },
@@ -512,6 +513,7 @@ export class ThemeManager {
       set('--tok-kbd-bg', palette.kbdBg);
       set('--tok-switch-off', palette.switchOff);
       root.dataset.theme = isDark ? 'dark' : 'light';
+      root.dataset.palette = palette.id;
       root.style.colorScheme = isDark ? 'dark' : 'light';
     }
 
