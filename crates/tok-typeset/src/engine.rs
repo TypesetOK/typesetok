@@ -1896,15 +1896,24 @@ impl TypesettingEngine {
                     || s.page_break_mode == tok_core::overrides::PageBreakMode::OddPage
                     || doc_forces_odd_sections
             });
+            let sec_starts_on_even = sec.is_some_and(|s| {
+                s.page_break_mode == tok_core::overrides::PageBreakMode::EvenPage
+            });
 
             let style = doc.paragraph_styles.iter().find(|s| s.id == p.style_id);
-            let style_forces_odd = style.is_some_and(|s| {
-                s.force_odd_page || s.break_before == tok_core::overrides::PageBreakMode::OddPage
-            });
+            let eff_break_before = p
+                .effective_style(&doc.paragraph_styles)
+                .break_before;
+            let style_forces_odd = style.is_some_and(|s| s.force_odd_page)
+                || eff_break_before == tok_core::overrides::PageBreakMode::OddPage;
+            let style_forces_even = eff_break_before == tok_core::overrides::PageBreakMode::EvenPage;
 
             let force_odd_before = p.has_forced_odd_page_break_before()
                 || style_forces_odd
                 || (is_new_section && p_idx == 0 && sec_idx > 0 && sec_starts_on_odd);
+            let force_even_before = p.has_forced_even_page_break_before()
+                || style_forces_even
+                || (is_new_section && p_idx == 0 && sec_idx > 0 && sec_starts_on_even);
 
             let (keep_with_next, orphan_control, widow_control, space_before, space_after) = style
                 .map(|style| {
@@ -1919,7 +1928,10 @@ impl TypesettingEngine {
                 .unwrap_or((false, 2, 2, 0.0, 0.0));
 
             if p_lines.is_empty() {
-                if p.has_forced_page_break_before() || p.has_forced_odd_page_break_before() {
+                if p.has_forced_page_break_before()
+                    || p.has_forced_odd_page_break_before()
+                    || p.has_forced_even_page_break_before()
+                {
                     if pagination_inputs.is_empty() {
                         pagination_inputs.push(PaginationLineInput {
                             line: LineBox::default(),
@@ -1938,6 +1950,7 @@ impl TypesettingEngine {
                             force_page_break_after: false,
                             keep_lines_together: false,
                             force_odd_page_break_before: false,
+                            force_even_page_break_before: false,
                         });
                     }
                     pagination_inputs.push(PaginationLineInput {
@@ -1957,6 +1970,7 @@ impl TypesettingEngine {
                         force_page_break_after: p.has_forced_page_break_after(),
                         keep_lines_together: false,
                         force_odd_page_break_before: force_odd_before,
+                        force_even_page_break_before: force_even_before,
                     });
                 }
                 prev_space_after = prev_space_after.max(space_before).max(space_after);
@@ -1975,6 +1989,7 @@ impl TypesettingEngine {
                     .map_or(0, |s| s.chars().count());
 
                 let line_forces_odd = l_idx == 0 && force_odd_before;
+                let line_forces_even = l_idx == 0 && force_even_before;
                 let line_forces_page_break = l_idx == 0
                     && (p.has_forced_page_break_before()
                         || (is_new_section
@@ -2008,6 +2023,7 @@ impl TypesettingEngine {
                         .as_ref()
                         .is_some_and(|o| o.keep_lines_together),
                     force_odd_page_break_before: line_forces_odd,
+                    force_even_page_break_before: line_forces_even,
                 });
             }
             prev_space_after = space_after;
@@ -2225,7 +2241,11 @@ impl TypesettingEngine {
                         if i == 0 && sec_starts_odd {
                             force_odd = true;
                         }
-                        let mut break_before = if p.has_forced_page_break_before() {
+                        let mut break_before = if p.has_forced_even_page_break_before() {
+                            tok_core::overrides::PageBreakMode::EvenPage
+                        } else if p.has_forced_odd_page_break_before() {
+                            tok_core::overrides::PageBreakMode::OddPage
+                        } else if p.has_forced_page_break_before() {
                             tok_core::overrides::PageBreakMode::Page
                         } else {
                             style.break_before
@@ -2880,15 +2900,24 @@ impl TypesettingEngine {
                     || s.page_break_mode == tok_core::overrides::PageBreakMode::OddPage
                     || doc_forces_odd_sections
             });
+            let sec_starts_on_even = sec.is_some_and(|s| {
+                s.page_break_mode == tok_core::overrides::PageBreakMode::EvenPage
+            });
 
             let style = doc.paragraph_styles.iter().find(|s| s.id == p.style_id);
-            let style_forces_odd = style.is_some_and(|s| {
-                s.force_odd_page || s.break_before == tok_core::overrides::PageBreakMode::OddPage
-            });
+            let eff_break_before = p
+                .effective_style(&doc.paragraph_styles)
+                .break_before;
+            let style_forces_odd = style.is_some_and(|s| s.force_odd_page)
+                || eff_break_before == tok_core::overrides::PageBreakMode::OddPage;
+            let style_forces_even = eff_break_before == tok_core::overrides::PageBreakMode::EvenPage;
 
             let force_odd_before = p.has_forced_odd_page_break_before()
                 || style_forces_odd
                 || (is_new_section && p_idx == 0 && sec_idx > 0 && sec_starts_on_odd);
+            let force_even_before = p.has_forced_even_page_break_before()
+                || style_forces_even
+                || (is_new_section && p_idx == 0 && sec_idx > 0 && sec_starts_on_even);
 
             let (keep_with_next, orphan_control, widow_control, space_before, space_after) = style
                 .map(|style| {
@@ -2903,7 +2932,10 @@ impl TypesettingEngine {
                 .unwrap_or((false, 2, 2, 0.0, 0.0));
 
             if p_lines.is_empty() {
-                if p.has_forced_page_break_before() || p.has_forced_odd_page_break_before() {
+                if p.has_forced_page_break_before()
+                    || p.has_forced_odd_page_break_before()
+                    || p.has_forced_even_page_break_before()
+                {
                     if pagination_inputs.is_empty() {
                         pagination_inputs.push(PaginationLineInput {
                             line: LineBox::default(),
@@ -2922,6 +2954,7 @@ impl TypesettingEngine {
                             force_page_break_after: false,
                             keep_lines_together: false,
                             force_odd_page_break_before: false,
+                            force_even_page_break_before: false,
                         });
                     }
                     pagination_inputs.push(PaginationLineInput {
@@ -2941,6 +2974,7 @@ impl TypesettingEngine {
                         force_page_break_after: p.has_forced_page_break_after(),
                         keep_lines_together: false,
                         force_odd_page_break_before: force_odd_before,
+                        force_even_page_break_before: force_even_before,
                     });
                 }
                 prev_space_after = prev_space_after.max(space_before).max(space_after);
@@ -2959,6 +2993,7 @@ impl TypesettingEngine {
                     .map_or(0, |s| s.chars().count());
 
                 let line_forces_odd = l_idx == 0 && force_odd_before;
+                let line_forces_even = l_idx == 0 && force_even_before;
                 let line_forces_page_break = l_idx == 0
                     && (p.has_forced_page_break_before()
                         || (is_new_section
@@ -2992,6 +3027,7 @@ impl TypesettingEngine {
                         .as_ref()
                         .is_some_and(|o| o.keep_lines_together),
                     force_odd_page_break_before: line_forces_odd,
+                    force_even_page_break_before: line_forces_even,
                 });
             }
             prev_space_after = space_after;

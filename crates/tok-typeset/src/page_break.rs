@@ -146,6 +146,9 @@ pub struct PaginationLineInput {
     /// Force this line/paragraph (e.g. Siman or Perek heading) to open on an odd (recto) page,
     /// automatically injecting a blank verso page if preceding content ended on an odd page.
     pub force_odd_page_break_before: bool,
+    /// Force this line/paragraph to open on an even (verso) page,
+    /// automatically injecting a blank recto page if preceding content ended on an even page.
+    pub force_even_page_break_before: bool,
 }
 
 impl PaginationLineInput {
@@ -243,6 +246,12 @@ impl GlobalPageBreaker {
         if upcoming_item.line_in_paragraph == 0
             && upcoming_item.force_odd_page_break_before
             && upcoming_page_num.is_multiple_of(2)
+        {
+            return Some(PageSlice::blank());
+        }
+        if upcoming_item.line_in_paragraph == 0
+            && upcoming_item.force_even_page_break_before
+            && !upcoming_page_num.is_multiple_of(2)
         {
             return Some(PageSlice::blank());
         }
@@ -356,6 +365,14 @@ impl GlobalPageBreaker {
                     pages.push(PageSlice::blank());
                 }
             }
+            if upcoming_item.line_in_paragraph == 0 && upcoming_item.force_even_page_break_before {
+                let upcoming_page_num = start_page_num + pages.len();
+                if !upcoming_page_num.is_multiple_of(2) {
+                    // Odd page = Recto. A section/chapter forced to an even page cannot start on Recto.
+                    // Inject a Blank Recto Page to advance to the next Verso (even) page.
+                    pages.push(PageSlice::blank());
+                }
+            }
 
             let (slice, end_idx) = self.break_single_slice(&lines[start_idx..]);
             pages.push(slice);
@@ -389,7 +406,9 @@ impl GlobalPageBreaker {
         for (idx, item) in remaining.iter().enumerate() {
             if idx > 0
                 && item.line_in_paragraph == 0
-                && (item.force_page_break_before || item.force_odd_page_break_before)
+                && (item.force_page_break_before
+                    || item.force_odd_page_break_before
+                    || item.force_even_page_break_before)
             {
                 // Forced break immediately before this line!
                 break;
@@ -706,6 +725,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: false,
+                force_even_page_break_before: false,
             })
             .collect::<Vec<_>>();
 
@@ -745,6 +765,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: false,
+                force_even_page_break_before: false,
             });
         }
         // H1: 1 line heading
@@ -765,6 +786,7 @@ mod tests {
             force_page_break_after: false,
             keep_lines_together: false,
             force_odd_page_break_before: false,
+                force_even_page_break_before: false,
         });
         // P2: 3 lines
         for i in 0..3 {
@@ -785,6 +807,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: false,
+                force_even_page_break_before: false,
             });
         }
 
@@ -825,6 +848,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: false,
+                force_even_page_break_before: false,
             });
         }
         for i in 0..3 {
@@ -845,6 +869,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: false,
+                force_even_page_break_before: false,
             });
         }
 
@@ -885,6 +910,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: false,
+                force_even_page_break_before: false,
             });
         }
         for i in 0..3 {
@@ -905,6 +931,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: false,
+                force_even_page_break_before: false,
             });
         }
 
@@ -937,6 +964,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: false,
+                force_even_page_break_before: false,
             },
             PaginationLineInput {
                 line: make_test_line(1, 30.0),
@@ -955,6 +983,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: false,
+                force_even_page_break_before: false,
             },
         ];
 
@@ -987,6 +1016,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: false,
+                force_even_page_break_before: false,
             },
             PaginationLineInput {
                 line: make_test_line(1, 30.0),
@@ -1005,6 +1035,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: false,
+                force_even_page_break_before: false,
             },
         ];
 
@@ -1034,6 +1065,7 @@ mod tests {
                 force_page_break_after: true,
                 keep_lines_together: false,
                 force_odd_page_break_before: false,
+                force_even_page_break_before: false,
             },
             PaginationLineInput {
                 line: make_test_line(1, 30.0),
@@ -1052,6 +1084,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: false,
+                force_even_page_break_before: false,
             },
         ];
 
@@ -1088,6 +1121,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: false,
+                force_even_page_break_before: false,
             },
             PaginationLineInput {
                 line: make_test_line(1, 40.0),
@@ -1106,6 +1140,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: true,
+                force_even_page_break_before: false,
             },
         ];
 
@@ -1154,6 +1189,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: false,
+                force_even_page_break_before: false,
             },
             // Page 2 line (overflows page 1 because 80 + 80 > 100)
             PaginationLineInput {
@@ -1173,6 +1209,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: false,
+                force_even_page_break_before: false,
             },
             // Section 2 line: forced odd page break
             PaginationLineInput {
@@ -1192,6 +1229,7 @@ mod tests {
                 force_page_break_after: false,
                 keep_lines_together: false,
                 force_odd_page_break_before: true,
+                force_even_page_break_before: false,
             },
         ];
 
