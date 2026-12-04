@@ -154,7 +154,7 @@ fn default_drop_cap_weight() -> u16 {
 }
 
 fn default_drop_cap_margin() -> f32 {
-    6.0
+    2.5
 }
 
 fn default_optical_factor() -> f32 {
@@ -240,7 +240,7 @@ impl Default for DropCapConfig {
             whole_word: default_drop_cap_whole_word(),
             font_family: None,
             font_weight: FONT_WEIGHT_BOLD,
-            margin_pt: 6.0,
+            margin_pt: 2.5,
             font_size_pt: None,
         }
     }

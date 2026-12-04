@@ -266,29 +266,30 @@ impl HebrewDropCapShaper {
             raw_bot_rel = ext.3;
         }
 
-        let left_overhang = (-raw_min_x).max(0.0);
-        let right_extent = raw_max_x.max(run.total_width_pt);
-        let ink_span_x = (right_extent + left_overhang).max(run.total_width_pt);
-
+        let ink_width = (raw_max_x - raw_min_x).max(run.total_width_pt * 0.5);
         let margin = config.margin_pt.max(0.0);
-        let window_width = (ink_span_x + margin).min(column_width_pt);
 
-        let (window_x, glyph_start_x) = if is_rtl {
-            let win_x = (column_width_pt - window_width).max(0.0);
-            let gl_x = win_x + margin + left_overhang;
-            (win_x, gl_x)
+        let (window_x, window_width, glyph_start_x) = if is_rtl {
+            // Place the drop cap's right ink edge flush with the column's right edge,
+            // and reserve `margin` only on the inner (left) side next to the body text.
+            let gl_x = column_width_pt - raw_max_x.max(0.0);
+            let win_x = (gl_x + raw_min_x - margin).max(0.0);
+            let win_w = (column_width_pt - win_x).min(column_width_pt);
+            (win_x, win_w, gl_x)
         } else {
+            let gl_x = (-raw_min_x).max(0.0);
             let win_x = 0.0;
-            let gl_x = left_overhang;
-            (win_x, gl_x)
+            let win_w = (ink_width + margin).min(column_width_pt);
+            (win_x, win_w, gl_x)
         };
 
-        // Nominal baseline aligns with the N-th body line's baseline (`window_height - line_height_pt * 0.22`),
+        // Align the top of the drop cap's ink to the top of the first body line (~8% of line_height_pt),
         // clamped so neither upper marks (`baseline_y + raw_top_rel >= 0`) nor lower marks (`baseline_y + raw_bot_rel <= window_height`) clip.
-        let nominal_baseline = window_height - (line_height_pt * 0.22);
+        let target_top_y = (line_height_pt * 0.08).max(0.0);
+        let top_aligned_baseline = target_top_y - raw_top_rel;
         let max_baseline = (window_height - raw_bot_rel.max(0.0)).max(0.0);
         let min_baseline = (-raw_top_rel).max(0.0).min(max_baseline);
-        let baseline_y = nominal_baseline.clamp(min_baseline, max_baseline);
+        let baseline_y = top_aligned_baseline.clamp(min_baseline, max_baseline);
 
         let mut curr_x = glyph_start_x;
         let glyph_boxes: Vec<GlyphBox> = run

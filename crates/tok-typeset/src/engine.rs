@@ -511,7 +511,12 @@ impl TypesettingEngine {
         let bidi = BidiInfo::new(&paragraph.text, None);
         let is_rtl = bidi.paragraphs.first().is_some_and(|p| p.level.is_rtl());
 
-        if let Some(ref dc) = dc_opt {
+        let is_heading_para = paragraph.heading_level.is_some()
+            || paragraph.style_id.to_ascii_lowercase().contains("heading")
+            || base_style.is_some_and(|s| s.id.to_ascii_lowercase().contains("heading"));
+
+        if !is_heading_para {
+            if let Some(ref dc) = dc_opt {
             if dc.enabled {
                 let col_w = effective_profile.width_for_line(0);
                 let mut dc_resolved = dc.clone();
@@ -614,6 +619,7 @@ impl TypesettingEngine {
                     return all_lines;
                 }
             }
+        }
         }
 
         let session = self.font_manager.session(font_family);
