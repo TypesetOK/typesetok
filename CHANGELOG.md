@@ -5,6 +5,21 @@
 
 ---
 
+## [0.52.4] - 2026-12-04
+- **Importance**: minor
+- **Badge**: עברית: נקדן אופליין, עיטורי מספור ויישור מתקדם | en: Offline Nakdan, Page Number Ornaments & Advanced Alignment
+- **Title**: עברית: נקדן אופליין מבוסס מילון וכללים, עיטורי מספור וקטוריים, יישור שורות מתקדם וניהול סגנונות גמיש (0.52.4) | en: Offline Rule & Lexicon Nakdan, Vector Page Number Ornaments, Advanced Alignment & Flexible Style Management (0.52.4)
+- **Summary**: עברית: שחרור המוסיף מנוע ניקוד אופליין לעברית ולשון הקודש ללא תלות ב-AI עם מודאל להכרעת כתיב חסר ומלא, עיטורי מספור עמודים וקטוריים בתצוגה וב-PDF, יישור מלא ויישור שורה אחרונה בצורת גביע הפוך, בורר מפרידי סעיפים, ניהול ועריכת סגנונות מורחבים, ועימוד משולב של זרימות מקושרות. | en: Release introducing an offline rule- and lexicon-based Hebrew and Lashon HaKodesh nikud engine with interactive word disambiguation, vector page number ornaments in UI and PDF, justify-all and inverted-goblet last-line alignments, a section divider picker, expanded flexible style management, and inter-flow co-pagination.
+
+### Changes
+- [features] עברית: מנוע נקדן אופליין ב-`tok-core` (מילון עברית ולשון הקודש, כללי ניקוד ופקודות הסרת ניקוד ב-Tauri) יחד עם חלונית `NakdanModal` להכרעה בין אפשרויות ניקוד וכפתורי גישה מסרגל המערכת ומהמפקח ההקשרי | en: Offline rule- and lexicon-based nikud engine in `tok-core` with Tauri commands for nikud and stripping, `NakdanModal` word disambiguation UI, and entry points in `TopSystemBar` and `ContextualInspector`
+- [typography] עברית: אפשרויות יישור חדשות (`justify-all` ושורה אחרונה בצורת גביע הפוך), הפעלת מספור עמודים כברירת מחדל, עיטורי מספור עמודים וקטוריים בתצוגה וב-PDF, ובורר מפרידי סעיפים במפקח השמאלי | en: Justify-all and inverted-goblet last-line alignments, page numbering enabled by default, vector page number ornaments in UI and PDF export, and a section divider picker in the left inspector
+- [features] עברית: הרחבת ניהול ועריכת הסגנונות הגמישים, ותמיכה בעימוד משולב (co-pagination) ועצירת גלישה (overflow holdback) עבור זרימות מקושרות | en: Expanded flexible style management and editor, plus inter-flow links co-pagination and overflow holdback
+- [improvements] עברית: טעינת גופני מערכת באצווה בזמן סרק, עדכון מדריך המשתמש, הגדרת משקל ברירת מחדל במפקח ל-Regular, והסרת גלילה מיותרת בסרגל הצד | en: Idle batched system font discovery, updated User Guide modal, default inspector font weight set to Regular, and removal of unnecessary rail scrollbar
+- [fixes] עברית: תיקון יישור אות פתיח (Drop Cap) לראש השורה, הצרת שוליים, החלה על פתיחות סעיפים בלבד ומניעת שכפול בלחיצה על Enter בעורך הסיפור | en: Fix Drop Cap top-to-line alignment, tighten margins, restrict to section openers, fix RTL preview bounds, and prevent cloning on Enter in the story editor
+
+---
+
 ## [0.40.3] - 2026-11-28
 - **Importance**: minor
 - **Badge**: עברית: זיהוי מבנה עמוד אוטומטי, ייבוא אצווה, קדם-דפוס ו-ICC | en: Auto Layout Analyzer, Batch Importer, Preflight & ICC Color

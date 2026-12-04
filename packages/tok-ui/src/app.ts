@@ -32,7 +32,7 @@ import { TextCleanupModal } from './components/TextCleanupModal';
 import { NakdanModal } from './components/NakdanModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
-import { StoryEditor, StoryParagraph, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans, createStoryParagraph } from 'tok-story-editor';
+import { StoryEditor, StoryParagraph, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
 import { PageDescriptor } from 'tok-viewer';
 import { ViewMode, MultiFlowItem, StyleToken } from './types';
 import { i18n, t, tf } from './i18n';
@@ -55,7 +55,7 @@ import {
   stripHtmlTags
 } from './engine/documentBridge';
 import type { LineRunLookup, LineRunSource } from './engine/lineRuns';
-import { importDocument, parseDocxXml, importBatchDocumentsAsync, BatchFileInput, BatchImportResult, ImportResult } from './engine/textImporter';
+import { importDocument, parseDocxXml, importBatchDocumentsAsync, BatchFileInput, BatchImportResult, ImportResult, createStoryParagraph } from './engine/textImporter';
 import { layoutToPageDescriptors, PreflightReport, readTypesetResponse } from './engine/typesetBridge';
 
 import { toHebrewGematria, formatGemaraDafAmud, formatPageNumber } from './gematria';

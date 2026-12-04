@@ -961,8 +961,7 @@ export class ContextualInspector {
     for (const d of dividers) {
       const btn = button(d.text, {
         className: 'tok-btn tok-btn-sm tok-btn-secondary',
-        title: d.label,
-        attrs: { 'data-section-divider': d.text, style: 'letter-spacing:0.5px;justify-content:center;' },
+        attrs: { title: d.label, 'data-section-divider': d.text, style: 'letter-spacing:0.5px;justify-content:center;' },
         onClick: () => this.callbacks.onInsertSectionDivider?.(d.text, d.label)
       });
       grid.appendChild(btn);

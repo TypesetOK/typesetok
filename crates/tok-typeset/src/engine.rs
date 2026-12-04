@@ -4174,7 +4174,7 @@ impl TypesettingEngine {
                 primary_target_h,
                 footnote_target,
                 expansion_id,
-                comm_termination,
+                comm_termination.clone(),
             );
 
             let mut page_frames = Vec::new();

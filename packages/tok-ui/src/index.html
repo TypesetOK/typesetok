@@ -1505,6 +1505,439 @@
       cursor: pointer;
     }
 
+    /* =========================================================
+       User Guide Modal (Design, Layout & Animations)
+       ========================================================= */
+    .tok-guide-card {
+      width: 960px;
+      height: 720px;
+      max-height: 90vh;
+    }
+    .tok-guide-head-sub {
+      font-size: 12px;
+      color: var(--tok-text-secondary);
+    }
+    .tok-guide-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      overflow: hidden;
+    }
+    .tok-guide-sidebar {
+      width: 260px;
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      background: var(--tok-bg-app);
+      border-inline-end: 1px solid var(--tok-border-subtle);
+      min-height: 0;
+    }
+    .tok-guide-search-wrap {
+      padding: 12px 12px 8px;
+      border-bottom: 1px solid var(--tok-border-subtle);
+    }
+    .tok-guide-search-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 9px;
+      background: var(--tok-bg-surface-1);
+      border: 1px solid var(--tok-border-strong);
+      color: var(--tok-text-secondary);
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .tok-guide-search-box:focus-within {
+      border-color: var(--tok-accent-primary);
+      box-shadow: 0 0 0 3px var(--tok-accent-soft);
+      color: var(--tok-accent-text);
+    }
+    .tok-guide-search-input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--tok-text-primary);
+      font-size: 12.5px;
+    }
+    .tok-guide-search-input::placeholder {
+      color: var(--tok-text-muted);
+    }
+    .tok-guide-search-clear {
+      width: 20px;
+      height: 20px;
+      border: none;
+      border-radius: 50%;
+      background: var(--tok-bg-surface-hover);
+      color: var(--tok-text-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+    .tok-guide-search-clear:hover {
+      background: var(--tok-border-strong);
+      color: var(--tok-text-primary);
+    }
+    .tok-guide-search-meta {
+      margin-top: 6px;
+      padding: 0 4px;
+      font-size: 11px;
+      color: var(--tok-text-muted);
+    }
+    .tok-guide-nav {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .tok-guide-nav-btn {
+      position: relative;
+      height: auto;
+      min-height: 38px;
+      padding: 7px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border: none;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--tok-text-secondary);
+      font-size: 13px;
+      font-weight: 500;
+      text-align: start;
+      transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+    }
+    .tok-guide-nav-btn:hover {
+      background: var(--tok-bg-surface-hover);
+      color: var(--tok-text-primary);
+      transform: translateX(-2px);
+    }
+    [dir="ltr"] .tok-guide-nav-btn:hover {
+      transform: translateX(2px);
+    }
+    .tok-guide-nav-btn[aria-selected="true"] {
+      background: var(--tok-accent-soft);
+      color: var(--tok-accent-text);
+      font-weight: 600;
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tok-accent-primary) 28%, transparent);
+    }
+    .tok-guide-nav-num {
+      font-family: var(--tok-font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      min-width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--tok-bg-surface-hover);
+      color: var(--tok-text-muted);
+      flex: none;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .tok-guide-nav-btn[aria-selected="true"] .tok-guide-nav-num {
+      background: var(--tok-accent-primary);
+      color: var(--tok-on-accent);
+    }
+    .tok-guide-nav-title {
+      flex: 1;
+      min-width: 0;
+      line-height: 1.3;
+    }
+    .tok-guide-nav-count {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--tok-accent-primary);
+      color: var(--tok-on-accent);
+      flex: none;
+    }
+    .tok-guide-content {
+      flex: 1;
+      min-width: 0;
+      overflow-y: auto;
+      padding: 24px 30px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      scroll-behavior: smooth;
+    }
+    @keyframes tokGuideSectionIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: none; }
+    }
+    @keyframes tokGuideCardIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.99); }
+      to { opacity: 1; transform: none; }
+    }
+    .tok-guide-hero {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 16px 18px;
+      border-radius: 14px;
+      border: 1px solid color-mix(in srgb, var(--tok-accent-primary) 22%, var(--tok-border-subtle));
+      background: linear-gradient(135deg, color-mix(in srgb, var(--tok-accent-soft) 72%, var(--tok-bg-surface-1)), var(--tok-bg-surface-1));
+      animation: tokGuideSectionIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    .tok-guide-hero-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--tok-accent-primary);
+      color: var(--tok-on-accent);
+      box-shadow: 0 6px 16px color-mix(in srgb, var(--tok-accent-primary) 28%, transparent);
+    }
+    .tok-guide-hero-text {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .tok-guide-hero-kicker {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--tok-accent-text);
+      letter-spacing: 0.02em;
+    }
+    .tok-guide-hero-title {
+      font-size: 19px;
+      font-weight: 700;
+      margin: 0;
+      color: var(--tok-text-primary);
+      line-height: 1.25;
+    }
+    .tok-guide-hero-desc {
+      font-size: 12.5px;
+      color: var(--tok-text-secondary);
+      margin: 0;
+      line-height: 1.45;
+    }
+    .tok-guide-block {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 16px 18px;
+      border-radius: 12px;
+      border: 1px solid var(--tok-border-subtle);
+      background: var(--tok-bg-surface-1);
+      transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+      animation: tokGuideCardIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    .tok-guide-block:hover {
+      border-color: color-mix(in srgb, var(--tok-accent-primary) 35%, var(--tok-border-strong));
+      box-shadow: 0 6px 18px rgba(27, 26, 23, 0.06);
+    }
+    .tok-guide-block-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14.5px;
+      font-weight: 600;
+      margin: 0;
+      color: var(--tok-accent-text);
+    }
+    .tok-guide-block-body {
+      font-size: 13px;
+      line-height: 1.7;
+      margin: 0;
+      color: var(--tok-text-primary);
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .tok-guide-list {
+      margin: 2px 0 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .tok-guide-list li {
+      position: relative;
+      padding-inline-start: 18px;
+      font-size: 13px;
+      line-height: 1.65;
+      color: var(--tok-text-secondary);
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .tok-guide-list li::before {
+      content: '';
+      position: absolute;
+      inset-inline-start: 4px;
+      top: 9px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--tok-accent-primary);
+      opacity: 0.75;
+    }
+    .tok-guide-steps {
+      margin: 2px 0 0;
+      padding: 0;
+      list-style: none;
+      counter-reset: guide-step;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .tok-guide-steps li {
+      counter-increment: guide-step;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 13px;
+      line-height: 1.65;
+      color: var(--tok-text-secondary);
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .tok-guide-steps li::before {
+      content: counter(guide-step);
+      flex: none;
+      width: 21px;
+      height: 21px;
+      margin-top: 1px;
+      border-radius: 50%;
+      background: var(--tok-accent-soft);
+      color: var(--tok-accent-text);
+      border: 1px solid color-mix(in srgb, var(--tok-accent-primary) 30%, transparent);
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .tok-guide-tip {
+      margin-top: 2px;
+      padding: 11px 14px;
+      border-radius: 10px;
+      border-inline-start: 3px solid var(--tok-accent-primary);
+      background: linear-gradient(90deg, var(--tok-accent-soft), color-mix(in srgb, var(--tok-accent-soft) 45%, transparent));
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: var(--tok-text-primary);
+    }
+    .tok-guide-tip .tok-icon-wrap {
+      color: var(--tok-accent-text);
+      margin-top: 2px;
+    }
+    .tok-guide-shortcut-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 2px;
+    }
+    .tok-guide-shortcut-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 11px;
+      border-radius: 8px;
+      background: var(--tok-bg-surface-2);
+      border: 1px solid var(--tok-border-subtle);
+      font-size: 12.5px;
+      color: var(--tok-text-primary);
+    }
+    .tok-guide-shortcut-keys {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex: none;
+    }
+    .tok-guide-inline-kbd {
+      margin-inline: 2px;
+      vertical-align: baseline;
+    }
+    .tok-guide-mark {
+      background: color-mix(in srgb, var(--tok-accent-primary) 22%, transparent);
+      color: var(--tok-text-primary);
+      border-radius: 3px;
+      padding: 0 2px;
+      font-weight: 600;
+    }
+    .tok-guide-pager {
+      margin-top: 6px;
+      padding-top: 14px;
+      border-top: 1px solid var(--tok-border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .tok-guide-pager-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--tok-border-subtle);
+      background: var(--tok-bg-surface-1);
+      color: var(--tok-text-primary);
+      text-align: start;
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+    }
+    .tok-guide-pager-btn:hover {
+      border-color: var(--tok-accent-primary);
+      background: var(--tok-accent-soft);
+      transform: translateY(-1px);
+    }
+    .tok-guide-pager-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .tok-guide-pager-label {
+      font-size: 11px;
+      color: var(--tok-text-muted);
+    }
+    .tok-guide-pager-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--tok-accent-text);
+    }
+    .tok-guide-empty {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 10px;
+      padding: 40px 24px;
+      color: var(--tok-text-secondary);
+      animation: tokGuideSectionIn 0.2s ease both;
+    }
+    .tok-guide-empty-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      background: var(--tok-bg-surface-2);
+      border: 1px solid var(--tok-border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--tok-text-muted);
+    }
+
   </style>
 </head>
 <body>

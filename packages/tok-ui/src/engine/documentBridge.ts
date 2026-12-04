@@ -1400,9 +1400,9 @@ export function documentStateToDocumentRoot(
     for (const [sid, rawSty] of Object.entries(state.styles)) {
       const sty = rawSty as StyleInput;
       const rawColor = (sty as { color?: ColorJson | string }).color;
-      const resolvedColor: ColorJson = typeof rawColor === 'string'
+      const resolvedColor: ColorJson = (typeof rawColor === 'string'
         ? cssColorToColorJson(rawColor)
-        : (rawColor || { DeviceCmyk: { c: 0, m: 0, y: 0, k: 1 } });
+        : rawColor) || { DeviceCmyk: { c: 0, m: 0, y: 0, k: 1 } };
       const normStyle: ParagraphStyleJson = {
         id: sty.id || sid,
         name: sty.name || sid,
