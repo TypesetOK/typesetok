@@ -64,9 +64,9 @@ fn test_forced_odd_page_section_injects_blank_verso_page() {
     assert!(!pages[0].frames.is_empty());
     assert!(pages[0].frames[0].lines[0].text.contains("סימן א"));
 
-    // Verify Page 2 (Blank Verso Page)
+    // Verify Page 2 (Blank Verso Page — page number suppressed by default)
     assert_eq!(pages[1].page_index, 1);
-    assert_eq!(pages[1].page_number_gematria, "ב׳");
+    assert_eq!(pages[1].page_number_gematria, "");
     assert!(
         pages[1].is_blank,
         "Page 2 must be marked as an injected blank page (Blank Verso Page)"
@@ -160,7 +160,7 @@ fn test_paragraph_style_force_odd_page_opens_on_recto() {
     assert!(pages[0].frames[0].lines[0].text.contains("סימן א"));
 
     assert!(pages[1].is_blank);
-    assert_eq!(pages[1].page_number_gematria, "ב׳");
+    assert_eq!(pages[1].page_number_gematria, "");
 
     assert!(!pages[2].is_blank);
     assert_eq!(pages[2].page_number_gematria, "ג׳");
