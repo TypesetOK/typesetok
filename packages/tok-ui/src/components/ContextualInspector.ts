@@ -1184,10 +1184,17 @@ export class ContextualInspector {
 
       const ornaments: Array<{ value: PageNumberOrnamentId; label: string }> = [
         { value: 'none', label: isHe ? 'ללא עיטור' : 'None' },
-        { value: 'folio_cartouche', label: isHe ? 'מסגרת כרטוש' : 'Folio Cartouche Frame' },
-        { value: 'folio_circle', label: isHe ? 'עיגול' : 'Circle' },
-        { value: 'folio_ring', label: isHe ? 'טבעת כפולה' : 'Double Ring' },
-        { value: 'folio_diamond', label: isHe ? 'מעוין' : 'Diamond' }
+        { value: 'folio_cartouche', label: isHe ? 'מסגרת כרטוש מעוטרת' : 'Folio Cartouche Frame' },
+        { value: 'folio_scroll', label: isHe ? 'מגילת קלף' : 'Scroll Cartouche' },
+        { value: 'folio_circle', label: isHe ? 'עיגול מעוטר' : 'Ornamented Circle' },
+        { value: 'folio_ring', label: isHe ? 'טבעת פנינים כפולה' : 'Double Beaded Ring' },
+        { value: 'folio_diamond', label: isHe ? 'מעוין כפול' : 'Double Diamond' },
+        { value: 'folio_octagon', label: isHe ? 'מתומן מסורתי' : 'Traditional Octagon' },
+        { value: 'folio_shield', label: isHe ? 'מגן קלאסי' : 'Classical Shield' },
+        { value: 'folio_brackets', label: isHe ? 'כנפי עיטור' : 'Winged Brackets' },
+        { value: 'folio_crown', label: isHe ? 'כתר ומסגרת' : 'Crowned Frame' },
+        { value: 'folio_star', label: isHe ? 'מגן דוד למספור' : 'Star of David' },
+        { value: 'folio_laurel', label: isHe ? 'זר עלי זית' : 'Olive Wreath' }
       ];
       card.appendChild(selectField(isHe ? 'עיטור וקטורי' : 'Vector Ornament', ornaments, pn.ornamentId || 'none', (v) => {
         const ornamentId = v as PageNumberOrnamentId;

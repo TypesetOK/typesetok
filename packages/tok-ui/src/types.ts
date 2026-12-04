@@ -64,9 +64,16 @@ export type PageNumberingPlacement =
 export type PageNumberOrnamentId =
   | 'none'
   | 'folio_cartouche'
+  | 'folio_scroll'
   | 'folio_circle'
   | 'folio_ring'
   | 'folio_diamond'
+  | 'folio_octagon'
+  | 'folio_shield'
+  | 'folio_brackets'
+  | 'folio_crown'
+  | 'folio_star'
+  | 'folio_laurel'
   | 'crown_torah'
   | 'menorah_divider'
   | 'floral_parasha'
@@ -271,6 +278,14 @@ export interface StyleToken {
   /** CSS weight, as ParagraphStyle.font_weight in the engine (400 regular, 700 bold). */
   fontWeight: number;
   flowId: string;
+  lineHeightPt?: number;
+  spaceBeforePt?: number;
+  spaceAfterPt?: number;
+  firstLineIndentPt?: number;
+  alignment?: 'Justified' | 'Right' | 'Center' | 'Left';
+  color?: string;
+  keepWithNext?: boolean;
+  isCustom?: boolean;
 }
 
 export interface PageThumbnailItem {
