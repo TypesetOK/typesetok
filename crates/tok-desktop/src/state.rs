@@ -357,6 +357,9 @@ pub const SUPPORTED_CAPABILITIES: &[&str] = &[
     "setSetting",
     "setSettings",
     "removeSetting",
+    "vocalizeText",
+    "stripNikud",
+    "vocalizeWordCandidates",
 ];
 
 pub struct AppState {
