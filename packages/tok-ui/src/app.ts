@@ -27,13 +27,14 @@ import { BatchImportModal, BatchImportLaunchOptions, createQueuedFileFromPath, c
 import { BatchQueuedFile, isSupportedImportFileName } from './engine/batchFileOrder';
 import { MissingFontsModal } from './components/MissingFontsModal';
 import { CustomFlowModal, CustomFlowData } from './components/CustomFlowModal';
+import { StyleEditorModal } from './components/StyleEditorModal';
 import { TextCleanupModal } from './components/TextCleanupModal';
 import { NakdanModal } from './components/NakdanModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
-import { StoryEditor, StoryParagraph, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
+import { StoryEditor, StoryParagraph, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans, createStoryParagraph } from 'tok-story-editor';
 import { PageDescriptor } from 'tok-viewer';
-import { ViewMode, MultiFlowItem } from './types';
+import { ViewMode, MultiFlowItem, StyleToken } from './types';
 import { i18n, t, tf } from './i18n';
 import { themeManager } from './theme';
 import { FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR, getAvailableFonts, DOCUMENT_FONTS, getSafeFontStack, registerFontFamily, discoverSystemFonts, onFontsChanged } from './fonts';
@@ -179,6 +180,7 @@ export class TypesetOkApp {
   private importTemplateModalInstance?: ImportTemplateModal;
   private batchImportModalInstance?: BatchImportModal;
   private customFlowModalInstance?: CustomFlowModal;
+  private styleEditorModalInstance?: StyleEditorModal;
   private textCleanupModalInstance?: TextCleanupModal;
   private nakdanModalInstance?: NakdanModal;
   private missingFontsModalInstance?: MissingFontsModal;
@@ -394,22 +396,10 @@ export class TypesetOkApp {
         const name = this.flowDisplayName(flowId);
         this.showToast(tf('toastFlowSelected', { name }));
       },
-      onSelectStyle: (styleId) => {
-        const sel = this.storyEditor?.getStorySelection();
-        const activeFlowParas = (this.activeFlowId ? this.documentState.flows[this.activeFlowId] : []) || [];
-        const targetParaId = sel?.paraId || (activeFlowParas.length > 0 ? activeFlowParas[0].id : null);
-        if (targetParaId) {
-          this.storyEditor.setParagraphStyle(targetParaId, styleId);
-          const p = activeFlowParas.find((x: any) => x.id === targetParaId);
-          if (p) {
-            p.styleId = styleId;
-          }
-          this.updateFormattingToolbarState();
-        }
-        this.syncAndScheduleRepaginate();
-        this.inspector.setMode('text-edit');
-        this.showToast(tf('toastStyleApplied', { name: styleId }));
-      },
+      onSelectStyle: (styleId) => this.applyStyleToActiveParagraph(styleId),
+      onEditStyle: (style) => this.styleEditorModal.show(style, this.structureBar.getFlows(), false, this.activeFlowId || 'gemara'),
+      onCreateStyle: () => this.styleEditorModal.show(null, this.structureBar.getFlows(), true, this.activeFlowId || 'gemara'),
+      onApplyStyleToFlow: (styleId, flowId) => this.applyStyleToEntireFlow(styleId, flowId),
       onToggleLayer: (layerId, visible) => {
         this.canvas?.setLayerVisibility(layerId, visible);
         this.showToast(tf('toastLayerToggled', { name: layerId, state: t(visible ? 'appLayerShown' : 'appLayerHidden') }));
@@ -673,6 +663,9 @@ export class TypesetOkApp {
       },
       onManualMark: (markType) => {
         this.applyManualMark(markType);
+      },
+      onInsertSectionDivider: (dividerText, label) => {
+        this.insertSectionDivider(dividerText, label);
       },
       onAlignFrames: (alignType) => {
         if (this.canvas) {
@@ -1362,6 +1355,128 @@ export class TypesetOkApp {
       this.root.appendChild(this.customFlowModalInstance.element);
     }
     return this.customFlowModalInstance;
+  }
+
+  private get styleEditorModal(): StyleEditorModal {
+    if (!this.styleEditorModalInstance) {
+      this.styleEditorModalInstance = new StyleEditorModal({
+        onSave: (style, isNew) => {
+          this.structureBar.updateStyle(style);
+          this.structureBar.setActiveStyleId(style.id);
+          if (!this.documentState.styles) {
+            this.documentState.styles = {};
+          }
+          this.documentState.styles[style.id] = { ...style };
+          if (isNew) {
+            this.applyStyleToActiveParagraph(style.id);
+          } else {
+            this.setDirty(true);
+            this.updateFormattingToolbarState();
+            this.scheduleRepaginate(0);
+            this.showToast(tf('toastStyleApplied', { name: style.name }));
+          }
+        },
+        onDelete: (styleId) => {
+          this.structureBar.removeStyle(styleId);
+          if (this.documentState.styles) {
+            delete this.documentState.styles[styleId];
+          }
+          this.setDirty(true);
+          this.scheduleRepaginate(0);
+        }
+      });
+      this.root.appendChild(this.styleEditorModalInstance.element);
+    }
+    return this.styleEditorModalInstance;
+  }
+
+  private ensureDocumentStyleSynced(styleId: string): StyleToken | undefined {
+    const token = this.structureBar?.getStyles().find((s) => s.id === styleId);
+    if (token) {
+      if (!this.documentState.styles) {
+        this.documentState.styles = {};
+      }
+      if (!this.documentState.styles[styleId]) {
+        this.documentState.styles[styleId] = { ...token };
+      }
+      return this.documentState.styles[styleId] as StyleToken;
+    }
+    return undefined;
+  }
+
+  private clearStyleOverridingPatch(p: StoryParagraph): void {
+    if (!p.patch) return;
+    delete p.patch.fontFamily;
+    delete p.patch.fontSizePt;
+    delete p.patch.fontWeight;
+    delete p.patch.lineHeightPt;
+    delete p.patch.alignment;
+    delete p.patch.color;
+    delete p.patch.spaceBeforePt;
+    delete p.patch.spaceAfterPt;
+    delete p.patch.firstLineIndentPt;
+    if (Object.keys(p.patch).length === 0) {
+      delete p.patch;
+    }
+  }
+
+  private applyStyleToActiveParagraph(styleId: string): void {
+    const targetFlowId = this.inlineEditFlowId || this.lastCanvasTarget?.flowId || this.activeFlowId || 'gemara';
+    const flowParas = this.documentState.flows[targetFlowId] || [];
+    const inlineSel = this.inlineStoryEditor?.getStorySelection();
+    const storySel = this.storyEditor?.getStorySelection();
+    const targetParaId =
+      inlineSel?.paraId ||
+      this.lastCanvasTarget?.paraId ||
+      storySel?.paraId ||
+      (flowParas.length > 0 ? flowParas[0].id : null);
+
+    const styleToken = this.ensureDocumentStyleSynced(styleId);
+
+    if (targetParaId) {
+      const p = flowParas.find((x) => x.id === targetParaId);
+      if (p) {
+        p.styleId = styleId;
+        this.clearStyleOverridingPatch(p);
+      }
+      if (this.inlineStoryEditor && this.inlineEditFlowId === targetFlowId) {
+        this.inlineStoryEditor.setParagraphStyle(targetParaId, styleId);
+        this.endInlinePageEdit(false);
+      } else if (this.storyEditor && this.activeFlowId === targetFlowId) {
+        this.storyEditor.setParagraphStyle(targetParaId, styleId);
+      }
+      this.updateFormattingToolbarState();
+    }
+
+    this.structureBar.setActiveStyleId(styleId);
+    this.setDirty(true);
+    this.scheduleRepaginate(0);
+    this.inspector.setMode('text-edit');
+    this.showToast(tf('toastStyleApplied', { name: styleToken?.name || styleId }));
+  }
+
+  private applyStyleToEntireFlow(styleId: string, flowId: string): void {
+    const targetFlowId = (flowId && this.documentState.flows[flowId]) ? flowId : (this.activeFlowId || 'gemara');
+    const paras = this.documentState.flows[targetFlowId] || [];
+    const styleToken = this.ensureDocumentStyleSynced(styleId);
+
+    for (const p of paras) {
+      p.styleId = styleId;
+      this.clearStyleOverridingPatch(p);
+    }
+
+    if (this.inlineStoryEditor && this.inlineEditFlowId === targetFlowId) {
+      this.endInlinePageEdit(false);
+    }
+    if (this.storyEditor && this.activeFlowId === targetFlowId) {
+      this.storyEditor.loadStory(paras, false);
+    }
+
+    this.structureBar.setActiveStyleId(styleId);
+    this.updateFormattingToolbarState();
+    this.setDirty(true);
+    this.scheduleRepaginate(0);
+    this.showToast(tf('toastStyleApplied', { name: styleToken?.name || styleId }));
   }
 
   public handleAddCustomFlow(data: CustomFlowData): void {
@@ -3496,6 +3611,9 @@ export class TypesetOkApp {
       : (flowKeys[0] || 'gemara');
     this.activeFlowId = activeKey;
     this.structureBar.setFlows(getFlowsForTemplate(newState.templateType));
+    if (newState.styles && Object.keys(newState.styles).length > 0) {
+      this.structureBar.setStyles(Object.values(newState.styles) as StyleToken[]);
+    }
     this.inspector.setFlows(getFlowsForTemplate(newState.templateType));
     this.inspector.setMultiFlowContext(newState.flows, newState.multiFlowAnchors || []);
     this.structureBar.setActiveFlow(activeKey);

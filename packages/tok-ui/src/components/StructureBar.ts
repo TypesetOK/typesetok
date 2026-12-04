@@ -11,6 +11,9 @@ export interface StructureBarCallbacks {
   onSelectFlow: (flowId: string) => void;
   onAddFlow?: () => void;
   onSelectStyle: (styleId: string) => void;
+  onEditStyle?: (style: StyleToken) => void;
+  onCreateStyle?: () => void;
+  onApplyStyleToFlow?: (styleId: string, flowId: string) => void;
   onToggleLayer: (layerId: string, visible: boolean) => void;
   onLockLayer?: (layerId: string, locked: boolean) => void;
   onChangeTemplate?: () => void;
@@ -87,6 +90,7 @@ export class StructureBar {
   private panelOpen = true;
   private activePageIndex = 0;
   private activeFlowId = 'gemara';
+  private activeStyleId: string | null = null;
   private pages: PageThumbnailItem[] = [];
   /** Miniatures are drawn only for thumbnails that scroll into view (books can have hundreds of pages). */
   private thumbObserver: IntersectionObserver | null = null;
@@ -102,12 +106,14 @@ export class StructureBar {
   ];
 
   private styles: StyleToken[] = [
-    { id: 'style-gemara-heading', name: 'כותרת פרק', fontFamily: 'Frank Ruhl Libre', fontSizePt: 20, fontWeight: FONT_WEIGHT_BOLD, flowId: 'gemara' },
-    { id: 'style-gemara-main', name: 'גמרא ראשי', fontFamily: 'Frank Ruhl Libre', fontSizePt: 15, fontWeight: FONT_WEIGHT_BOLD, flowId: 'gemara' },
-    { id: 'style-rashi-body', name: 'רש"י רציף', fontFamily: 'Noto Rashi Hebrew', fontSizePt: 12, fontWeight: FONT_WEIGHT_REGULAR, flowId: 'rashi' },
-    { id: 'style-tosafot-body', name: 'תוספות רציף', fontFamily: 'Noto Rashi Hebrew', fontSizePt: 11.5, fontWeight: FONT_WEIGHT_REGULAR, flowId: 'tosafot' },
-    { id: 'style-dibur-hamatchil', name: 'דיבור המתחיל', fontFamily: 'Frank Ruhl Libre', fontSizePt: 12.5, fontWeight: FONT_WEIGHT_BOLD, flowId: 'rashi' },
-    { id: 'style-footnotes', name: 'הערות שוליים', fontFamily: 'Frank Ruhl Libre', fontSizePt: 10, fontWeight: FONT_WEIGHT_REGULAR, flowId: 'notes' }
+    { id: 'style-gemara-heading', name: 'כותרת פרק', fontFamily: 'Frank Ruhl Libre', fontSizePt: 20, fontWeight: FONT_WEIGHT_BOLD, flowId: 'gemara', lineHeightPt: 26, spaceBeforePt: 10, spaceAfterPt: 6, alignment: 'Center', keepWithNext: true },
+    { id: 'style-gemara-main', name: 'גמרא ראשי', fontFamily: 'Frank Ruhl Libre', fontSizePt: 13.5, fontWeight: FONT_WEIGHT_BOLD, flowId: 'gemara', lineHeightPt: 20.9, spaceBeforePt: 0, spaceAfterPt: 2, alignment: 'Justified' },
+    { id: 'style-rashi-body', name: 'רש"י רציף', fontFamily: 'Noto Rashi Hebrew', fontSizePt: 10.5, fontWeight: FONT_WEIGHT_REGULAR, flowId: 'rashi', lineHeightPt: 15.5, spaceBeforePt: 0, spaceAfterPt: 2, alignment: 'Justified' },
+    { id: 'style-dibur-hamatchil', name: 'דיבור המתחיל', fontFamily: 'Frank Ruhl Libre', fontSizePt: 12, fontWeight: FONT_WEIGHT_BOLD, flowId: 'rashi', lineHeightPt: 17, spaceBeforePt: 2, spaceAfterPt: 2, alignment: 'Justified' },
+    { id: 'style-tosafot-body', name: 'תוספות רציף', fontFamily: 'Noto Rashi Hebrew', fontSizePt: 10.5, fontWeight: FONT_WEIGHT_REGULAR, flowId: 'tosafot', lineHeightPt: 15.5, spaceBeforePt: 0, spaceAfterPt: 2, alignment: 'Justified' },
+    { id: 'style-footnotes', name: 'הערות שוליים', fontFamily: 'Frank Ruhl Libre', fontSizePt: 9, fontWeight: FONT_WEIGHT_REGULAR, flowId: 'notes', lineHeightPt: 12.6, spaceBeforePt: 0, spaceAfterPt: 1.5, alignment: 'Justified' },
+    { id: 'normal', name: 'גוף הטקסט רגיל', fontFamily: 'Frank Ruhl Libre', fontSizePt: 11, fontWeight: FONT_WEIGHT_REGULAR, flowId: '', lineHeightPt: 14.5, spaceBeforePt: 0, spaceAfterPt: 2, alignment: 'Justified' },
+    { id: 'default-body', name: 'גוף הטקסט', fontFamily: 'Frank Ruhl Libre', fontSizePt: 11, fontWeight: FONT_WEIGHT_REGULAR, flowId: '', lineHeightPt: 14.5, spaceBeforePt: 0, spaceAfterPt: 2, alignment: 'Justified' }
   ];
 
   /** `lockable: false` hides the lock: that layer holds nothing the user could move yet. */
@@ -171,10 +177,46 @@ export class StructureBar {
   }
 
   public addStyle(style: StyleToken): void {
-    if (!this.styles.some((s) => s.id === style.id)) {
-      this.styles.push(style);
-      if (this.activeTab === 'styles') this.renderPanel();
+    const idx = this.styles.findIndex((s) => s.id === style.id);
+    if (idx >= 0) {
+      this.styles[idx] = { ...style };
+    } else {
+      this.styles.push({ ...style });
     }
+    if (this.activeTab === 'styles') this.renderPanel();
+  }
+
+  public updateStyle(style: StyleToken): void {
+    this.addStyle(style);
+  }
+
+  public removeStyle(styleId: string): void {
+    this.styles = this.styles.filter((s) => s.id !== styleId);
+    if (this.activeTab === 'styles') this.renderPanel();
+  }
+
+  public getStyles(): StyleToken[] {
+    return this.styles.map((s) => ({ ...s }));
+  }
+
+  public setStyles(styles: StyleToken[]): void {
+    if (!styles || styles.length === 0) return;
+    for (const s of styles) {
+      const idx = this.styles.findIndex((existing) => existing.id === s.id);
+      if (idx >= 0) {
+        this.styles[idx] = { ...this.styles[idx], ...s };
+      } else {
+        this.styles.push({ ...s });
+      }
+    }
+    if (this.activeTab === 'styles') this.renderPanel();
+  }
+
+  public setActiveStyleId(styleId?: string | null): void {
+    const next = styleId || null;
+    if (this.activeStyleId === next) return;
+    this.activeStyleId = next;
+    if (this.activeTab === 'styles') this.renderPanel();
   }
 
   public addFlow(flow: MultiFlowItem): void {
@@ -346,7 +388,13 @@ export class StructureBar {
       this.renderFlowsView(body);
     } else if (this.activeTab === 'styles') {
       const visibleStyles = this.getVisibleStyles();
-      this.panel.appendChild(this.panelHeader(titles.styles, visibleStyles.length));
+      const addStyleBtn = this.callbacks.onCreateStyle
+        ? iconButton('plus', i18n.getLanguage() === 'he' ? 'צור סגנון חדש' : 'New Style', () => this.callbacks.onCreateStyle?.(), {
+            size: 16,
+            attrs: { style: 'width:28px;height:28px' }
+          })
+        : undefined;
+      this.panel.appendChild(this.panelHeader(titles.styles, visibleStyles.length, addStyleBtn));
       this.renderStylesView(body);
     } else {
       this.panel.appendChild(this.panelHeader(titles.layers, this.layers.length));
@@ -471,22 +519,69 @@ export class StructureBar {
   }
 
   private renderStylesView(container: HTMLElement): void {
+    const isHe = i18n.getLanguage() === 'he';
     const visibleStyles = this.getVisibleStyles();
     for (const s of visibleStyles) {
-      const row = el('button', 'tok-list-row', { type: 'button' });
-      const main = el('span', 'tok-list-main');
-      main.appendChild(el('span', 'tok-list-title', { style: `font-weight:${s.fontWeight}` }, s.name));
-      main.appendChild(el('span', 'tok-list-sub', { dir: 'ltr', style: 'text-align:start' }, `${s.fontFamily} · ${s.fontWeight} · ${s.fontSizePt}pt`));
+      const isSelected = this.activeStyleId === s.id;
+      const row = el('div', 'tok-list-row', {
+        role: 'button',
+        tabindex: '0',
+        'aria-pressed': String(isSelected),
+        style: 'cursor:pointer;display:flex;align-items:center;gap:6px;'
+      });
+      const main = el('span', 'tok-list-main', { style: 'flex:1;min-width:0;' });
+      const titleStyle = `font-weight:${s.fontWeight};font-family:"${s.fontFamily}",serif;${s.color && s.color !== '#000000' ? `color:${s.color};` : ''}`;
+      main.appendChild(el('span', 'tok-list-title', { style: titleStyle }, s.name));
+      const alignShort = s.alignment === 'Center' ? ' · מרכז' : s.alignment === 'Right' ? ' · ימין' : s.alignment === 'Left' ? ' · שמאל' : '';
+      main.appendChild(el('span', 'tok-list-sub', { dir: 'ltr', style: 'text-align:start' }, `${s.fontFamily} · ${s.fontWeight} · ${s.fontSizePt}pt${isHe ? alignShort : ''}`));
       row.appendChild(main);
+
       const flow = this.flows.find((f) => f.id === s.flowId);
       if (flow) {
         const sw = el('span', 'tok-swatch', { title: flow.name, 'aria-hidden': 'true' });
         sw.style.background = flow.color;
         row.appendChild(sw);
       }
-      row.addEventListener('click', () => this.callbacks.onSelectStyle(s.id));
+
+      if (this.callbacks.onEditStyle) {
+        const editBtn = iconButton('edit', isHe ? 'ערוך סגנון' : 'Edit style', (e) => {
+          e?.stopPropagation?.();
+          this.callbacks.onEditStyle?.({ ...s });
+        }, { size: 13, attrs: { style: 'width:24px;height:24px;flex:none;' } });
+        editBtn.addEventListener('click', (e) => e.stopPropagation());
+        row.appendChild(editBtn);
+      }
+
+      if (this.callbacks.onApplyStyleToFlow) {
+        const targetFlowId = s.flowId || this.activeFlowId;
+        const applyAllBtn = iconButton('check', isHe ? 'החל על כל התזרים' : 'Apply to entire flow', (e) => {
+          e?.stopPropagation?.();
+          this.callbacks.onApplyStyleToFlow?.(s.id, targetFlowId);
+        }, { size: 13, attrs: { style: 'width:24px;height:24px;flex:none;' } });
+        applyAllBtn.addEventListener('click', (e) => e.stopPropagation());
+        row.appendChild(applyAllBtn);
+      }
+
+      const activate = () => {
+        this.activeStyleId = s.id;
+        this.callbacks.onSelectStyle(s.id);
+        this.renderPanel();
+      };
+      row.addEventListener('click', activate);
+      row.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          activate();
+        }
+      });
       container.appendChild(row);
     }
+
+    container.appendChild(el('p', 'tok-panel-note', undefined,
+      isHe
+        ? 'לחץ על סגנון להחלה על הפסקה הפעילה, על העיפרון לעריכת הגדרות הסגנון, או על ✓ להחלה על כל התזרים.'
+        : 'Click a style to apply to the active paragraph, the pencil to edit its properties, or ✓ to apply to the entire flow.'
+    ));
   }
 
   private renderLayersView(container: HTMLElement): void {

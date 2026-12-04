@@ -1107,6 +1107,40 @@ export function createDefaultParagraphStyles(): ParagraphStyleJson[] {
       widow_control: 2
     },
     {
+      id: 'style-gemara-heading',
+      name: 'כותרת פרק',
+      font_family: 'Frank Ruhl Libre',
+      font_weight: 700,
+      font_size_pt: 20.0,
+      line_height_pt: 26.0,
+      space_before_pt: 10.0,
+      space_after_pt: 6.0,
+      first_line_indent_pt: 0.0,
+      alignment: 'Center',
+      ahalterm_stretch: 'Off',
+      color: cmykBlack,
+      keep_with_next: true,
+      orphan_control: 2,
+      widow_control: 2
+    },
+    {
+      id: 'style-dibur-hamatchil',
+      name: 'דיבור המתחיל',
+      font_family: 'Frank Ruhl Libre',
+      font_weight: 700,
+      font_size_pt: 12.0,
+      line_height_pt: 17.0,
+      space_before_pt: 2.0,
+      space_after_pt: 2.0,
+      first_line_indent_pt: 0.0,
+      alignment: 'Justified',
+      ahalterm_stretch: 'Off',
+      color: cmykBlack,
+      keep_with_next: false,
+      orphan_control: 2,
+      widow_control: 2
+    },
+    {
       id: 'style-rashi-body',
       name: 'רש״י',
       font_family: 'Noto Rashi Hebrew',
@@ -1365,20 +1399,24 @@ export function documentStateToDocumentRoot(
     };
     for (const [sid, rawSty] of Object.entries(state.styles)) {
       const sty = rawSty as StyleInput;
+      const rawColor = (sty as { color?: ColorJson | string }).color;
+      const resolvedColor: ColorJson = typeof rawColor === 'string'
+        ? cssColorToColorJson(rawColor)
+        : (rawColor || { DeviceCmyk: { c: 0, m: 0, y: 0, k: 1 } });
       const normStyle: ParagraphStyleJson = {
         id: sty.id || sid,
         name: sty.name || sid,
         font_family: sty.fontFamily || sty.font_family || 'Frank Ruhl Libre',
-        font_weight: sty.fontWeight || sty.font_weight || 400,
-        font_size_pt: sty.fontSizePt || sty.font_size_pt || 12,
-        line_height_pt: sty.lineHeightPt || sty.line_height_pt || 14,
-        space_before_pt: sty.spaceBeforePt || sty.space_before_pt || 0,
-        space_after_pt: sty.spaceAfterPt || sty.space_after_pt || 0,
-        first_line_indent_pt: sty.firstLineIndentPt || sty.first_line_indent_pt || 0,
+        font_weight: sty.fontWeight ?? sty.font_weight ?? 400,
+        font_size_pt: sty.fontSizePt ?? sty.font_size_pt ?? 12,
+        line_height_pt: sty.lineHeightPt ?? sty.line_height_pt ?? ((sty.fontSizePt ?? sty.font_size_pt ?? 12) * 1.4),
+        space_before_pt: sty.spaceBeforePt ?? sty.space_before_pt ?? 0,
+        space_after_pt: sty.spaceAfterPt ?? sty.space_after_pt ?? 0,
+        first_line_indent_pt: sty.firstLineIndentPt ?? sty.first_line_indent_pt ?? 0,
         alignment: sty.alignment || 'Justified',
         ahalterm_stretch: sty.ahalterm_stretch || (state.settings?.justification?.tier2OheltaremEnabled ? 'AutoVariable' : 'Off'),
-        color: sty.color || { DeviceCmyk: { c: 0, m: 0, y: 0, k: 1 } },
-        keep_with_next: sty.keep_with_next ?? false,
+        color: resolvedColor,
+        keep_with_next: (sty as { keepWithNext?: boolean }).keepWithNext ?? sty.keep_with_next ?? false,
         orphan_control: sty.orphan_control ?? 2,
         widow_control: sty.widow_control ?? 2
       };
