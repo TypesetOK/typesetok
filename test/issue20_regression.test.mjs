@@ -185,10 +185,10 @@ describe('GitHub Issue #20 Regression Tests: All Bugs Verified', () => {
       assert.ok(html.includes('.tok-action-hud {') && html.includes('white-space: nowrap; max-width: calc(100vw - 32px);'), 'Action HUD prevents text line wrapping');
     });
 
-    it('Story toolbar has horizontal scrolling and non-collapsing controls in Split View', () => {
+    it('Story toolbar wraps controls and prevents collapsing in Split View', () => {
       const html = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/index.html'), 'utf-8');
       assert.ok(html.includes('.tok-story-toolbar > * { flex-shrink: 0; }'), 'Toolbar controls do not collapse');
-      assert.ok(html.includes('overflow-x: auto; overflow-y: hidden; scrollbar-width: none;'), 'Toolbar scrolls horizontally if needed');
+      assert.ok(html.includes('flex-wrap: wrap;') && html.includes('overflow: visible;'), 'Toolbar wraps controls cleanly without clipping');
     });
   });
 

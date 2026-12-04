@@ -579,7 +579,16 @@ fn rank_with_context(
     let prev_is_verb_cue = prev_cons.is_some_and(|p| {
         matches!(
             p,
-            "לא" | "אל" | "הוא" | "היא" | "הם" | "הן" | "אני" | "אתה" | "אנחנו" | "אשר" | "כי"
+            "לא" | "אל"
+                | "הוא"
+                | "היא"
+                | "הם"
+                | "הן"
+                | "אני"
+                | "אתה"
+                | "אנחנו"
+                | "אשר"
+                | "כי"
                 | "אם"
         )
     });
@@ -722,19 +731,13 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
             continue;
         }
 
-        let prev_cons = (0..idx)
-            .rev()
-            .find_map(|j| word_cons[j].as_deref());
-        let next_cons = ((idx + 1)..word_cons.len())
-            .find_map(|j| word_cons[j].as_deref());
+        let prev_cons = (0..idx).rev().find_map(|j| word_cons[j].as_deref());
+        let next_cons = ((idx + 1)..word_cons.len()).find_map(|j| word_cons[j].as_deref());
 
         let raw_cands = generate_candidates(cons);
         let ranked = rank_with_context(cons, &raw_cands, prev_cons, next_cons, options.mode);
 
-        let chosen = ranked
-            .first()
-            .cloned()
-            .unwrap_or_else(|| seg.clone());
+        let chosen = ranked.first().cloned().unwrap_or_else(|| seg.clone());
         let is_ambiguous = ranked.len() > 1;
         if is_ambiguous {
             ambiguous_words += 1;

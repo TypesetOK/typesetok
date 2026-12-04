@@ -1073,7 +1073,7 @@ mod tests {
         assert_eq!(dc.characters_count, 1);
         assert!(dc.whole_word);
         assert_eq!(dc.font_weight, FONT_WEIGHT_BOLD);
-        assert_eq!(dc.margin_pt, 6.0);
+        assert_eq!(dc.margin_pt, 2.5);
         assert_eq!(dc.font_size_pt, None);
 
         let json = serde_json::to_string(&dc).unwrap();

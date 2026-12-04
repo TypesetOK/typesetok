@@ -517,109 +517,109 @@ impl TypesettingEngine {
 
         if !is_heading_para {
             if let Some(ref dc) = dc_opt {
-            if dc.enabled {
-                let col_w = effective_profile.width_for_line(0);
-                let mut dc_resolved = dc.clone();
-                if dc_resolved.font_family.is_none() {
-                    dc_resolved.font_family = Some(font_family.to_string());
-                }
-                if let Some(drop_layout) = crate::drop_cap::HebrewDropCapShaper::shape_drop_cap(
-                    &paragraph.text,
-                    &dc_resolved,
-                    &self.font_manager,
-                    col_w,
-                    line_height,
-                    is_rtl,
-                ) {
-                    let notched_profile = effective_profile.with_drop_cap_exclusion(
+                if dc.enabled {
+                    let col_w = effective_profile.width_for_line(0);
+                    let mut dc_resolved = dc.clone();
+                    if dc_resolved.font_family.is_none() {
+                        dc_resolved.font_family = Some(font_family.to_string());
+                    }
+                    if let Some(drop_layout) = crate::drop_cap::HebrewDropCapShaper::shape_drop_cap(
+                        &paragraph.text,
+                        &dc_resolved,
+                        &self.font_manager,
+                        col_w,
                         line_height,
-                        &drop_layout.exclusion,
                         is_rtl,
-                    );
-                    let mut rem_node = paragraph.clone();
-                    rem_node.text = drop_layout.remaining_text;
-                    rem_node.style_patches.retain(|p| p.drop_cap.is_none());
-                    let mut base_style_no_dc = base_style.cloned();
-                    if let Some(ref mut s) = base_style_no_dc {
-                        s.drop_cap = None;
-                    }
-
-                    let session = self.font_manager.session(font_family);
-                    let body_lines = Self::typeset_with_session_shaped_opts(
-                        &session,
-                        &rem_node,
-                        base_style_no_dc.as_ref(),
-                        &notched_profile,
-                        font_size_pt,
-                        line_height_pt,
-                    );
-
-                    let rem_byte_offset = drop_layout.remaining_byte_offset as u32;
-                    let drop_color = paragraph
-                        .style_patches
-                        .iter()
-                        .filter_map(|p| p.color.as_ref())
-                        .next_back()
-                        .cloned()
-                        .or_else(|| base_style.map(|s| s.color.clone()))
-                        .unwrap_or_default();
-                    let drop_font_family = drop_layout.font_family.clone();
-                    let drop_run = VisualLineRun {
-                        text: drop_layout.text.clone(),
-                        font_family: drop_font_family.clone(),
-                        font_size_pt: drop_layout.font_size_pt,
-                        font_weight: dc_resolved
-                            .font_weight
-                            .max(tok_core::styles::FONT_WEIGHT_BOLD),
-                        italic: false,
-                        underline: false,
-                        color_css: drop_color.to_css_rgb(),
-                        color: drop_color.clone(),
-                    };
-                    let mut all_lines = Vec::with_capacity(body_lines.len() + 1);
-                    all_lines.push(LineBox {
-                        line_index: 0,
-                        paragraph_id: Some(paragraph.id),
-                        baseline_y: drop_layout.baseline_y,
-                        height: drop_layout.window_rect.height,
-                        width: drop_layout.window_rect.width,
-                        glyphs: drop_layout.glyphs,
-                        text: drop_layout.text,
-                        is_rtl,
-                        fonts: vec![drop_font_family],
-                        is_drop_cap: true,
-                        x_offset: drop_layout.window_rect.x,
-                        colors: vec![drop_color],
-                        visual_runs: vec![drop_run],
-                        alignment: if is_rtl {
-                            tok_core::styles::TextAlignment::Right
-                        } else {
-                            tok_core::styles::TextAlignment::Left
-                        },
-                        adjustment_ratio: None,
-                        table_row: None,
-                        inline_image: None,
-                    });
-
-                    for (i, mut bl) in body_lines.into_iter().enumerate() {
-                        bl.line_index = i + 1;
-                        bl.paragraph_id = Some(paragraph.id);
-                        for g in &mut bl.glyphs {
-                            g.cluster += rem_byte_offset;
+                    ) {
+                        let notched_profile = effective_profile.with_drop_cap_exclusion(
+                            line_height,
+                            &drop_layout.exclusion,
+                            is_rtl,
+                        );
+                        let mut rem_node = paragraph.clone();
+                        rem_node.text = drop_layout.remaining_text;
+                        rem_node.style_patches.retain(|p| p.drop_cap.is_none());
+                        let mut base_style_no_dc = base_style.cloned();
+                        if let Some(ref mut s) = base_style_no_dc {
+                            s.drop_cap = None;
                         }
-                        all_lines.push(bl);
-                    }
 
-                    Self::append_attachment_lines(
-                        paragraph,
-                        effective_profile.width_for_line(0),
-                        is_rtl,
-                        &mut all_lines,
-                    );
-                    return all_lines;
+                        let session = self.font_manager.session(font_family);
+                        let body_lines = Self::typeset_with_session_shaped_opts(
+                            &session,
+                            &rem_node,
+                            base_style_no_dc.as_ref(),
+                            &notched_profile,
+                            font_size_pt,
+                            line_height_pt,
+                        );
+
+                        let rem_byte_offset = drop_layout.remaining_byte_offset as u32;
+                        let drop_color = paragraph
+                            .style_patches
+                            .iter()
+                            .filter_map(|p| p.color.as_ref())
+                            .next_back()
+                            .cloned()
+                            .or_else(|| base_style.map(|s| s.color.clone()))
+                            .unwrap_or_default();
+                        let drop_font_family = drop_layout.font_family.clone();
+                        let drop_run = VisualLineRun {
+                            text: drop_layout.text.clone(),
+                            font_family: drop_font_family.clone(),
+                            font_size_pt: drop_layout.font_size_pt,
+                            font_weight: dc_resolved
+                                .font_weight
+                                .max(tok_core::styles::FONT_WEIGHT_BOLD),
+                            italic: false,
+                            underline: false,
+                            color_css: drop_color.to_css_rgb(),
+                            color: drop_color.clone(),
+                        };
+                        let mut all_lines = Vec::with_capacity(body_lines.len() + 1);
+                        all_lines.push(LineBox {
+                            line_index: 0,
+                            paragraph_id: Some(paragraph.id),
+                            baseline_y: drop_layout.baseline_y,
+                            height: drop_layout.window_rect.height,
+                            width: drop_layout.window_rect.width,
+                            glyphs: drop_layout.glyphs,
+                            text: drop_layout.text,
+                            is_rtl,
+                            fonts: vec![drop_font_family],
+                            is_drop_cap: true,
+                            x_offset: drop_layout.window_rect.x,
+                            colors: vec![drop_color],
+                            visual_runs: vec![drop_run],
+                            alignment: if is_rtl {
+                                tok_core::styles::TextAlignment::Right
+                            } else {
+                                tok_core::styles::TextAlignment::Left
+                            },
+                            adjustment_ratio: None,
+                            table_row: None,
+                            inline_image: None,
+                        });
+
+                        for (i, mut bl) in body_lines.into_iter().enumerate() {
+                            bl.line_index = i + 1;
+                            bl.paragraph_id = Some(paragraph.id);
+                            for g in &mut bl.glyphs {
+                                g.cluster += rem_byte_offset;
+                            }
+                            all_lines.push(bl);
+                        }
+
+                        Self::append_attachment_lines(
+                            paragraph,
+                            effective_profile.width_for_line(0),
+                            is_rtl,
+                            &mut all_lines,
+                        );
+                        return all_lines;
+                    }
                 }
             }
-        }
         }
 
         let session = self.font_manager.session(font_family);

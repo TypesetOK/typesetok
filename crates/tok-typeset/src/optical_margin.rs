@@ -310,8 +310,10 @@ impl OpticalMarginAligner {
         protrusion: OpticalProtrusion,
     ) -> (f32, f32, f32) {
         let is_justified = alignment == TextAlignment::JustifiedAll
-            || (matches!(alignment, TextAlignment::Justified | TextAlignment::InvertedGoblet)
-                && !is_last);
+            || (matches!(
+                alignment,
+                TextAlignment::Justified | TextAlignment::InvertedGoblet
+            ) && !is_last);
         if is_justified {
             let eff_target = (target_width + protrusion.left_pt + protrusion.right_pt).max(1.0);
             let eff_x_offset = x_offset - protrusion.left_pt;
