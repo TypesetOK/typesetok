@@ -8,16 +8,37 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
     "version": "0.52.4",
     "releaseDate": "2026-12-04",
-    "importance": "minor",
+    "importance": "major",
     "title": {
-      "he": "נקדן אופליין מבוסס מילון וכללים, עיטורי מספור וקטוריים, יישור שורות מתקדם וניהול סגנונות גמיש (0.52.4)",
-      "en": "Offline Rule & Lexicon Nakdan, Vector Page Number Ornaments, Advanced Alignment & Flexible Style Management (0.52.4)"
+      "he": "שדרוג ממשק משתמש מקיף, מצבי עבודה, עריכה ישירה בעמוד, נקדן אופליין וכללי עימוד ספרי קודש (0.52.4)",
+      "en": "Major UI Overhaul, Workspace Modes, Inline Page Editing, Offline Nakdan & Sacred Book Typesetting (0.52.4)"
     },
     "summary": {
-      "he": "שחרור המוסיף מנוע ניקוד אופליין לעברית ולשון הקודש ללא תלות ב-AI עם מודאל להכרעת כתיב חסר ומלא, עיטורי מספור עמודים וקטוריים בתצוגה וב-PDF, יישור מלא ויישור שורה אחרונה בצורת גביע הפוך, בורר מפרידי סעיפים, ניהול ועריכת סגנונות מורחבים, ועימוד משולב של זרימות מקושרות.",
-      "en": "Release introducing an offline rule- and lexicon-based Hebrew and Lashon HaKodesh nikud engine with interactive word disambiguation, vector page number ornaments in UI and PDF, justify-all and inverted-goblet last-line alignments, a section divider picker, expanded flexible style management, and inter-flow co-pagination."
+      "he": "גרסה ראשית המציגה עיצוב ממשק חדש (Warm Paper & Copper), שלושה מצבי סביבת עבודה (כתיבה, רגיל, עימוד), תצוגת עמוד בפאנל יחיד עם עריכה מוטמעת בלחיצה כפולה, אשף עיצוב ספרי קודש, חלונות לעמודי הקדשה ומאגר עיטורים מקומי, מנוע ניקוד אופליין לעברית ולשון הקודש, טבלאות ותמונות מקוריות בגוף ובהערות שוליים, יישור גביע הפוך ויישור מלא, עיטורי מספור עמודים וקטוריים ועימוד משולב של זרימות מקושרות.",
+      "en": "Major release introducing the Warm Paper & Copper UI theme, three workspace modes (Writing, Normal, Typesetting), single-panel page view with double-click inline frame editing, a step-by-step Sacred Book Design Wizard, dedication/memorial page builders and a local ornaments library, an offline rule- and lexicon-based Hebrew nikud engine, native body and footnote tables/images, justify-all and inverted-goblet alignments, vector page number ornaments, and inter-flow co-pagination."
     },
     "changes": [
+      {
+        "category": "features",
+        "text": {
+          "he": "שדרוג ממשק המשתמש — ערכת נושא Warm Paper & Copper כברירת מחדל (`#fbf8f2` / `#8a5a2b`), 3 מצבי עבודה (`Writing / Normal / Typesetting`) בסרגל העליון, ותצוגת עמוד בפאנל יחיד עם שכבת עריכה מוטמעת בלחיצה כפולה ב-`SpreadCanvas`",
+          "en": "UI overhaul — Warm Paper & Copper default theme (`#fbf8f2` / `#8a5a2b`), 3 workspace modes (`Writing / Normal / Typesetting`) in `TopSystemBar`, and single-panel page view with double-click inline frame editing in `SpreadCanvas`"
+        }
+      },
+      {
+        "category": "features",
+        "text": {
+          "he": "אשף עיצוב ספרי קודש שלב-אחר-שלב במפקח, מודאל `SacredPagesModal` לעמודי הקדשה והפרדה, מודאל `OrnamentsPickerModal` למאגר עיטורים מקומי (PNG/JPEG/SVG), ותמיכה ב-Waivers ובבדיקת שמות קודש בהגהה",
+          "en": "Step-by-step Sacred Book Design Wizard in `ContextualInspector`, `SacredPagesModal` for dedication/memorial/divider pages, `OrnamentsPickerModal` for local PNG/JPEG/SVG ornaments, Preflight Waivers, and Divine Names proofreading"
+        }
+      },
+      {
+        "category": "features",
+        "text": {
+          "he": "הרחבת בקרות הממשק — ניהול ועריכת סגנונות גמישים, בורר מפרידי סעיפים, בקרות הערות צד ופריסות צורת הדף (`multi_flow`, `co_pagination`, `polygon_flow`), בקרות מפתח תורני ומסורה, שוליים אופטיים ובאנר זיהוי אוטומטי ב-`ImportTemplateModal`",
+          "en": "Expanded UI controls — flexible style management and editor, section divider picker, sidenotes and Tzurat HaDaf presets in `CustomFlowModal`, Torah index/masoretic and optical margin controls, and `tok-layout-analyzer` auto-detection banner in `ImportTemplateModal`"
+        }
+      },
       {
         "category": "features",
         "text": {
@@ -28,36 +49,108 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       {
         "category": "typography",
         "text": {
-          "he": "אפשרויות יישור חדשות (`justify-all` ושורה אחרונה בצורת גביע הפוך), הפעלת מספור עמודים כברירת מחדל, עיטורי מספור עמודים וקטוריים בתצוגה וב-PDF, ובורר מפרידי סעיפים במפקח השמאלי",
-          "en": "Justify-all and inverted-goblet last-line alignments, page numbering enabled by default, vector page number ornaments in UI and PDF export, and a section divider picker in the left inspector"
+          "he": "אפשרויות יישור חדשות (`justify-all`, גביע הפוך, מרכוז שורה אחרונה ותליית שורות ראשונות), מספור עמודים כברירת מחדל, עיטורי מספור עמודים וקטוריים בתצוגה וב-PDF, כריכה ימנית (`binding_right`), ומעברי עמוד זוגיים/אי-זוגיים",
+          "en": "New alignment modes (`justify-all`, inverted-goblet, center last line, hang first word lines), page numbering enabled by default, vector page number ornaments in UI and PDF, right-edge binding (`binding_right`), and even/odd page breaks"
         }
       },
       {
-        "category": "features",
+        "category": "typography",
         "text": {
-          "he": "הרחבת ניהול ועריכת הסגנונות הגמישים, ותמיכה בעימוד משולב (co-pagination) ועצירת גלישה (overflow holdback) עבור זרימות מקושרות",
-          "en": "Expanded flexible style management and editor, plus inter-flow links co-pagination and overflow holdback"
+          "he": "תמיכה בטבלאות מקוריות (`TableBlock`) ובתמונות בתוך גוף הטקסט וזרימת הערות השוליים, קווי הפרדה מעוטרים ומרווחי הערות, עימוד משולב ועצירת גלישה לזרימות מקושרות, ומניעת פיצול כותרות וניתוק עיטורים מטקסט",
+          "en": "Native `TableBlock` and image layout in body and footnote flows, ornate footnote separators and gap controls, inter-flow co-pagination and overflow holdback, and heading-group / trailing-ornament split prevention"
         }
       },
       {
         "category": "improvements",
         "text": {
-          "he": "טעינת גופני מערכת באצווה בזמן סרק, עדכון מדריך המשתמש, הגדרת משקל ברירת מחדל במפקח ל-Regular, והסרת גלילה מיותרת בסרגל הצד",
-          "en": "Idle batched system font discovery, updated User Guide modal, default inspector font weight set to Regular, and removal of unnecessary rail scrollbar"
+          "he": "שדרוג ייצוא ה-PDF (`tok-pdf`) — רינדור טבלאות, קווי טורים שחורים מלאים `0.5pt`, שכבת תמונות ועיטורים מתחת לטקסט, `fake_bold` במצב `2 Tr`, והמרת אפור נייטרלי לשחור K-only — לצד הרחבת מייבא ה-DOCX לטבלאות, הערות ומעברים",
+          "en": "PDF engine upgrades (`tok-pdf`) — native table rendering, full-black 0.5pt column rules, images/ornaments below text layer, `2 Tr` stroke+fill `fake_bold`, and neutral RGB-to-K-only gray conversion — plus enhanced DOCX importer for tables, footnotes, and breaks"
+        }
+      },
+      {
+        "category": "improvements",
+        "text": {
+          "he": "טעינת גופני מערכת באצווה בזמן סרק, עדכון מדריך המשתמש, הגדרת משקל ברירת מחדל במפקח ל-Regular, הסרת גלילה מיותרת בסרגל הצד, ואימות checksum במעדכן האוטומטי",
+          "en": "Idle batched system font discovery, updated User Guide modal, default inspector font weight set to Regular, removal of unnecessary rail scrollbar, and release checksum verification in the updater"
         }
       },
       {
         "category": "fixes",
         "text": {
-          "he": "תיקון יישור אות פתיח (Drop Cap) לראש השורה, הצרת שוליים, החלה על פתיחות סעיפים בלבד ומניעת שכפול בלחיצה על Enter בעורך הסיפור",
-          "en": "Fix Drop Cap top-to-line alignment, tighten margins, restrict to section openers, fix RTL preview bounds, and prevent cloning on Enter in the story editor"
+          "he": "תיקון יישור אות פתיח (Drop Cap) לראש השורה, הצרת שוליים, החלה על פתיחות סעיפים בלבד, תיקון גבולות RTL ומניעת שכפול בלחיצה על Enter, ומניעת לולאה אינסופית בהערת שוליים גבוהה מעמוד",
+          "en": "Fix Drop Cap top-to-line alignment, tighten margins, restrict to section openers, fix RTL preview bounds, prevent cloning on Enter, and prevent infinite loops on footnote lines taller than a page"
         }
       }
     ],
-    "highlights": [],
+    "highlights": [
+      {
+        "id": "ui-redesign",
+        "icon": "layout",
+        "title": {
+          "he": "ממשק Warm Paper & Copper, מצבי עבודה ועריכה ישירה בעמוד",
+          "en": "Warm Paper & Copper UI, Workspace Modes & Inline Page Editing"
+        },
+        "description": {
+          "he": "עיצוב חדש עם פלטת קלף חמה, מעבר בין מצבי כתיבה/רגיל/עימוד ב-TopSystemBar, ותצוגת עמוד בפאנל יחיד עם עריכת מסגרות בלחיצה כפולה.",
+          "en": "Warm parchment UI palette, Writing/Normal/Typesetting modes in TopSystemBar, and single-panel page view with double-click inline frame editing."
+        },
+        "badge": {
+          "he": "מהפכת UI",
+          "en": "UI Overhaul"
+        }
+      },
+      {
+        "id": "sacred-publishing",
+        "icon": "book",
+        "title": {
+          "he": "אשף עיצוב ספרי קודש, עמודי הקדשה, מאגר עיטורים והגהה ייעודית",
+          "en": "Sacred Book Design Wizard, Dedication Pages, Local Ornaments & Proofreading"
+        },
+        "description": {
+          "he": "אשף שלב-אחר-שלב במפקח, בניית עמודי הקדשה והפרדה (SacredPagesModal), בורר עיטורים אופליין (OrnamentsPickerModal), הגהת שמות קודש ו-Preflight Waivers.",
+          "en": "Step-by-step inspector wizard, dedication and divider page builder, offline PNG/JPEG/SVG ornaments picker, Divine Names proofreading, and Preflight waivers."
+        },
+        "badge": {
+          "he": "ספרי קודש",
+          "en": "Sacred Publishing"
+        }
+      },
+      {
+        "id": "offline-nakdan",
+        "icon": "zap",
+        "title": {
+          "he": "מנוע ניקוד אופליין לעברית ולשון הקודש ללא תלות ב-AI",
+          "en": "Offline Rule & Lexicon Hebrew Nikud Engine"
+        },
+        "description": {
+          "he": "מנוע ניקוד מבוסס מילון וכללים ב-tok-core עם מודאל NakdanModal להכרעת מילים דו-משמעיות וגישה מסרגל המערכת ומהמפקח.",
+          "en": "Rule- and lexicon-based nikud engine in tok-core with NakdanModal disambiguation UI and toolbar/inspector entry points."
+        },
+        "badge": {
+          "he": "נקדן אופליין",
+          "en": "Offline Nakdan"
+        }
+      },
+      {
+        "id": "typeset-pdf-expansion",
+        "icon": "shield",
+        "title": {
+          "he": "טבלאות מקוריות, עיטורי מספור וקטוריים, יישור מתקדם ושיפורי PDF",
+          "en": "Native Tables, Vector Page Ornaments, Advanced Alignment & Print PDF"
+        },
+        "description": {
+          "he": "פריסת טבלאות ותמונות בגוף ובהערות, עיטורי מספור וקטוריים, יישור מלא וגביע הפוך, עימוד משולב בין זרימות, והמרת אפור RGB לשחור K-only ב-PDF.",
+          "en": "Native body/footnote tables and images, vector page number ornaments, justify-all and inverted-goblet alignments, inter-flow co-pagination, and K-only gray conversion in PDF."
+        },
+        "badge": {
+          "he": "עימוד ו-PDF",
+          "en": "Typeset & PDF"
+        }
+      }
+    ],
     "badge": {
-      "he": "נקדן אופליין, עיטורי מספור ויישור מתקדם",
-      "en": "Offline Nakdan, Page Number Ornaments & Advanced Alignment"
+      "he": "ממשק חדש, סביבות עבודה, נקדן אופליין ומנוע עימוד מורחב",
+      "en": "New UI, Workspace Modes, Offline Nakdan & Extended Typesetting"
     }
   },
   {

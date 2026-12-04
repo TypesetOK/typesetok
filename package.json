@@ -10,6 +10,7 @@
   "scripts": {
     "build:ts": "tsc --build",
     "sync:changelog": "node scripts/sync-changelog.mjs",
+    "audit:release": "node scripts/audit-release-changes.mjs",
     "bundle:ui": "node scripts/bundle-ui.mjs",
     "bundle:ui:tauri": "node scripts/bundle-ui.mjs --tauri",
     "contributors": "node scripts/update-contributors.mjs",

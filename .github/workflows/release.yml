@@ -210,6 +210,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -220,6 +222,10 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+
+      - name: Audit Release Scope Since Previous Tag
+        run: |
+          node scripts/audit-release-changes.mjs "${{ needs.check-release.outputs.tag_name }}"
 
       - name: Generate Release Notes from CHANGELOG.md
         id: release-notes
