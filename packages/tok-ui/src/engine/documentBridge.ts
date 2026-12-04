@@ -17,11 +17,12 @@ import {
   StoryParagraph,
   TextSpan
 } from 'tok-story-editor';
-import type {
-  DocumentSettings,
-  FootnoteApparatusConfigData,
-  GrepRuleData,
-  MultiFlowAnchorLink
+import {
+  type DocumentSettings,
+  type FootnoteApparatusConfigData,
+  type GrepRuleData,
+  type MultiFlowAnchorLink,
+  createDefaultPageNumbering
 } from '../types.js';
 import type { ImportResult } from './textImporter.js';
 
@@ -1626,6 +1627,7 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
   const settings: DocumentSettings | undefined = root.metadata?.document_settings
     ? {
         ...root.metadata.document_settings,
+        pageNumbering: root.metadata.document_settings.pageNumbering ?? createDefaultPageNumbering(),
         ...(sec?.column_count != null ? { columns: sec.column_count } : {}),
         ...(sec?.column_gutter_pt != null
           ? { columnGapMm: Number(((sec.column_gutter_pt * 25.4) / 72).toFixed(2)) }
@@ -1659,6 +1661,7 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
           baselineOffsetPt: 48,
           gematriaFormat: 'talmudic',
           preflightStatus: 'clean',
+          pageNumbering: createDefaultPageNumbering(),
         } as DocumentSettings)
       : undefined;
 

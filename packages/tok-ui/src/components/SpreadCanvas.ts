@@ -1,6 +1,6 @@
 import { drawLineGuides } from './baselineGuides';
 import { PageDescriptor, PageDomVirtualizer, computeActiveWindow } from 'tok-viewer';
-import { SelectionMode, TextFrameData } from '../types';
+import { SelectionMode, TextFrameData, createDefaultPageNumbering } from '../types';
 import type { PageNumberingSettings } from '../types';
 import { formatPageNumber } from '../gematria';
 import { t, tf, i18n } from '../i18n';
@@ -154,7 +154,7 @@ export class SpreadCanvas {
   private scrollSettleTimer = 0;
   private baselineGridPt = 13;
   private baselineOffsetPt = 48;
-  private pageNumbering: PageNumberingSettings | null = null;
+  private pageNumbering: PageNumberingSettings | null = createDefaultPageNumbering();
   private resizeObserver: ResizeObserver | null = null;
   private onWindowPointerMove: ((e: PointerEvent) => void) | null = null;
   private onWindowPointerUp: (() => void) | null = null;
@@ -497,7 +497,7 @@ export class SpreadCanvas {
   }
 
   public setPageNumbering(settings?: PageNumberingSettings | null): void {
-    this.pageNumbering = settings ? { ...settings } : null;
+    this.pageNumbering = settings ? { ...settings } : createDefaultPageNumbering();
   }
 
   private renderContainer(): void {

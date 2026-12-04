@@ -89,6 +89,20 @@ export interface PageNumberingSettings {
   suppressOnBlankPages?: boolean;
 }
 
+export function createDefaultPageNumbering(fontFamily = 'Frank Ruhl Libre'): PageNumberingSettings {
+  return {
+    enabled: true,
+    method: 'hebrew-gematria',
+    placement: 'bottom-center',
+    startNumber: 1,
+    fontFamily,
+    fontSizePt: 10,
+    ornamentId: 'none',
+    ornamentEmbedNumber: false,
+    suppressOnBlankPages: true
+  };
+}
+
 export interface FrameGeometry {
   id: string;
   xMm: number;
