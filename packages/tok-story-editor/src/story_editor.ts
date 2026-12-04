@@ -991,6 +991,9 @@ export class StoryEditor {
         let n = 1;
         while (seen.has(`${id}.${n}`) || this.editorEl.querySelector(`p[data-para-id="${CSS.escape(`${id}.${n}`)}"]`)) n++;
         p.dataset.paraId = `${id}.${n}`;
+        // Pressing Enter starts a new paragraph, not a new drop-cap section.
+        delete p.dataset.dropCap;
+        p.classList.remove('tok-has-drop-cap');
       }
       seen.add(p.dataset.paraId as string);
     });

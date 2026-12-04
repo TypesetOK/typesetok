@@ -349,8 +349,26 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
 
       // Lines that reach the column measure are justified; the page view stretches them to match.
       const frameMaxLineW = Math.max(0, ...(frame.lines || []).map((l) => l.width || 0));
+      const dropCapLines = (frame.lines || []).filter((l) => l.is_drop_cap);
       const linesHtml = (frame.lines || []).map((line) => {
-        const lineMeasure = Math.max(1, widthPt - (line.x_offset || 0));
+        const boxLeft = line.x_offset || 0;
+        let boxRight = widthPt;
+        if (!line.is_drop_cap && dropCapLines.length > 0) {
+          const lineTop = Math.max(0, line.baseline_y - line.height);
+          const lineBot = line.baseline_y;
+          for (const dc of dropCapLines) {
+            if (dc.paragraph_id && line.paragraph_id && dc.paragraph_id !== line.paragraph_id) continue;
+            const dcTop = Math.max(0, dc.baseline_y - dc.height);
+            const dcBot = dcTop + dc.height;
+            if (lineBot > dcTop + 0.5 && lineTop < dcBot - 0.5) {
+              const dcX = dc.x_offset || 0;
+              if (dcX > boxLeft && dcX < boxRight) {
+                boxRight = Math.min(boxRight, dcX);
+              }
+            }
+          }
+        }
+        const lineMeasure = Math.max(1, boxRight - boxLeft);
         const lineAlign = line.alignment ?? 'Justified';
         const isJustifiedLine =
           lineAlign === 'Justified' &&
@@ -381,19 +399,22 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
           if (sp.length > 0) fitAttrs += ` data-sp="${sp.join(';')}"`;
           if (ah.length > 0) fitAttrs += ` data-ah="${ah.join(';')}"`;
         }
-        // Exact physical top offset from Rust layout engine: baseline_y - height
-        const topOffsetPt = Math.max(0, line.baseline_y - line.height);
-        const lineHPt = Math.max(1, line.height);
-
         const engineFont = formatEngineFont(line.fonts?.[0], isPrimary);
         const isBoldLine = line.is_drop_cap || engineFont.fontWeight === 700;
         const lineFontSizePt = (line.glyphs && line.glyphs.length > 0 && line.glyphs[0].height > 0)
           ? line.glyphs[0].height
           : Math.max(7, Math.round(line.height * 0.76 * 10) / 10);
+        // Exact physical top offset from Rust layout engine: baseline_y - height.
+        // For drop caps, line.height is the multi-line window height, so align the glyph box to its baseline.
+        const topOffsetPt = line.is_drop_cap
+          ? Math.max(0, line.baseline_y - lineFontSizePt * 0.82)
+          : Math.max(0, line.baseline_y - line.height);
+        const lineHPt = line.is_drop_cap ? Math.max(1, lineFontSizePt) : Math.max(1, line.height);
         const fontStyle = `font-family: ${engineFont.fontFamily}; font-size: ${lineFontSizePt.toFixed(2)}pt;` + (isBoldLine ? ` font-weight: 700;` : '');
         const paraAttr = line.paragraph_id ? ` data-para-id="${escapeHtml(String(line.paragraph_id))}"` : '';
-        const boxBoundsStyle = line.x_offset
-          ? `left: ${line.x_offset.toFixed(2)}pt; width: ${lineMeasure.toFixed(2)}pt;`
+        const hasCustomBounds = boxLeft > 0.01 || boxRight < widthPt - 0.01;
+        const boxBoundsStyle = hasCustomBounds
+          ? `left: ${boxLeft.toFixed(2)}pt; width: ${lineMeasure.toFixed(2)}pt;`
           : 'left: 0; right: 0;';
         const located = line.visual_runs?.length ? undefined : locatedLines?.get(line);
         const contentHtml = (line.visual_runs && line.visual_runs.length > 0)

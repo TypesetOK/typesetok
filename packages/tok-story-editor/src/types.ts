@@ -319,12 +319,17 @@ export function splitParagraph(p: StoryParagraph, offset: number, newId: string)
     patch: p.patch ? { ...p.patch } : undefined
   };
 
+  const p2Patch = p.patch ? { ...p.patch } : undefined;
+  if (p2Patch) {
+    delete p2Patch.dropCap;
+  }
+
   const p2: StoryParagraph = {
     id: newId,
     styleId: p.styleId,
     text: rightText,
     spans: normalizeSpans(rightSpans, rightChars.length),
-    patch: p.patch ? { ...p.patch } : undefined
+    patch: p2Patch && Object.keys(p2Patch).length > 0 ? p2Patch : undefined
   };
 
   return [p1, p2];
