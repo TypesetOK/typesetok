@@ -912,7 +912,7 @@ fn align_box_x(
         TextAlignment::Center => container_x + (container_w - box_w).max(0.0) * 0.5,
         TextAlignment::Left => container_x,
         TextAlignment::Right => container_x + (container_w - box_w).max(0.0),
-        TextAlignment::Justified => {
+        TextAlignment::Justified | TextAlignment::JustifiedAll | TextAlignment::InvertedGoblet => {
             if is_rtl {
                 container_x + (container_w - box_w).max(0.0)
             } else {

@@ -186,7 +186,7 @@ export interface ParagraphStyleJson {
   space_before_pt: number;
   space_after_pt: number;
   first_line_indent_pt: number;
-  alignment: 'Justified' | 'Right' | 'Left' | 'Center';
+  alignment: 'Justified' | 'JustifiedAll' | 'InvertedGoblet' | 'Right' | 'Left' | 'Center';
   ahalterm_stretch: 'AutoVariable' | 'Off' | 'StaticSwash';
   color: ColorJson;
   keep_with_next: boolean;
@@ -199,7 +199,7 @@ export interface StylePatchJson {
   font_family?: string;
   font_size_pt?: number;
   line_height_pt?: number;
-  alignment?: 'Justified' | 'Right' | 'Left' | 'Center';
+  alignment?: 'Justified' | 'JustifiedAll' | 'InvertedGoblet' | 'Right' | 'Left' | 'Center';
   ahalterm_stretch?: 'AutoVariable' | 'Off' | 'StaticSwash';
   tracking_em?: number;
   color?: ColorJson;

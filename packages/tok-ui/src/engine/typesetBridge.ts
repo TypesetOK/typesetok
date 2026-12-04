@@ -58,7 +58,7 @@ export interface LineBox {
   fonts?: string[];
   is_drop_cap?: boolean;
   x_offset?: number;
-  alignment?: 'Justified' | 'Right' | 'Left' | 'Center';
+  alignment?: 'Justified' | 'JustifiedAll' | 'InvertedGoblet' | 'Right' | 'Left' | 'Center';
   visual_runs?: VisualLineRun[];
   adjustment_ratio?: number | null;
 }
@@ -371,12 +371,13 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
         const lineMeasure = Math.max(1, boxRight - boxLeft);
         const lineAlign = line.alignment ?? 'Justified';
         const isJustifiedLine =
-          lineAlign === 'Justified' &&
+          (lineAlign === 'JustifiedAll' ||
+            ((lineAlign === 'Justified' || lineAlign === 'InvertedGoblet') &&
+              (line.width >= frameMaxLineW - 0.5 || line.width >= lineMeasure * 0.985))) &&
           (line.width || 0) > 0 &&
-          (line.width >= frameMaxLineW - 0.5 || line.width >= lineMeasure * 0.985) &&
           /\S\s+\S/.test(line.text || '');
         const textAlignCss =
-          lineAlign === 'Center'
+          lineAlign === 'Center' || (lineAlign === 'InvertedGoblet' && !isJustifiedLine)
             ? 'center'
             : lineAlign === 'Left'
             ? 'left'

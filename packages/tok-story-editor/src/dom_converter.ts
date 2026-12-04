@@ -23,7 +23,12 @@ export function ptToPx(pt: number): number {
 export function applyPatchToElement(pEl: HTMLElement, patch?: ParagraphStylePatch): void {
   if (!patch) return;
   if (patch.alignment) {
-    pEl.style.textAlign = patch.alignment === 'Justified' ? 'justify' : patch.alignment.toLowerCase();
+    pEl.style.textAlign =
+      patch.alignment === 'Justified' || patch.alignment === 'JustifiedAll'
+        ? 'justify'
+        : patch.alignment === 'InvertedGoblet'
+          ? 'center'
+          : patch.alignment.toLowerCase();
   }
   if (patch.direction) {
     pEl.dir = patch.direction.toLowerCase();

@@ -39,6 +39,8 @@ export type IconName =
   | 'templateBlank'
   | 'sparkle'
   | 'alignJustify'
+  | 'alignJustifyAll'
+  | 'alignGoblet'
   | 'warning'
   | 'chevronDown'
   | 'image'
@@ -335,7 +337,23 @@ const ICONS_SVG: Record<IconName, string> = {
       <line x1="3" y1="4.5" x2="17" y2="4.5"/>
       <line x1="3" y1="8.5" x2="17" y2="8.5"/>
       <line x1="3" y1="12.5" x2="17" y2="12.5"/>
+      <line x1="8" y1="16.5" x2="17" y2="16.5"/>
+    </svg>
+  `,
+  alignJustifyAll: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+      <line x1="3" y1="4.5" x2="17" y2="4.5"/>
+      <line x1="3" y1="8.5" x2="17" y2="8.5"/>
+      <line x1="3" y1="12.5" x2="17" y2="12.5"/>
       <line x1="3" y1="16.5" x2="17" y2="16.5"/>
+    </svg>
+  `,
+  alignGoblet: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+      <line x1="3" y1="4.5" x2="17" y2="4.5"/>
+      <line x1="5" y1="8.5" x2="15" y2="8.5"/>
+      <line x1="7" y1="12.5" x2="13" y2="12.5"/>
+      <line x1="9" y1="16.5" x2="11" y2="16.5"/>
     </svg>
   `,
   warning: `

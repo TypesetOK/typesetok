@@ -827,7 +827,9 @@ impl TypesettingEngine {
                 tok_core::styles::TextAlignment::Center => (max_width_pt - w).max(0.0) * 0.5,
                 tok_core::styles::TextAlignment::Right => (max_width_pt - w).max(0.0),
                 tok_core::styles::TextAlignment::Left => 0.0,
-                tok_core::styles::TextAlignment::Justified => {
+                tok_core::styles::TextAlignment::Justified
+                | tok_core::styles::TextAlignment::JustifiedAll
+                | tok_core::styles::TextAlignment::InvertedGoblet => {
                     if is_rtl {
                         (max_width_pt - w).max(0.0)
                     } else {
@@ -1441,11 +1443,45 @@ impl TypesettingEngine {
         }
 
         // 3. Run Knuth-Plass global line breaker matching the profile
-        let spans = KnuthPlassBreaker::break_paragraph_spans_with_profile(
+        let mut spans = KnuthPlassBreaker::break_paragraph_spans_with_profile(
             &items,
             &effective_profile,
             LINE_BREAK_TOLERANCE,
         );
+
+        // Inverted goblet (גביע הפוך): taper the final lines progressively inward and center them.
+        if align == tok_core::styles::TextAlignment::InvertedGoblet && spans.len() >= 2 {
+            let n = spans.len();
+            let taper_count = n.min(4);
+            let taper_start = n - taper_count;
+            let mut goblet_profile = effective_profile.clone();
+            goblet_profile.widths.clear();
+            goblet_profile.offsets.clear();
+            goblet_profile.repeat_last = true;
+            for i in 0..=n {
+                let factor = if i < taper_start {
+                    1.0
+                } else {
+                    let k = (i - taper_start).min(taper_count - 1);
+                    match taper_count {
+                        2 => [0.86_f32, 0.50][k],
+                        3 => [0.88_f32, 0.64, 0.38][k],
+                        _ => [0.86_f32, 0.68, 0.50, 0.34][k],
+                    }
+                };
+                let base_w = effective_profile.width_for_line(i);
+                let base_off = effective_profile.offset_for_line(i);
+                let w = (base_w * factor).max(40.0).min(base_w);
+                let off = base_off + (base_w - w) * 0.5;
+                goblet_profile.widths.push(w);
+                goblet_profile.offsets.push(off);
+            }
+            spans = KnuthPlassBreaker::break_paragraph_spans_with_profile(
+                &items,
+                &goblet_profile,
+                LINE_BREAK_TOLERANCE,
+            );
+        }
 
         // 4. Reorder, justify and position each line.
         let total_lines = spans.len();
@@ -1548,7 +1584,13 @@ impl TypesettingEngine {
             }
 
             let target_w = span.target_width;
-            let is_justified_line = !is_last && align == tok_core::styles::TextAlignment::Justified;
+            let is_justified_line = align == tok_core::styles::TextAlignment::JustifiedAll
+                || (!is_last
+                    && matches!(
+                        align,
+                        tok_core::styles::TextAlignment::Justified
+                            | tok_core::styles::TextAlignment::InvertedGoblet
+                    ));
 
             // Compute optical margin protrusion for the line's visual edge glyphs when enabled
             let protrusion = om_opt
@@ -1615,7 +1657,8 @@ impl TypesettingEngine {
                 tok_core::styles::TextAlignment::Right => {
                     span.x_offset + (target_w - line_width).max(0.0)
                 }
-                tok_core::styles::TextAlignment::Justified => {
+                tok_core::styles::TextAlignment::Justified
+                | tok_core::styles::TextAlignment::JustifiedAll => {
                     if is_justified_line && line_width >= target_w - 0.5 {
                         span.x_offset
                     } else if is_last && center_last_line {
@@ -1630,6 +1673,13 @@ impl TypesettingEngine {
                             span.x_offset,
                             is_rtl,
                         )
+                    }
+                }
+                tok_core::styles::TextAlignment::InvertedGoblet => {
+                    if is_justified_line && line_width >= target_w - 0.5 {
+                        span.x_offset
+                    } else {
+                        span.x_offset + (target_w - line_width) * 0.5
                     }
                 }
             };
@@ -2245,7 +2295,9 @@ impl TypesettingEngine {
                             tok_core::styles::TextAlignment::Right => {
                                 frame.rect.x + (frame.rect.width - w).max(0.0)
                             }
-                            tok_core::styles::TextAlignment::Justified => {
+                            tok_core::styles::TextAlignment::Justified
+                            | tok_core::styles::TextAlignment::JustifiedAll
+                            | tok_core::styles::TextAlignment::InvertedGoblet => {
                                 if is_doc_rtl {
                                     frame.rect.x + (frame.rect.width - w).max(0.0)
                                 } else {

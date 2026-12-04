@@ -45,7 +45,7 @@ export interface ParagraphStylePatch {
   firstLineIndentPt?: number;
   indentStartPt?: number;
   indentEndPt?: number;
-  alignment?: 'Justified' | 'Right' | 'Left' | 'Center';
+  alignment?: 'Justified' | 'JustifiedAll' | 'InvertedGoblet' | 'Right' | 'Left' | 'Center';
   direction?: 'Rtl' | 'Ltr';
   color?: string;
   columnSpan?: 'SingleColumn' | 'SpanAllColumns';

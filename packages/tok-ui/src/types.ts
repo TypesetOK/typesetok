@@ -178,7 +178,7 @@ export interface TypographySettings {
   lineHeightPt: number;
   paragraphSpacingPt: number;
   firstLineIndentMm: number;
-  alignment: 'right' | 'center' | 'left' | 'justify';
+  alignment: 'right' | 'center' | 'left' | 'justify' | 'justify-all' | 'goblet';
   styleTokenId: string;
   styleTokenName: string;
   isOverride: boolean;

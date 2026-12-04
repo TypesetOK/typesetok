@@ -559,7 +559,18 @@ export class TypesetOkApp {
         if (typo.fontWeight) patch.fontWeight = typo.fontWeight;
         if (typo.lineHeightPt) patch.lineHeightPt = typo.lineHeightPt;
         if (typo.alignment) {
-          patch.alignment = typo.alignment === 'justify' ? 'Justified' : typo.alignment === 'center' ? 'Center' : typo.alignment === 'left' ? 'Left' : 'Right';
+          patch.alignment =
+            typo.alignment === 'justify'
+              ? 'Justified'
+              : typo.alignment === 'justify-all'
+                ? 'JustifiedAll'
+                : typo.alignment === 'goblet'
+                  ? 'InvertedGoblet'
+                  : typo.alignment === 'center'
+                    ? 'Center'
+                    : typo.alignment === 'left'
+                      ? 'Left'
+                      : 'Right';
         }
         if (typo.columnSpan !== undefined) patch.columnSpan = typo.columnSpan;
         if (typo.dropCap !== undefined) patch.dropCap = typo.dropCap;
@@ -2685,7 +2696,14 @@ export class TypesetOkApp {
           fontSizePt: fmt.fontSizePt || patch.fontSizePt || (this.activeFlowId === 'gemara' ? 15 : 11),
           fontWeight: isBoldSel ? FONT_WEIGHT_BOLD : FONT_WEIGHT_REGULAR,
           lineHeightPt: patch.lineHeightPt || (this.activeFlowId === 'gemara' ? 20 : 15),
-          alignment: rawAlign === 'justified' ? 'justify' : rawAlign,
+          alignment:
+            rawAlign === 'justified'
+              ? 'justify'
+              : rawAlign === 'justifiedall'
+                ? 'justify-all'
+                : rawAlign === 'invertedgoblet'
+                  ? 'goblet'
+                  : rawAlign,
           justification: {
             tier2OheltaremEnabled: ((patch as any).ahaltermStretch ?? 'Off') !== 'Off'
           },

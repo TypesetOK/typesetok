@@ -434,7 +434,13 @@ function renderParagraphHtml(
   const patch = p.patch || {};
   const styles: string[] = ['margin: 0 0 0.55em'];
 
-  const align = patch.alignment ? (patch.alignment === 'Justified' ? 'justify' : patch.alignment.toLowerCase()) : (defaultStyle.textAlign || 'justify');
+  const align = patch.alignment
+    ? patch.alignment === 'Justified' || patch.alignment === 'JustifiedAll'
+      ? 'justify'
+      : patch.alignment === 'InvertedGoblet'
+        ? 'center'
+        : patch.alignment.toLowerCase()
+    : (defaultStyle.textAlign || 'justify');
   styles.push(`text-align: ${align}`);
 
   if (patch.fontFamily) {

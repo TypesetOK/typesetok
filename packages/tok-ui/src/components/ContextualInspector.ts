@@ -972,12 +972,15 @@ export class ContextualInspector {
   }
 
   private appendAlignCard(c: HTMLElement): void {
+    const isHe = i18n.getLanguage() === 'he';
     const alignCard = this.createCard(t('inspAlignTitle'));
     alignCard.appendChild(segmented(t('inspAlignTitle'), [
       { id: 'right', label: t('hudAlignRight'), icon: 'alignRight' },
       { id: 'center', label: t('hudAlignCenter'), icon: 'alignCenter' },
       { id: 'left', label: t('inspAlignLeft'), icon: 'alignLeft' },
-      { id: 'justify', label: t('hudAlignJustify'), icon: 'alignJustify' }
+      { id: 'justify', label: t('hudAlignJustify'), icon: 'alignJustify' },
+      { id: 'justify-all', label: isHe ? 'יישור מלא (כולל שורה אחרונה)' : 'Justify All (incl. last line)', icon: 'alignJustifyAll' },
+      { id: 'goblet', label: isHe ? 'גביע הפוך (משולש מתכנס)' : 'Inverted Goblet (tapered)', icon: 'alignGoblet' }
     ], this.typographySettings.alignment, (id) => {
       this.typographySettings.alignment = id;
       this.callbacks.onTypographyChange({ alignment: id });

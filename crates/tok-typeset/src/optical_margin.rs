@@ -309,7 +309,9 @@ impl OpticalMarginAligner {
         alignment: TextAlignment,
         protrusion: OpticalProtrusion,
     ) -> (f32, f32, f32) {
-        let is_justified = alignment == TextAlignment::Justified && !is_last;
+        let is_justified = alignment == TextAlignment::JustifiedAll
+            || (matches!(alignment, TextAlignment::Justified | TextAlignment::InvertedGoblet)
+                && !is_last);
         if is_justified {
             let eff_target = (target_width + protrusion.left_pt + protrusion.right_pt).max(1.0);
             let eff_x_offset = x_offset - protrusion.left_pt;
@@ -327,7 +329,9 @@ impl OpticalMarginAligner {
                     x_offset + (protrusion.right_pt - protrusion.left_pt) * 0.5,
                     0.0,
                 ),
-                TextAlignment::Justified => {
+                TextAlignment::Justified
+                | TextAlignment::JustifiedAll
+                | TextAlignment::InvertedGoblet => {
                     // Last line of a justified paragraph aligns to the start edge
                     if is_rtl {
                         (
