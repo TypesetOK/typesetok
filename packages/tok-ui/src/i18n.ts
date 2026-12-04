@@ -556,6 +556,27 @@ export const strings: Translations = {
   textCleanupSummaryZero: { he: 'הטקסט תקין, לא נמצאו תיקונים נדרשים', en: 'Text is clean, no fixes needed' },
   textCleanupToastSuccess: { he: 'ניקוי הטקסט הושלם: הוחלו {count} שינויים', en: 'Text cleanup complete: {count} changes applied' },
 
+  // Offline Non-AI Nakdan
+  menuNakdan: { he: 'נקדן אוטומטי (ללא AI)...', en: 'Auto-Nakdan (Offline)...' },
+  cmdNakdanTitle: { he: 'נקדן אוטומטי לעברית ולשון הקודש', en: 'Hebrew & Lashon HaKodesh Nakdan' },
+  cmdNakdanSub: { he: 'ניקוד טקסט אופליין מבוסס מילון ודקדוק (ללא AI)', en: 'Rule & lexicon-based offline Hebrew vocalization (No AI)' },
+  nakdanTitle: { he: 'נקדן אוטומטי (ללא AI)', en: 'Auto-Nakdan (Offline, Non-AI)' },
+  nakdanSubtitle: { he: 'מנוע ניקוד מהיר לעברית ולשון הקודש מבוסס מילון, נטיות וכללי דקדוק', en: 'Fast offline Hebrew & Lashon HaKodesh vocalizer powered by lexicon & grammar rules' },
+  nakdanScopeScratchpad: { he: 'תיבת ניקוד חופשית', en: 'Quick Scratchpad' },
+  nakdanOnlyUnvocalized: { he: 'נקד מילים לא מנוקדות בלבד (שמור ניקוד קיים)', en: 'Vocalize unvocalized words only (preserve existing nikud)' },
+  nakdanPreserveAcronyms: { he: 'שמור על ראשי תיבות (רש״י, חז״ל)', en: 'Preserve acronyms (רש״י, חז״ל)' },
+  nakdanModeLabel: { he: 'סגנון ניקוד:', en: 'Vocalization Style:' },
+  nakdanModeLashon: { he: 'לשון הקודש (תורני / מסורתי)', en: 'Lashon HaKodesh (Traditional)' },
+  nakdanModeModern: { he: 'עברית תקנית', en: 'Modern Hebrew' },
+  nakdanRunBtn: { he: 'נקד טקסט', en: 'Vocalize Text' },
+  nakdanStripBtn: { he: 'הסר ניקוד', en: 'Strip Nikud' },
+  nakdanApplyBtn: { he: 'החל ניקוד על המסמך', en: 'Apply to Document' },
+  nakdanCopyBtn: { he: 'העתק טקסט מנוקד', en: 'Copy Vocalized Text' },
+  nakdanStats: { he: 'נוקדו {words} מילים ({ambiguous} עם חלופות לבחירה — לחץ על מילה מסומנת)', en: 'Vocalized {words} words ({ambiguous} with alternatives — click underlined words)' },
+  nakdanToastSuccess: { he: 'הניקוד הוחל בהצלחה ({count} פסקאות עודכנו)', en: 'Nikud applied ({count} paragraphs updated)' },
+  nakdanCopiedToast: { he: 'הטקסט המנוקד הועתק ללוח', en: 'Vocalized text copied to clipboard' },
+  nakdanManualPlaceholder: { he: 'עריכה ידנית...', en: 'Manual edit...' },
+
   // App shell: pages, panels and notifications
   appStoryEditorTitle: { he: 'עורך טקסט', en: 'Text Editor' },
   sidebarSettingsDesc: { he: 'מראה, שפה ומקשים', en: 'Appearance & keys' },
