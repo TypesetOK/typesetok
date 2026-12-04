@@ -250,7 +250,6 @@ export class TypesetOkApp {
     this.initUI();
     void this.loadUserInstalledFonts();
     this.listenForNativeCloseRequest();
-    if (getHostBridge().has('listSystemFonts')) void discoverSystemFonts();
 
     i18n.onChange(() => this.applyLanguage());
 
@@ -579,13 +578,61 @@ export class TypesetOkApp {
         }
         if (Object.keys(patch).length > 0) {
           if (sel?.paraId) {
-            this.storyEditor.setParagraphPatch(sel.paraId, patch);
             const p = activeFlowParas.find((x: any) => x.id === sel.paraId);
-            if (p) p.patch = { ...(p.patch || {}), ...patch };
+            const isHeading = Boolean(p?.styleId && /heading|כותרת/i.test(p.styleId));
+            const appliedPatch = isHeading && patch.dropCap !== undefined
+              ? (() => { const copy = { ...patch }; delete copy.dropCap; return copy; })()
+              : patch;
+            if (Object.keys(appliedPatch).length > 0) {
+              this.storyEditor.setParagraphPatch(sel.paraId, appliedPatch);
+              if (p) p.patch = { ...(p.patch || {}), ...appliedPatch };
+            }
           } else if (activeFlowParas.length > 0) {
-            for (const p of activeFlowParas) {
-              this.storyEditor.setParagraphPatch(p.id, patch);
-              p.patch = { ...(p.patch || {}), ...patch };
+            const isHeadingPara = (p: any) => Boolean(p?.styleId && /heading|כותרת/i.test(p.styleId));
+            const hasDropCapInPatch = patch.dropCap !== undefined;
+            const otherPatch = { ...patch };
+            delete otherPatch.dropCap;
+            const hasOtherPatch = Object.keys(otherPatch).length > 0;
+
+            if (hasOtherPatch) {
+              for (const p of activeFlowParas) {
+                this.storyEditor.setParagraphPatch(p.id, otherPatch);
+                p.patch = { ...(p.patch || {}), ...otherPatch };
+              }
+            }
+
+            if (hasDropCapInPatch) {
+              const dc = patch.dropCap;
+              if (!dc?.enabled) {
+                for (const p of activeFlowParas) {
+                  if (p.patch?.dropCap) {
+                    this.storyEditor.setParagraphPatch(p.id, { dropCap: dc });
+                    p.patch = { ...(p.patch || {}), dropCap: dc };
+                  }
+                }
+              } else {
+                const alreadyMarked = activeFlowParas.filter((p: any) => !isHeadingPara(p) && p.patch?.dropCap?.enabled);
+                if (alreadyMarked.length > 0) {
+                  for (const p of alreadyMarked) {
+                    this.storyEditor.setParagraphPatch(p.id, { dropCap: dc });
+                    p.patch = { ...(p.patch || {}), dropCap: dc };
+                  }
+                } else {
+                  let prevWasSectionBreak = true;
+                  for (const p of activeFlowParas) {
+                    const textTrimmed = String(p.text || '').trim();
+                    if (isHeadingPara(p) || p.pageBreakBefore || !textTrimmed) {
+                      prevWasSectionBreak = true;
+                      continue;
+                    }
+                    if (prevWasSectionBreak) {
+                      this.storyEditor.setParagraphPatch(p.id, { dropCap: dc });
+                      p.patch = { ...(p.patch || {}), dropCap: dc };
+                      prevWasSectionBreak = false;
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -755,6 +802,7 @@ export class TypesetOkApp {
     // in the main process and must not compete with the initial paint.
     runWhenIdle(() => {
       this.pluginEngine.loadPlugins().catch(console.error);
+      if (getHostBridge().has('listSystemFonts')) void discoverSystemFonts();
     });
 
     // 8b. Check for major updates popup on startup and migrate legacy localStorage settings

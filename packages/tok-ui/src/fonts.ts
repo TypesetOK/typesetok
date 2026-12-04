@@ -145,15 +145,24 @@ export async function discoverSystemFonts(): Promise<FontEntry[]> {
   if (host.has('listSystemFonts') && host.listSystemFonts) {
     try {
       const families = await host.listSystemFonts();
-      const seen = new Set<string>();
+      const existingKeys = new Set(getAvailableFonts().map((f) => f.family.trim().toLowerCase()));
+      let added = false;
       for (const family of families) {
-        if (family && !seen.has(family)) {
-          seen.add(family);
-          registerFontFamily(family, `${family} (מערכת)`);
+        const trimmed = typeof family === 'string' ? family.trim() : '';
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        if (!existingKeys.has(key)) {
+          existingKeys.add(key);
+          customFontsList.push({
+            family: trimmed,
+            label: `${trimmed} (מערכת)`,
+            isCustom: true
+          });
+          added = true;
         }
       }
       localFontsDiscovered = true;
-      notifyFontsChanged();
+      if (added) notifyFontsChanged();
       return getAvailableFonts();
     } catch {
       // Fall back to Web Local Font Access API if host discovery fails
@@ -163,14 +172,24 @@ export async function discoverSystemFonts(): Promise<FontEntry[]> {
   if (win && typeof win.queryLocalFonts === 'function') {
     try {
       const fonts = await win.queryLocalFonts();
-      const seen = new Set<string>();
+      const existingKeys = new Set(getAvailableFonts().map((f) => f.family.trim().toLowerCase()));
+      let added = false;
       for (const f of fonts) {
-        if (f.family && !seen.has(f.family)) {
-          seen.add(f.family);
-          registerFontFamily(f.family, `${f.family} (מערכת)`);
+        const trimmed = typeof f?.family === 'string' ? f.family.trim() : '';
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        if (!existingKeys.has(key)) {
+          existingKeys.add(key);
+          customFontsList.push({
+            family: trimmed,
+            label: `${trimmed} (מערכת)`,
+            isCustom: true
+          });
+          added = true;
         }
       }
       localFontsDiscovered = true;
+      if (added) notifyFontsChanged();
     } catch {
       // User dismissed prompt or API unavailable
     }
