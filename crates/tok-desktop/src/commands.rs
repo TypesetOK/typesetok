@@ -1507,3 +1507,22 @@ pub fn tok_proofread_sacred_text(
         serde_json::from_value(doc_json).map_err(|e| e.to_string())?;
     Ok(tok_engine_service::proof::proofread_sacred_text(&root))
 }
+
+#[tauri::command]
+pub fn tok_vocalize_text(
+    text: String,
+    options: Option<tok_core::hebrew::NikudOptions>,
+) -> tok_core::hebrew::VocalizeResult {
+    let opts = options.unwrap_or_default();
+    tok_core::hebrew::vocalize_text(&text, &opts)
+}
+
+#[tauri::command]
+pub fn tok_strip_nikud(text: String) -> String {
+    tok_core::hebrew::strip_nikud(&text)
+}
+
+#[tauri::command]
+pub fn tok_vocalize_word_candidates(word: String) -> Vec<String> {
+    tok_core::hebrew::vocalize_word_candidates(&word)
+}
