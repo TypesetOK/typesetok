@@ -99,6 +99,9 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'setSetting',
   'setSettings',
   'removeSetting',
+  'vocalizeText',
+  'stripNikud',
+  'vocalizeWordCandidates',
 ]);
 
 type RenderInputPayload =
@@ -485,5 +488,36 @@ export class TauriHostAdapter implements TokHostBridge {
   }
   public removeSetting(key: string): Promise<{ success: boolean }> {
     return this.invokeCmd('tok_remove_setting', { key });
+  }
+
+  // Offline Non-AI Hebrew & Lashon HaKodesh Nakdan
+  public vocalizeText(
+    text: string,
+    options?: {
+      onlyUnvocalized?: boolean;
+      mode?: 'lashonHaKodesh' | 'modernHebrew';
+      preserveAcronyms?: boolean;
+    }
+  ) {
+    return this.invokeCmd<{
+      text: string;
+      tokens: Array<{
+        original: string;
+        vocalized: string;
+        isHebrewWord: boolean;
+        isAmbiguous: boolean;
+        candidates: string[];
+      }>;
+      wordsVocalized: number;
+      ambiguousWords: number;
+    }>('tok_vocalize_text', { text, options });
+  }
+
+  public stripNikud(text: string): Promise<string> {
+    return this.invokeCmd<string>('tok_strip_nikud', { text });
+  }
+
+  public vocalizeWordCandidates(word: string): Promise<string[]> {
+    return this.invokeCmd<string[]>('tok_vocalize_word_candidates', { word });
   }
 }

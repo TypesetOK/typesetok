@@ -194,6 +194,29 @@ export interface TokHostMethods {
   setSetting: (key: string, value: string) => Promise<{ success: boolean }>;
   setSettings: (entries: Record<string, string>) => Promise<{ success: boolean }>;
   removeSetting: (key: string) => Promise<{ success: boolean }>;
+
+  // Offline Non-AI Hebrew & Lashon HaKodesh Nakdan
+  vocalizeText?: (
+    text: string,
+    options?: {
+      onlyUnvocalized?: boolean;
+      mode?: 'lashonHaKodesh' | 'modernHebrew';
+      preserveAcronyms?: boolean;
+    }
+  ) => Promise<{
+    text: string;
+    tokens: Array<{
+      original: string;
+      vocalized: string;
+      isHebrewWord: boolean;
+      isAmbiguous: boolean;
+      candidates: string[];
+    }>;
+    wordsVocalized: number;
+    ambiguousWords: number;
+  }>;
+  stripNikud?: (text: string) => Promise<string>;
+  vocalizeWordCandidates?: (word: string) => Promise<string[]>;
 }
 
 export interface TokHostBridge extends TokHostMethods {
