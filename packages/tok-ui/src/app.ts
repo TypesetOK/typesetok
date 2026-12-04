@@ -28,6 +28,7 @@ import { BatchQueuedFile, isSupportedImportFileName } from './engine/batchFileOr
 import { MissingFontsModal } from './components/MissingFontsModal';
 import { CustomFlowModal, CustomFlowData } from './components/CustomFlowModal';
 import { TextCleanupModal } from './components/TextCleanupModal';
+import { NakdanModal } from './components/NakdanModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
 import { StoryEditor, StoryParagraph, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
@@ -179,6 +180,7 @@ export class TypesetOkApp {
   private batchImportModalInstance?: BatchImportModal;
   private customFlowModalInstance?: CustomFlowModal;
   private textCleanupModalInstance?: TextCleanupModal;
+  private nakdanModalInstance?: NakdanModal;
   private missingFontsModalInstance?: MissingFontsModal;
   private pendingImportResult: { result: ImportResult; filePath?: string } | null = null;
   private isChangingActiveDocumentTemplate = false;
@@ -618,6 +620,9 @@ export class TypesetOkApp {
       },
       onOpenTextCleanup: () => {
         this.openTextCleanupWizard();
+      },
+      onOpenNakdan: () => {
+        this.openNakdanModal();
       },
       onManualMark: (markType) => {
         this.applyManualMark(markType);
@@ -1486,6 +1491,17 @@ export class TypesetOkApp {
     return this.textCleanupModalInstance;
   }
 
+  private get nakdanModal(): NakdanModal {
+    if (!this.nakdanModalInstance) {
+      this.nakdanModalInstance = new NakdanModal({
+        onApply: (updates) => this.applyNakdanUpdates(updates),
+        onToast: (msg) => this.showToast(msg),
+      });
+      this.root.appendChild(this.nakdanModalInstance.element);
+    }
+    return this.nakdanModalInstance;
+  }
+
   private get missingFontsModal(): MissingFontsModal {
     if (!this.missingFontsModalInstance) {
       this.missingFontsModalInstance = new MissingFontsModal({
@@ -1621,6 +1637,65 @@ export class TypesetOkApp {
     this.scheduleWordCountUpdate();
     this.scheduleRepaginate();
     this.showToast(tf('textCleanupToastSuccess', { count: totalChanges }));
+  }
+
+  public openNakdanModal(): void {
+    const activeKey = this.activeFlowId || 'gemara';
+    this.nakdanModal.show({
+      activeFlowId: activeKey,
+      activeFlowDisplayName: this.flowDisplayName(activeKey),
+      getParagraphs: (scope) => {
+        if (scope === 'activeFlow') {
+          const paras = this.storyEditor
+            ? this.storyEditor.getStory(true)
+            : (this.documentState.flows[activeKey] || []);
+          return paras.map((paragraph, index) => ({ flowId: activeKey, paragraph, index }));
+        }
+        const all: Array<{ flowId: string; paragraph: StoryParagraph; index: number }> = [];
+        for (const [k, paras] of Object.entries(this.documentState.flows)) {
+          const list = k === this.activeFlowId && this.storyEditor
+            ? this.storyEditor.getStory(true)
+            : paras;
+          list.forEach((paragraph, index) => all.push({ flowId: k, paragraph, index }));
+        }
+        return all;
+      }
+    });
+  }
+
+  private applyNakdanUpdates(updates: Array<{ flowId: string; paragraphIndex: number; newText: string }>): void {
+    if (updates.length === 0) return;
+    const byFlow = new Map<string, Map<number, string>>();
+    for (const u of updates) {
+      let m = byFlow.get(u.flowId);
+      if (!m) {
+        m = new Map();
+        byFlow.set(u.flowId, m);
+      }
+      m.set(u.paragraphIndex, u.newText);
+    }
+
+    for (const [flowId, paraMap] of byFlow.entries()) {
+      const cur = flowId === this.activeFlowId && this.storyEditor
+        ? this.storyEditor.getStory(true)
+        : (this.documentState.flows[flowId] || []);
+      const updated = cur.map((p, idx) => {
+        const nextText = paraMap.get(idx);
+        return nextText !== undefined ? { ...p, text: nextText } : p;
+      });
+      if (flowId === this.activeFlowId && this.storyEditor) {
+        this.storyEditor.executeTransaction(t('nakdanTitle'), () => {
+          this.storyEditor!.loadStory(updated, false);
+        });
+      } else {
+        this.documentState.flows[flowId] = updated;
+      }
+    }
+
+    this.setDirty(true);
+    this.scheduleWordCountUpdate();
+    this.scheduleRepaginate();
+    this.showToast(tf('nakdanToastSuccess', { count: updates.length }));
   }
 
   private openTextStatsDialog(): void {
@@ -2607,6 +2682,14 @@ export class TypesetOkApp {
         subtitle: t('cmdTextCleanupSub'),
         shortcut: 'Ctrl+Shift+C',
         action: () => this.openTextCleanupWizard()
+      },
+      {
+        id: 'cmd-nakdan',
+        icon: 'sparkle',
+        category: t('cmdCatTypography'),
+        title: t('cmdNakdanTitle'),
+        subtitle: t('cmdNakdanSub'),
+        action: () => this.openNakdanModal()
       },
       {
         id: 'cmd-norm-niqqud',
@@ -4132,6 +4215,10 @@ export class TypesetOkApp {
       case 'open-text-cleanup':
       case 'text-cleanup':
         this.openTextCleanupWizard();
+        break;
+      case 'open-nakdan':
+      case 'nakdan':
+        this.openNakdanModal();
         break;
       case 'normalize-hebrew': {
         const activeKey = this.activeFlowId || 'gemara';
