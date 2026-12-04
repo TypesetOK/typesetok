@@ -35,6 +35,7 @@ const MENU_ITEMS: MenuItem[] = [
   { labelKey: 'menuRenameDocument', shortcut: 'F2', action: 'rename-document' },
   { type: 'separator' },
   { labelKey: 'menuTextCleanup', shortcut: 'Ctrl+Shift+C', action: 'open-text-cleanup' },
+  { labelKey: 'menuNakdan', action: 'open-nakdan' },
   { labelKey: 'menuNormalizeNiqqud', action: 'normalize-hebrew' },
   { labelKey: 'menuShieldDivineNames', action: 'shield-divine-names' },
   { labelKey: 'menuRecalcGematria', action: 'recalculate-gematria' },

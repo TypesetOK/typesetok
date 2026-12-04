@@ -49,6 +49,7 @@ export interface InspectorCallbacks {
   onSyncStyleToken: () => void;
   onNormalizeNiqqud: () => void;
   onOpenTextCleanup?: () => void;
+  onOpenNakdan?: () => void;
   onManualMark?: (markType: ManualMarkType) => void;
   onAlignFrames: (alignType: string) => void;
   onOpenSettings?: () => void;
@@ -547,6 +548,12 @@ export class ContextualInspector {
       icon: 'sparkle',
       iconSize: 14,
       onClick: () => this.callbacks.onOpenTextCleanup?.()
+    }));
+    sacredCard.appendChild(button(t('menuNakdan'), {
+      className: 'tok-btn tok-btn-block tok-btn-sm',
+      icon: 'sparkle',
+      iconSize: 14,
+      onClick: () => this.callbacks.onOpenNakdan?.()
     }));
     sacredCard.appendChild(button(t('inspNormalize'), {
       className: 'tok-btn tok-btn-block tok-btn-sm',
