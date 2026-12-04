@@ -119,7 +119,7 @@ export class ContextualInspector {
   private typographySettings: TypographySettings = {
     fontFamily: DEFAULT_DOCUMENT_FONT,
     fontSizePt: 15,
-    fontWeight: FONT_WEIGHT_BOLD,
+    fontWeight: FONT_WEIGHT_REGULAR,
     lineHeightPt: 19,
     paragraphSpacingPt: 8,
     firstLineIndentMm: 0,
@@ -1067,7 +1067,7 @@ export class ContextualInspector {
       charactersCount: 1,
       wholeWord: false,
       fontWeight: FONT_WEIGHT_BOLD,
-      marginPt: 6
+      marginPt: 2.5
     };
     const commitDropCap = (patch: Partial<typeof dc>, rerender = false) => {
       const next = { ...dc, ...patch };
