@@ -3162,6 +3162,25 @@ export class TypesetOkApp {
     }
   }
 
+  private insertSectionDivider(dividerText: string, label: string): void {
+    const flowId = this.activeFlowId || 'gemara';
+    if (!this.documentState.flows[flowId]) {
+      this.documentState.flows[flowId] = [];
+    }
+    const story = [...(this.storyEditor?.getStory() || this.documentState.flows[flowId])];
+    const sel = this.storyEditor?.getStorySelection();
+    const foundIdx = sel?.paraId ? story.findIndex((p) => p.id === sel.paraId) : -1;
+    const insertIdx = foundIdx >= 0 ? foundIdx + 1 : story.length;
+    const dividerPara = createStoryParagraph(dividerText, 'default-body', undefined, { alignment: 'Center' });
+    story.splice(insertIdx, 0, dividerPara);
+    this.documentState.flows[flowId] = story;
+    this.storyEditor?.loadStory(story);
+    this.setDirty(true);
+    this.syncAndScheduleRepaginate();
+    const isHe = i18n.getLanguage() === 'he';
+    this.showToast(isHe ? `נוסף קו הפרדה: ${label}` : `Inserted section divider: ${label}`);
+  }
+
   private applyManualMark(markType: ManualMarkType): void {
     const formatMap: Record<Exclude<ManualMarkType, 'clear'>, CharacterFormat> = {
       dibur: { characterStyleId: 'char-dibur-hamatchil', fontWeight: FONT_WEIGHT_BOLD },

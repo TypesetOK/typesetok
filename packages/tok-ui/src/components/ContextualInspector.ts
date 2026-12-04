@@ -61,6 +61,7 @@ export interface InspectorCallbacks {
   onMultiFlowAnchorsChange?: (anchors: MultiFlowAnchorLink[]) => void;
   onOpenSacredPages?: () => void;
   onOpenOrnamentsPicker?: () => void;
+  onInsertSectionDivider?: (dividerText: string, label: string) => void;
 }
 
 const FLOW_COLORS: Record<string, string> = { gemara: '#1E4A9E', rashi: '#B45309', tosafot: '#15803D', notes: '#7C3AED' };
@@ -544,6 +545,8 @@ export class ContextualInspector {
     markCard.appendChild(grid);
     c.appendChild(markCard);
 
+    this.appendSectionDividerCard(c);
+
     const sacredCard = this.createCard(t('inspSacred'));
     sacredCard.appendChild(button(t('menuTextCleanup'), {
       className: 'tok-btn tok-btn-block tok-btn-sm',
@@ -936,6 +939,38 @@ export class ContextualInspector {
     c.appendChild(fontCard);
   }
 
+  private appendSectionDividerCard(c: HTMLElement): void {
+    const isHe = i18n.getLanguage() === 'he';
+    const card = this.createCard(isHe ? 'קווי הפרדה בין מקטעים' : 'Section Dividers');
+    card.appendChild(el('div', 'tok-inspector-sub', undefined,
+      isHe ? 'הוסף קו מפריד ממורכז אחרי הפסקה הנוכחית' : 'Insert a centered divider after the current paragraph'
+    ));
+    const dividers: Array<{ text: string; label: string }> = [
+      { text: '• • •', label: isHe ? 'שלוש נקודות' : 'Three Dots' },
+      { text: '* * *', label: isHe ? 'שלושה כוכבים' : 'Asterism' },
+      { text: '❖', label: isHe ? 'מעוין קלאסי' : 'Fleuron Diamond' },
+      { text: '❦', label: isHe ? 'עלה קישוט' : 'Aldus Leaf' },
+      { text: '─────────', label: isHe ? 'קו רציף' : 'Solid Rule' },
+      { text: '─── ❖ ───', label: isHe ? 'קו ומעוין' : 'Rule & Diamond' },
+      { text: '─── ✦ ───', label: isHe ? 'קו וכוכב' : 'Rule & Star' },
+      { text: '═════════', label: isHe ? 'קו כפול' : 'Double Rule' },
+      { text: '· · · ❖ · · ·', label: isHe ? 'נקודות ומעוין' : 'Dotted Diamond' },
+      { text: '❧  ❖  ❦', label: isHe ? 'עיטור סופרים' : 'Classic Tailpiece' }
+    ];
+    const grid = el('div', 'tok-marking-grid');
+    for (const d of dividers) {
+      const btn = button(d.text, {
+        className: 'tok-btn tok-btn-sm tok-btn-secondary',
+        title: d.label,
+        attrs: { 'data-section-divider': d.text, style: 'letter-spacing:0.5px;justify-content:center;' },
+        onClick: () => this.callbacks.onInsertSectionDivider?.(d.text, d.label)
+      });
+      grid.appendChild(btn);
+    }
+    card.appendChild(grid);
+    c.appendChild(card);
+  }
+
   private appendAlignCard(c: HTMLElement): void {
     const alignCard = this.createCard(t('inspAlignTitle'));
     alignCard.appendChild(segmented(t('inspAlignTitle'), [
@@ -980,6 +1015,7 @@ export class ContextualInspector {
 
     // 3. Alignment & Column Span
     this.appendAlignCard(c);
+    this.appendSectionDividerCard(c);
     const spanCard = this.createCard(t('inspColumnsTitle'));
     spanCard.appendChild(switchRow(t('inspSpanAllColumns'), this.typographySettings.columnSpan === 'SpanAllColumns', (v) => {
       const span = v ? 'SpanAllColumns' : 'SingleColumn';
