@@ -9,7 +9,8 @@ import {
   PageNumberingSettings,
   PageNumberingMethod,
   PageNumberingPlacement,
-  PageNumberOrnamentId
+  PageNumberOrnamentId,
+  createDefaultPageNumbering
 } from '../types';
 import { getBuiltinGrepRules, getDefaultMultiApparatusConfigs } from '../engine/documentBridge';
 import type { PreflightReport } from '../engine/typesetBridge';
@@ -92,7 +93,8 @@ export class ContextualInspector {
     baselineGridPt: 13,
     baselineOffsetPt: 48,
     gematriaFormat: 'talmudic',
-    preflightStatus: 'clean'
+    preflightStatus: 'clean',
+    pageNumbering: createDefaultPageNumbering(DEFAULT_DOCUMENT_FONT)
   };
 
   private preflightReport: PreflightReport | null = null;
@@ -229,7 +231,7 @@ export class ContextualInspector {
     }
     this.flowParagraphSummaries = summaries;
     this.multiFlowAnchors = [...(anchors || [])];
-    if (this.mode === 'zero') {
+    if (this.mode === 'zero' || this.activeTab === 'advanced') {
       this.render();
     }
   }
@@ -1128,17 +1130,7 @@ export class ContextualInspector {
 
   private appendPageNumberingCard(c: HTMLElement): void {
     const isHe = i18n.getLanguage() === 'he';
-    const pn: PageNumberingSettings = this.documentSettings.pageNumbering || {
-      enabled: false,
-      method: 'hebrew-gematria',
-      placement: 'bottom-center',
-      startNumber: 1,
-      fontFamily: DEFAULT_DOCUMENT_FONT,
-      fontSizePt: 10,
-      ornamentId: 'none',
-      ornamentEmbedNumber: false,
-      suppressOnBlankPages: true
-    };
+    const pn: PageNumberingSettings = this.documentSettings.pageNumbering || createDefaultPageNumbering(DEFAULT_DOCUMENT_FONT);
     const commitPn = (patch: Partial<PageNumberingSettings>, rerender = false) => {
       const next: PageNumberingSettings = { ...pn, ...patch };
       this.documentSettings.pageNumbering = next;
@@ -1217,13 +1209,22 @@ export class ContextualInspector {
 
     // List existing links
     if (this.multiFlowAnchors.length > 0) {
-      const list = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px;margin-bottom:8px;' });
+      const list = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px;margin-bottom:8px;max-height:140px;overflow-y:auto;' });
       this.multiFlowAnchors.forEach((link, idx) => {
         const row = el('div', undefined, {
           style: 'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 6px;border-radius:4px;background:var(--tok-bg-surface-2,rgba(0,0,0,0.04));font-size:11px;'
         });
-        const label = link.label || `${link.primaryFlowId} ↔ ${link.commentaryFlowId}`;
-        row.appendChild(el('span', undefined, { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' }, label));
+        const pMeta = this.availableFlows.find((f) => f.id === link.primaryFlowId);
+        const cMeta = this.availableFlows.find((f) => f.id === link.commentaryFlowId);
+        const pSummary = (this.flowParagraphSummaries[link.primaryFlowId] || []).find((p) => p.id === link.primaryNodeId);
+        const cSummary = (this.flowParagraphSummaries[link.commentaryFlowId] || []).find((p) => p.id === link.commentaryNodeId);
+        const label = pSummary && cSummary
+          ? `${pMeta?.name || link.primaryFlowId} (${pSummary.preview.split('.')[0]}) ↔ ${cMeta?.name || link.commentaryFlowId} (${cSummary.preview.split('.')[0]})`
+          : (link.label || `${pMeta?.name || link.primaryFlowId} ↔ ${cMeta?.name || link.commentaryFlowId}`);
+        row.appendChild(el('span', undefined, {
+          style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;',
+          title: pSummary && cSummary ? `${pSummary.preview} ↔ ${cSummary.preview}` : label
+        }, label));
         const delBtn = iconButton('close', isHe ? 'הסר קשר' : 'Remove link', () => {
           const next = this.multiFlowAnchors.filter((_, i) => i !== idx);
           this.multiFlowAnchors = next;
@@ -1234,11 +1235,23 @@ export class ContextualInspector {
         list.appendChild(row);
       });
       card.appendChild(list);
+      if (this.multiFlowAnchors.length > 1) {
+        card.appendChild(button(isHe ? 'נקה את כל הקשרים' : 'Clear All Links', {
+          className: 'tok-btn tok-btn-ghost tok-btn-block tok-btn-xs',
+          onClick: () => {
+            this.multiFlowAnchors = [];
+            this.callbacks.onMultiFlowAnchorsChange?.([]);
+            this.render();
+          }
+        }));
+      }
     }
 
     const primaryFlow = this.flowParagraphSummaries['gemara']?.length
       ? 'gemara'
-      : (this.flowParagraphSummaries['main']?.length ? 'main' : 'gemara');
+      : (this.flowParagraphSummaries['main']?.length
+          ? 'main'
+          : (this.availableFlows.find((f) => (this.flowParagraphSummaries[f.id]?.length || 0) > 0)?.id || 'gemara'));
     const primaryParas = this.flowParagraphSummaries[primaryFlow] || [];
     const targetFlows = Object.keys(this.flowParagraphSummaries).filter(
       (fid) => fid !== primaryFlow && (this.flowParagraphSummaries[fid]?.length || 0) > 0
@@ -1277,6 +1290,10 @@ export class ContextualInspector {
           const cFlow = targetFlowSel.value;
           const cId = targetParaSel.value;
           if (!pId || !cFlow || !cId) return;
+          const pName = this.availableFlows.find((f) => f.id === primaryFlow)?.name || primaryFlow;
+          const cName = this.availableFlows.find((f) => f.id === cFlow)?.name || cFlow;
+          const pIdx = primaryParas.findIndex((p) => p.id === pId) + 1;
+          const cIdx = (this.flowParagraphSummaries[cFlow] || []).findIndex((p) => p.id === cId) + 1;
           const next: MultiFlowAnchorLink[] = [
             ...this.multiFlowAnchors.filter((l) => l.commentaryNodeId !== cId),
             {
@@ -1285,7 +1302,7 @@ export class ContextualInspector {
               primaryNodeId: pId,
               commentaryFlowId: cFlow,
               commentaryNodeId: cId,
-              label: `${primaryFlow} ↔ ${cFlow}`
+              label: `${pName} #${pIdx} ↔ ${cName} #${cIdx}`
             }
           ];
           this.multiFlowAnchors = next;
@@ -1299,6 +1316,8 @@ export class ContextualInspector {
         onClick: () => {
           const cFlow = targetFlowSel.value;
           const cParas = this.flowParagraphSummaries[cFlow] || [];
+          const pName = this.availableFlows.find((f) => f.id === primaryFlow)?.name || primaryFlow;
+          const cName = this.availableFlows.find((f) => f.id === cFlow)?.name || cFlow;
           const next = [...this.multiFlowAnchors];
           const count = Math.min(primaryParas.length, cParas.length);
           for (let i = 0; i < count; i++) {
@@ -1310,7 +1329,7 @@ export class ContextualInspector {
               primaryNodeId: primaryParas[i].id,
               commentaryFlowId: cFlow,
               commentaryNodeId: cId,
-              label: `${primaryFlow} #${i + 1} ↔ ${cFlow}`
+              label: `${pName} #${i + 1} ↔ ${cName} #${i + 1}`
             });
           }
           this.multiFlowAnchors = next;
@@ -1318,6 +1337,12 @@ export class ContextualInspector {
           this.render();
         }
       }));
+    } else {
+      card.appendChild(el('p', 'tok-panel-note', { style: 'margin:0;font-size:11px;color:var(--tok-text-muted);' },
+        isHe
+          ? 'קשרי תזרימים זמינים כאשר יש תוכן בתזרים הראשי ובתזרים פירוש/הערות נוסף (גמרא, מקראות גדולות או הערות שוליים).'
+          : 'Inter-flow links become available when both a primary flow and at least one commentary or footnote flow contain paragraphs.'
+      ));
     }
     c.appendChild(card);
   }

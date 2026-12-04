@@ -1876,59 +1876,68 @@ impl TypesettingEngine {
     }
 
     fn apply_page_numbering_settings(doc: &DocumentRoot, pages: &mut [PageLayoutBox]) {
-        let Some(pn) = doc
+        let pn_opt = doc
             .metadata
             .document_settings
             .as_ref()
-            .and_then(|s| s.get("pageNumbering"))
-        else {
-            return;
-        };
-        let enabled = pn.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
-        let method = pn.get("method").and_then(|v| v.as_str()).unwrap_or("none");
+            .and_then(|s| s.get("pageNumbering"));
+        let enabled = pn_opt
+            .and_then(|pn| pn.get("enabled"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let method = pn_opt
+            .and_then(|pn| pn.get("method"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("hebrew-gematria");
         if !enabled || method == "none" {
             return;
         }
-        let placement = pn
-            .get("placement")
+        let placement = pn_opt
+            .and_then(|pn| pn.get("placement"))
             .and_then(|v| v.as_str())
             .unwrap_or("bottom-center");
-        let start_num = pn
-            .get("startNumber")
+        let start_num = pn_opt
+            .and_then(|pn| pn.get("startNumber"))
             .and_then(|v| v.as_u64())
             .unwrap_or(1)
             .max(1) as usize;
-        let font_family = pn
-            .get("fontFamily")
+        let font_family = pn_opt
+            .and_then(|pn| pn.get("fontFamily"))
             .and_then(|v| v.as_str())
             .unwrap_or("Frank Ruhl Libre")
             .to_string();
-        let font_size_pt = pn
-            .get("fontSizePt")
+        let font_size_pt = pn_opt
+            .and_then(|pn| pn.get("fontSizePt"))
             .and_then(|v| v.as_f64())
             .unwrap_or(10.0) as f32;
-        let prefix = pn.get("prefix").and_then(|v| v.as_str()).unwrap_or("");
-        let suffix = pn.get("suffix").and_then(|v| v.as_str()).unwrap_or("");
-        let ornament_id = pn
-            .get("ornamentId")
+        let prefix = pn_opt
+            .and_then(|pn| pn.get("prefix"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let suffix = pn_opt
+            .and_then(|pn| pn.get("suffix"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let ornament_id = pn_opt
+            .and_then(|pn| pn.get("ornamentId"))
             .and_then(|v| v.as_str())
             .unwrap_or("none");
         // A numbering ornament always frames the number (it is not a separate decoration).
         let embed_in_ornament = ornament_id != "none"
-            || pn
-                .get("ornamentEmbedNumber")
+            || pn_opt
+                .and_then(|pn| pn.get("ornamentEmbedNumber"))
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
-        let orn_w = pn
-            .get("ornamentWidthPt")
+        let orn_w = pn_opt
+            .and_then(|pn| pn.get("ornamentWidthPt"))
             .and_then(|v| v.as_f64())
             .unwrap_or(72.0) as f32;
-        let orn_h = pn
-            .get("ornamentHeightPt")
+        let orn_h = pn_opt
+            .and_then(|pn| pn.get("ornamentHeightPt"))
             .and_then(|v| v.as_f64())
             .unwrap_or(22.0) as f32;
-        let suppress_on_blank = pn
-            .get("suppressOnBlankPages")
+        let suppress_on_blank = pn_opt
+            .and_then(|pn| pn.get("suppressOnBlankPages"))
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
 
@@ -4138,7 +4147,10 @@ impl TypesettingEngine {
                 }
             });
 
-            for alloc in &sorted_allocations {
+            let mut alloc_idx = 0usize;
+            while alloc_idx < sorted_allocations.len() {
+                let alloc = sorted_allocations[alloc_idx].clone();
+                alloc_idx += 1;
                 let (is_expansion, source_id) =
                     if let Some(base) = alloc.flow_id.0.strip_suffix("_expansion") {
                         (true, base)
@@ -4329,7 +4341,7 @@ impl TypesettingEngine {
                                                 .take(2)
                                                 .map(|(_, h)| *h)
                                                 .sum();
-                                            let comm_avail_h = sorted_allocations
+                                            let comm_alloc_sum: f32 = sorted_allocations
                                                 .iter()
                                                 .filter(|a| {
                                                     a.flow_id.0 == *comm_fid
@@ -4337,8 +4349,12 @@ impl TypesettingEngine {
                                                             == format!("{}_expansion", comm_fid)
                                                 })
                                                 .map(|a| a.allocated_height_pt)
-                                                .sum::<f32>()
-                                                .max(alloc.allocated_height_pt);
+                                                .sum();
+                                            let comm_avail_h = if comm_alloc_sum > 0.0 {
+                                                comm_alloc_sum
+                                            } else {
+                                                alloc.allocated_height_pt
+                                            };
                                             if prior_comm_h > 0.0
                                                 && prior_comm_h + target_comm_h > comm_avail_h
                                             {
@@ -4614,6 +4630,47 @@ impl TypesettingEngine {
                     if lines_placed > 0 {
                         flow_cursors.insert(source_id.to_string(), cursor + lines_placed);
                         any_lines_placed = true;
+                    }
+
+                    // If primary flow terminated early (e.g. held back by anchored commentary overflow),
+                    // re-solve commentary L-shape expansion for the actual primary height on this page.
+                    if is_primary_flow
+                        && !is_expansion
+                        && primary_target_h.is_none()
+                        && current_h > 0.0
+                        && current_h + MultiFlowSolver::L_SHAPE_MIN_GAP_PT
+                            <= alloc.allocated_height_pt
+                    {
+                        let l_shape_solve =
+                            MultiFlowSolver::solve_dynamic_spread_with_commentary_absorption(
+                                self.config.page_width_pt,
+                                self.config.page_height_pt,
+                                self.config.margin_inner_pt,
+                                self.config.margin_outer_pt,
+                                self.config.margin_top_pt,
+                                current_specs,
+                                side,
+                                Some(current_h),
+                                footnote_target,
+                                expansion_id,
+                                comm_termination.clone(),
+                            );
+                        let mut updated_rest: Vec<_> = l_shape_solve
+                            .allocations
+                            .into_iter()
+                            .filter(|a| {
+                                a.flow_id != primary_flow_id
+                                    && a.flow_id.0 != format!("{}_expansion", primary_flow_id.0)
+                            })
+                            .collect();
+                        updated_rest.sort_by_key(|a| {
+                            if a.flow_id.0.ends_with("_expansion") {
+                                1
+                            } else {
+                                0
+                            }
+                        });
+                        sorted_allocations.splice(alloc_idx.., updated_rest);
                     }
                 }
 

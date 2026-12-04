@@ -696,7 +696,7 @@ export class TypesetOkApp {
       onMultiFlowAnchorsChange: (anchors) => {
         this.documentState.multiFlowAnchors = anchors;
         this.setDirty(true);
-        this.scheduleRepaginate();
+        this.scheduleRepaginate(0);
       },
       onGrepRulesChange: (rules) => {
         this.documentState.grepRules = rules;
@@ -3497,6 +3497,7 @@ export class TypesetOkApp {
     this.activeFlowId = activeKey;
     this.structureBar.setFlows(getFlowsForTemplate(newState.templateType));
     this.inspector.setFlows(getFlowsForTemplate(newState.templateType));
+    this.inspector.setMultiFlowContext(newState.flows, newState.multiFlowAnchors || []);
     this.structureBar.setActiveFlow(activeKey);
     this.syncStatusBarFlow();
     const activeStory = newState.flows[activeKey] || [];
@@ -3731,6 +3732,7 @@ export class TypesetOkApp {
     const activeTemplate = this.documentState.templateType;
     this.structureBar.setFlows(getFlowsForTemplate(activeTemplate));
     this.inspector.setFlows(getFlowsForTemplate(activeTemplate));
+    this.inspector.setMultiFlowContext(this.documentState.flows, this.documentState.multiFlowAnchors || []);
     this.syncStatusBarFlow();
     this.inspector.setGrepRules(this.documentState.grepRules);
     this.inspector.setFootnoteApparatuses(this.documentState.footnoteApparatuses);
