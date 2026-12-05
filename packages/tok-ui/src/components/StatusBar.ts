@@ -7,6 +7,7 @@ export interface StatusBarCallbacks {
   onPreflightClick: () => void;
   onWordCountClick?: () => void;
   onExportPdf?: () => void;
+  onOpenTour?: () => void;
 }
 
 export const ZOOM_PRESETS = [50, 75, 100, 125, 150, 200];
@@ -176,7 +177,7 @@ export class StatusBar {
 
     this.element.appendChild(el('span', undefined, undefined, t('statusJustificationRules')));
 
-    this.pfItem = el('button', 'tok-status-btn', { type: 'button' });
+    this.pfItem = el('button', 'tok-status-btn', { type: 'button', 'data-tour': 'preflight' });
     this.pfItem.appendChild(el('span', 'tok-dot', { 'aria-hidden': 'true' }));
     this.pfText = el('span', undefined, { style: 'font-weight:500' });
     this.pfItem.appendChild(this.pfText);
@@ -193,11 +194,25 @@ export class StatusBar {
     });
     this.element.appendChild(this.zoomSelect);
 
+    if (this.callbacks.onOpenTour) {
+      const tourBtn = el('button', 'tok-status-btn tok-status-tour-btn', {
+        type: 'button',
+        'data-tour': 'tour',
+        'aria-keyshortcuts': 'F1',
+        title: t('tourStatusTooltip'),
+        style: 'cursor:pointer'
+      });
+      tourBtn.appendChild(icon('help', 13));
+      tourBtn.appendChild(el('span', undefined, undefined, t('tourStatusBtn')));
+      tourBtn.addEventListener('click', () => this.callbacks.onOpenTour?.());
+      this.element.appendChild(tourBtn);
+    }
+
     if (this.callbacks.onExportPdf) {
       const exportBtn = button(t('topBarExportPdf'), {
         className: 'tok-btn tok-btn-primary tok-btn-sm tok-status-export-btn',
         icon: 'export',
-        attrs: { 'aria-keyshortcuts': 'Control+E', title: `${t('topBarExportPdf')} (Ctrl+E)` },
+        attrs: { 'data-tour': 'export', 'aria-keyshortcuts': 'Control+E', title: `${t('topBarExportPdf')} (Ctrl+E)` },
         onClick: () => this.callbacks.onExportPdf?.()
       });
       exportBtn.style.height = '24px';
