@@ -2000,6 +2000,108 @@
       color: var(--tok-text-muted);
     }
 
+    /* Interactive First-Run Guided Tour */
+    .tok-tour-shade {
+      position: fixed;
+      inset: 0;
+      z-index: 9600;
+      background: transparent;
+      display: none;
+    }
+    .tok-tour-shade.tok-open { display: block; }
+    .tok-tour-shade.dim { background: var(--tok-scrim); }
+
+    .tok-tour-ring {
+      position: fixed;
+      z-index: 9601;
+      pointer-events: none;
+      display: none;
+      border-radius: 8px;
+      border: 2px solid var(--tok-accent-primary);
+      box-shadow: 0 0 0 9999px var(--tok-scrim);
+      transition:
+        left 0.22s cubic-bezier(.2, .7, .2, 1),
+        top 0.22s cubic-bezier(.2, .7, .2, 1),
+        width 0.22s cubic-bezier(.2, .7, .2, 1),
+        height 0.22s cubic-bezier(.2, .7, .2, 1);
+    }
+    .tok-tour-ring.tok-open { display: block; }
+
+    .tok-tour-card {
+      position: fixed;
+      z-index: 9602;
+      width: 316px;
+      max-width: calc(100vw - 16px);
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px 16px;
+      background: var(--tok-elevated);
+      color: var(--tok-text-primary);
+      border: 1px solid var(--tok-border-strong);
+      border-radius: 10px;
+      box-shadow: var(--tok-shadow-modal);
+      transition:
+        left 0.2s cubic-bezier(.2, .7, .2, 1),
+        top 0.2s cubic-bezier(.2, .7, .2, 1);
+    }
+    .tok-tour-card.tok-open { display: flex; }
+
+    .tok-tour-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .tok-tour-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--tok-text-primary);
+    }
+    .tok-tour-prog {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--tok-text-muted);
+      white-space: nowrap;
+    }
+    .tok-tour-body {
+      margin: 0;
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: var(--tok-text-secondary);
+    }
+    .tok-tour-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 4px;
+    }
+    .tok-tour-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-inline-start: auto;
+    }
+    .tok-tour-skip {
+      border: none;
+      background: transparent;
+      padding: 4px 6px;
+      font-size: 12px;
+      color: var(--tok-text-muted);
+      cursor: pointer;
+      border-radius: 6px;
+    }
+    .tok-tour-skip:hover {
+      color: var(--tok-text-primary);
+      background: var(--tok-bg-surface-hover);
+    }
+    .tok-status-tour-btn {
+      font-weight: 500;
+      color: var(--tok-accent-text);
+    }
+
   </style>
 </head>
 <body>
