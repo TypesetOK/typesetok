@@ -1257,6 +1257,11 @@ export function documentStateToDocumentRoot(
     if (isProse && flowKey !== 'gemara' && flowKey !== 'main' && !(isApparatusFlow && paras.length > 0)) {
       continue;
     }
+    // An empty commentary flow still claims a column in the footnote_band layout,
+    // which squeezes the main text to a third of the frame.
+    if (state.templateType === 'notes' && (flowKey === 'rashi' || flowKey === 'tosafot') && paras.length === 0) {
+      continue;
+    }
     let flowId = flowKey;
     let flowType: FlowTypeJson = 'Main';
     let placementRole: string | undefined;

@@ -4533,4 +4533,19 @@ describe('Footnote anchors reach the engine', () => {
     assert.ok('offset_key' in anchor, 'TextAnchor.offset_key');
     assert.ok(!('offset' in anchor), 'an unknown field makes serde reject the whole document');
   });
+
+  test('the notes template drops empty commentary flows so the main text gets the full measure', async () => {
+    const { documentStateToDocumentRoot } = await loadTs('packages/tok-ui/src/engine/documentBridge.ts');
+    const root = documentStateToDocumentRoot({
+      title: 'הערות',
+      templateType: 'notes',
+      flows: {
+        gemara: [{ id: 'p1', styleId: 'default-body', text: 'טקסט' }],
+        rashi: [],
+        tosafot: [],
+        notes: [{ id: 'n1', styleId: 'style-footnotes', text: 'הערה' }]
+      }
+    });
+    assert.deepEqual(root.sections[0].flows.map((f) => f.flow_type), ['Main', 'Footnote']);
+  });
 });
