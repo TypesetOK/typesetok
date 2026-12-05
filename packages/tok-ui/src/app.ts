@@ -7,6 +7,7 @@ import { ContextualInspector, ManualMarkType } from './components/ContextualInsp
 import { ActionHud } from './components/ActionHud';
 import { CommandPalette, PaletteItem } from './components/CommandPalette';
 import { StatusBar } from './components/StatusBar';
+import { GuidedTour, TourStep } from './components/GuidedTour';
 import { SpreadCanvas, isRightHandPage, isRectoPage, groupIntoSpreads } from './components/SpreadCanvas';
 import { ExportDialog, ExportOptions } from './components/ExportDialog';
 import { WelcomeModal } from './components/WelcomeModal';
@@ -135,6 +136,7 @@ export class TypesetOkApp {
   private canvas!: SpreadCanvas;
   private inspector!: ContextualInspector;
   private statusBar!: StatusBar;
+  private guidedTour!: GuidedTour;
   private actionHud!: ActionHud;
   private commandPalette!: CommandPalette;
   private storyEditor!: StoryEditor;
@@ -760,7 +762,8 @@ export class TypesetOkApp {
       onPreflightClick: () => this.openPreflightDialog(),
       onWordCountClick: () => this.openTextStatsDialog(),
       onPageClick: () => this.showPagesViewer(),
-      onExportPdf: () => this.handleSystemAction('export-pdf')
+      onExportPdf: () => this.handleSystemAction('export-pdf'),
+      onOpenTour: () => this.guidedTour?.start()
     });
     this.root.appendChild(this.statusBar.element);
     // The structure bar starts on the Gemara flow; show its localized name.
@@ -797,6 +800,29 @@ export class TypesetOkApp {
     // 6. Command Palette (Ctrl+K). Its global shortcut must be live from the start.
     this.commandPalette = new CommandPalette(this.buildCommands());
     this.root.appendChild(this.commandPalette.element);
+
+    // 6b. Interactive First-Run Guided Tour (F1)
+    const tourSteps: TourStep[] = [
+      { id: 'welcome', titleKey: 'tourStepWelcomeTitle', bodyKey: 'tourStepWelcomeBody' },
+      { id: 'structure', sel: '.tok-structure', titleKey: 'tourStepStructureTitle', bodyKey: 'tourStepStructureBody' },
+      { id: 'canvas', sel: '.tok-canvas-shell', titleKey: 'tourStepCanvasTitle', bodyKey: 'tourStepCanvasBody' },
+      { id: 'inspector', sel: '.tok-inspector-bar', titleKey: 'tourStepInspectorTitle', bodyKey: 'tourStepInspectorBody' },
+      { id: 'modes', sel: '[data-tour="workspace-modes"]', titleKey: 'tourStepModesTitle', bodyKey: 'tourStepModesBody' },
+      { id: 'palette', sel: '[data-tour="command-palette"]', titleKey: 'tourStepPaletteTitle', bodyKey: 'tourStepPaletteBody' },
+      { id: 'preflight', sel: '[data-tour="preflight"]', titleKey: 'tourStepPreflightTitle', bodyKey: 'tourStepPreflightBody' },
+      { id: 'cleanup', sel: '[data-tour="file-menu"]', titleKey: 'tourStepCleanupTitle', bodyKey: 'tourStepCleanupBody' },
+      { id: 'export', sel: '[data-tour="export"]', titleKey: 'tourStepExportTitle', bodyKey: 'tourStepExportBody' },
+      { id: 'menu', sel: '[data-tour="file-menu"]', titleKey: 'tourStepMenuTitle', bodyKey: 'tourStepMenuBody' },
+      { id: 'done', sel: '[data-tour="tour"]', titleKey: 'tourStepDoneTitle', bodyKey: 'tourStepDoneBody' }
+    ];
+    this.guidedTour = new GuidedTour({
+      steps: tourSteps,
+      canAutoStart: () =>
+        this.hasOpenDocument &&
+        !this.welcomeModalInstance?.element.classList.contains('tok-open') &&
+        !this.newBookWizardInstance?.isOpen()
+    });
+    this.guidedTour.mount(this.root);
 
     // Global keyboard shortcuts supporting Hebrew & English layouts
     this.bindKeyboardShortcuts();
@@ -979,6 +1005,19 @@ export class TypesetOkApp {
         }
       }
 
+      // F1: Start Guided Tour
+      if (e.key === 'F1') {
+        e.preventDefault();
+        if (
+          this.hasOpenDocument &&
+          !this.welcomeModalInstance?.element.classList.contains('tok-open') &&
+          !this.newBookWizardInstance?.isOpen()
+        ) {
+          this.guidedTour?.start();
+        }
+        return;
+      }
+
       // F6: Cycle focus between Story Editor and Canvas
       if (e.key === 'F6') {
         e.preventDefault();
@@ -997,6 +1036,24 @@ export class TypesetOkApp {
       if (e.key === 'F2') {
         e.preventDefault();
         this.topBar?.startRenaming();
+        return;
+      }
+
+      // F7: Text Cleanup & Proofing Wizard
+      if (e.key === 'F7') {
+        e.preventDefault();
+        if (this.hasOpenDocument) {
+          this.openTextCleanupWizard();
+        }
+        return;
+      }
+
+      // F8: Print Preflight
+      if (e.key === 'F8') {
+        e.preventDefault();
+        if (this.hasOpenDocument) {
+          this.openPreflightDialog();
+        }
         return;
       }
 
@@ -2893,6 +2950,19 @@ export class TypesetOkApp {
         action: () => this.handleSystemAction('apply-justification')
       },
       {
+        id: 'cmd-guided-tour',
+        icon: 'help',
+        category: t('cmdCatView'),
+        title: t('tourStatusBtn'),
+        subtitle: t('tourStatusTooltip'),
+        shortcut: 'F1',
+        action: () => {
+          if (this.hasOpenDocument) {
+            this.guidedTour?.start();
+          }
+        }
+      },
+      {
         id: 'cmd-text-cleanup',
         icon: 'sparkle',
         category: t('cmdCatTypography'),
@@ -3550,6 +3620,7 @@ export class TypesetOkApp {
     this.showDocumentTitle(name, false);
     this.welcomeModal.setHasOpenDocument(true);
     this.welcomeModal.hide();
+    this.guidedTour?.startIfFirstTime(600);
 
     this.showToast(tf('toastProjectCreated', { name }));
   }
@@ -3704,6 +3775,7 @@ export class TypesetOkApp {
       this.hasOpenDocument = true;
       this.welcomeModal.setHasOpenDocument(true);
       this.welcomeModal.hide();
+      this.guidedTour?.startIfFirstTime(600);
       this.canvas.scrollToPage(0);
       addRecentProject({
         name: displayTitle,
@@ -3793,6 +3865,7 @@ export class TypesetOkApp {
     });
     this.welcomeModal.setHasOpenDocument(true);
     this.welcomeModal.hide();
+    this.guidedTour?.startIfFirstTime(600);
     this.showToast(tf('toastOpenFile', { path: baseName }));
   }
 
@@ -3930,6 +4003,7 @@ export class TypesetOkApp {
     this.hasOpenDocument = true;
     this.welcomeModal.setHasOpenDocument(true);
     this.welcomeModal.hide();
+    this.guidedTour?.startIfFirstTime(600);
 
     this.documentState = importResultToDocumentState(result, templateType, options.settings ? { settings: options.settings } : undefined);
     if (options.settings) {
