@@ -1,5 +1,8 @@
 import { t, tf, i18n } from '../i18n';
 import { el, icon, button } from '../ui';
+import { hostSettings } from '../platform/hostSettings.js';
+
+export type DisplayUnit = 'mm' | 'pt';
 
 export interface StatusBarCallbacks {
   onZoomChange: (zoomPercent: number) => void;
@@ -8,6 +11,7 @@ export interface StatusBarCallbacks {
   onWordCountClick?: () => void;
   onExportPdf?: () => void;
   onOpenTour?: () => void;
+  onUnitChange?: (unit: DisplayUnit) => void;
 }
 
 export const ZOOM_PRESETS = [50, 75, 100, 125, 150, 200];
@@ -29,10 +33,18 @@ export class StatusBar {
   private pfText!: HTMLElement;
   private busyItem!: HTMLElement;
   private busyText!: HTMLElement;
+  private layoutDot!: HTMLElement;
+  private layoutText!: HTMLElement;
+  private unitBtn!: HTMLButtonElement;
+  private unit: DisplayUnit = 'mm';
   private zoomSelect!: HTMLSelectElement;
 
   constructor(callbacks: StatusBarCallbacks) {
     this.callbacks = callbacks;
+    const savedUnit = hostSettings.get('tok_display_unit');
+    if (savedUnit === 'pt' || savedUnit === 'mm') {
+      this.unit = savedUnit;
+    }
     this.element = document.createElement('footer');
     this.element.className = 'tok-status-bar';
     this.element.setAttribute('role', 'status');
@@ -97,6 +109,9 @@ export class StatusBar {
   /** Writes the current state into the existing nodes. All values go in as text, never HTML. */
   private refresh(): void {
     this.pageText.textContent = this.pageLabel;
+    if (this.layoutText) {
+      this.layoutText.textContent = this.pageLabel ? `העימוד עדכני · ${this.pageLabel}` : 'העימוד עדכני';
+    }
     this.countText.textContent = `${this.wordCount.toLocaleString()} ${t('statusWords')}`;
     this.countText.title = t('statusTextLength');
     this.flowText.textContent = this.activeFlow;
@@ -161,7 +176,32 @@ export class StatusBar {
     flowItem.appendChild(this.flowText);
     this.element.appendChild(flowItem);
 
+    const layoutStatus = el('span', 'tok-status-layout', {
+      style: 'display:inline-flex;align-items:center;gap:5px;color:var(--tok-text-muted);font-size:11.5px;'
+    });
+    this.layoutDot = el('span', 'tok-dot', {
+      'aria-hidden': 'true',
+      style: 'width:6px;height:6px;border-radius:50%;background:var(--tok-status-success);display:inline-block;'
+    });
+    this.layoutText = el('span', undefined, undefined, 'העימוד עדכני');
+    layoutStatus.appendChild(this.layoutDot);
+    layoutStatus.appendChild(this.layoutText);
+    this.element.appendChild(layoutStatus);
+
     this.element.appendChild(el('span', 'tok-grow'));
+
+    this.unitBtn = el('button', 'tok-status-btn', {
+      type: 'button',
+      title: 'לחץ להחלפת יחידת מידה (מ״מ / נקודות)',
+      style: 'cursor:pointer;font-size:11.5px;'
+    }, `יחידה: ${this.unit === 'mm' ? 'מ״מ' : 'pt'}`) as HTMLButtonElement;
+    this.unitBtn.addEventListener('click', () => {
+      this.unit = this.unit === 'mm' ? 'pt' : 'mm';
+      hostSettings.set('tok_display_unit', this.unit);
+      this.unitBtn.textContent = `יחידה: ${this.unit === 'mm' ? 'מ״מ' : 'pt'}`;
+      this.callbacks.onUnitChange?.(this.unit);
+    });
+    this.element.appendChild(this.unitBtn);
 
     this.busyItem = el('span', 'tok-status-btn', {
       style: 'display:none;align-items:center;gap:4px;color:var(--tok-accent-text);'
