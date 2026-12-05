@@ -716,6 +716,26 @@ export class TypesetOkApp {
       onInsertSectionDivider: (dividerText, label) => {
         this.insertSectionDivider(dividerText, label);
       },
+      onApplyTemplate: (templateId) => {
+        this.previewRestoreTemplate = null;
+        this.changeDocumentTemplate(templateId as TemplateType);
+      },
+      onPreviewTemplate: (templateId) => {
+        if (!this.documentState) return;
+        if (templateId) {
+          if (!this.previewRestoreTemplate) {
+            this.previewRestoreTemplate = this.documentState.templateType;
+          }
+          if (this.documentState.templateType !== templateId) {
+            this.documentState.templateType = templateId as TemplateType;
+            this.scheduleRepaginate(0);
+          }
+        } else if (this.previewRestoreTemplate) {
+          this.documentState.templateType = this.previewRestoreTemplate;
+          this.previewRestoreTemplate = null;
+          this.scheduleRepaginate(0);
+        }
+      },
       onAlignFrames: (alignType) => {
         if (this.canvas) {
           const { before, after } = this.canvas.alignSelectedFrames(alignType);
@@ -4305,6 +4325,7 @@ export class TypesetOkApp {
   }
 
   private currentWorkspaceMode: WorkspaceMode = 'normal';
+  private previewRestoreTemplate: TemplateType | null = null;
 
   public setWorkspaceMode(mode: WorkspaceMode): void {
     this.currentWorkspaceMode = mode;

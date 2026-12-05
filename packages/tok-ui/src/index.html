@@ -2155,6 +2155,66 @@
       display: grid !important; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px;
     }
 
+    /* Dual-mode Contextual Inspector & Step-by-step Wizard */
+    .tok-insp-mode-bar {
+      padding: 6px 10px; border-bottom: 1px solid var(--tok-border-subtle);
+      background: var(--tok-bg-surface-2); display: flex; justify-content: center;
+    }
+    .tok-insp-mode-bar .tok-seg { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
+    .tok-wiz-steps-wrap { display: flex; flex-direction: column; gap: 8px; padding: 10px; }
+    .tok-wiz-prog-box {
+      padding: 8px 10px; border-radius: var(--tok-radius); background: var(--tok-bg-surface-2);
+      border: 1px solid var(--tok-border-subtle); display: flex; flex-direction: column; gap: 6px;
+    }
+    .tok-wiz-prog-row { display: flex; justify-content: space-between; align-items: center; }
+    .tok-wiz-prog-track { height: 5px; border-radius: 999px; background: var(--tok-border-subtle); overflow: hidden; }
+    .tok-wiz-prog-fill { height: 100%; background: var(--tok-accent-primary); transition: width 0.2s var(--tok-ease); }
+    .tok-wiz-step-card {
+      border: 1px solid var(--tok-border-subtle); border-radius: var(--tok-radius);
+      background: var(--tok-bg-surface-1); overflow: hidden;
+    }
+    .tok-wiz-step-card.is-open { border-color: var(--tok-accent-primary); }
+    .tok-wiz-step-head {
+      width: 100%; padding: 9px 10px; border: none; background: transparent; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between; font-size: 12.5px;
+      font-weight: 600; color: var(--tok-text-primary); text-align: start;
+    }
+    .tok-wiz-step-head:hover { background: var(--tok-bg-surface-hover); }
+    .tok-wiz-step-title-wrap { display: inline-flex; align-items: center; gap: 6px; }
+    .tok-wiz-step-check {
+      width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--tok-border-strong);
+      display: inline-flex; align-items: center; justify-content: center; font-size: 10px;
+      color: var(--tok-on-accent);
+    }
+    .tok-wiz-step-card.is-done .tok-wiz-step-check {
+      background: var(--tok-status-success); border-color: var(--tok-status-success);
+    }
+    .tok-wiz-step-body {
+      padding: 8px 10px 10px; border-top: 1px solid var(--tok-border-subtle);
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .tok-wiz-hint { font-size: 11px; color: var(--tok-text-muted); }
+    .tok-wiz-tpl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .tok-wiz-tpl-card {
+      padding: 8px; border: 1px solid var(--tok-border-subtle); border-radius: var(--tok-radius-sm);
+      background: var(--tok-bg-surface-2); text-align: start; cursor: pointer;
+      display: flex; flex-direction: column; gap: 2px; transition: border-color 0.15s var(--tok-ease), background 0.15s var(--tok-ease);
+    }
+    .tok-wiz-tpl-card strong { font-size: 12px; color: var(--tok-text-primary); }
+    .tok-wiz-tpl-card span { font-size: 10.5px; color: var(--tok-text-muted); }
+    .tok-wiz-tpl-card:hover { border-color: var(--tok-accent-primary); background: var(--tok-accent-soft); }
+    .tok-wiz-tpl-card.is-active { border-color: var(--tok-accent-primary); background: var(--tok-accent-soft); }
+    .tok-wiz-field-row { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--tok-text-secondary); }
+    .tok-tip-q {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 15px; height: 15px; border-radius: 50%; font-size: 10px; font-weight: 700;
+      background: var(--tok-bg-surface-2); border: 1px solid var(--tok-border-strong);
+      color: var(--tok-text-muted); cursor: help; position: relative; flex: none;
+    }
+    .tok-tip-q:hover, .tok-tip-q:focus-visible {
+      border-color: var(--tok-accent-primary); color: var(--tok-accent-text); background: var(--tok-accent-soft);
+    }
+
   </style>
 </head>
 <body>

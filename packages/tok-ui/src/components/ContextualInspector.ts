@@ -42,6 +42,7 @@ export function formatScrubberValue(v: number, unit: string): string {
 
 export type ManualMarkType = 'dibur' | 'citation' | 'rashi' | 'bold' | 'highlight' | 'clear';
 export type InspectorTab = 'numbering' | 'document' | 'frame' | 'typography' | 'marking' | 'advanced';
+export type InspectorPanelMode = 'steps' | 'settings';
 
 export interface InspectorCallbacks {
   onDocumentChange: (settings: Partial<DocumentSettings>) => void;
@@ -62,6 +63,8 @@ export interface InspectorCallbacks {
   onOpenSacredPages?: () => void;
   onOpenOrnamentsPicker?: () => void;
   onInsertSectionDivider?: (dividerText: string, label: string) => void;
+  onApplyTemplate?: (templateId: string) => void;
+  onPreviewTemplate?: (templateId: string | null) => void;
 }
 
 const FLOW_COLORS: Record<string, string> = { gemara: '#1E4A9E', rashi: '#B45309', tosafot: '#15803D', notes: '#7C3AED' };
@@ -75,6 +78,10 @@ export class ContextualInspector {
   private callbacks: InspectorCallbacks;
   private isCollapsed = false;
   private wizardStep = 1;
+  private panelMode: InspectorPanelMode = 'steps';
+  private completedWizardSteps: Set<number> = new Set();
+  private activeTemplateId = 'prose';
+  private hoverPreviewTimer: ReturnType<typeof setTimeout> | null = null;
   private grepRules: GrepRuleData[] = getBuiltinGrepRules();
   private footnoteApparatuses: FootnoteApparatusConfigData[] = [];
   private multiFlowAnchors: MultiFlowAnchorLink[] = [];
@@ -386,30 +393,66 @@ export class ContextualInspector {
 
     mainCol.appendChild(topBar);
 
+    // Dual-mode toggle: Step-by-step vs Settings
+    const modeBar = el('div', 'tok-insp-mode-bar');
+    const modeSeg = el('div', 'tok-seg tok-seg-compact', { role: 'tablist', 'aria-label': 'מצב פאנל עיצוב' });
+    const stepsTabBtn = el('button', 'tok-seg-btn', {
+      type: 'button',
+      role: 'tab',
+      'aria-selected': String(this.panelMode === 'steps'),
+      'aria-pressed': String(this.panelMode === 'steps')
+    }, 'צעד אחר צעד');
+    stepsTabBtn.addEventListener('click', () => {
+      if (this.panelMode !== 'steps') {
+        this.panelMode = 'steps';
+        this.render();
+      }
+    });
+    const settingsTabBtn = el('button', 'tok-seg-btn', {
+      type: 'button',
+      role: 'tab',
+      'aria-selected': String(this.panelMode === 'settings'),
+      'aria-pressed': String(this.panelMode === 'settings')
+    }, 'הגדרות');
+    settingsTabBtn.addEventListener('click', () => {
+      if (this.panelMode !== 'settings') {
+        this.panelMode = 'settings';
+        this.render();
+      }
+    });
+    modeSeg.appendChild(stepsTabBtn);
+    modeSeg.appendChild(settingsTabBtn);
+    modeBar.appendChild(modeSeg);
+    mainCol.appendChild(modeBar);
+
     // 2. Scrollable Body (fixed list of tools, never hidden by context)
     const body = el('div', 'tok-inspector-body');
     mainCol.appendChild(body);
 
-    this.renderContextHeader(body);
-    if (this.activeTab === 'marking') {
-      this.appendManualMarkingSection(body);
-    }
-    if (this.activeTab === 'typography') {
-      this.appendTypographySection(body);
-    }
-    if (this.activeTab === 'document') {
-      this.appendDocumentSection(body);
-    }
-    if (this.activeTab === 'numbering') {
-      this.appendPageNumberingCard(body);
-    }
-    if (this.activeTab === 'frame') {
-      this.appendFrameSection(body);
-    }
-    if (this.activeTab === 'advanced') {
-      this.appendMultiFlowLinksCard(body);
-      this.appendLiveGrepCard(body);
-      this.appendMultiApparatusCard(body);
+    if (this.panelMode === 'steps') {
+      this.renderStepByStepWizard(body);
+    } else {
+      this.renderContextHeader(body);
+      if (this.activeTab === 'marking') {
+        this.appendManualMarkingSection(body);
+      }
+      if (this.activeTab === 'typography') {
+        this.appendTypographySection(body);
+      }
+      if (this.activeTab === 'document') {
+        this.appendDocumentSection(body);
+      }
+      if (this.activeTab === 'numbering') {
+        this.appendPageNumberingCard(body);
+      }
+      if (this.activeTab === 'frame') {
+        this.appendFrameSection(body);
+      }
+      if (this.activeTab === 'advanced') {
+        this.appendMultiFlowLinksCard(body);
+        this.appendLiveGrepCard(body);
+        this.appendMultiApparatusCard(body);
+      }
     }
     body.appendChild(el('div', 'tok-insp-spacer'));
 
@@ -436,6 +479,218 @@ export class ContextualInspector {
 
     if (this.savedScrollTop > 0) {
       body.scrollTop = this.savedScrollTop;
+    }
+  }
+
+  private createTipQ(tipText: string): HTMLElement {
+    return el('span', 'tok-tip-q', {
+      tabindex: '0',
+      role: 'note',
+      'aria-label': tipText,
+      'data-tip': tipText,
+      title: tipText
+    }, '?');
+  }
+
+  private renderStepByStepWizard(body: HTMLElement): void {
+    const wrap = el('div', 'tok-wiz-steps-wrap');
+    const doneCount = this.completedWizardSteps.size;
+
+    const progBox = el('div', 'tok-wiz-prog-box');
+    const progRow = el('div', 'tok-wiz-prog-row');
+    progRow.appendChild(el('span', undefined, { style: 'font-weight:600;font-size:12px;' }, `${doneCount} מתוך 8 שלבים`));
+    progRow.appendChild(el('span', undefined, { style: 'font-size:11px;color:var(--tok-text-muted);' }, `${Math.round((doneCount / 8) * 100)}%`));
+    progBox.appendChild(progRow);
+    const barTrack = el('div', 'tok-wiz-prog-track');
+    const barFill = el('div', 'tok-wiz-prog-fill', { style: `width:${(doneCount / 8) * 100}%` });
+    barTrack.appendChild(barFill);
+    progBox.appendChild(barTrack);
+    wrap.appendChild(progBox);
+
+    const steps: { num: number; title: string; tip?: string }[] = [
+      { num: 1, title: '1. עיצוב', tip: 'בחירת תבנית עימוד כללית לספר. העברת עכבר מציגה תצוגה מקדימה על הבמה.' },
+      { num: 2, title: '2. עמוד', tip: 'קביעת גודל הדף והשוליים הפנימיים (לצד הכריכה) והחיצוניים.' },
+      { num: 3, title: '3. כותרת עליונה', tip: 'כותרת רצה בראש כל עמוד עם שם הספר או שם הפרק.' },
+      { num: 4, title: '4. פסקאות', tip: 'גופן, גודל אות, מרווח שורות וכניסת שורה ראשונה בגוף הטקסט.' },
+      { num: 5, title: '5. סגנונות', tip: 'עיצוב כותרות פרקים, סעיפים וציטוטים.' },
+      { num: 6, title: '6. הערות', tip: 'הגדרת הערות שוליים, קו מפריד ומספור.' },
+      { num: 7, title: '7. שער', tip: 'שם הספר, מחבר ופרטי עמוד השער.' },
+      { num: 8, title: '8. תוכן', tip: 'מספור עמודים (תלמודי, אותיות עבריות או ספרות) ותוכן עניינים.' }
+    ];
+
+    for (const st of steps) {
+      const isOpen = this.wizardStep === st.num;
+      const isDone = this.completedWizardSteps.has(st.num);
+      const card = el('div', `tok-wiz-step-card${isOpen ? ' is-open' : ''}${isDone ? ' is-done' : ''}`);
+
+      const head = el('button', 'tok-wiz-step-head', { type: 'button', 'aria-expanded': String(isOpen) });
+      const headLeft = el('span', 'tok-wiz-step-title-wrap');
+      headLeft.appendChild(el('span', 'tok-wiz-step-check', undefined, isDone ? '✓' : ''));
+      headLeft.appendChild(el('span', undefined, undefined, st.title));
+      if (st.tip) headLeft.appendChild(this.createTipQ(st.tip));
+      head.appendChild(headLeft);
+      head.appendChild(icon(isOpen ? 'chevronUp' : 'chevronDown', 12));
+      head.addEventListener('click', () => {
+        this.wizardStep = isOpen ? 0 : st.num;
+        this.render();
+      });
+      card.appendChild(head);
+
+      if (isOpen) {
+        const content = el('div', 'tok-wiz-step-body');
+        this.populateWizardStepBody(st.num, content);
+        const doneBtn = button(isDone ? 'הושלם' : 'סמן שלב כהושלם', {
+          className: `tok-btn tok-btn-xs ${isDone ? 'tok-btn-ghost' : 'tok-btn-primary'}`,
+          attrs: { style: 'margin-top:8px;align-self:flex-start;' },
+          onClick: () => {
+            if (isDone) this.completedWizardSteps.delete(st.num);
+            else {
+              this.completedWizardSteps.add(st.num);
+              if (st.num < 8) this.wizardStep = st.num + 1;
+            }
+            this.render();
+          }
+        });
+        content.appendChild(doneBtn);
+        card.appendChild(content);
+      }
+      wrap.appendChild(card);
+    }
+
+    body.appendChild(wrap);
+  }
+
+  private populateWizardStepBody(stepNum: number, container: HTMLElement): void {
+    if (stepNum === 1) {
+      container.appendChild(el('p', 'tok-wiz-hint', undefined, 'העבר עכבר כדי לראות על העמוד, לחץ כדי להחיל'));
+      const grid = el('div', 'tok-wiz-tpl-grid');
+      const templates: { id: string; title: string; desc: string }[] = [
+        { id: 'prose', title: 'ספר עיון', desc: 'טור אחד, הערות בתחתית' },
+        { id: 'notes', title: 'שו״ת', desc: 'כותרות לימין, אות פתיחה' },
+        { id: 'gemara', title: 'פירוש', desc: 'שני טורים, גופן קטן' },
+        { id: 'bulletin', title: 'קונטרס', desc: 'צפוף, פרקים ברצף' }
+      ];
+      for (const tpl of templates) {
+        const card = el('button', `tok-wiz-tpl-card${this.activeTemplateId === tpl.id ? ' is-active' : ''}`, {
+          type: 'button',
+          'aria-pressed': String(this.activeTemplateId === tpl.id)
+        });
+        card.appendChild(el('strong', undefined, undefined, tpl.title));
+        card.appendChild(el('span', undefined, undefined, tpl.desc));
+        card.addEventListener('mouseenter', () => {
+          if (this.hoverPreviewTimer) clearTimeout(this.hoverPreviewTimer);
+          this.hoverPreviewTimer = setTimeout(() => {
+            this.callbacks.onPreviewTemplate?.(tpl.id);
+          }, 450);
+        });
+        card.addEventListener('mouseleave', () => {
+          if (this.hoverPreviewTimer) {
+            clearTimeout(this.hoverPreviewTimer);
+            this.hoverPreviewTimer = null;
+          }
+          this.callbacks.onPreviewTemplate?.(null);
+        });
+        card.addEventListener('click', () => {
+          if (this.hoverPreviewTimer) {
+            clearTimeout(this.hoverPreviewTimer);
+            this.hoverPreviewTimer = null;
+          }
+          this.activeTemplateId = tpl.id;
+          this.completedWizardSteps.add(1);
+          this.callbacks.onApplyTemplate?.(tpl.id);
+          this.render();
+        });
+        grid.appendChild(card);
+      }
+      container.appendChild(grid);
+    } else if (stepNum === 2) {
+      const sizes = ['17x24', '15x21', '12x17', 'A5', 'B5', 'A4'];
+      const row = el('div', 'tok-wiz-field-row');
+      row.appendChild(el('label', undefined, undefined, 'גודל עמוד'));
+      const sel = el('select', 'tok-select') as HTMLSelectElement;
+      for (const s of sizes) {
+        const opt = el('option', undefined, { value: s }, s) as HTMLOptionElement;
+        if (this.documentSettings.pageSize === s) opt.selected = true;
+        sel.appendChild(opt);
+      }
+      sel.addEventListener('change', () => {
+        this.callbacks.onDocumentChange({ pageSize: sel.value as DocumentSettings['pageSize'] });
+        this.completedWizardSteps.add(2);
+      });
+      row.appendChild(sel);
+      container.appendChild(row);
+
+      const mRow = el('div', 'tok-wiz-field-row');
+      const mLab = el('span', undefined, { style: 'display:inline-flex;align-items:center;gap:4px;' }, 'שוליים פנימיים (מ״מ)');
+      mLab.appendChild(this.createTipQ('המרווח בצד השדרה של הספר הכרוך'));
+      mRow.appendChild(mLab);
+      const mIn = el('input', 'tok-input', { type: 'number', value: String(this.documentSettings.marginInsideMm), min: '5', max: '60' }) as HTMLInputElement;
+      mIn.addEventListener('change', () => {
+        const v = parseFloat(mIn.value);
+        if (Number.isFinite(v) && v >= 5) this.callbacks.onDocumentChange({ marginInsideMm: v });
+      });
+      mRow.appendChild(mIn);
+      container.appendChild(mRow);
+    } else if (stepNum === 3) {
+      const sw = switchRow('הצג כותרת עליונה', Boolean(this.documentSettings.runningHeaderEnabled ?? true), (on) => {
+        this.callbacks.onDocumentChange({ runningHeaderEnabled: on } as Partial<DocumentSettings>);
+        this.completedWizardSteps.add(3);
+      });
+      container.appendChild(sw);
+    } else if (stepNum === 4) {
+      const fRow = el('div', 'tok-wiz-field-row');
+      const fLab = el('span', undefined, { style: 'display:inline-flex;align-items:center;gap:4px;' }, 'גודל גופן (pt)');
+      fLab.appendChild(this.createTipQ('גודל האותיות בגוף הטקסט. בספרי קודש מקובל 11–12.5 pt.'));
+      fRow.appendChild(fLab);
+      const fIn = el('input', 'tok-input', { type: 'number', value: String(this.typographySettings.fontSizePt), min: '7', max: '36', step: '0.5' }) as HTMLInputElement;
+      fIn.addEventListener('change', () => {
+        const v = parseFloat(fIn.value);
+        if (Number.isFinite(v) && v >= 7) {
+          this.callbacks.onTypographyChange({ fontSizePt: v });
+          this.completedWizardSteps.add(4);
+        }
+      });
+      fRow.appendChild(fIn);
+      container.appendChild(fRow);
+    } else if (stepNum === 5) {
+      container.appendChild(button('פתח עורך סגנונות מלא', {
+        className: 'tok-btn tok-btn-sm',
+        onClick: () => {
+          this.panelMode = 'settings';
+          this.activeTab = 'typography';
+          this.render();
+        }
+      }));
+    } else if (stepNum === 6) {
+      container.appendChild(button('הגדרות הערות שוליים', {
+        className: 'tok-btn tok-btn-sm',
+        onClick: () => {
+          this.panelMode = 'settings';
+          this.activeTab = 'advanced';
+          this.render();
+        }
+      }));
+    } else if (stepNum === 7) {
+      const tRow = el('div', 'tok-wiz-field-row');
+      tRow.appendChild(el('label', undefined, undefined, 'שם הספר בשער'));
+      const tIn = el('input', 'tok-input', { type: 'text', value: this.documentSettings.title }) as HTMLInputElement;
+      tIn.addEventListener('change', () => {
+        if (tIn.value.trim()) {
+          this.callbacks.onDocumentChange({ title: tIn.value.trim() });
+          this.completedWizardSteps.add(7);
+        }
+      });
+      tRow.appendChild(tIn);
+      container.appendChild(tRow);
+    } else if (stepNum === 8) {
+      container.appendChild(button('הגדרות מספור ותוכן עניינים', {
+        className: 'tok-btn tok-btn-sm',
+        onClick: () => {
+          this.panelMode = 'settings';
+          this.activeTab = 'numbering';
+          this.render();
+        }
+      }));
     }
   }
 
