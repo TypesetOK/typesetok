@@ -225,5 +225,5 @@
 | :--- | :--- | :--- | :--- |
 | **שלב 1** | **אשף "ספר חדש" ומסך מדף** (טופס, בחירת גודל פרופורציונלית, תצוגה מקדימה חיה, הדבקה וייבוא Word משולב) | `components/WelcomeModal.ts`, `components/NewBookWizardModal.ts`, `engine/textImporter.ts`, `services/recentProjectsStore.ts` | הושלם |
 | **שלב 2** | **הסיור המודרך בן 11 השלבים** (Spotlight + Smart Positioning + ניווט מקלדת + חיבור ל-`F1` ול-`StatusBar` + קיצורי `F7`/`F8`) | `components/GuidedTour.ts`, `components/StatusBar.ts`, `components/TopSystemBar.ts`, `app.ts`, `i18n.ts`, `index.html` | הושלם |
-| **שלב 3** | **ליטוש סרגלים ומצבי עבודה** (סרגל במה תחתון צף, קפסולת כלים צפה מעל הבמה, מחליף יחידות בשורת המצב) | `components/TopSystemBar.ts`, `components/SpreadCanvas.ts`, `components/StatusBar.ts` | מתוכנן |
-| **שלב 4** | **עיצוב דו-מצבי, הגהה ושגיאות עימוד** (פאנל 8 שלבים עם Hover Preview, איחוד בדיקות הגהה `F7` ושגיאות דפוס `F8`) | `components/ContextualInspector.ts`, `components/PreflightModal.ts`, `components/TextCleanupModal.ts`, `theme.ts` | מתוכנן |
+| **שלב 3** | **ליטוש סרגלים ומצבי עבודה** (סרגל במה תחתון צף, קפסולת כלים צפה מעל הבמה, מחליף יחידות בשורת המצב) | `components/TopSystemBar.ts`, `components/SpreadCanvas.ts`, `components/StatusBar.ts` | הושלם |
+| **שלב 4** | **עיצוב דו-מצבי, הגהה ושגיאות עימוד** (פאנל 8 שלבים עם Hover Preview, איחוד בדיקות הגהה `F7` ושגיאות דפוס `F8`) | `components/ContextualInspector.ts`, `components/PreflightModal.ts`, `components/TextCleanupModal.ts`, `theme.ts` | הושלם |
