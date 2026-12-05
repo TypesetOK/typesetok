@@ -6,6 +6,8 @@ import type { PreflightReport, PreflightCheckItem, PreflightIssue, PreflightStat
 export interface PreflightModalCallbacks {
   onClose: () => void;
   onWaiveIssue?: (code: string, reason?: string) => void;
+  onJumpToPage?: (pageIndex: number) => void;
+  onAutoFixIssue?: (issue: PreflightIssue) => void;
 }
 
 interface CheckCopy {
@@ -195,6 +197,9 @@ export class PreflightModal {
   private isVisible = false;
   private modal: ModalController;
   private report: PreflightReport | null = null;
+  private waivedCodes: Set<string> = new Set();
+  private filterMode: 'all' | 'open' | 'by-type' | 'by-page' = 'all';
+  private nextIssueCursor = 0;
 
   constructor(callbacks: PreflightModalCallbacks) {
     this.callbacks = callbacks;
@@ -217,6 +222,22 @@ export class PreflightModal {
   public update(report: PreflightReport | null): void {
     this.report = report;
     if (this.isVisible) this.render();
+  }
+
+  public jumpToNextOpenIssue(): boolean {
+    if (!this.report?.issues?.length) return false;
+    const open = this.report.issues.filter((iss) => {
+      const code = iss.check_id || iss.location || iss.message;
+      return iss.severity !== 'Pass' && !this.waivedCodes.has(code);
+    });
+    if (open.length === 0) return false;
+    const target = open[this.nextIssueCursor % open.length];
+    this.nextIssueCursor = (this.nextIssueCursor + 1) % open.length;
+    if (target.page_number != null && target.page_number > 0) {
+      this.callbacks.onJumpToPage?.(target.page_number - 1);
+      return true;
+    }
+    return false;
   }
 
   public hide(): void {
@@ -273,11 +294,26 @@ export class PreflightModal {
       );
     } else {
       body.appendChild(this.renderSummary(this.report, isEn));
-      const checks = [...this.report.checks].sort((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status]);
+      body.appendChild(this.renderFilterBar(isEn));
       const allIssues = this.report.issues ?? [];
-      for (const ck of checks) {
-        const checkIssues = allIssues.filter((issue) => issue.check_id === ck.id);
-        body.appendChild(this.renderCheck(ck, checkIssues, isEn));
+      if (this.filterMode === 'by-page') {
+        const sorted = [...allIssues].sort((a, b) => (a.page_number ?? 9999) - (b.page_number ?? 9999));
+        for (const issue of sorted) {
+          body.appendChild(this.renderIssueRow(issue, isEn));
+        }
+      } else {
+        const checks = [...this.report.checks].sort((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status]);
+        for (const ck of checks) {
+          let checkIssues = allIssues.filter((issue) => issue.check_id === ck.id);
+          if (this.filterMode === 'open') {
+            checkIssues = checkIssues.filter((iss) => {
+              const code = iss.check_id || iss.location || iss.message;
+              return iss.severity !== 'Pass' && !this.waivedCodes.has(code);
+            });
+            if (ck.status === 'Pass' && checkIssues.length === 0) continue;
+          }
+          body.appendChild(this.renderCheck(ck, checkIssues, isEn));
+        }
       }
     }
     card.appendChild(body);
@@ -315,6 +351,31 @@ export class PreflightModal {
     }
     box.appendChild(el('strong', undefined, { style: `color:${fg};font-size:15px` }, title));
     box.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary)' }, sub));
+
+    // Three prominent counters: Blocking errors, Warnings, Waived/Approved
+    const allIssues = report.issues ?? [];
+    const blockingCount = allIssues.filter((i) => i.severity === 'Fail').length || failCount;
+    const openWarnCount = allIssues.filter((i) => {
+      const code = i.check_id || i.location || i.message;
+      return i.severity === 'Warning' && !this.waivedCodes.has(code);
+    }).length || warnCount;
+    const waivedCount = this.waivedCodes.size;
+
+    const counters = el('div', undefined, {
+      style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px;'
+    });
+    const makeCounter = (label: string, val: number, color: string) => {
+      const c = el('div', undefined, {
+        style: 'background:var(--tok-bg-surface-1);border:1px solid var(--tok-border-subtle);border-radius:8px;padding:6px 10px;display:flex;flex-direction:column;gap:2px;'
+      });
+      c.appendChild(el('strong', undefined, { style: `font-size:16px;color:${color}` }, String(val)));
+      c.appendChild(el('span', undefined, { style: 'font-size:11px;color:var(--tok-text-muted)' }, label));
+      return c;
+    };
+    counters.appendChild(makeCounter(isEn ? 'Print blockers' : 'חוסמות דפוס', blockingCount, 'var(--tok-status-error)'));
+    counters.appendChild(makeCounter(isEn ? 'Warnings' : 'אזהרות', openWarnCount, 'var(--tok-status-warning)'));
+    counters.appendChild(makeCounter(isEn ? 'Approved' : 'אושרו', waivedCount, 'var(--tok-text-secondary)'));
+    box.appendChild(counters);
     if (report.affected_pages && report.affected_pages.length > 0) {
       const pagesText = report.affected_pages.join(', ');
       box.appendChild(
@@ -327,6 +388,91 @@ export class PreflightModal {
       );
     }
     return box;
+  }
+
+  private renderFilterBar(isEn: boolean): HTMLElement {
+    const bar = el('div', undefined, {
+      style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;'
+    });
+    const seg = el('div', 'tok-seg tok-seg-compact', { role: 'group', 'aria-label': isEn ? 'Filter issues' : 'סינון ממצאים' });
+    const filters: { id: 'all' | 'open' | 'by-type' | 'by-page'; label: string }[] = [
+      { id: 'all', label: isEn ? 'All' : 'הכל' },
+      { id: 'open', label: isEn ? 'Open only' : 'רק פתוחות' },
+      { id: 'by-type', label: isEn ? 'By type' : 'לפי סוג' },
+      { id: 'by-page', label: isEn ? 'By page' : 'לפי עמוד' }
+    ];
+    for (const f of filters) {
+      const btn = el('button', 'tok-seg-btn', {
+        type: 'button',
+        'aria-pressed': String(this.filterMode === f.id)
+      }, f.label);
+      btn.addEventListener('click', () => {
+        this.filterMode = f.id;
+        this.render();
+      });
+      seg.appendChild(btn);
+    }
+    bar.appendChild(seg);
+    bar.appendChild(button(isEn ? 'Next issue (F8)' : 'שגיאה הבאה (F8)', {
+      className: 'tok-btn tok-btn-sm',
+      onClick: () => this.jumpToNextOpenIssue()
+    }));
+    return bar;
+  }
+
+  private renderIssueRow(issue: PreflightIssue, isEn: boolean): HTMLElement {
+    const ic = statusColor(issue.severity);
+    const code = issue.check_id || issue.location || issue.message;
+    const isWaived = this.waivedCodes.has(code);
+    const row = el('div', undefined, {
+      style: `background:var(--tok-bg-surface-2, rgba(0,0,0,0.03));border-inline-start:3px solid ${ic.fg};border-radius:6px;padding:6px 10px;display:flex;flex-direction:column;gap:3px;font-size:12px;${isWaived ? 'opacity:0.45;' : ''}`
+    });
+    const meta = el('div', undefined, { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;' });
+    const pageBadge = issue.page_number != null
+      ? (isEn ? `Page ${issue.page_number}` : `עמוד ${issue.page_number}`)
+      : (isEn ? 'Document' : 'כל המסמך');
+    meta.appendChild(el('span', undefined, {
+      style: `background:${ic.bg};color:${ic.fg};border-radius:10px;padding:1px 8px;font-size:11px;font-weight:600;`
+    }, pageBadge));
+    if (issue.location) {
+      meta.appendChild(el('code', undefined, { style: 'font-size:11px;color:var(--tok-text-muted)' }, issue.location));
+    }
+    row.appendChild(meta);
+    row.appendChild(el('span', undefined, { style: 'color:var(--tok-text-primary)' }, isEn ? issue.message : issue.message_he));
+    const sug = isEn ? issue.suggestion : issue.suggestion_he;
+    if (sug) {
+      row.appendChild(el('span', undefined, { style: 'color:var(--tok-accent-text);font-size:11px' }, sug));
+    }
+    const actions = el('div', undefined, { style: 'display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap;' });
+    if (issue.page_number != null && issue.page_number > 0 && this.callbacks.onJumpToPage) {
+      actions.appendChild(button(isEn ? 'Go to page' : 'קפוץ לעמוד', {
+        className: 'tok-btn tok-btn-xs tok-btn-ghost',
+        onClick: () => {
+          this.callbacks.onJumpToPage?.(issue.page_number! - 1);
+          this.hide();
+        }
+      }));
+    }
+    if (this.callbacks.onAutoFixIssue) {
+      actions.appendChild(button(isEn ? 'Fix' : 'תקן', {
+        className: 'tok-btn tok-btn-xs tok-btn-primary',
+        onClick: () => this.callbacks.onAutoFixIssue?.(issue)
+      }));
+    }
+    if (issue.severity === 'Warning' && this.callbacks.onWaiveIssue) {
+      const waiveBtn = button(isWaived ? (isEn ? 'Waived' : 'אושר') : (isEn ? 'Approve' : 'אשר'), {
+        className: 'tok-btn tok-btn-xs tok-btn-secondary',
+        attrs: isWaived ? { disabled: 'true' } : undefined,
+        onClick: () => {
+          this.waivedCodes.add(code);
+          this.callbacks.onWaiveIssue?.(code, isEn ? issue.message : issue.message_he);
+          this.render();
+        }
+      });
+      actions.appendChild(waiveBtn);
+    }
+    if (actions.childElementCount > 0) row.appendChild(actions);
+    return row;
   }
 
   private renderCheck(ck: PreflightCheckItem, checkIssues: PreflightIssue[], isEn: boolean): HTMLElement {
@@ -373,41 +519,7 @@ export class PreflightModal {
         style: 'margin:6px 0 0;display:flex;flex-direction:column;gap:6px;'
       });
       for (const issue of sortedIssues) {
-        const ic = statusColor(issue.severity);
-        const row = el('div', undefined, {
-          style: 'background:var(--tok-bg-surface-2, rgba(0,0,0,0.03));border-inline-start:3px solid ' + ic.fg + ';border-radius:6px;padding:6px 10px;display:flex;flex-direction:column;gap:3px;font-size:12px;'
-        });
-        const meta = el('div', undefined, { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;' });
-        const pageBadge = issue.page_number != null
-          ? (isEn ? `Page ${issue.page_number}` : `עמוד ${issue.page_number}`)
-          : (isEn ? 'Document' : 'כל המסמך');
-        meta.appendChild(el('span', undefined, {
-          style: `background:${ic.bg};color:${ic.fg};border-radius:10px;padding:1px 8px;font-size:11px;font-weight:600;`
-        }, pageBadge));
-        if (issue.location) {
-          meta.appendChild(el('code', undefined, { style: 'font-size:11px;color:var(--tok-text-muted)' }, issue.location));
-        }
-        row.appendChild(meta);
-        row.appendChild(el('span', undefined, { style: 'color:var(--tok-text-primary)' }, isEn ? issue.message : issue.message_he));
-        const sug = isEn ? issue.suggestion : issue.suggestion_he;
-        if (sug) {
-          row.appendChild(el('span', undefined, { style: 'color:var(--tok-accent-text);font-size:11px' }, sug));
-        }
-        if (issue.severity === 'Warning' && this.callbacks.onWaiveIssue) {
-          const code = issue.check_id || issue.location || issue.message;
-          const waiveBtn = button(isEn ? 'Waive warning' : 'וותר על אזהרה', {
-            className: 'tok-btn tok-btn-sm tok-btn-secondary',
-            attrs: { style: 'align-self:flex-start;margin-top:4px;' },
-            onClick: () => {
-              this.callbacks.onWaiveIssue?.(code, isEn ? issue.message : issue.message_he);
-              row.style.opacity = '0.45';
-              waiveBtn.setAttribute('disabled', 'true');
-              waiveBtn.textContent = isEn ? 'Waived' : 'אושר ויתור';
-            }
-          });
-          row.appendChild(waiveBtn);
-        }
-        list.appendChild(row);
+        list.appendChild(this.renderIssueRow(issue, isEn));
       }
       card.appendChild(list);
     } else if (ck.details && ck.details.length > 0) {

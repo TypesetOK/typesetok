@@ -1099,11 +1099,12 @@ export class TypesetOkApp {
         return;
       }
 
-      // F8: Print Preflight
+      // F8: Print Preflight + jump to next open issue
       if (e.key === 'F8') {
         e.preventDefault();
         if (this.hasOpenDocument) {
           this.openPreflightDialog();
+          this.preflightModal.jumpToNextOpenIssue();
         }
         return;
       }
@@ -1464,6 +1465,12 @@ export class TypesetOkApp {
   private get preflightModal(): PreflightModal {
     if (!this.preflightModalInstance) {
       this.preflightModalInstance = new PreflightModal({
+        onJumpToPage: (pageIndex) => {
+          if (this.currentViewMode === 'story') {
+            this.setWorkspaceMode('normal');
+          }
+          this.canvas?.scrollToPage(pageIndex);
+        },
         onClose: () => {
           // Opened from the export dialog: go back to it.
           if (this.preflightReturnToExport) {
