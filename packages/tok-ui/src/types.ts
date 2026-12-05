@@ -9,7 +9,9 @@ export type ViewMode = 'canvas' | 'story' | 'split';
 
 export interface DocumentSettings {
   title: string;
-  pageSize: '17x24' | 'A4' | 'B5' | 'Crown';
+  /** Author name; written to the document metadata on save. */
+  author?: string;
+  pageSize: '17x24' | 'A4' | 'B5' | 'Crown' | '15x21' | '12x17' | 'A5' | 'Custom';
   pageWidthMm: number;
   pageHeightMm: number;
   marginTopMm: number;

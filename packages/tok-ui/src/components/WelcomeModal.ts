@@ -3,6 +3,8 @@ import { el, icon, iconButton, button } from '../ui';
 import { confirmDialog } from './ConfirmDialog';
 import { ModalController } from './ModalController';
 import { fillAppVersion } from '../appInfo';
+import { BatchQueuedFile, isSupportedImportFileName } from '../engine/batchFileOrder';
+import { createQueuedFileFromPath, createQueuedFileFromWebFile } from './BatchImportModal';
 import {
   RecentProject,
   isDemoProject,
@@ -28,11 +30,10 @@ export {
 };
 
 export interface WelcomeModalCallbacks {
-  onSelectTemplate: (templateId: string) => void;
-  /** Open a .tok file; `path` is set when a file was dropped on the screen or selected. */
+  /** Opens the New Book wizard; `wordFirst` preselects the Word source, `files` are dropped import files. */
+  onNewBook: (options: { wordFirst?: boolean; files?: BatchQueuedFile[] }) => void;
+  /** Open a .tok file; `path` is set when a book on the shelf was chosen or a file was dropped. */
   onOpenProject: (path?: string) => void;
-  onImportDocument?: () => void;
-  onBatchImport?: () => void;
   onClose: () => void;
   onOpenSettings?: () => void;
   onOpenAbout?: () => void;
@@ -40,57 +41,18 @@ export interface WelcomeModalCallbacks {
   onExitApp?: () => void;
 }
 
-/** A block of a page drawing: top/right/width/height in % of the page, and its kind. */
-type ArtBlock = [number, number, number, number, 'tl' | 'tg' | 'tg2' | 'th' | 'th2' | 'tr'];
+const SHELF_LIMIT = 12;
 
-interface Template {
-  id: string;
-  titleKey: string;
-  descKey: string;
-  metaKey: string;
-  art: ArtBlock[];
+/** Deterministic cover color from the book title: hsl(hue, 28%, 36%). */
+export function coverHue(title: string): number {
+  return [...title].reduce((a, c) => (a * 31 + (c.codePointAt(0) || 0)) % 360, 20);
 }
 
-const TEMPLATES: Template[] = [
-  {
-    id: 'gemara', titleKey: 'templateGemara', descKey: 'templateGemaraDesc', metaKey: 'templateMetaGemara',
-    art: [[6, 8, 84, 0, 'tr'], [10, 8, 24, 84, 'tl'], [10, 36, 28, 48, 'tg'], [10, 68, 24, 84, 'tl'], [61, 36, 56, 33, 'tl']]
-  },
-  {
-    id: 'mikraot', titleKey: 'templateMikraot', descKey: 'templateMikraotDesc', metaKey: 'templateMetaMikraot',
-    art: [[6, 8, 84, 0, 'tr'], [10, 8, 58, 22, 'tg'], [10, 70, 22, 22, 'tl'], [35, 8, 41, 58, 'tl'], [35, 51, 41, 27, 'tl'], [66, 51, 41, 27, 'tl']]
-  },
-  {
-    id: 'prose', titleKey: 'templateProse', descKey: 'templateProseDesc', metaKey: 'templateMetaProse',
-    art: [[14, 32, 36, 3, 'th'], [20, 42, 16, 0, 'tr'], [26, 14, 72, 62, 'tg2']]
-  },
-  {
-    id: 'notes', titleKey: 'templateNotes', descKey: 'templateNotesDesc', metaKey: 'templateMetaNotes',
-    art: [[10, 14, 72, 60, 'tg2'], [75, 58, 28, 0, 'tr'], [78, 14, 72, 12, 'tl']]
-  },
-  {
-    id: 'bulletin', titleKey: 'templateBulletin', descKey: 'templateBulletinDesc', metaKey: 'templateMetaBulletin',
-    art: [[9, 10, 80, 6, 'th'], [18, 26, 48, 2, 'th2'], [25, 10, 38, 64, 'tg2'], [25, 52, 38, 64, 'tg2']]
-  }
-];
-
-function pageArt(blocks: ArtBlock[], w: number, h: number): HTMLElement {
-  const page = el('div', 'tok-page-art', { 'aria-hidden': 'true' });
-  page.style.width = `${w}px`;
-  page.style.height = `${h}px`;
-  for (const [top, right, width, height, kind] of blocks) {
-    const b = el('i', kind);
-    b.style.top = `${top}%`;
-    b.style.right = `${right}%`;
-    b.style.width = `${width}%`;
-    if (kind !== 'tr') b.style.height = `${height}%`;
-    page.appendChild(b);
-  }
-  return page;
-}
+const bookTitle = (rec: RecentProject) => rec.name.replace(/\.tok$/i, '');
 
 /**
- * Start screen: full-screen primary launcher for TypesetOK.
+ * Start screen ("shelf"): new book, book from Word, open book, and the recent books
+ * as covers with a live search by title or author.
  */
 export class WelcomeModal {
   public element: HTMLElement;
@@ -98,7 +60,8 @@ export class WelcomeModal {
   private isVisible = false;
   private hasOpenDocument = false;
   private modal: ModalController;
-  private showAllProjects = false;
+  private query = '';
+  private shelf: HTMLElement | null = null;
 
   constructor(callbacks: WelcomeModalCallbacks) {
     this.callbacks = callbacks;
@@ -112,7 +75,7 @@ export class WelcomeModal {
       if (this.isVisible) this.render();
     });
 
-    // Dropping a .tok file anywhere on the screen opens it.
+    // A dropped .tok file opens; dropped Word/text files start a new book with them.
     this.element.addEventListener('dragover', (e) => {
       if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
@@ -124,10 +87,23 @@ export class WelcomeModal {
       }
     });
     this.element.addEventListener('drop', (e) => {
-      const file = e.dataTransfer?.files?.[0];
       this.element.querySelector('.tok-dropzone')?.classList.remove('tok-drag');
-      if (!file) return;
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      if (!files.length) return;
       e.preventDefault();
+      e.stopPropagation();
+      const docs = files.filter((f) => isSupportedImportFileName(f.name) && !f.name.startsWith('~$'));
+      if (docs.length) {
+        this.callbacks.onNewBook({
+          wordFirst: true,
+          files: docs.map((f) => {
+            const p = (f as File & { path?: string }).path;
+            return p ? createQueuedFileFromPath(p) : createQueuedFileFromWebFile(f);
+          })
+        });
+        return;
+      }
+      const file = files[0];
       const path = (file as File & { path?: string }).path || file.name;
       this.hide();
       this.callbacks.onOpenProject(path);
@@ -172,279 +148,246 @@ export class WelcomeModal {
 
   private renderContent(): void {
     this.element.innerHTML = '';
-    const isEn = i18n.getLanguage() === 'en';
 
-    // ---- Top strip: Brand & Exit/Return button ----
+    // ---- Top strip: brand, settings/about, return or exit ----
     const topStrip = el('div', 'tok-welcome-top');
     const brandMark = el('span', 'tok-brand-mark', { 'aria-hidden': 'true' });
     brandMark.appendChild(icon('brand', 18));
     topStrip.appendChild(brandMark);
-    topStrip.appendChild(el('span', 'tok-brand-name', undefined, 'TypesetOK'));
+    topStrip.appendChild(el('span', 'tok-brand-name', undefined, t('appName')));
     topStrip.appendChild(el('span', 'tok-grow'));
+    const corner = el('div', 'tok-shelf-corner');
+    corner.appendChild(button(t('sidebarSettings'), { className: 'tok-link', attrs: { 'data-focus-key': 'settings' }, onClick: () => this.callbacks.onOpenSettings?.() }));
+    corner.appendChild(button(t('sidebarAbout'), { className: 'tok-link', attrs: { 'data-focus-key': 'about' }, onClick: () => this.callbacks.onOpenAbout?.() }));
+    topStrip.appendChild(corner);
 
-    const closeOrExitBtn = iconButton('close', this.hasOpenDocument ? (isEn ? 'Return to Document (Esc)' : 'חזרה למסמך (Esc)') : (isEn ? 'Exit Application (Esc)' : 'יציאה מהתוכנה (Esc)'), () => {
+    const closeLabel = t(this.hasOpenDocument ? 'returnToDocument' : 'exitApp');
+    const closeOrExitBtn = iconButton('close', `${closeLabel} (Esc)`, () => {
       this.close();
-    }, { size: 16, attrs: { title: this.hasOpenDocument ? (isEn ? 'Return to Document' : 'חזרה למסמך') : (isEn ? 'Exit Application' : 'יציאה מהתוכנה'), style: 'width:32px;height:32px;' } });
+    }, { size: 16, attrs: { title: closeLabel, style: 'width:32px;height:32px;' } });
     topStrip.appendChild(closeOrExitBtn);
     this.element.appendChild(topStrip);
 
     // ---- Body ----
     const body = el('div', 'tok-welcome-body');
-    const card = el('div', 'tok-welcome-card');
+    const card = el('div', 'tok-welcome-card tok-shelf');
 
-    // New project section
-    const main = el('section', 'tok-welcome-main', { 'aria-labelledby': 'tok-welcome-h' });
-    const head = el('div');
-    const h1 = el('h1', undefined, { id: 'tok-welcome-h', 'data-modal-title': '' }, t('welcomeTitle'));
-    head.appendChild(h1);
-    head.appendChild(el('p', 'tok-lead', undefined, t('welcomeSubtitle')));
-    main.appendChild(head);
+    const head = el('header', 'tok-shelf-head');
+    head.appendChild(el('h1', undefined, { id: 'tok-welcome-h', 'data-modal-title': '' }, t('appName')));
+    head.appendChild(el('p', 'tok-lead', undefined, t('shelfSubtitle')));
+    card.appendChild(head);
 
-    // 1. Primary actions: Blank Document & Import Document
-    const primaryGrid = el('div', 'tok-template-grid', { role: 'list', 'aria-label': t('welcomeNewDocSection'), style: 'grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:20px;' });
+    const actions = el('div', 'tok-shelf-actions');
+    actions.appendChild(button(t('shelfNewBook'), {
+      className: 'tok-btn tok-btn-primary tok-shelf-big',
+      icon: 'plus',
+      attrs: { 'data-focus-key': 'new-book' },
+      onClick: () => this.callbacks.onNewBook({})
+    }));
+    actions.appendChild(button(t('shelfBookFromWord'), {
+      className: 'tok-btn tok-shelf-big',
+      icon: 'file',
+      attrs: { 'data-focus-key': 'new-book-word' },
+      onClick: () => this.callbacks.onNewBook({ wordFirst: true })
+    }));
+    // The file dialog opens over this screen; the app hides it once a book is loaded.
+    actions.appendChild(button(t('shelfOpenBook'), {
+      className: 'tok-btn tok-shelf-big',
+      icon: 'folder',
+      attrs: { 'data-focus-key': 'open-book' },
+      onClick: () => this.callbacks.onOpenProject()
+    }));
+    card.appendChild(actions);
 
-    const blank = el('button', 'tok-template-card tok-template-blank', { type: 'button', role: 'listitem', 'data-focus-key': 'template-blank' });
-    const plus = el('span', 'tok-plus', { 'aria-hidden': 'true' });
-    plus.appendChild(icon('plus', 20));
-    blank.appendChild(plus);
-    blank.appendChild(el('span', 'tok-template-title', undefined, t('templateBlank')));
-    blank.appendChild(el('span', 'tok-template-desc', undefined, t('templateBlankDesc')));
-    blank.addEventListener('click', () => {
-      this.hide();
-      this.callbacks.onSelectTemplate('blank');
+    const shelfHead = el('div', 'tok-shelf-bar');
+    shelfHead.appendChild(el('h2', undefined, { id: 'tok-recent-h' }, t('shelfRecentBooks')));
+    const searchWrap = el('label', 'tok-shelf-search');
+    searchWrap.appendChild(icon('search', 14));
+    const search = el('input', 'tok-input', {
+      type: 'search',
+      placeholder: t('shelfSearch'),
+      'aria-label': t('shelfSearch'),
+      'data-focus-key': 'shelf-search'
+    }) as HTMLInputElement;
+    search.value = this.query;
+    search.addEventListener('input', () => {
+      this.query = search.value;
+      this.drawShelf();
     });
-    primaryGrid.appendChild(blank);
+    searchWrap.appendChild(search);
+    shelfHead.appendChild(searchWrap);
+    card.appendChild(shelfHead);
 
-    const importCard = el('button', 'tok-template-card tok-template-import', { type: 'button', role: 'listitem', 'data-focus-key': 'template-import' });
-    const importIconWrap = el('span', 'tok-plus', { 'aria-hidden': 'true', style: 'background:rgba(59,130,246,0.15);color:var(--tok-accent);' });
-    importIconWrap.appendChild(icon('file', 20));
-    importCard.appendChild(importIconWrap);
-    importCard.appendChild(el('span', 'tok-template-title', undefined, t('importDocument')));
-    importCard.appendChild(el('span', 'tok-template-desc', undefined, t('importDocumentDesc')));
-    importCard.addEventListener('click', () => {
-      // Stay visible while the file dialog is open; the app hides this screen once a file is loaded.
-      this.callbacks.onImportDocument?.();
-    });
-    primaryGrid.appendChild(importCard);
-
-    const batchCard = el('button', 'tok-template-card tok-template-import', { type: 'button', role: 'listitem', 'data-focus-key': 'template-batch-import' });
-    const batchIconWrap = el('span', 'tok-plus', { 'aria-hidden': 'true', style: 'background:var(--tok-success-soft);color:var(--tok-status-success);' });
-    batchIconWrap.appendChild(icon('folder', 20));
-    batchCard.appendChild(batchIconWrap);
-    batchCard.appendChild(el('span', 'tok-template-title', undefined, t('batchImportCardTitle')));
-    batchCard.appendChild(el('span', 'tok-template-desc', undefined, t('batchImportCardDesc')));
-    batchCard.addEventListener('click', () => {
-      this.hide();
-      this.callbacks.onBatchImport?.();
-    });
-    primaryGrid.appendChild(batchCard);
-
-    const openTokCard = el('button', 'tok-template-card tok-template-import', { type: 'button', role: 'listitem', 'data-focus-key': 'template-open-tok' });
-    const openTokIconWrap = el('span', 'tok-plus', { 'aria-hidden': 'true', style: 'background:var(--tok-warning-soft);color:var(--tok-status-warning);' });
-    openTokIconWrap.appendChild(icon('upload', 20));
-    openTokCard.appendChild(openTokIconWrap);
-    openTokCard.appendChild(el('span', 'tok-template-title', undefined, t('openTokCardTitle')));
-    openTokCard.appendChild(el('span', 'tok-template-desc', undefined, t('openTokCardDesc')));
-    openTokCard.addEventListener('click', () => {
-      // Stay visible while the file dialog is open; the app hides this screen once a file is loaded.
-      this.callbacks.onOpenProject();
-    });
-    primaryGrid.appendChild(openTokCard);
-
-    main.appendChild(primaryGrid);
-    card.appendChild(main);
-
-    // Recent projects section (with delete, rename, view all)
-    const side = el('aside', 'tok-recent', { 'aria-labelledby': 'tok-recent-h' });
-    const sideHead = el('div', 'tok-recent-head');
-    sideHead.appendChild(el('h2', undefined, { id: 'tok-recent-h' }, t('recentProjects')));
-    side.appendChild(sideHead);
-
-    const recent = getRecentProjects();
-    const list = el('div', undefined, { role: 'list', style: 'display:flex;flex-direction:column;gap:4px;flex:1;overflow-y:auto;max-height:360px;' });
-    if (recent.length === 0) {
-      const emptyBox = el('div', 'tok-recent-empty', { style: 'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:36px 12px;margin:auto 0' });
-      const emptyIcon = el('div', undefined, { style: 'color:var(--tok-text-muted);opacity:0.6' });
-      emptyIcon.appendChild(icon('history', 32));
-      emptyBox.appendChild(emptyIcon);
-      emptyBox.appendChild(el('strong', undefined, { style: 'font-size:13px;color:var(--tok-text-primary)' }, t('noRecentProjects')));
-      emptyBox.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-muted);text-align:center' }, t('noRecentProjectsSub')));
-      list.appendChild(emptyBox);
-    } else {
-      const displayProjects = this.showAllProjects ? recent : recent.slice(0, 6);
-      for (const rec of displayProjects) {
-        const row = el('div', 'tok-recent-row', {
-          role: 'listitem',
-          style: 'display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;position:relative;'
-        });
-
-        const tpl = (rec.templateId ? TEMPLATES.find((x) => x.id === rec.templateId) : undefined)
-          || TEMPLATES[rec.template]
-          || TEMPLATES[2]
-          || TEMPLATES[0];
-        row.appendChild(pageArt(tpl.art, 32, 44));
-
-        const info = el('div', 'tok-recent-main', { style: 'flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;' });
-        const nameSpan = el('span', 'tok-recent-name', { title: rec.name, style: 'font-weight:600;font-size:13px;' }, rec.name.replace(/\.tok$/i, ''));
-        info.appendChild(nameSpan);
-        const tplLabel = rec.templateName || t(tpl.titleKey);
-        info.appendChild(el('span', 'tok-recent-sub', undefined, `${tplLabel} · ${tf('welcomePagesCount', { n: rec.pages })}`));
-        row.appendChild(info);
-
-        const timeSpan = el('span', 'tok-recent-when', { style: 'font-size:11px;color:var(--tok-text-muted);white-space:nowrap;margin-inline-end:4px;' }, rec.time || '');
-        row.appendChild(timeSpan);
-
-        // Action buttons container: Rename and Delete
-        const actions = el('div', 'tok-recent-actions', {
-          style: 'display:flex;align-items:center;gap:2px;'
-        });
-        actions.addEventListener('click', (e: MouseEvent) => e.stopPropagation());
-
-        const startInlineRename = () => {
-          const currentClean = rec.name.replace(/\.tok$/i, '');
-          const input = el('input', 'tok-rename-input', {
-            type: 'text',
-            value: currentClean,
-            style: 'background:var(--tok-bg-surface-2);color:var(--tok-text-primary);border:1px solid var(--tok-accent-primary);border-radius:4px;padding:2px 6px;font-size:13px;outline:none;font-family:inherit;width:100%;box-sizing:border-box;'
-          }) as HTMLInputElement;
-
-          let done = false;
-          const finish = (save: boolean) => {
-            if (done) return;
-            done = true;
-            if (save) {
-              const trimmed = input.value.trim();
-              if (trimmed && trimmed !== currentClean) {
-                renameRecentProject(rec.name, `${trimmed}.tok`);
-              }
-            }
-            this.render();
-          };
-
-          input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              finish(true);
-            } else if (e.key === 'Escape') {
-              e.preventDefault();
-              finish(false);
-            }
-          });
-          input.addEventListener('blur', () => finish(true));
-          input.addEventListener('click', (e) => e.stopPropagation());
-
-          nameSpan.replaceWith(input);
-          input.focus();
-          input.select();
-        };
-
-        // Rename button
-        const renameBtn = iconButton('typography', isEn ? 'Rename' : 'שינוי שם', () => {
-          startInlineRename();
-        }, { size: 13, attrs: { style: 'width:24px;height:24px;padding:0;border-radius:4px;opacity:0.75;' } });
-        actions.appendChild(renameBtn);
-
-        // Delete button
-        const delBtn = iconButton('close', isEn ? 'Remove from history' : 'מחיקה מההיסטוריה', async () => {
-          const confirmed = await confirmDialog({
-            title: isEn ? 'Remove from history' : 'מחיקה מההיסטוריה',
-            message: isEn ? `Remove "${rec.name}" from recent projects?` : `להסיר את "${rec.name}" מרשימת הפרויקטים?`,
-            detail: isEn ? 'Only the list entry is removed. The file itself is not deleted.' : 'רק הרשומה מהרשימה תוסר. הקובץ עצמו לא יימחק.',
-            confirmLabel: isEn ? 'Remove' : 'הסרה',
-            cancelLabel: isEn ? 'Cancel' : 'ביטול',
-            danger: true
-          });
-          if (confirmed) {
-            removeRecentProject(rec.name);
-            this.render();
-          }
-        }, { size: 13, attrs: { style: 'width:24px;height:24px;padding:0;border-radius:4px;opacity:0.75;color:var(--tok-status-error);' } });
-        actions.appendChild(delBtn);
-
-        row.appendChild(actions);
-
-        row.addEventListener('click', () => {
-          this.hide();
-          this.callbacks.onOpenProject(rec.path || rec.name);
-        });
-        list.appendChild(row);
-      }
-    }
-    side.appendChild(list);
-
-    // Toggle button for all projects if list has more than 6
-    if (recent.length > 6) {
-      const toggleAllBtn = button(this.showAllProjects ? (isEn ? 'Show less' : 'הצג פחות') : (isEn ? `View all (${recent.length})` : `הצג את כל הפרויקטים (${recent.length})`), {
-        className: 'tok-btn tok-btn-ghost tok-btn-xs',
-        onClick: () => {
-          this.showAllProjects = !this.showAllProjects;
-          this.render();
-        }
-      });
-      toggleAllBtn.style.alignSelf = 'center';
-      toggleAllBtn.style.marginTop = '4px';
-      side.appendChild(toggleAllBtn);
-    }
+    this.shelf = el('div', 'tok-shelf-grid', { role: 'list', 'aria-labelledby': 'tok-recent-h' });
+    card.appendChild(this.shelf);
+    this.drawShelf();
 
     const drop = el('div', 'tok-dropzone');
-    const dropIcon = icon('folder', 22);
-    dropIcon.style.color = 'var(--tok-text-muted)';
+    const dropIcon = icon('upload', 18);
     drop.appendChild(dropIcon);
-    drop.appendChild(el('span', undefined, undefined, t('welcomeDropHint')));
-    side.appendChild(drop);
-    card.appendChild(side);
+    drop.appendChild(el('span', undefined, undefined, t('shelfDropHint')));
+    card.appendChild(drop);
 
     body.appendChild(card);
     this.element.appendChild(body);
 
-    // Line the recent-projects window up with the action cards (it used to start at the
-    // level of the page title, higher than every other item on the screen).
-    const alignRecent = () => {
-      const offset = primaryGrid.offsetTop - main.offsetTop;
-      if (offset > 0 && primaryGrid.offsetHeight > 0) {
-        side.style.marginTop = `${offset}px`;
-        side.style.minHeight = `${primaryGrid.offsetHeight}px`;
-      }
-    };
-    alignRecent();
-    requestAnimationFrame(alignRecent);
-
-    // ---- Footer: User Guide, Version, and Settings/About on bottom left ----
-    const foot = el('footer', 'tok-welcome-foot', {
-      style: 'height:46px;display:flex;align-items:center;padding:0 24px;border-top:1px solid var(--tok-border-subtle);'
-    });
-
-    const guide = el('button', 'tok-link', {
-      type: 'button',
-      style: 'display:flex;align-items:center;gap:6px;font-weight:500;cursor:pointer;'
-    });
-    guide.appendChild(icon('brand', 15));
-    guide.appendChild(el('span', undefined, undefined, isEn ? 'User Guide' : 'מדריך למשתמש'));
-    guide.addEventListener('click', () => {
-      this.callbacks.onOpenGuide?.();
-    });
+    // ---- Footer: user guide and version ----
+    const foot = el('footer', 'tok-welcome-foot');
+    const guide = button(t('userGuide'), { className: 'tok-link', icon: 'help', iconSize: 15, onClick: () => this.callbacks.onOpenGuide?.() });
     foot.appendChild(guide);
-
     foot.appendChild(el('span', 'tok-grow'));
-
-    // Version label
-    const verSpan = el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-muted);margin-inline-end:16px;' });
+    const verSpan = el('span');
     fillAppVersion(verSpan, (v) => tf('welcomeVersion', { v }));
     foot.appendChild(verSpan);
-
-    // Settings and About placed in the bottom left (matching the position inside a project)
-    const bottomControls = el('div', undefined, { style: 'display:flex;align-items:center;gap:6px;' });
-    const settingsBtn = iconButton('settings', t('sidebarSettings'), () => {
-      this.callbacks.onOpenSettings?.();
-    }, { size: 16, attrs: { 'data-focus-key': 'settings', title: t('sidebarSettings'), style: 'width:32px;height:32px;' } });
-    bottomControls.appendChild(settingsBtn);
-
-    const aboutBtn = iconButton('info', t('sidebarAbout'), () => {
-      this.callbacks.onOpenAbout?.();
-    }, { size: 16, attrs: { 'data-focus-key': 'about', title: t('sidebarAbout'), style: 'width:32px;height:32px;' } });
-    bottomControls.appendChild(aboutBtn);
-    foot.appendChild(bottomControls);
-
     this.element.appendChild(foot);
+  }
+
+  private drawShelf(): void {
+    const shelf = this.shelf;
+    if (!shelf) return;
+    shelf.replaceChildren();
+    const all = getRecentProjects();
+    const q = this.query.trim().toLowerCase();
+    const matches = all.filter((r) => !q || bookTitle(r).toLowerCase().includes(q) || (r.author || '').toLowerCase().includes(q));
+    const list = q ? matches : matches.slice(0, SHELF_LIMIT);
+
+    if (!list.length) {
+      shelf.appendChild(el('div', 'tok-recent-empty', { role: 'listitem' }, t(all.length ? 'shelfNoMatch' : 'shelfEmpty')));
+    }
+    for (const rec of list) shelf.appendChild(this.bookCard(rec));
+
+    const more = el('button', 'tok-book tok-book-more', { type: 'button', role: 'listitem', 'data-focus-key': 'shelf-more' });
+    more.appendChild(el('span', 'tok-book-more-label', undefined, t('shelfMoreBooks')));
+    more.addEventListener('click', () => this.callbacks.onOpenProject());
+    shelf.appendChild(more);
+  }
+
+  private bookCard(rec: RecentProject): HTMLElement {
+    const title = bookTitle(rec);
+    const item = el('div', 'tok-book', { role: 'listitem' });
+    const open = el('button', 'tok-book-open', { type: 'button', title: rec.path || title, 'data-focus-key': `book-${rec.path || rec.name}` });
+    const cover = el('div', 'tok-book-cover', { 'aria-hidden': 'true' });
+    cover.style.background = `hsl(${coverHue(title)} 28% 36%)`;
+    cover.appendChild(el('div', 'tok-cover-rule'));
+    cover.appendChild(el('div', 'tok-cover-title', undefined, title));
+    cover.appendChild(el('div', 'tok-cover-author', undefined, rec.author || ''));
+    open.appendChild(cover);
+    const nameSpan = el('span', 'tok-book-name', undefined, title);
+    open.appendChild(nameSpan);
+    open.appendChild(el('span', 'tok-book-meta', undefined, tf('welcomePagesCount', { n: rec.pages })));
+    if (rec.time) open.appendChild(el('span', 'tok-book-meta', undefined, rec.time));
+    open.addEventListener('click', () => {
+      this.hide();
+      this.callbacks.onOpenProject(rec.path || rec.name);
+    });
+    item.appendChild(open);
+
+    const actions = el('div', 'tok-book-actions');
+    const startInlineRename = () => {
+      const input = el('input', 'tok-rename-input', { type: 'text', value: title, 'aria-label': t('shelfRename') }) as HTMLInputElement;
+      let done = false;
+      const finish = (save: boolean) => {
+        if (done) return;
+        done = true;
+        const trimmed = input.value.trim();
+        if (save && trimmed && trimmed !== title) renameRecentProject(rec.name, `${trimmed}.tok`);
+        this.drawShelf();
+      };
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          finish(true);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          finish(false);
+        }
+      });
+      input.addEventListener('blur', () => finish(true));
+      nameSpan.replaceWith(input);
+      input.focus();
+      input.select();
+    };
+    actions.appendChild(iconButton('edit', t('shelfRename'), startInlineRename, { size: 13 }));
+    actions.appendChild(iconButton('close', t('shelfRemove'), async () => {
+      const confirmed = await confirmDialog({
+        title: t('shelfRemove'),
+        message: tf('shelfRemoveConfirm', { name: title }),
+        detail: t('shelfRemoveDetail'),
+        confirmLabel: t('shelfRemove'),
+        cancelLabel: t('shelfCancel'),
+        danger: true
+      });
+      if (confirmed) {
+        removeRecentProject(rec.path || rec.name);
+        this.drawShelf();
+      }
+    }, { size: 13 }));
+    item.appendChild(actions);
+    return item;
+  }
+
+  /**
+   * Shown when a book on the shelf no longer exists at its path: locate it or drop it from the shelf.
+   */
+  public showMissingFile(pathOrName: string): void {
+    const rec = getRecentProjects().find((r) => r.path === pathOrName || r.name === pathOrName);
+    const title = rec ? bookTitle(rec) : (pathOrName.split(/[\\/]/).pop() || pathOrName).replace(/\.tok$/i, '');
+    if (!this.isVisible) this.show();
+
+    const overlay = el('div', 'tok-overlay tok-open tok-confirm-overlay', { role: 'dialog', 'aria-modal': 'true' });
+    overlay.dir = i18n.getDirection();
+    const dialog = el('div', 'tok-dialog', { style: 'width:440px;max-width:calc(100vw - 48px);' });
+    const head = el('div', 'tok-dialog-head');
+    const headText = el('div', 'tok-dialog-head-text');
+    const h = el('h2', undefined, { id: 'tok-missing-title' }, t('missingFileTitle'));
+    headText.appendChild(h);
+    head.appendChild(headText);
+    dialog.appendChild(head);
+    overlay.setAttribute('aria-labelledby', 'tok-missing-title');
+
+    const bodyEl = el('div', 'tok-dialog-body', { style: 'flex-direction:column;gap:8px;padding:24px 28px;' });
+    bodyEl.appendChild(el('p', undefined, { style: 'font-size:14px;line-height:1.55;' }, tf('missingFileBody', { name: title })));
+    bodyEl.appendChild(el('p', 'tok-missing-path', { dir: 'ltr' }, pathOrName));
+    dialog.appendChild(bodyEl);
+
+    const finish = () => {
+      document.removeEventListener('keydown', onKey, true);
+      overlay.remove();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        finish();
+      }
+    };
+    const foot = el('div', 'tok-dialog-foot');
+    foot.appendChild(el('span', 'tok-grow'));
+    foot.appendChild(button(t('missingFileRemove'), {
+      className: 'tok-btn',
+      onClick: () => {
+        removeRecentProject(rec?.path || pathOrName);
+        finish();
+        this.drawShelf();
+      }
+    }));
+    const locate = button(t('missingFileLocate'), {
+      className: 'tok-btn tok-btn-primary',
+      onClick: () => {
+        removeRecentProject(rec?.path || pathOrName);
+        finish();
+        this.drawShelf();
+        this.callbacks.onOpenProject();
+      }
+    });
+    foot.appendChild(locate);
+    dialog.appendChild(foot);
+    overlay.appendChild(dialog);
+    overlay.addEventListener('mousedown', (e) => {
+      if (e.target === overlay) finish();
+    });
+    document.body.appendChild(overlay);
+    document.addEventListener('keydown', onKey, true);
+    locate.focus();
   }
 }

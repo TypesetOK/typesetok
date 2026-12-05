@@ -11,6 +11,7 @@ export interface RecentProject {
   template: number;
   templateId?: string;
   templateName?: string;
+  author?: string;
 }
 
 const TEMPLATE_ID_TO_INDEX: Record<string, number> = {
@@ -186,6 +187,7 @@ export function addRecentProject(entry: {
   template?: number;
   templateId?: string;
   templateName?: string;
+  author?: string;
   lastSavedAt?: string;
   lastClosedAt?: string;
 }): void {
@@ -206,7 +208,8 @@ export function addRecentProject(entry: {
       pages: entry.pages ?? 1,
       template: resolvedIdx,
       ...(entry.templateId ? { templateId: entry.templateId } : {}),
-      ...(entry.templateName ? { templateName: entry.templateName } : {})
+      ...(entry.templateName ? { templateName: entry.templateName } : {}),
+      ...(entry.author ? { author: entry.author } : {})
     });
     hostSettings.set('tok_recent_projects', JSON.stringify(list.slice(0, 50)));
   } catch (err) {

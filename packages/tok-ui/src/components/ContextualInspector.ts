@@ -678,9 +678,14 @@ export class ContextualInspector {
       { id: '17x24', name: t('inspPresetSefer'), w: 170, h: 240 },
       { id: 'Crown', name: t('inspPresetCrown'), w: 165, h: 235 },
       { id: 'A4', name: t('inspPresetA4'), w: 210, h: 297 },
-      { id: 'B5', name: t('inspPresetB5'), w: 176, h: 250 }
+      { id: 'B5', name: t('inspPresetB5'), w: 176, h: 250 },
+      { id: '15x21', name: t('inspPreset15x21'), w: 150, h: 210 },
+      { id: '12x17', name: t('inspPreset12x17'), w: 120, h: 170 },
+      { id: 'A5', name: t('inspPresetA5'), w: 148, h: 210 }
     ];
-    sizeCard.appendChild(selectField(t('inspPageSize'), presets.map((p) => ({ value: p.id, label: p.name })), this.documentSettings.pageSize, (value) => {
+    const sizeOptions = presets.map((p) => ({ value: p.id, label: p.name }));
+    if (this.documentSettings.pageSize === 'Custom') sizeOptions.push({ value: 'Custom', label: t('inspPresetCustom') });
+    sizeCard.appendChild(selectField(t('inspPageSize'), sizeOptions, this.documentSettings.pageSize, (value) => {
       const found = presets.find((p) => p.id === value);
       if (!found) return;
       this.documentSettings.pageSize = found.id as DocumentSettings['pageSize'];

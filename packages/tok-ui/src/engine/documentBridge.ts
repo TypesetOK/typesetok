@@ -1506,7 +1506,7 @@ export function documentStateToDocumentRoot(
     id: generateCrockfordUlid(),
     metadata: {
       title: docTitle,
-      author: options?.author || 'TypesetOK',
+      author: options?.author || state.settings?.author || 'TypesetOK',
       progression: 'Rtl',
       primary_language: 'he',
       schema_version: '1.0',

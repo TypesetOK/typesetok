@@ -3700,7 +3700,7 @@ describe('Home screen, dialogs and About screen', () => {
     const welcome = read('packages/tok-ui/src/components/WelcomeModal.ts');
     assert.ok(!welcome.includes('tok-template-demo-card'), 'demo cards must be gone');
     assert.ok(!welcome.includes('welcomeDemoSection'), 'demo section title must be gone');
-    assert.ok(welcome.includes('tok-template-import') && welcome.includes('tok-template-blank'), 'blank and import cards stay');
+    assert.ok(welcome.includes('shelfNewBook') && welcome.includes('shelfBookFromWord') && welcome.includes('shelfOpenBook'), 'new book, book from Word and open book actions');
   });
 
   test('isDemoProject and getRecentProjects purge demo projects completely from home screen', async () => {
@@ -3785,9 +3785,11 @@ describe('Home screen, dialogs and About screen', () => {
     assert.ok(!appCode.includes('toastDemoLoaded'), 'toastDemoLoaded must not be used');
   });
 
-  test('the import card is styled like the blank card (text no longer sticks to the edges)', () => {
+  test('the start screen shelf and the New Book wizard are styled', () => {
     const html = read('packages/tok-ui/src/index.html');
-    assert.ok(/\.tok-template-blank,\s*\.tok-template-import\s*\{/.test(html));
+    assert.ok(/\.tok-shelf-grid\s*\{/.test(html), 'shelf grid');
+    assert.ok(/\.tok-book-cover\s*\{/.test(html), 'book covers');
+    assert.ok(/\.tok-wiz-grid\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) 340px/.test(html), 'two-column wizard with a 340px preview');
   });
 
   test('every dialog fades and rises in and out through CSS (open class drives both directions)', () => {
@@ -3869,13 +3871,12 @@ describe('Baseline guides follow the real text lines', () => {
 describe('Sections 44-47: UI Cleanups, Blue Updates Badge & Dynamic Margin Guides', () => {
   const read = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf-8').replace(/\r\n/g, '\n');
 
-  test('Section 44: WelcomeModal sideHead has no duplicate import or open buttons', () => {
+  test('Section 44: the shelf header holds only the title and the search field', () => {
     const welcome = read('packages/tok-ui/src/components/WelcomeModal.ts');
-    const sideHeadMatch = /const sideHead = el\('div', 'tok-recent-head'\);[\s\S]*?side\.appendChild\(sideHead\);/.exec(welcome);
-    assert.ok(sideHeadMatch, 'sideHead block must exist');
-    assert.ok(!sideHeadMatch[0].includes('importBtn'), 'sideHead must not contain importBtn');
-    assert.ok(!sideHeadMatch[0].includes('openBtn'), 'sideHead must not contain openBtn');
-    assert.ok(!sideHeadMatch[0].includes('headActions'), 'sideHead must not contain headActions');
+    const shelfHeadMatch = /const shelfHead = el\('div', 'tok-shelf-bar'\);[\s\S]*?card\.appendChild\(shelfHead\);/.exec(welcome);
+    assert.ok(shelfHeadMatch, 'shelf header block must exist');
+    assert.ok(!shelfHeadMatch[0].includes('importBtn'), 'no import button in the shelf header');
+    assert.ok(!shelfHeadMatch[0].includes('openBtn'), 'no open button in the shelf header');
   });
 
   test('Section 45: UpdatesDrawer footer does not contain checkBtn or check-net', () => {
@@ -4514,6 +4515,77 @@ describe('Clean-Room Architecture Stages 1-5: Color, Columns, Fonts, Media & Rea
 });
 
 
+
+describe('Start shelf and New Book wizard', () => {
+  const read = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf-8').replace(/\r\n/g, '\n');
+
+  test('pasted text becomes one paragraph per non-empty line; empty text gives one empty paragraph', async () => {
+    const { pastedTextToImportResult } = await loadTs('packages/tok-ui/src/components/NewBookWizardModal.ts');
+    const r = pastedTextToImportResult('שורה ראשונה\n\n  שורה\tשנייה  \r\nשלישית', 'ספר');
+    assert.deepStrictEqual(r.paragraphs.map((p) => p.text), ['שורה ראשונה', 'שורה שנייה', 'שלישית']);
+    assert.strictEqual(r.title, 'ספר');
+    assert.strictEqual(r.wordCount, 5);
+    const empty = pastedTextToImportResult('', 'ריק');
+    assert.strictEqual(empty.paragraphs.length, 1);
+    assert.strictEqual(empty.paragraphs[0].text, '');
+  });
+
+  test('book kinds map to existing templates and set size, columns and margins', async () => {
+    const { BOOK_KINDS, BOOK_PAGE_SIZES, bookKindSettings } = await loadTs('packages/tok-ui/src/components/NewBookWizardModal.ts');
+    const valid = ['gemara', 'mikraot', 'prose', 'notes', 'bulletin'];
+    assert.deepStrictEqual(BOOK_KINDS.map((k) => k.id), ['iyun', 'shut', 'perush', 'kuntres']);
+    for (const k of BOOK_KINDS) assert.ok(valid.includes(k.template), k.id);
+    assert.deepStrictEqual(BOOK_PAGE_SIZES.map((s) => s.label), ['17×24', '15×21', '12×17', 'A5', 'B5', 'A4']);
+    const perush = BOOK_KINDS.find((k) => k.id === 'perush');
+    const s = bookKindSettings({ columnGapMm: 5 }, perush, { id: 'Custom', w: 160, h: 230 }, 'שם', 'מחבר');
+    assert.strictEqual(s.columns, 2);
+    assert.strictEqual(s.pageSize, 'Custom');
+    assert.strictEqual(s.pageWidthMm, 160);
+    assert.strictEqual(s.pageHeightMm, 230);
+    assert.strictEqual(s.author, 'מחבר');
+    assert.strictEqual(s.title, 'שם');
+  });
+
+  test('the responsa kind puts a drop cap on section openers and sets headings at the start side', async () => {
+    const { BOOK_KINDS, applyBookKindToParagraphs } = await loadTs('packages/tok-ui/src/components/NewBookWizardModal.ts');
+    const shut = BOOK_KINDS.find((k) => k.id === 'shut');
+    const paras = [
+      { id: '1', styleId: 'heading-1', text: 'סימן א' },
+      { id: '2', styleId: 'default-body', text: 'פסקה פותחת' },
+      { id: '3', styleId: 'default-body', text: 'פסקה שנייה' },
+      { id: '4', styleId: 'heading-2', text: 'סימן ב' },
+      { id: '5', styleId: 'default-body', text: 'פותחת שוב' }
+    ];
+    applyBookKindToParagraphs(paras, shut);
+    assert.strictEqual(paras[0].patch.alignment, 'Right');
+    assert.ok(paras[1].patch.dropCap.enabled);
+    assert.strictEqual(paras[2].patch, undefined);
+    assert.ok(paras[4].patch.dropCap.enabled);
+  });
+
+  test('cover colors are deterministic per title', async () => {
+    const { coverHue } = await loadTs('packages/tok-ui/src/components/WelcomeModal.ts');
+    assert.strictEqual(coverHue('שערי תשובה'), coverHue('שערי תשובה'));
+    assert.notStrictEqual(coverHue('שערי תשובה'), coverHue('קונטרס'));
+    const welcome = read('packages/tok-ui/src/components/WelcomeModal.ts');
+    assert.ok(welcome.includes('hsl(${coverHue(title)} 28% 36%)'));
+  });
+
+  test('a missing shelf file offers locate or remove, and the app routes "does not exist" errors to it', () => {
+    const welcome = read('packages/tok-ui/src/components/WelcomeModal.ts');
+    assert.ok(welcome.includes('showMissingFile') && welcome.includes('missingFileLocate') && welcome.includes('missingFileRemove'));
+    const app = read('packages/tok-ui/src/app.ts');
+    assert.ok(app.includes('this.welcomeModal.showMissingFile(filePath)'));
+    assert.ok(app.includes("case 'new-document':") && app.includes('this.openNewBookWizard();'));
+  });
+
+  test('every new wizard and shelf string has Hebrew and English', async () => {
+    const { strings } = await loadTs('packages/tok-ui/src/i18n.ts');
+    const keys = Object.keys(strings).filter((k) => /^(wiz|shelf|missingFile)/.test(k));
+    assert.ok(keys.length > 50);
+    for (const k of keys) assert.ok(strings[k].he && strings[k].en, k);
+  });
+});
 
 describe('Footnote anchors reach the engine', () => {
   test('multi-flow anchors serialize the tok-core TextAnchor field name offset_key', async () => {
