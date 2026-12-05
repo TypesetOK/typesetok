@@ -88,6 +88,8 @@ export interface CanvasMargins {
   marginOutsideMm: number;
 }
 
+export type StageViewMode = 'page' | 'spread' | 'grid' | 'continuous';
+
 export interface SpreadCanvasCallbacks {
   onSelectionModeChange: (mode: SelectionMode, frame?: TextFrameData) => void;
   onRequestActionHud: (x: number, y: number, initialValues?: any) => void;
@@ -99,6 +101,11 @@ export interface SpreadCanvasCallbacks {
   onSelectFrameFlow?: (flowId: string, paraId?: string) => void;
   /** User double clicked on an interactive text frame on the canvas. */
   onFrameDoubleClick?: (flowId: string, paraId?: string, frameEl?: HTMLElement) => void;
+  /** Floating editing capsule actions. */
+  onInsertFootnote?: () => void;
+  onInsertChar?: (char: string) => void;
+  onInsertOrnament?: () => void;
+  onSetParagraphStyle?: (styleId: string) => void;
 }
 
 export class SpreadCanvas {
@@ -280,6 +287,7 @@ export class SpreadCanvas {
       }
       if (!this.programmaticScroll) this.revealPage(this.activePageIndex, false, false);
     });
+    this.updateStageBar();
   }
 
   /**
@@ -310,6 +318,7 @@ export class SpreadCanvas {
       this.lastReportedPage = pageIndex;
       this.callbacks.onPageChange(pageIndex);
     }
+    this.updateStageBar();
     this.revealPage(pageIndex, true, true);
   }
 
@@ -356,6 +365,43 @@ export class SpreadCanvas {
 
   private zoomHud!: HTMLElement;
   private zoomDisplayBtn!: HTMLButtonElement;
+  private stageViewMode: StageViewMode = 'spread';
+  private stagePageInput!: HTMLInputElement;
+  private stageTotalEl!: HTMLElement;
+  private stageViewBtns: Map<StageViewMode, HTMLButtonElement> = new Map();
+  private capsuleEl!: HTMLElement;
+  private capsulePopover: HTMLElement | null = null;
+
+  public setStageViewMode(mode: StageViewMode): void {
+    if (this.stageViewMode === mode) return;
+    this.stageViewMode = mode;
+    this.innerContainer.classList.toggle('tok-stage-page', mode === 'page');
+    this.innerContainer.classList.toggle('tok-stage-grid', mode === 'grid');
+    this.innerContainer.classList.toggle('tok-stage-continuous', mode === 'continuous');
+    this.stageViewBtns.forEach((btn, m) => {
+      btn.setAttribute('aria-pressed', String(m === mode));
+    });
+    this.renderSpreads();
+    if (mode === 'grid') {
+      this.setZoom(35);
+    } else if (mode === 'page' || mode === 'spread') {
+      requestAnimationFrame(() => this.fitToWindow());
+    }
+  }
+
+  public getStageViewMode(): StageViewMode {
+    return this.stageViewMode;
+  }
+
+  private updateStageBar(): void {
+    if (this.stagePageInput) {
+      this.stagePageInput.value = String(this.pages.length ? this.activePageIndex + 1 : 0);
+      this.stagePageInput.max = String(Math.max(1, this.pages.length));
+    }
+    if (this.stageTotalEl) {
+      this.stageTotalEl.textContent = `מתוך ${this.pages.length}`;
+    }
+  }
 
   public setZoom(zoom: number): void {
     this.zoomPercent = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(zoom)));
@@ -508,64 +554,49 @@ export class SpreadCanvas {
     this.zoomBox.appendChild(this.innerContainer);
     this.scroller.appendChild(this.zoomBox);
 
-    // Floating Zoom Controls HUD directly on the pages canvas
-    this.zoomHud = el('div', 'tok-canvas-zoom-hud', {
+    // Floating Editing Capsule at top center of the stage
+    this.buildStageCapsule();
+
+    // Floating Stage Bar centered at bottom of the stage
+    this.zoomHud = el('div', 'tok-stage-bar', {
       role: 'toolbar',
-      'aria-label': 'בקרת תקריב וזום',
-      style: 'position:absolute;bottom:20px;inset-inline-end:24px;z-index:25;display:flex;align-items:center;gap:3px;padding:3px 6px;background:var(--tok-bg-surface-1);border:1px solid var(--tok-border-strong);border-radius:24px;box-shadow:0 4px 18px rgba(0,0,0,0.18);backdrop-filter:blur(8px);user-select:none;'
+      'aria-label': 'סרגל במה תחתון',
+      'data-tour': 'stage-bar'
     });
 
-    // Drag handle for Zoom HUD
-    const zoomDrag = el('div', 'tok-zoom-drag-handle', {
-      title: 'גרור להזזת סרגל הזום',
-      style: 'cursor:grab;display:flex;align-items:center;justify-content:center;padding:0 3px;color:var(--tok-text-muted);'
-    });
-    zoomDrag.appendChild(icon('layers', 12));
+    const prevPageBtn = iconButton('chevronRight', 'עמוד קודם', () => {
+      if (this.activePageIndex > 0) this.scrollToPage(this.activePageIndex - 1);
+    }, { size: 13, className: 'tok-btn tok-btn-ghost tok-btn-xs' });
+    this.zoomHud.appendChild(prevPageBtn);
 
-    let isZoomDragging = false;
-    let zStartX = 0;
-    let zStartY = 0;
-    let zInitLeft = 0;
-    let zInitTop = 0;
-
-    zoomDrag.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      isZoomDragging = true;
-      zStartX = e.clientX;
-      zStartY = e.clientY;
-      const rect = this.zoomHud.getBoundingClientRect();
-      const parentRect = this.element.getBoundingClientRect();
-      zInitLeft = rect.left - parentRect.left;
-      zInitTop = rect.top - parentRect.top;
-      this.zoomHud.style.insetInlineEnd = 'auto';
-      this.zoomHud.style.bottom = 'auto';
-      this.zoomHud.style.left = `${zInitLeft}px`;
-      this.zoomHud.style.top = `${zInitTop}px`;
-      zoomDrag.style.cursor = 'grabbing';
-      e.preventDefault();
-    });
-
-    this.onWindowPointerMove = (e: PointerEvent) => {
-      if (!isZoomDragging) return;
-      const dx = e.clientX - zStartX;
-      const dy = e.clientY - zStartY;
-      const parentRect = this.element.getBoundingClientRect();
-      const newL = Math.max(10, Math.min(parentRect.width - 150, zInitLeft + dx));
-      const newT = Math.max(10, Math.min(parentRect.height - 45, zInitTop + dy));
-      this.zoomHud.style.left = `${newL}px`;
-      this.zoomHud.style.top = `${newT}px`;
-    };
-    window.addEventListener('pointermove', this.onWindowPointerMove);
-
-    this.onWindowPointerUp = () => {
-      if (isZoomDragging) {
-        isZoomDragging = false;
-        zoomDrag.style.cursor = 'grab';
+    const pageWrap = el('div', 'tok-stage-page-nav');
+    pageWrap.appendChild(el('span', undefined, undefined, 'עמוד'));
+    this.stagePageInput = el('input', 'tok-stage-page-input', {
+      type: 'number',
+      min: '1',
+      max: String(Math.max(1, this.pages.length)),
+      value: '1',
+      'aria-label': 'מספר עמוד'
+    }) as HTMLInputElement;
+    this.stagePageInput.addEventListener('change', () => {
+      const target = parseInt(this.stagePageInput.value, 10) - 1;
+      if (Number.isFinite(target) && target >= 0 && target < this.pages.length) {
+        this.scrollToPage(target);
+      } else {
+        this.updateStageBar();
       }
-    };
-    window.addEventListener('pointerup', this.onWindowPointerUp);
+    });
+    pageWrap.appendChild(this.stagePageInput);
+    this.stageTotalEl = el('span', undefined, undefined, `מתוך ${this.pages.length}`);
+    pageWrap.appendChild(this.stageTotalEl);
+    this.zoomHud.appendChild(pageWrap);
 
-    this.zoomHud.appendChild(zoomDrag);
+    const nextPageBtn = iconButton('chevronLeft', 'עמוד הבא', () => {
+      if (this.activePageIndex + 1 < this.pages.length) this.scrollToPage(this.activePageIndex + 1);
+    }, { size: 13, className: 'tok-btn tok-btn-ghost tok-btn-xs' });
+    this.zoomHud.appendChild(nextPageBtn);
+
+    this.zoomHud.appendChild(el('span', 'tok-stage-sep', { 'aria-hidden': 'true' }));
 
     const zoomOut = iconButton('minus', 'הקטנת תצוגה (Ctrl+-)', () => this.applyUserZoom(this.zoomPercent - 10), {
       size: 13,
@@ -590,14 +621,140 @@ export class SpreadCanvas {
     });
     this.zoomHud.appendChild(zoomIn);
 
-    const fitBtn = button('התאם', {
+    const fitBtn = button('התאם לחלון', {
       className: 'tok-btn tok-btn-ghost tok-btn-xs',
-      attrs: { title: 'התאמה מלאה לחלון', style: 'font-size:11px;padding:0 5px;height:24px;' },
+      attrs: { title: 'התאמה מלאה לחלון', style: 'font-size:11px;padding:0 6px;height:24px;' },
       onClick: () => this.fitToWindow()
     });
     this.zoomHud.appendChild(fitBtn);
 
+    this.zoomHud.appendChild(el('span', 'tok-stage-sep', { 'aria-hidden': 'true' }));
+
+    const viewGroup = el('div', 'tok-seg tok-seg-compact', { role: 'group', 'aria-label': 'תצוגת עמודים' });
+    const views: { id: StageViewMode; label: string }[] = [
+      { id: 'page', label: 'עמוד' },
+      { id: 'spread', label: 'פריסה' },
+      { id: 'grid', label: 'רשת' },
+      { id: 'continuous', label: 'רציף' }
+    ];
+    this.stageViewBtns.clear();
+    for (const v of views) {
+      const vb = el('button', 'tok-seg-btn', {
+        type: 'button',
+        'aria-pressed': String(this.stageViewMode === v.id)
+      }, v.label) as HTMLButtonElement;
+      vb.addEventListener('click', () => this.setStageViewMode(v.id));
+      this.stageViewBtns.set(v.id, vb);
+      viewGroup.appendChild(vb);
+    }
+    this.zoomHud.appendChild(viewGroup);
+
     this.element.appendChild(this.zoomHud);
+  }
+
+  private buildStageCapsule(): void {
+    this.capsuleEl = el('div', 'tok-stage-capsule', {
+      role: 'toolbar',
+      'aria-label': 'כלים מהירים לעריכה'
+    });
+
+    const preventStealFocus = (node: HTMLElement) => {
+      node.addEventListener('mousedown', (e) => e.preventDefault());
+    };
+
+    const closePopover = () => {
+      if (this.capsulePopover) {
+        this.capsulePopover.remove();
+        this.capsulePopover = null;
+      }
+    };
+
+    const addCapsuleBtn = (label: string, onClick: (btn: HTMLElement) => void) => {
+      const btn = el('button', 'tok-capsule-btn', { type: 'button' }, label);
+      preventStealFocus(btn);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onClick(btn);
+      });
+      this.capsuleEl.appendChild(btn);
+      return btn;
+    };
+
+    addCapsuleBtn('הערה', () => {
+      closePopover();
+      this.callbacks.onInsertFootnote?.();
+    });
+
+    addCapsuleBtn('תו', (btn) => {
+      if (this.capsulePopover?.dataset.kind === 'char') {
+        closePopover();
+        return;
+      }
+      closePopover();
+      const pop = el('div', 'tok-capsule-popover', { 'data-kind': 'char' });
+      const chars: { ch: string; title: string }[] = [
+        { ch: '׳', title: 'גרש' },
+        { ch: '״', title: 'גרשיים' },
+        { ch: '־', title: 'מקף עליון' },
+        { ch: '–', title: 'קו מפריד' },
+        { ch: '׃', title: 'סוף פסוק' },
+        { ch: '…', title: 'שלוש נקודות' },
+        { ch: '\u00A0', title: 'רווח קשיח' }
+      ];
+      for (const item of chars) {
+        const cb = el('button', 'tok-capsule-pop-btn', { type: 'button', title: item.title }, item.ch === '\u00A0' ? '⎵' : item.ch);
+        preventStealFocus(cb);
+        cb.addEventListener('click', () => {
+          this.callbacks.onInsertChar?.(item.ch);
+          closePopover();
+        });
+        pop.appendChild(cb);
+      }
+      this.capsulePopover = pop;
+      this.capsuleEl.appendChild(pop);
+      pop.style.insetInlineStart = `${btn.offsetLeft}px`;
+    });
+
+    addCapsuleBtn('תמונה', () => {
+      closePopover();
+      this.callbacks.onInsertOrnament?.();
+    });
+
+    addCapsuleBtn('סגנון ▾', (btn) => {
+      if (this.capsulePopover?.dataset.kind === 'style') {
+        closePopover();
+        return;
+      }
+      closePopover();
+      const pop = el('div', 'tok-capsule-popover tok-capsule-popover-col', { 'data-kind': 'style' });
+      const styles: { id: string; label: string }[] = [
+        { id: 'body', label: 'גוף טקסט' },
+        { id: 'heading-1', label: 'כותרת ראשית' },
+        { id: 'heading-2', label: 'כותרת משנה' },
+        { id: 'quote', label: 'ציטוט' },
+        { id: 'footnote', label: 'הערה' }
+      ];
+      for (const st of styles) {
+        const sb = el('button', 'tok-capsule-pop-item', { type: 'button' }, st.label);
+        preventStealFocus(sb);
+        sb.addEventListener('click', () => {
+          this.callbacks.onSetParagraphStyle?.(st.id);
+          closePopover();
+        });
+        pop.appendChild(sb);
+      }
+      this.capsulePopover = pop;
+      this.capsuleEl.appendChild(pop);
+      pop.style.insetInlineStart = `${btn.offsetLeft}px`;
+    });
+
+    document.addEventListener('pointerdown', (e) => {
+      if (this.capsulePopover && !this.capsuleEl.contains(e.target as Node)) {
+        closePopover();
+      }
+    });
+
+    this.element.appendChild(this.capsuleEl);
   }
 
   private updateZoomHud(): void {
@@ -627,11 +784,14 @@ export class SpreadCanvas {
       return;
     }
 
-    for (const spread of groupIntoSpreads(this.pages.length)) {
+    const singleMode = this.stageViewMode === 'page' || this.stageViewMode === 'grid' || this.stageViewMode === 'continuous';
+    const groups = singleMode
+      ? this.pages.map((_, idx) => [idx])
+      : groupIntoSpreads(this.pages.length);
+
+    for (const spread of groups) {
       const spreadRow = el('div', spread.length === 1 ? 'tok-spread-row tok-single' : 'tok-spread-row');
-      // The canvas is dir="rtl", so the first sheet appended lands on the right.
-      // The lone first page is a recto and therefore belongs on the left.
-      if (spread.length === 1 && isRectoPage(spread[0])) {
+      if (!singleMode && spread.length === 1 && isRectoPage(spread[0])) {
         const firstPage = this.pages[spread[0]];
         const pageWidth = firstPage?.widthPt || PAGE_WIDTH_PX;
         spreadRow.style.justifyContent = 'flex-end';

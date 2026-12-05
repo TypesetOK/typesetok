@@ -463,6 +463,39 @@ export class TypesetOkApp {
         if (frameEl) {
           this.startInlinePageEdit(flowId, paraId, frameEl);
         }
+      },
+      onInsertFootnote: () => {
+        const notesFlow = this.documentState.flows['notes'];
+        if (notesFlow) {
+          const idx = notesFlow.length + 1;
+          notesFlow.push(createStoryParagraph(`(${idx}) הערה חדשה`, 'footnote'));
+          this.selectFlow('notes');
+          this.setDirty(true);
+          this.scheduleRepaginate();
+        } else {
+          this.showToast('הוספת הערה זמינה בתבנית עם הערות שוליים');
+        }
+      },
+      onInsertChar: (ch) => {
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (activeEl && (activeEl.isContentEditable || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'INPUT')) {
+          document.execCommand('insertText', false, ch);
+        } else if (this.storyEditor) {
+          this.storyEditor.getElement().focus();
+          document.execCommand('insertText', false, ch);
+        }
+      },
+      onInsertOrnament: () => {
+        this.openOrnamentsPicker?.();
+      },
+      onSetParagraphStyle: (styleId) => {
+        const activeEditor = this.inlineStoryEditor || this.storyEditor;
+        const sel = activeEditor?.getSelectionState?.();
+        if (activeEditor && sel?.paraId) {
+          activeEditor.setParagraphStyle(sel.paraId, styleId);
+          this.setDirty(true);
+          this.scheduleRepaginate();
+        }
       }
     });
 
