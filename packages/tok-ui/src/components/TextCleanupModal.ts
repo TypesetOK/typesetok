@@ -4,6 +4,17 @@ import { ModalController } from './ModalController';
 import { CleanupOptions, DEFAULT_CLEANUP_OPTIONS, analyzeParagraphs } from '../engine/textCleanup';
 import type { StoryParagraph } from 'tok-story-editor';
 
+export type ProofCategory = 'pairs' | 'spaces' | 'geresh' | 'maqaf' | 'niqqud' | 'divine';
+
+export interface ProofIssue {
+  key: string;
+  category: ProofCategory;
+  paraId: string;
+  snippet: string;
+  suggestion: string;
+  fixedText?: string;
+}
+
 export interface TextCleanupContext {
   activeFlowId: string;
   activeFlowDisplayName: string;
@@ -14,6 +25,8 @@ export interface TextCleanupContext {
 export interface TextCleanupModalCallbacks {
   onApply: (options: CleanupOptions) => void;
   onOptionsChange?: (options: CleanupOptions) => void;
+  onFixParagraph?: (paraId: string, newText: string) => void;
+  onJumpToParagraph?: (paraId: string) => void;
   onClose?: () => void;
 }
 
@@ -25,6 +38,9 @@ export class TextCleanupModal {
   private context: TextCleanupContext | null = null;
   private options: CleanupOptions = { ...DEFAULT_CLEANUP_OPTIONS };
   private summaryEl: HTMLElement | null = null;
+  private activeCategory: ProofCategory = 'pairs';
+  private checkDivineNames = true;
+  private ignoredKeys: Set<string> = new Set();
 
   constructor(callbacks: TextCleanupModalCallbacks) {
     this.callbacks = callbacks;
@@ -69,7 +85,8 @@ export class TextCleanupModal {
     this.element.dir = isEn ? 'ltr' : 'rtl';
 
     const card = el('div', 'tok-dialog tok-cleanup-card');
-    card.style.width = '520px';
+    card.style.width = '980px';
+    card.style.maxWidth = '95vw';
     card.style.maxHeight = '90vh';
     card.style.display = 'flex';
     card.style.flexDirection = 'column';
@@ -86,9 +103,105 @@ export class TextCleanupModal {
     }));
     card.appendChild(head);
 
-    // Body
-    const body = el('div', 'tok-dialog-body', {
-      style: 'padding:16px 22px;display:flex;flex-direction:column;gap:14px;overflow-y:auto;'
+    // Body: 3-column Proofreading & Cleanup layout
+    const body = el('div', 'tok-dialog-body tok-proof-grid', {
+      style: 'padding:16px 20px;display:grid;grid-template-columns:210px 1fr 270px;gap:14px;overflow:hidden;flex:1;min-height:420px;'
+    });
+
+    const issuesByCat = this.scanProofIssues();
+
+    // Column 1: 6 Hebrew/Torah Proofreading Categories
+    const catCol = el('div', 'tok-proof-col', {
+      style: 'display:flex;flex-direction:column;gap:6px;overflow-y:auto;border-inline-end:1px solid var(--tok-border-subtle);padding-inline-end:12px;'
+    });
+    catCol.appendChild(el('strong', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);margin-bottom:4px;' }, 'קטגוריות הגהה'));
+
+    const categories: { id: ProofCategory; label: string }[] = [
+      { id: 'pairs', label: 'סוגריים שלא נסגרו' },
+      { id: 'spaces', label: 'רווחים וסימני פיסוק' },
+      { id: 'geresh', label: 'גרש וגרשיים' },
+      { id: 'maqaf', label: 'מקף במקום מקף עליון' },
+      { id: 'niqqud', label: 'ניקוד שבור' },
+      { id: 'divine', label: 'שם ה׳ כתוב במלואו' }
+    ];
+
+    for (const cat of categories) {
+      const count = (issuesByCat[cat.id] || []).length;
+      const btn = el('button', `tok-proof-cat-btn${this.activeCategory === cat.id ? ' is-active' : ''}`, {
+        type: 'button',
+        'aria-pressed': String(this.activeCategory === cat.id)
+      });
+      btn.appendChild(el('span', undefined, undefined, cat.label));
+      btn.appendChild(el('span', 'tok-proof-count', undefined, String(count)));
+      btn.addEventListener('click', () => {
+        this.activeCategory = cat.id;
+        this.render();
+      });
+      catCol.appendChild(btn);
+    }
+
+    const divineWrap = el('div', undefined, { style: 'margin-top:8px;padding-top:8px;border-top:1px solid var(--tok-border-subtle);' });
+    divineWrap.appendChild(switchRow('בדוק שמות ה׳', this.checkDivineNames, (on) => {
+      this.checkDivineNames = on;
+      this.render();
+    }));
+    catCol.appendChild(divineWrap);
+    body.appendChild(catCol);
+
+    // Column 2: Detected issues in active category
+    const listCol = el('div', 'tok-proof-col', {
+      style: 'display:flex;flex-direction:column;gap:8px;overflow-y:auto;padding:0 4px;'
+    });
+    const catIssues = issuesByCat[this.activeCategory] || [];
+    const listHead = el('div', undefined, { style: 'display:flex;align-items:center;justify-content:space-between;' });
+    listHead.appendChild(el('strong', undefined, { style: 'font-size:13px;' },
+      `${categories.find((c) => c.id === this.activeCategory)?.label || ''} (${catIssues.length})`));
+    listCol.appendChild(listHead);
+
+    if (catIssues.length === 0) {
+      listCol.appendChild(el('div', undefined, {
+        style: 'padding:28px 16px;text-align:center;color:var(--tok-text-muted);font-size:13px;background:var(--tok-bg-surface-2);border-radius:8px;'
+      }, 'לא נמצאו ממצאים בקטגוריה זו.'));
+    } else {
+      for (const issue of catIssues) {
+        const item = el('div', 'tok-proof-issue-card');
+        item.appendChild(el('div', 'tok-proof-snippet', undefined, issue.snippet));
+        item.appendChild(el('div', 'tok-proof-suggestion', undefined, `הצעה: ${issue.suggestion}`));
+        const acts = el('div', undefined, { style: 'display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap;' });
+        if (issue.fixedText !== undefined && this.callbacks.onFixParagraph) {
+          acts.appendChild(button('החל תיקון', {
+            className: 'tok-btn tok-btn-xs tok-btn-primary',
+            onClick: () => {
+              this.callbacks.onFixParagraph?.(issue.paraId, issue.fixedText!);
+              this.render();
+            }
+          }));
+        }
+        if (this.callbacks.onJumpToParagraph) {
+          acts.appendChild(button('קפוץ לפסקה', {
+            className: 'tok-btn tok-btn-xs tok-btn-ghost',
+            onClick: () => {
+              this.callbacks.onJumpToParagraph?.(issue.paraId);
+              this.hide();
+            }
+          }));
+        }
+        acts.appendChild(button('התעלם בספר זה', {
+          className: 'tok-btn tok-btn-xs tok-btn-secondary',
+          onClick: () => {
+            this.ignoredKeys.add(issue.key);
+            this.render();
+          }
+        }));
+        item.appendChild(acts);
+        listCol.appendChild(item);
+      }
+    }
+    body.appendChild(listCol);
+
+    // Column 3: Batch cleanup options & summary
+    const optCol = el('div', 'tok-proof-col', {
+      style: 'display:flex;flex-direction:column;gap:12px;overflow-y:auto;border-inline-start:1px solid var(--tok-border-subtle);padding-inline-start:12px;'
     });
 
     // 1. Scope selection
@@ -117,7 +230,7 @@ export class TextCleanupModal {
     scopeRow.appendChild(activeRadio);
     scopeRow.appendChild(allRadio);
     scopeBox.appendChild(scopeRow);
-    body.appendChild(scopeBox);
+    optCol.appendChild(scopeBox);
 
     // 2. Standard typography cleanups
     const cleanupsBox = el('div', 'tok-cleanup-section', {
@@ -159,7 +272,7 @@ export class TextCleanupModal {
       })
     );
 
-    body.appendChild(cleanupsBox);
+    optCol.appendChild(cleanupsBox);
 
     // 3. Dibur HaMatchil section
     const diburBox = el('div', 'tok-cleanup-section', {
@@ -203,7 +316,7 @@ export class TextCleanupModal {
 
     delimRow.appendChild(delimSelect);
     diburBox.appendChild(delimRow);
-    body.appendChild(diburBox);
+    optCol.appendChild(diburBox);
 
     // 3b. Sacred-text Proofreading (הגהה מותאמת קודש: בדיקת שמות ה', איות כבוי כברירת מחדל)
     const sacredBox = el('div', 'tok-cleanup-section', {
@@ -233,13 +346,14 @@ export class TextCleanupModal {
       }
     }));
     sacredBox.appendChild(sacredResults);
-    body.appendChild(sacredBox);
+    optCol.appendChild(sacredBox);
 
     // 4. Live summary status
     this.summaryEl = el('div', 'tok-cleanup-summary', {
       style: 'font-size:12px;color:var(--tok-text-secondary);background:var(--tok-surface-3, rgba(255,255,255,0.05));border-radius:4px;padding:8px 12px;display:flex;align-items:center;gap:8px;'
     });
-    body.appendChild(this.summaryEl);
+    optCol.appendChild(this.summaryEl);
+    body.appendChild(optCol);
 
     card.appendChild(body);
 
@@ -268,6 +382,76 @@ export class TextCleanupModal {
     this.element.appendChild(card);
 
     this.updateLiveSummary();
+  }
+
+  private scanProofIssues(): Record<ProofCategory, ProofIssue[]> {
+    const out: Record<ProofCategory, ProofIssue[]> = {
+      pairs: [], spaces: [], geresh: [], maqaf: [], niqqud: [], divine: []
+    };
+    const paras = this.context?.getParagraphs(this.options.scope) ?? [];
+    const divineRe = /יהוה|אלוהים|אלהים|צבאות|שדי/;
+    const maqafRe = /([\u0590-\u05FF])-([\u0590-\u05FF])/g;
+    const gereshRe = /([\u0590-\u05FF])['"]/g;
+    const doubleSpaceRe = /  +/;
+    const brokenNiqqudRe = /[\u0591-\u05C7]{4,}/;
+
+    for (const p of paras) {
+      const paraId = (p as { id?: string }).id || '';
+      const txt = (p as { text?: string }).text || '';
+      if (!txt.trim()) continue;
+      const snip = txt.length > 90 ? `${txt.slice(0, 90)}…` : txt;
+
+      const openP = (txt.match(/\(/g) || []).length;
+      const closeP = (txt.match(/\)/g) || []).length;
+      if (openP !== closeP) {
+        const key = `pairs:${paraId}`;
+        if (!this.ignoredKeys.has(key)) {
+          out.pairs.push({ key, category: 'pairs', paraId, snippet: snip, suggestion: 'בדוק וסגור סוגריים חסרים' });
+        }
+      }
+
+      if (doubleSpaceRe.test(txt) || /\s+[,.;:!?]/.test(txt)) {
+        const key = `spaces:${paraId}`;
+        if (!this.ignoredKeys.has(key)) {
+          const fixed = txt.replace(/ {2,}/g, ' ').replace(/\s+([,.;:!?])/g, '$1');
+          out.spaces.push({ key, category: 'spaces', paraId, snippet: snip, suggestion: 'נקה רווחים כפולים או לפני פיסוק', fixedText: fixed });
+        }
+      }
+
+      if (gereshRe.test(txt)) {
+        const key = `geresh:${paraId}`;
+        if (!this.ignoredKeys.has(key)) {
+          const fixed = txt
+            .replace(/([\u0590-\u05FF])"([\u0590-\u05FF])/g, '$1״$2')
+            .replace(/([\u0590-\u05FF])'/g, '$1׳');
+          out.geresh.push({ key, category: 'geresh', paraId, snippet: snip, suggestion: 'החלף בגרש (׳) וגרשיים (״) תקניים', fixedText: fixed });
+        }
+      }
+
+      if (maqafRe.test(txt)) {
+        const key = `maqaf:${paraId}`;
+        if (!this.ignoredKeys.has(key)) {
+          const fixed = txt.replace(/([\u0590-\u05FF])-([\u0590-\u05FF])/g, '$1־$2');
+          out.maqaf.push({ key, category: 'maqaf', paraId, snippet: snip, suggestion: 'החלף למקף עליון (־)', fixedText: fixed });
+        }
+      }
+
+      if (brokenNiqqudRe.test(txt)) {
+        const key = `niqqud:${paraId}`;
+        if (!this.ignoredKeys.has(key)) {
+          out.niqqud.push({ key, category: 'niqqud', paraId, snippet: snip, suggestion: 'רצף ניקוד חריג — בדוק את סדר הניקוד' });
+        }
+      }
+
+      if (this.checkDivineNames && divineRe.test(txt)) {
+        const key = `divine:${paraId}`;
+        if (!this.ignoredKeys.has(key)) {
+          const fixed = txt.replace(/יהוה/g, 'ה׳').replace(/אלו?הים/g, 'אלקים');
+          out.divine.push({ key, category: 'divine', paraId, snippet: snip, suggestion: 'החלף לקיצור מקובל (ה׳ / אלקים)', fixedText: fixed });
+        }
+      }
+    }
+    return out;
   }
 
   private createRadio(name: string, value: string, checked: boolean, label: string, onChange: (checked: boolean) => void): HTMLElement {

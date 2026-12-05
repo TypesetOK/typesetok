@@ -2215,6 +2215,30 @@
       border-color: var(--tok-accent-primary); color: var(--tok-accent-text); background: var(--tok-accent-soft);
     }
 
+    /* 3-Column Proofreading Modal */
+    .tok-proof-cat-btn {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 8px 10px; border: 1px solid transparent; border-radius: var(--tok-radius-sm);
+      background: transparent; color: var(--tok-text-secondary); font-size: 12.5px;
+      cursor: pointer; text-align: start;
+    }
+    .tok-proof-cat-btn:hover { background: var(--tok-bg-surface-hover); color: var(--tok-text-primary); }
+    .tok-proof-cat-btn.is-active {
+      background: var(--tok-accent-soft); border-color: var(--tok-accent-primary);
+      color: var(--tok-accent-text); font-weight: 600;
+    }
+    .tok-proof-count {
+      min-width: 20px; height: 18px; padding: 0 5px; border-radius: 999px;
+      background: var(--tok-bg-surface-2); border: 1px solid var(--tok-border-subtle);
+      font-size: 11px; display: inline-flex; align-items: center; justify-content: center;
+    }
+    .tok-proof-issue-card {
+      padding: 10px 12px; border: 1px solid var(--tok-border-subtle); border-radius: var(--tok-radius);
+      background: var(--tok-bg-surface-2); display: flex; flex-direction: column; gap: 4px;
+    }
+    .tok-proof-snippet { font-size: 12.5px; color: var(--tok-text-primary); line-height: 1.5; }
+    .tok-proof-suggestion { font-size: 11.5px; color: var(--tok-accent-text); }
+
   </style>
 </head>
 <body>

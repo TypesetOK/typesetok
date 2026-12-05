@@ -1805,6 +1805,25 @@ export class TypesetOkApp {
     if (!this.textCleanupModalInstance) {
       this.textCleanupModalInstance = new TextCleanupModal({
         onApply: (options) => this.applyTextCleanup(options),
+        onFixParagraph: (paraId, newText) => {
+          const flowId = this.activeFlowId || 'gemara';
+          const story = this.documentState.flows[flowId];
+          const para = story?.find((p) => p.id === paraId);
+          if (para) {
+            para.text = newText;
+            this.storyEditor?.loadStory(story);
+            this.setDirty(true);
+            this.scheduleRepaginate();
+          }
+        },
+        onJumpToParagraph: (paraId) => {
+          if (this.currentWorkspaceMode === 'typesetting') {
+            this.setWorkspaceMode('normal');
+          }
+          const elTarget = this.storyEditor?.getElement().querySelector<HTMLElement>(`[data-para-id="${paraId}"]`);
+          elTarget?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          elTarget?.focus();
+        },
         onOptionsChange: (options) => {
           if (!this.documentState.settings) {
             this.documentState.settings = { ...this.inspector.getDocumentSettings() };
