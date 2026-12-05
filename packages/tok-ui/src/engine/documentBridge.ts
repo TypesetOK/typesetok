@@ -1056,7 +1056,8 @@ export interface MultiFlowAnchorMapJson {
     primary_node_id: string;
     primary_anchor: {
       node_id: string;
-      offset: string;
+      /** Serde field name of tok-core `TextAnchor::offset_key`; any other name fails the whole document. */
+      offset_key: string;
       bias: 'Before' | 'After';
     };
     label?: string;
@@ -1452,7 +1453,7 @@ export function documentStateToDocumentRoot(
           primary_node_id: mappedPrimaryId,
           primary_anchor: {
             node_id: mappedPrimaryId,
-            offset: 'a00000',
+            offset_key: 'a00000',
             bias: 'Before'
           },
           label: link.label
