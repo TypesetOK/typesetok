@@ -1056,7 +1056,8 @@ export interface MultiFlowAnchorMapJson {
     primary_node_id: string;
     primary_anchor: {
       node_id: string;
-      offset: string;
+      /** Serde field name of tok-core `TextAnchor::offset_key`; any other name fails the whole document. */
+      offset_key: string;
       bias: 'Before' | 'After';
     };
     label?: string;
@@ -1256,6 +1257,11 @@ export function documentStateToDocumentRoot(
     if (isProse && flowKey !== 'gemara' && flowKey !== 'main' && !(isApparatusFlow && paras.length > 0)) {
       continue;
     }
+    // An empty commentary flow still claims a column in the footnote_band layout,
+    // which squeezes the main text to a third of the frame.
+    if (state.templateType === 'notes' && (flowKey === 'rashi' || flowKey === 'tosafot') && paras.length === 0) {
+      continue;
+    }
     let flowId = flowKey;
     let flowType: FlowTypeJson = 'Main';
     let placementRole: string | undefined;
@@ -1452,7 +1458,7 @@ export function documentStateToDocumentRoot(
           primary_node_id: mappedPrimaryId,
           primary_anchor: {
             node_id: mappedPrimaryId,
-            offset: 'a00000',
+            offset_key: 'a00000',
             bias: 'Before'
           },
           label: link.label
