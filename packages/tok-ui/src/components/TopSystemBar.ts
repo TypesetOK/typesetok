@@ -66,6 +66,7 @@ export class TopSystemBar {
   private isDirty = false;
   private pageLabel = '';
   private pageLabelEl: HTMLElement | null = null;
+  private saveBadgeEl: HTMLElement | null = null;
   private undoBtn?: HTMLButtonElement;
   private redoBtn?: HTMLButtonElement;
 
@@ -113,6 +114,18 @@ export class TopSystemBar {
       const cleanTitle = this.documentTitle.replace(/\.tok$/i, '');
       nameEl.textContent = isDirty ? `• ${cleanTitle}` : cleanTitle;
     }
+    if (this.saveBadgeEl) {
+      this.saveBadgeEl.textContent = isDirty ? 'לא נשמר' : 'נשמר';
+      this.saveBadgeEl.classList.toggle('is-dirty', isDirty);
+    }
+  }
+
+  public setWorkspaceMode(mode: WorkspaceMode): void {
+    this.workspaceMode = mode;
+    this.element.querySelectorAll<HTMLButtonElement>('[data-workspace-mode]').forEach((b) => {
+      const on = b.dataset.workspaceMode === mode;
+      b.setAttribute('aria-pressed', String(on));
+    });
   }
 
   /** Current page shown next to the document name (e.g. "דף ב׳ ע״ב"). */
@@ -225,12 +238,14 @@ export class TopSystemBar {
       { id: 'normal', label: 'רגיל' },
       { id: 'typesetting', label: 'עימוד' }
     ];
-    const wsGroup = el('div', 'tok-seg tok-seg-compact', { role: 'group', 'aria-label': 'מצב עבודה', 'data-tour': 'workspace-modes' });
+    const wsGroup = el('div', 'tok-seg tok-seg-compact', { role: 'group', 'aria-label': 'מצב עבודה (F6)', 'data-tour': 'workspace-modes' });
     for (const wm of wsModes) {
       const wb = el('button', 'tok-seg-btn', {
         type: 'button',
         'aria-pressed': String(this.workspaceMode === wm.id),
-        'data-workspace-mode': wm.id
+        'data-workspace-mode': wm.id,
+        'aria-keyshortcuts': 'F6',
+        title: `${wm.label} (F6)`
       }, wm.label);
       wb.addEventListener('click', () => {
         if (this.workspaceMode === wm.id) return;
@@ -303,6 +318,12 @@ export class TopSystemBar {
       }
     });
     center.appendChild(titleSpan);
+
+    this.saveBadgeEl = el('span', `tok-save-badge${this.isDirty ? ' is-dirty' : ''}`, {
+      'data-tauri-drag-region': '',
+      title: this.isDirty ? 'יש שינויים שלא נשמרו' : 'כל השינויים נשמרו'
+    }, this.isDirty ? 'לא נשמר' : 'נשמר');
+    center.appendChild(this.saveBadgeEl);
 
     if (this.pageLabel) {
       const pageSep = el('span', 'tok-doc-title-sep', { 'aria-hidden': 'true', 'data-tauri-drag-region': '' }, ' / ');

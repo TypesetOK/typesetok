@@ -1018,16 +1018,14 @@ export class TypesetOkApp {
         return;
       }
 
-      // F6: Cycle focus between Story Editor and Canvas
+      // F6: Cycle workspace mode (writing -> normal -> typesetting)
       if (e.key === 'F6') {
         e.preventDefault();
-        if (this.currentViewMode === 'story' || this.currentViewMode === 'split') {
-          const editorEl = this.storyEditor?.getElement();
-          if (document.activeElement === editorEl || editorEl?.contains(document.activeElement)) {
-            this.canvas.element.focus();
-          } else {
-            editorEl?.focus();
-          }
+        if (this.hasOpenDocument) {
+          const order: WorkspaceMode[] = ['writing', 'normal', 'typesetting'];
+          const idx = order.indexOf(this.currentWorkspaceMode);
+          const nextMode = order[(idx + 1) % order.length];
+          this.setWorkspaceMode(nextMode);
         }
         return;
       }
@@ -4273,21 +4271,27 @@ export class TypesetOkApp {
     this.showToast(tf('toastTemplateSwitched', { name }));
   }
 
+  private currentWorkspaceMode: WorkspaceMode = 'normal';
+
   public setWorkspaceMode(mode: WorkspaceMode): void {
+    this.currentWorkspaceMode = mode;
     document.documentElement.dataset.workspaceMode = mode;
+    this.topBar?.setWorkspaceMode(mode);
     if (mode === 'writing') {
       this.inspector.element.style.display = 'none';
       this.structureBar.element.style.display = 'none';
-      this.setViewMode('canvas');
-      this.topBar?.setViewMode('canvas');
+      this.setViewMode('story');
+      this.topBar?.setViewMode('story');
     } else if (mode === 'typesetting') {
-      this.structureBar.element.style.display = '';
-      this.inspector.element.style.display = '';
+      this.structureBar.element.style.display = 'none';
+      this.inspector.element.style.display = 'none';
       this.setViewMode('canvas');
       this.topBar?.setViewMode('canvas');
     } else {
       this.structureBar.element.style.display = '';
       this.inspector.element.style.display = '';
+      this.setViewMode('split');
+      this.topBar?.setViewMode('split');
     }
   }
 
