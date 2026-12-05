@@ -42,27 +42,27 @@
        paint already matches.
        ========================================================================== */
     :root {
-      /* Surfaces */
-      --tok-bg-app:           #F4F3EF; /* app chrome: top bar, rail, status bar */
-      --tok-bg-surface-1:     #FFFFFF; /* panels and dialogs */
-      --tok-bg-surface-2:     #F8F7F4; /* input fields */
-      --tok-bg-surface-hover: #EEECE7;
-      --tok-bg-elevated:      #FFFFFF; /* menus and popovers */
-      --tok-bg-canvas:        #E4E2DB; /* the desk behind the pages */
+      /* Surfaces (Warm Paper default) */
+      --tok-bg-app:           #F4EFE4; /* app chrome: top bar, rail, status bar */
+      --tok-bg-surface-1:     #FBF8F2; /* panels and dialogs */
+      --tok-bg-surface-2:     #F5F0E4; /* input fields */
+      --tok-bg-surface-hover: #EBE3D3;
+      --tok-bg-elevated:      #FBF8F2; /* menus and popovers */
+      --tok-bg-canvas:        #E5DEC9; /* the desk behind the pages */
 
       /* Lines & focus */
-      --tok-border-subtle:    #DDDAD2;
-      --tok-border-strong:    #C9C5BB;
-      --tok-border-focus:     #1E4A9E;
+      --tok-border-subtle:    #DDD4C0;
+      --tok-border-strong:    #C5B89E;
+      --tok-border-focus:     #8A5A2B;
 
-      /* Accent ("ink blue" by default) */
-      --tok-accent-primary:   #1E4A9E; /* button fill */
-      --tok-accent-hover:     #163A7D;
-      --tok-accent-text:      #1E4A9E; /* accent as text */
-      --tok-accent-soft:      #E8EEF8; /* selected rows */
-      --tok-on-accent:        #FFFFFF;
-      --tok-selection-frame:  #1E4A9E;
-      --tok-selection-text:   rgba(30, 74, 158, 0.22);
+      /* Accent ("copper" by default) */
+      --tok-accent-primary:   #8A5A2B; /* button fill */
+      --tok-accent-hover:     #6B4420;
+      --tok-accent-text:      #8A5A2B; /* accent as text */
+      --tok-accent-soft:      #F3E6D3; /* selected rows */
+      --tok-on-accent:        #FFF8EE;
+      --tok-selection-frame:  #8A5A2B;
+      --tok-selection-text:   rgba(138, 90, 43, 0.20);
 
       /* Guides drawn over the page */
       --tok-guide-margin:     #9333EA;
@@ -70,30 +70,30 @@
       --tok-guide-baseline:   rgba(16, 185, 129, 0.25);
 
       /* Feedback */
-      --tok-status-error:     #B42318;
-      --tok-status-warning:   #8A5300;
-      --tok-status-success:   #1D6B45;
+      --tok-status-error:     #A32D2D;
+      --tok-status-warning:   #8A5A00;
+      --tok-status-success:   #2F6B3A;
       --tok-error-soft:       #FDECEA;
       --tok-warning-soft:     #FBF0DC;
       --tok-success-soft:     #E6F2EA;
 
       /* Text */
-      --tok-text-primary:     #1B1A17;
-      --tok-text-secondary:   #57534B;
-      --tok-text-muted:       #6B675E;
+      --tok-text-primary:     #241D15;
+      --tok-text-secondary:   #5D5244;
+      --tok-text-muted:       #786B5A;
 
       /* Controls */
-      --tok-seg-bg:           #EAE8E2;
-      --tok-seg-active:       #FFFFFF;
-      --tok-seg-shadow:       0 1px 2px rgba(27, 26, 23, 0.12);
-      --tok-kbd-bg:           #ECEAE4;
-      --tok-switch-off:       #8F897D;
+      --tok-seg-bg:           #EAE2D2;
+      --tok-seg-active:       #FBF8F2;
+      --tok-seg-shadow:       0 1px 2px rgba(36, 29, 21, 0.12);
+      --tok-kbd-bg:           #EDE5D5;
+      --tok-switch-off:       #968976;
 
       /* Elevation */
-      --tok-scrim:            rgba(27, 26, 23, 0.42);
-      --tok-shadow-page:      0 1px 2px rgba(27, 26, 23, 0.10), 0 12px 32px rgba(40, 32, 16, 0.16);
-      --tok-shadow-float:     0 4px 16px rgba(27, 26, 23, 0.12);
-      --tok-shadow-modal:     0 24px 64px rgba(27, 26, 23, 0.30);
+      --tok-scrim:            rgba(36, 29, 21, 0.42);
+      --tok-shadow-page:      0 1px 2px rgba(36, 29, 21, 0.10), 0 12px 32px rgba(48, 36, 18, 0.16);
+      --tok-shadow-float:     0 4px 16px rgba(36, 29, 21, 0.12);
+      --tok-shadow-modal:     0 24px 64px rgba(36, 29, 21, 0.30);
 
       /* Paper is paper in every theme */
       --tok-paper:            #FFFEFB;
@@ -121,6 +121,7 @@
       --tok-radius-sm:        6px;
       --tok-radius:           8px;
       --tok-radius-lg:        12px;
+      --tok-ease:             cubic-bezier(.2, .7, .2, 1);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
