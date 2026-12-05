@@ -4586,3 +4586,38 @@ describe('Start shelf and New Book wizard', () => {
     for (const k of keys) assert.ok(strings[k].he && strings[k].en, k);
   });
 });
+
+describe('Footnote anchors reach the engine', () => {
+  test('multi-flow anchors serialize the tok-core TextAnchor field name offset_key', async () => {
+    const { documentStateToDocumentRoot } = await loadTs('packages/tok-ui/src/engine/documentBridge.ts');
+    const root = documentStateToDocumentRoot({
+      title: 'הערות',
+      templateType: 'notes',
+      flows: {
+        gemara: [{ id: 'p1', styleId: 'default-body', text: 'טקסט [א]' }],
+        rashi: [],
+        tosafot: [],
+        notes: [{ id: 'n1', styleId: 'style-footnotes', text: 'הערה' }]
+      },
+      multiFlowAnchors: [{ anchorId: 'a1', primaryFlowId: 'gemara', primaryNodeId: 'p1', commentaryFlowId: 'notes', commentaryNodeId: 'n1', label: 'א' }]
+    });
+    const anchor = Object.values(root.multi_flow_anchors.anchors)[0].primary_anchor;
+    assert.ok('offset_key' in anchor, 'TextAnchor.offset_key');
+    assert.ok(!('offset' in anchor), 'an unknown field makes serde reject the whole document');
+  });
+
+  test('the notes template drops empty commentary flows so the main text gets the full measure', async () => {
+    const { documentStateToDocumentRoot } = await loadTs('packages/tok-ui/src/engine/documentBridge.ts');
+    const root = documentStateToDocumentRoot({
+      title: 'הערות',
+      templateType: 'notes',
+      flows: {
+        gemara: [{ id: 'p1', styleId: 'default-body', text: 'טקסט' }],
+        rashi: [],
+        tosafot: [],
+        notes: [{ id: 'n1', styleId: 'style-footnotes', text: 'הערה' }]
+      }
+    });
+    assert.deepEqual(root.sections[0].flows.map((f) => f.flow_type), ['Main', 'Footnote']);
+  });
+});
