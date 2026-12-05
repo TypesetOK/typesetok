@@ -909,49 +909,111 @@
     .tok-welcome-top { height: var(--tok-top-bar-height); flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--tok-border-subtle); }
     .tok-welcome-top .tok-grow { flex: 1; }
     .tok-welcome-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; justify-content: center; padding: 36px 56px; }
-    .tok-welcome-card { width: 100%; max-width: 1328px; display: flex; gap: 40px; }
-    .tok-welcome-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 24px; }
-    .tok-welcome-main h1 { font-family: var(--tok-font-hebrew-body); font-size: 34px; font-weight: 700; line-height: 1.2; }
-    .tok-welcome-main .tok-lead { font-size: 15px; color: var(--tok-text-secondary); margin-top: 6px; }
-    .tok-template-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-    .tok-template-card {
-      display: flex; flex-direction: column; text-align: start; padding: 0; overflow: hidden;
-      border: 1px solid var(--tok-border-subtle); border-radius: 12px; background: var(--tok-bg-surface-1); color: var(--tok-text-primary);
-      transition: border-color 0.12s, box-shadow 0.12s, transform 0.12s;
-    }
-    .tok-template-card:hover { border-color: var(--tok-accent-text); box-shadow: 0 0 0 2px var(--tok-accent-text); }
-    .tok-template-art { height: 150px; display: flex; align-items: center; justify-content: center; background: var(--tok-bg-canvas); border-bottom: 1px solid var(--tok-border-subtle); }
-    .tok-template-text { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px 14px; }
-    .tok-template-title { font-size: 15px; font-weight: 600; }
-    .tok-template-desc { font-size: 12px; line-height: 1.5; color: var(--tok-text-secondary); }
-    .tok-template-meta { font-size: 12px; color: var(--tok-text-muted); margin-top: 4px; }
-    .tok-template-blank, .tok-template-import { align-items: center; justify-content: center; gap: 10px; min-height: 230px; border: 1.5px dashed var(--tok-border-strong); background: transparent; text-align: center; }
-    .tok-template-import { border-style: solid; padding: 16px; }
-    .tok-template-blank .tok-plus, .tok-template-import .tok-plus { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--tok-accent-soft); color: var(--tok-accent-text); }
-    .tok-page-art { position: relative; background: var(--tok-paper); box-shadow: 0 1px 2px rgba(27,26,23,.12), 0 6px 16px rgba(40,32,16,.14); }
-    .tok-page-art i { position: absolute; display: block; }
-    .tok-page-art .tl { background: repeating-linear-gradient(to bottom, #C9C4B8 0 1px, transparent 1px 3.5px); }
-    .tok-page-art .tg { background: repeating-linear-gradient(to bottom, #8F897C 0 1.5px, transparent 1.5px 5px); }
-    .tok-page-art .tg2 { background: repeating-linear-gradient(to bottom, #9B9588 0 1.2px, transparent 1.2px 4.2px); }
-    .tok-page-art .th { background: #5E584C; border-radius: 1px; }
-    .tok-page-art .th2 { background: #B0AA9D; border-radius: 1px; }
-    .tok-page-art .tr { height: 1px; background: #B8B3A8; }
+    .tok-welcome-card { width: 100%; max-width: 1040px; display: flex; flex-direction: column; gap: 22px; }
+    .tok-shelf-corner { display: flex; align-items: center; gap: 16px; margin-inline-end: 8px; font-size: 13px; }
+    .tok-shelf-head { text-align: center; padding-top: 12px; }
+    .tok-shelf-head h1 { font-family: var(--tok-font-hebrew-body); font-size: 34px; font-weight: 700; line-height: 1.2; }
+    .tok-shelf-head .tok-lead { font-size: 15px; color: var(--tok-text-secondary); margin-top: 6px; }
+    .tok-shelf-actions { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+    .tok-shelf-big { height: 48px; padding: 0 24px; font-size: 15px; border-radius: 10px; gap: 8px; }
+    .tok-shelf-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--tok-border-subtle); }
+    .tok-shelf-bar h2 { font-size: 15px; font-weight: 600; }
+    .tok-shelf-search { position: relative; display: flex; align-items: center; width: 260px; color: var(--tok-text-muted); }
+    .tok-shelf-search > :first-child { position: absolute; inset-inline-start: 10px; display: flex; pointer-events: none; }
+    .tok-shelf-search .tok-input { width: 100%; padding-inline-start: 30px; }
+    .tok-shelf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 22px 18px; }
+    .tok-book { position: relative; display: flex; flex-direction: column; min-width: 0; }
+    .tok-book-open { display: flex; flex-direction: column; gap: 4px; padding: 0; border: none; background: transparent; color: var(--tok-text-primary); text-align: start; cursor: pointer; }
+    .tok-book-cover { aspect-ratio: 17 / 24; border-radius: 3px 8px 8px 3px; padding: 16px 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--tok-paper); text-align: center; box-shadow: inset 6px 0 0 rgba(0, 0, 0, 0.14), var(--tok-shadow-float); transition: transform 0.12s, box-shadow 0.12s; overflow: hidden; }
+    [dir="rtl"] .tok-book-cover { border-radius: 8px 3px 3px 8px; box-shadow: inset -6px 0 0 rgba(0, 0, 0, 0.14), var(--tok-shadow-float); }
+    .tok-book-open:hover .tok-book-cover, .tok-book-open:focus-visible .tok-book-cover { transform: translateY(-2px); }
+    .tok-cover-rule { width: 60%; height: 3px; border-top: 1px solid currentColor; border-bottom: 1px solid currentColor; opacity: 0.6; margin-top: 10%; }
+    .tok-cover-title { font-family: var(--tok-font-hebrew-body); font-size: 16px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+    .tok-cover-author { font-family: var(--tok-font-hebrew-body); font-size: 12px; opacity: 0.85; margin-top: auto; }
+    .tok-book-name { font-size: 13px; font-weight: 600; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tok-book-meta { font-size: 12px; color: var(--tok-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tok-book-actions { position: absolute; top: 6px; inset-inline-end: 6px; display: flex; gap: 2px; opacity: 0; transition: opacity 0.12s; }
+    .tok-book:hover .tok-book-actions, .tok-book:focus-within .tok-book-actions { opacity: 1; }
+    .tok-book-actions .tok-icon-btn { width: 24px; height: 24px; padding: 0; border-radius: 6px; background: var(--tok-bg-elevated); box-shadow: var(--tok-shadow-float); }
+    .tok-book-more { aspect-ratio: 17 / 24; align-self: start; width: 100%; align-items: center; justify-content: center; border: 1.5px dashed var(--tok-border-strong); border-radius: 8px; background: transparent; color: var(--tok-text-secondary); font-size: 13px; cursor: pointer; }
+    .tok-book-more:hover { border-color: var(--tok-accent-text); color: var(--tok-accent-text); }
+    .tok-rename-input { width: 100%; box-sizing: border-box; margin-top: 4px; padding: 2px 6px; font: inherit; font-size: 13px; color: var(--tok-text-primary); background: var(--tok-bg-surface-2); border: 1px solid var(--tok-border-focus); border-radius: 4px; outline: none; }
+    .tok-missing-path { font-size: 12px; color: var(--tok-text-muted); overflow-wrap: anywhere; text-align: start; }
     .tok-first-run { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border: 1px solid var(--tok-border-subtle); border-radius: 12px; background: var(--tok-bg-surface-1); }
     .tok-first-run-icon { width: 36px; height: 36px; flex: none; border-radius: 9px; display: flex; align-items: center; justify-content: center; background: var(--tok-accent-soft); color: var(--tok-accent-text); }
     .tok-first-run-text { flex: 1; display: flex; flex-direction: column; gap: 2px; }
     .tok-first-run-text strong { font-size: 13px; font-weight: 600; }
     .tok-first-run-text span { font-size: 12px; color: var(--tok-text-secondary); }
-    .tok-recent { width: 340px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 20px 16px; border: 1px solid var(--tok-border-subtle); border-radius: 14px; background: var(--tok-bg-surface-1); align-self: flex-start; min-height: 420px; }
-    .tok-recent-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
-    .tok-recent-head h2 { font-size: 15px; font-weight: 600; }
-    .tok-recent-row { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: none; border-radius: 10px; background: transparent; text-align: start; }
-    .tok-recent-row:hover { background: var(--tok-accent-soft); }
-    .tok-recent-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-    .tok-recent-name { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .tok-recent-sub { font-size: 12px; color: var(--tok-text-secondary); }
-    .tok-recent-when { font-size: 12px; color: var(--tok-text-muted); white-space: nowrap; }
-    .tok-recent-empty { padding: 24px 12px; text-align: center; font-size: 13px; color: var(--tok-text-secondary); line-height: 1.6; }
-    .tok-dropzone { margin-top: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 22px 16px; border: 1.5px dashed var(--tok-border-strong); border-radius: 12px; color: var(--tok-text-secondary); text-align: center; font-size: 13px; transition: background 0.12s, border-color 0.12s; }
+    .tok-recent-empty { grid-column: 1 / -1; padding: 24px 12px; text-align: center; font-size: 13px; color: var(--tok-text-secondary); line-height: 1.6; }
+    .tok-dropzone { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 14px 16px; border: 1.5px dashed var(--tok-border-strong); border-radius: 12px; color: var(--tok-text-secondary); text-align: center; font-size: 13px; transition: background 0.12s, border-color 0.12s; }
+
+    /* New Book wizard */
+    .tok-wiz-modal { width: 960px; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); }
+    .tok-wiz-body { min-height: 0; overflow-y: auto; }
+    .tok-wiz-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 26px; align-items: start; width: 100%; padding: 22px 28px; }
+    .tok-wiz-form { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+    .tok-wiz-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .tok-wiz-two .tok-input[aria-invalid="true"] { border-color: var(--tok-status-error); box-shadow: 0 0 0 3px var(--tok-error-soft); }
+    .tok-wiz-sec { display: flex; flex-direction: column; gap: 8px; }
+    .tok-wiz-lbl { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--tok-text-secondary); }
+    .tok-wiz-tip { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--tok-border-strong); font-size: 11px; font-weight: 600; color: var(--tok-text-muted); cursor: help; }
+    .tok-wiz-tip:hover, .tok-wiz-tip:focus-visible { color: var(--tok-accent-text); border-color: var(--tok-accent-text); }
+    .tok-wiz-muted { font-size: 12px; color: var(--tok-text-muted); }
+    .tok-wiz-kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .tok-wiz-opt { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; text-align: start; border: 1px solid var(--tok-border-subtle); border-radius: 10px; background: var(--tok-bg-surface-1); color: var(--tok-text-primary); cursor: pointer; transition: border-color 0.12s, box-shadow 0.12s; }
+    .tok-wiz-opt:hover { border-color: var(--tok-border-strong); }
+    .tok-wiz-opt.tok-on { border-color: var(--tok-accent-text); box-shadow: 0 0 0 1px var(--tok-accent-text); background: var(--tok-accent-soft); }
+    .tok-wiz-opt-title { font-size: 13px; font-weight: 600; }
+    .tok-wiz-opt-desc { font-size: 11px; line-height: 1.45; color: var(--tok-text-secondary); }
+    .tok-wiz-sizes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+    .tok-wiz-size { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px 6px; border: 1px solid var(--tok-border-subtle); border-radius: 8px; background: var(--tok-bg-surface-1); color: var(--tok-text-primary); cursor: pointer; }
+    .tok-wiz-size:hover { border-color: var(--tok-border-strong); }
+    .tok-wiz-size.tok-on { border-color: var(--tok-accent-text); box-shadow: 0 0 0 1px var(--tok-accent-text); background: var(--tok-accent-soft); }
+    .tok-wiz-st-box { height: 48px; display: flex; align-items: flex-end; justify-content: center; }
+    .tok-wiz-st-vis { display: block; background: var(--tok-paper); border: 1px solid var(--tok-border-strong); border-radius: 1px; }
+    .tok-wiz-st-custom { border-style: dashed; }
+    .tok-wiz-st-name { font-size: 12px; font-weight: 500; }
+    .tok-wiz-custom { display: flex; align-items: center; gap: 8px; }
+    .tok-wiz-custom[hidden] { display: none; }
+    .tok-wiz-inline { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--tok-text-secondary); }
+    .tok-wiz-custom .tok-input { width: 84px; }
+    .tok-wiz-srcs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .tok-wiz-src { flex-direction: row; align-items: flex-start; gap: 10px; }
+    .tok-wiz-src-txt { display: flex; flex-direction: column; gap: 3px; }
+    .tok-wiz-radio { width: 14px; height: 14px; flex: none; margin-top: 2px; border-radius: 50%; border: 1.5px solid var(--tok-border-strong); background: var(--tok-bg-surface-1); }
+    .tok-wiz-src.tok-on .tok-wiz-radio { border-color: var(--tok-accent-text); box-shadow: inset 0 0 0 3px var(--tok-bg-surface-1); background: var(--tok-accent-text); }
+    .tok-wiz-src-body { display: flex; flex-direction: column; gap: 8px; }
+    .tok-wiz-area { width: 100%; min-height: 150px; box-sizing: border-box; height: auto; padding: 10px 12px; resize: vertical; font-family: var(--tok-font-hebrew-body); font-size: 14px; line-height: 1.6; }
+    .tok-wiz-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 130px; border: 1.5px dashed var(--tok-border-strong); border-radius: 12px; }
+    .tok-wiz-overlay.tok-wiz-drag .tok-wiz-drop, .tok-wiz-overlay.tok-wiz-drag .tok-wiz-files { border-color: var(--tok-accent-text); background: var(--tok-accent-soft); }
+    .tok-wiz-files-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .tok-wiz-box { border: 1px solid var(--tok-border-subtle); border-radius: 10px; background: var(--tok-bg-surface-2); padding: 8px 10px; }
+    .tok-wiz-files { list-style: none; margin: 0; display: flex; flex-direction: column; gap: 2px; max-height: 160px; overflow-y: auto; }
+    .tok-wiz-file { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+    .tok-wiz-file .tok-icon-btn { width: 24px; height: 24px; padding: 0; }
+    .tok-wiz-ellipsis { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tok-wiz-report { display: flex; flex-direction: column; gap: 4px; }
+    .tok-wiz-report-title { font-size: 12px; font-weight: 600; }
+    .tok-wiz-rep { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--tok-text-secondary); }
+    .tok-wiz-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--tok-status-success); }
+    .tok-wiz-rep-warn .tok-wiz-dot { background: var(--tok-status-warning); }
+    .tok-wiz-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 10px; }
+    .tok-wiz-preview { display: flex; justify-content: center; align-items: flex-start; gap: 2px; padding: 24px 12px; min-height: 270px; border-radius: 12px; background: var(--tok-bg-canvas); }
+    .tok-wiz-page { position: relative; background: var(--tok-paper); color: var(--tok-ink); box-shadow: var(--tok-shadow-page); overflow: hidden; flex: none; }
+    .tok-wiz-page-box { position: absolute; display: flex; flex-direction: column; overflow: hidden; font-family: var(--tok-font-hebrew-body); }
+    .tok-wiz-title-page { align-items: center; justify-content: flex-start; padding-top: 22%; gap: 6%; text-align: center; }
+    .tok-wiz-pv-title { font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+    .tok-wiz-pv-author { opacity: 0.85; }
+    .tok-wiz-pv-flow { flex: 1; min-height: 0; overflow: hidden; text-align: justify; }
+    .tok-wiz-pv-flow p { margin: 0; }
+    .tok-wiz-pv-p + .tok-wiz-pv-p { text-indent: 1.2em; }
+    .tok-wiz-pv-h { font-weight: 700; text-align: center; margin: 0.4em 0 0.2em; break-after: avoid; }
+    .tok-wiz-pv-h-start { text-align: start; }
+    .tok-wiz-pv-dropcap::first-letter { float: inline-start; font-size: 2.6em; line-height: 0.9; font-weight: 700; margin-inline-end: 0.08em; }
+    .tok-wiz-pv-notes { flex: none; max-height: 30%; overflow: hidden; margin-top: 4%; padding-top: 2%; border-top: 0.5px solid var(--tok-ink-rule); }
+    .tok-wiz-pv-notes p { margin: 0; text-align: justify; }
+    .tok-wiz-cap { text-align: center; font-size: 13px; }
+    .tok-wiz-cap-size { font-weight: 600; }
     .tok-dropzone.tok-drag { background: var(--tok-accent-soft); border-color: var(--tok-accent-text); color: var(--tok-accent-text); }
     .tok-welcome-foot { height: 40px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 24px; border-top: 1px solid var(--tok-border-subtle); font-size: 12px; color: var(--tok-text-secondary); }
     .tok-welcome-foot .tok-grow { flex: 1; }

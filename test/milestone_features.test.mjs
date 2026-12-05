@@ -130,7 +130,7 @@ describe('Core Feature 5: Startup Speed & Frameless Tauri Window (חלון מה�
 });
 
 describe('UI/UX Feature 1: Welcome & Project Picker (מסך בחירת פרויקט בגוון כחול)', () => {
-  test('Welcome modal component is implemented with templates and recent projects', () => {
+  test('Welcome modal component is implemented as a start shelf with recent books', () => {
     const welcomeTs = path.join(rootDir, 'packages/tok-ui/src/components/WelcomeModal.ts');
     assert.equal(fs.existsSync(welcomeTs), true);
     const content = fs.readFileSync(welcomeTs, 'utf-8');
@@ -138,8 +138,8 @@ describe('UI/UX Feature 1: Welcome & Project Picker (מסך בחירת פרוי�
     // Colors come from the theme tokens (light/dark/color themes), never hard-coded.
     assert.equal(/#[0-9A-Fa-f]{6}\b/.test(content), false, 'No hard-coded colors: uses theme tokens');
     assert.equal(content.includes('tok-welcome-overlay'), true);
-    assert.equal(content.includes('templateGemara'), true);
-    assert.equal(content.includes('recentProjects'), true);
+    assert.equal(content.includes('onNewBook'), true);
+    assert.equal(content.includes('getRecentProjects'), true);
   });
 });
 

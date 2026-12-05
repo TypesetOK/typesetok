@@ -10,6 +10,7 @@ import { StatusBar } from './components/StatusBar';
 import { SpreadCanvas, isRightHandPage, isRectoPage, groupIntoSpreads } from './components/SpreadCanvas';
 import { ExportDialog, ExportOptions } from './components/ExportDialog';
 import { WelcomeModal } from './components/WelcomeModal';
+import { NewBookWizardModal, NewBookRequest, NewBookWizardOpenOptions, applyBookKindToParagraphs, bookKindSettings } from './components/NewBookWizardModal';
 import { addRecentProject, getRecentProjects, updateProjectClosedTime, removeRecentProject, isDemoProject, purgeAllDemoProjects, resolveTemplateIndex } from './services/recentProjectsStore';
 import { CustomTemplate } from './services/customTemplatesStore';
 import { SettingsModal } from './components/SettingsModal';
@@ -26,6 +27,7 @@ import { analyzePageLayout, SuggestedSectionConfig } from './services/layoutAnal
 import { BatchImportModal, BatchImportLaunchOptions, createQueuedFileFromPath, createQueuedFileFromWebFile } from './components/BatchImportModal';
 import { BatchQueuedFile, isSupportedImportFileName } from './engine/batchFileOrder';
 import { MissingFontsModal } from './components/MissingFontsModal';
+import { readQueuedImportFile } from './services/importFileReader';
 import { CustomFlowModal, CustomFlowData } from './components/CustomFlowModal';
 import { StyleEditorModal } from './components/StyleEditorModal';
 import { TextCleanupModal } from './components/TextCleanupModal';
@@ -34,7 +36,7 @@ import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
 import { StoryEditor, StoryParagraph, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
 import { PageDescriptor } from 'tok-viewer';
-import { ViewMode, MultiFlowItem, StyleToken } from './types';
+import { ViewMode, MultiFlowItem, StyleToken, DocumentSettings } from './types';
 import { i18n, t, tf } from './i18n';
 import { themeManager } from './theme';
 import { FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR, getAvailableFonts, DOCUMENT_FONTS, getSafeFontStack, registerFontFamily, discoverSystemFonts, onFontsChanged } from './fonts';
@@ -163,6 +165,7 @@ export class TypesetOkApp {
 
   // Feature modals are built on first use (they are hidden at startup).
   private welcomeModalInstance?: WelcomeModal;
+  private newBookWizardInstance?: NewBookWizardModal;
   private settingsModalInstance?: SettingsModal;
   private aboutModalInstance?: AboutModal;
   private updatesDrawerInstance?: UpdatesDrawer;
@@ -875,6 +878,7 @@ export class TypesetOkApp {
       if (!e.dataTransfer || !e.dataTransfer.types.includes('Files')) return;
       // Ignore if BatchImportModal is already open and handled the drop
       if (this.batchImportModalInstance?.element.classList.contains('tok-open')) return;
+      if (this.newBookWizardInstance?.isOpen()) return;
       e.preventDefault();
       void this.handleWorkspaceFileDrop(e.dataTransfer);
     });
@@ -1244,10 +1248,8 @@ export class TypesetOkApp {
   private get welcomeModal(): WelcomeModal {
     if (!this.welcomeModalInstance) {
       this.welcomeModalInstance = new WelcomeModal({
-        onSelectTemplate: (tmpl) => (tmpl === 'blank' ? this.promptNewDocumentTemplate() : this.handleTemplateSelect(tmpl)),
+        onNewBook: (options) => this.openNewBookWizard(options),
         onOpenProject: (path) => this.handleSystemAction('open-document', path),
-        onImportDocument: () => this.handleSystemAction('import-document'),
-        onBatchImport: () => this.handleSystemAction('batch-import'),
         onClose: () => {
           this.welcomeModalInstance?.hide();
         },
@@ -1259,6 +1261,41 @@ export class TypesetOkApp {
       this.root.appendChild(this.welcomeModalInstance.element);
     }
     return this.welcomeModalInstance;
+  }
+
+  private get newBookWizard(): NewBookWizardModal {
+    if (!this.newBookWizardInstance) {
+      this.newBookWizardInstance = new NewBookWizardModal({
+        onCreate: (request) => this.createBookFromWizard(request),
+        onCancel: () => {
+          if (!this.hasOpenDocument) this.welcomeModal.show();
+        }
+      });
+      this.root.appendChild(this.newBookWizardInstance.element);
+    }
+    return this.newBookWizardInstance;
+  }
+
+  public openNewBookWizard(options: NewBookWizardOpenOptions = {}): void {
+    this.newBookWizard.show(options);
+  }
+
+  /** Builds the new book from the wizard: the chosen text, template, page size and kind settings. */
+  private createBookFromWizard(request: NewBookRequest): void {
+    const { result, kind } = request;
+    applyBookKindToParagraphs(result.paragraphs, kind);
+    const settings = bookKindSettings(
+      this.inspector.getDocumentSettings(),
+      kind,
+      { id: request.pageSize, w: request.widthMm, h: request.heightMm },
+      request.title,
+      request.author
+    );
+    this.applyImportedDocument(result, request.sourcePath, kind.template, { settings, quiet: true });
+    if (kind.fontSizePt) {
+      this.inspector.setTypographySettings({ fontSizePt: kind.fontSizePt, lineHeightPt: kind.lineHeightPt ?? kind.fontSizePt * 1.27 });
+    }
+    this.showToast(tf('toastBookCreated', { name: request.title }));
   }
 
   private get settingsModal(): SettingsModal {
@@ -3550,6 +3587,7 @@ export class TypesetOkApp {
             template: resolveTemplateIndex(this.documentState.templateType),
             templateId: this.documentState.templateType,
             templateName: this.documentState.settings?.customTemplateName,
+            author: this.documentState.settings?.author,
             lastSavedAt: new Date().toISOString()
           });
           this.clearDraftRecovery();
@@ -3591,6 +3629,7 @@ export class TypesetOkApp {
             template: resolveTemplateIndex(this.documentState.templateType),
             templateId: this.documentState.templateType,
             templateName: this.documentState.settings?.customTemplateName,
+            author: this.documentState.settings?.author,
             lastSavedAt: new Date().toISOString()
           });
           this.clearDraftRecovery();
@@ -3673,6 +3712,7 @@ export class TypesetOkApp {
         template: resolveTemplateIndex(this.documentState.templateType),
         templateId: this.documentState.templateType,
         templateName: this.documentState.settings?.customTemplateName,
+        author: this.documentState.settings?.author,
         lastSavedAt: new Date().toISOString()
       });
       this.showToast(tf('toastOpenFile', { path: displayTitle }));
@@ -3710,6 +3750,10 @@ export class TypesetOkApp {
         .catch((err: any) => {
           console.error('[TOK] Failed to open document:', err);
           const rawMsg = err?.message ?? String(err);
+          if (/does not exist|os error 2|ENOENT/i.test(rawMsg) && getRecentProjects().some((p) => p.path === filePath)) {
+            this.welcomeModal.showMissingFile(filePath);
+            return;
+          }
           const isZipError = rawMsg.includes('Zip error') || rawMsg.includes('EOCD');
           const errorMsg = isZipError
             ? 'הקובץ אינו חבילת פרויקט (.tok) תקינה. אם זהו מסמך Word או Markdown, השתמש ב"ייבוא מסמך".'
@@ -3744,6 +3788,7 @@ export class TypesetOkApp {
       template: resolveTemplateIndex(this.documentState.templateType),
       templateId: this.documentState.templateType,
       templateName: this.documentState.settings?.customTemplateName,
+      author: this.documentState.settings?.author,
       lastSavedAt: new Date().toISOString()
     });
     this.welcomeModal.setHasOpenDocument(true);
@@ -3871,7 +3916,12 @@ export class TypesetOkApp {
     setTimeout(() => input.remove(), 1000);
   }
 
-  public applyImportedDocument(result: ImportResult, filePath?: string, templateType: TemplateType = 'prose'): void {
+  public applyImportedDocument(
+    result: ImportResult,
+    filePath?: string,
+    templateType: TemplateType = 'prose',
+    options: { settings?: DocumentSettings; quiet?: boolean } = {}
+  ): void {
     this.resetDocumentSession();
     this.documentTitle = result.title;
     this.currentFilePath = filePath || '';
@@ -3881,7 +3931,16 @@ export class TypesetOkApp {
     this.welcomeModal.setHasOpenDocument(true);
     this.welcomeModal.hide();
 
-    this.documentState = importResultToDocumentState(result, templateType);
+    this.documentState = importResultToDocumentState(result, templateType, options.settings ? { settings: options.settings } : undefined);
+    if (options.settings) {
+      this.inspector.setDocumentSettings(options.settings);
+      this.canvas?.setMargins({
+        marginTopMm: options.settings.marginTopMm,
+        marginBottomMm: options.settings.marginBottomMm,
+        marginInsideMm: options.settings.marginInsideMm,
+        marginOutsideMm: options.settings.marginOutsideMm
+      });
+    }
     this.activeFlowId = 'gemara';
     this.storyEditor.loadStory(this.documentState.flows.gemara);
     const activeTemplate = this.documentState.templateType;
@@ -3902,31 +3961,34 @@ export class TypesetOkApp {
       template: resolveTemplateIndex(activeTemplate),
       templateId: activeTemplate,
       templateName: this.documentState.settings?.customTemplateName,
+      author: this.documentState.settings?.author,
       lastSavedAt: new Date().toISOString()
     });
 
-    const batchMeta = result as BatchImportResult;
-    if (typeof batchMeta.importedFileCount === 'number' && batchMeta.importedFileCount > 1) {
-      const skipped = batchMeta.skippedCount || 0;
-      if (skipped > 0) {
-        this.showToast(
-          tf('toastBatchImportPartial', {
-            files: batchMeta.importedFileCount,
-            paragraphs: result.paragraphs.length,
-            skipped
-          }),
-          true
-        );
+    if (!options.quiet) {
+      const batchMeta = result as BatchImportResult;
+      if (typeof batchMeta.importedFileCount === 'number' && batchMeta.importedFileCount > 1) {
+        const skipped = batchMeta.skippedCount || 0;
+        if (skipped > 0) {
+          this.showToast(
+            tf('toastBatchImportPartial', {
+              files: batchMeta.importedFileCount,
+              paragraphs: result.paragraphs.length,
+              skipped
+            }),
+            true
+          );
+        } else {
+          this.showToast(
+            tf('toastBatchImportSuccess', {
+              files: batchMeta.importedFileCount,
+              paragraphs: result.paragraphs.length
+            })
+          );
+        }
       } else {
-        this.showToast(
-          tf('toastBatchImportSuccess', {
-            files: batchMeta.importedFileCount,
-            paragraphs: result.paragraphs.length
-          })
-        );
+        this.showToast(tf('toastImportSuccess', { title: result.title, count: result.paragraphs.length }));
       }
-    } else {
-      this.showToast(tf('toastImportSuccess', { title: result.title, count: result.paragraphs.length }));
     }
     this.checkMissingFontsAfterImport(result.referencedFonts);
   }
@@ -3939,7 +4001,6 @@ export class TypesetOkApp {
   }
 
   private async executeBatchImport(options: BatchImportLaunchOptions): Promise<void> {
-    const host = getHostBridge();
     const queued = options.files;
     const total = queued.length;
     const inputs: (BatchFileInput | null)[] = new Array(total).fill(null);
@@ -3952,52 +4013,7 @@ export class TypesetOkApp {
     const readOne = async (idx: number): Promise<void> => {
       const item = queued[idx];
       try {
-        if (item.filePath && host.has('readImportFile')) {
-          const fileInfo = await host.readImportFile(item.filePath);
-          if (fileInfo.docxXml) {
-            inputs[idx] = {
-              fileName: fileInfo.fileName || item.fileName,
-              relativePath: item.relativePath,
-              content: fileInfo.docxXml,
-              options: {
-                fileName: fileInfo.fileName || item.fileName,
-                format: 'docx',
-                docxXml: fileInfo.docxXml,
-                footnotesXml: fileInfo.footnotesXml,
-                endnotesXml: fileInfo.endnotesXml,
-                numberingXml: fileInfo.numberingXml,
-                stylesXml: fileInfo.stylesXml
-              }
-            };
-          } else if (fileInfo.isBinary) {
-            const binStr = atob(fileInfo.dataBase64);
-            const bytes = new Uint8Array(binStr.length);
-            for (let i = 0; i < binStr.length; i++) {
-              bytes[i] = binStr.charCodeAt(i);
-            }
-            inputs[idx] = {
-              fileName: fileInfo.fileName || item.fileName,
-              relativePath: item.relativePath,
-              content: bytes
-            };
-          } else {
-            inputs[idx] = {
-              fileName: fileInfo.fileName || item.fileName,
-              relativePath: item.relativePath,
-              content: fileInfo.text || ''
-            };
-          }
-        } else if (item.webFile) {
-          const isDocx = item.ext === 'docx' || item.fileName.toLowerCase().endsWith('.docx');
-          const content = isDocx
-            ? new Uint8Array(await item.webFile.arrayBuffer())
-            : await item.webFile.text();
-          inputs[idx] = {
-            fileName: item.fileName,
-            relativePath: item.relativePath,
-            content
-          };
-        }
+        inputs[idx] = await readQueuedImportFile(item);
       } catch (err: any) {
         if (!options.continueOnError) throw err;
         readErrors++;
@@ -4298,7 +4314,7 @@ export class TypesetOkApp {
         if (this.documentTitle) {
           updateProjectClosedTime(this.documentTitle);
         }
-        this.promptNewDocumentTemplate();
+        this.openNewBookWizard();
         break;
       case 'open-projects':
       case 'open-welcome':
