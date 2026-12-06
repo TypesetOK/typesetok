@@ -2658,7 +2658,7 @@ export class TypesetOkApp {
 
   private buildFindReplaceBar(): HTMLElement {
     this.findBar = el('div', 'tok-story-find-bar', {
-      style: 'display:none;padding:6px 10px;background:var(--tok-surface-2);border-bottom:1px solid var(--tok-border-subtle);flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;'
+      style: 'display:none;padding:6px 10px;background:var(--tok-bg-surface-2);border-bottom:1px solid var(--tok-border-subtle);flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;'
     });
 
     this.findInput = el('input', 'tok-input', {

@@ -4621,3 +4621,31 @@ describe('Footnote anchors reach the engine', () => {
     assert.deepEqual(root.sections[0].flows.map((f) => f.flow_type), ['Main', 'Footnote']);
   });
 });
+
+describe('Color tokens', () => {
+  test('every var(--tok-*) without a fallback is defined', () => {
+    const srcDir = path.join(rootDir, 'packages/tok-ui/src');
+    const files = [];
+    const walk = (dir) => {
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, ent.name);
+        if (ent.isDirectory()) walk(p);
+        else if (/\.(ts|html)$/.test(ent.name)) files.push(p);
+      }
+    };
+    walk(srcDir);
+    const texts = files.map((f) => [f, fs.readFileSync(f, 'utf8')]);
+    const defined = new Set();
+    for (const [, s] of texts) {
+      for (const m of s.matchAll(/(--tok-[\w-]+)\s*:/g)) defined.add(m[1]);
+      for (const m of s.matchAll(/['"`](--tok-[\w-]+)['"`]/g)) defined.add(m[1]);
+    }
+    const missing = [];
+    for (const [f, s] of texts) {
+      for (const m of s.matchAll(/var\((--tok-[\w-]+)\s*\)/g)) {
+        if (!defined.has(m[1])) missing.push(`${path.relative(srcDir, f)}: ${m[1]}`);
+      }
+    }
+    assert.deepEqual([...new Set(missing)], []);
+  });
+});

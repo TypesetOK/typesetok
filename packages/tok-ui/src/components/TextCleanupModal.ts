@@ -293,7 +293,7 @@ export class TextCleanupModal {
     delimRow.appendChild(el('span', undefined, { style: 'color:var(--tok-text-muted);' }, t('textCleanupDelimiter')));
 
     const delimSelect = el('select', 'tok-select tok-select-sm', {
-      style: 'background:var(--tok-surface-1);color:var(--tok-text-primary);border:1px solid var(--tok-border);border-radius:4px;padding:2px 8px;font-size:12px;'
+      style: 'background:var(--tok-bg-surface-1);color:var(--tok-text-primary);border:1px solid var(--tok-border-subtle);border-radius:4px;padding:2px 8px;font-size:12px;'
     }) as HTMLSelectElement;
 
     const delims: { id: CleanupOptions['diburDelimiter']; label: string }[] = [

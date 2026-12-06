@@ -677,8 +677,8 @@ export class SettingsModal {
 
             const openUpdateDialog = () => {
               const overlay = el('div', undefined, { style: 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.48);display:flex;align-items:center;justify-content:center;padding:20px;' });
-              const dialog = el('section', undefined, { role: 'dialog', 'aria-modal': 'true', style: 'width:min(560px,100%);max-height:min(82vh,720px);display:flex;flex-direction:column;background:var(--tok-bg-primary);color:var(--tok-text-primary);border:1px solid var(--tok-border-default);border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.28);overflow:hidden;' });
-              const header = el('div', undefined, { style: 'padding:20px 22px 14px;border-bottom:1px solid var(--tok-border-default);display:flex;align-items:center;gap:12px;flex:none;' });
+              const dialog = el('section', undefined, { role: 'dialog', 'aria-modal': 'true', style: 'width:min(560px,100%);max-height:min(82vh,720px);display:flex;flex-direction:column;background:var(--tok-bg-surface-1);color:var(--tok-text-primary);border:1px solid var(--tok-border-subtle);border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.28);overflow:hidden;' });
+              const header = el('div', undefined, { style: 'padding:20px 22px 14px;border-bottom:1px solid var(--tok-border-subtle);display:flex;align-items:center;gap:12px;flex:none;' });
               header.appendChild(icon('download', 24));
               const titleWrap = el('div', undefined, { style: 'min-width:0;flex:1;' });
               titleWrap.appendChild(el('div', undefined, { style: 'font-size:18px;font-weight:700;' }, 'עדכון חדש זמין'));
@@ -690,7 +690,7 @@ export class SettingsModal {
 
               const body = el('div', undefined, { style: 'padding:18px 22px;overflow-y:auto;min-height:0;flex:1;' });
               body.appendChild(el('div', undefined, { style: 'font-size:13px;font-weight:650;margin-bottom:8px;' }, 'מה חדש בגרסה?'));
-              body.appendChild(el('div', undefined, { style: 'white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:13px;color:var(--tok-text-primary);padding:12px;background:var(--tok-bg-secondary);border-radius:8px;max-height:38vh;overflow-y:auto;' }, String(res.releaseNotes ?? 'לא צורפו הערות שחרור לגרסה זו.')));
+              body.appendChild(el('div', undefined, { style: 'white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:13px;color:var(--tok-text-primary);padding:12px;background:var(--tok-bg-surface-2);border-radius:8px;max-height:38vh;overflow-y:auto;' }, String(res.releaseNotes ?? 'לא צורפו הערות שחרור לגרסה זו.')));
               const fileName = String(res.downloadFileName || 'קובץ העדכון');
               const fileSize = Number(res.downloadSize || 0);
               const sizeLabel = fileSize > 0 ? `${(fileSize / (1024 * 1024)).toFixed(1)} MB` : 'הגודל לא ידוע';
@@ -700,10 +700,10 @@ export class SettingsModal {
               fileMeta.appendChild(el('div', undefined, { style: 'color:var(--tok-text-secondary);' }, `${kindLabel} · ${sizeLabel}`));
               body.appendChild(fileMeta);
               if (res.downloadUrl && !res.downloadSha256) {
-                body.appendChild(el('div', undefined, { style: 'margin-top:12px;padding:10px;border-radius:8px;background:var(--tok-bg-secondary);font-size:12px;line-height:1.5;color:var(--tok-text-secondary);' }, 'GitHub לא סיפק checksum לקובץ הזה. לכן ההורדה הישירה מתוך התוכנה מושבתת; אפשר לפתוח את עמוד השחרור ולהוריד ידנית.'));
+                body.appendChild(el('div', undefined, { style: 'margin-top:12px;padding:10px;border-radius:8px;background:var(--tok-bg-surface-2);font-size:12px;line-height:1.5;color:var(--tok-text-secondary);' }, 'GitHub לא סיפק checksum לקובץ הזה. לכן ההורדה הישירה מתוך התוכנה מושבתת; אפשר לפתוח את עמוד השחרור ולהוריד ידנית.'));
               }
 
-              const footer = el('div', undefined, { style: 'padding:14px 22px;border-top:1px solid var(--tok-border-default);display:flex;gap:8px;justify-content:flex-end;flex:none;background:var(--tok-bg-primary);' });
+              const footer = el('div', undefined, { style: 'padding:14px 22px;border-top:1px solid var(--tok-border-subtle);display:flex;gap:8px;justify-content:flex-end;flex:none;background:var(--tok-bg-surface-1);' });
               footer.appendChild(button('מאוחר יותר', { className: 'tok-btn tok-btn-secondary', onClick: () => overlay.remove() }));
               if (host.has('downloadUpdate') && res.downloadUrl && res.downloadSha256) {
                 const downloadBtn = button('הורד עדכון', {
@@ -712,11 +712,11 @@ export class SettingsModal {
                   onClick: async () => {
                     downloadBtn.disabled = true;
                     overlay.remove();
-                    const floating = el('div', undefined, { style: 'position:fixed;z-index:10001;left:20px;bottom:20px;width:min(390px,calc(100vw - 40px));padding:16px;background:var(--tok-bg-primary);color:var(--tok-text-primary);border:1px solid var(--tok-border-default);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.24);display:flex;flex-direction:column;gap:10px;' });
+                    const floating = el('div', undefined, { style: 'position:fixed;z-index:10001;left:20px;bottom:20px;width:min(390px,calc(100vw - 40px));padding:16px;background:var(--tok-bg-surface-1);color:var(--tok-text-primary);border:1px solid var(--tok-border-subtle);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.24);display:flex;flex-direction:column;gap:10px;' });
                     const status = el('div', undefined, { style: 'font-size:14px;font-weight:650;' }, 'מוריד עדכון…');
                     const name = el('div', undefined, { style: 'font-size:11px;color:var(--tok-text-secondary);overflow-wrap:anywhere;' }, fileName);
                     const percent = el('div', undefined, { style: 'font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;' }, '0%');
-                    const barBg = el('div', undefined, { style: 'height:7px;background:var(--tok-border-default);border-radius:8px;overflow:hidden;' });
+                    const barBg = el('div', undefined, { style: 'height:7px;background:var(--tok-border-subtle);border-radius:8px;overflow:hidden;' });
                     const bar = el('div', undefined, { style: 'width:0%;height:100%;background:var(--tok-accent-primary);transition:width .18s ease;' });
                     barBg.appendChild(bar);
                     const metrics = el('div', undefined, { style: 'display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--tok-text-secondary);font-variant-numeric:tabular-nums;' });
@@ -764,7 +764,7 @@ export class SettingsModal {
                     } catch (err: any) {
                       if (unsub) unsub();
                       status.textContent = 'ההורדה נכשלה';
-                      floating.appendChild(el('div', undefined, { style: 'font-size:12px;color:var(--tok-status-danger);' }, err?.message || String(err)));
+                      floating.appendChild(el('div', undefined, { style: 'font-size:12px;color:var(--tok-status-error);' }, err?.message || String(err)));
                       floating.appendChild(button('סגור', { className: 'tok-btn tok-btn-secondary tok-btn-sm', onClick: () => floating.remove() }));
                     }
                   }
@@ -833,7 +833,7 @@ export class SettingsModal {
           offlineResult.innerHTML = '';
           const inspect = host.has('inspectOfflineUpdate') ? await host.inspectOfflineUpdate(filePath) : null;
           if (inspect && inspect.version) {
-            const info = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--tok-bg-secondary);border-radius:6px;' });
+            const info = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--tok-bg-surface-2);border-radius:6px;' });
             const titleRow = el('div', undefined, { style: 'display:flex;justify-content:space-between;align-items:center;' });
             const statusText = tf('updatesOfflineSelected', { file: inspect.fileName, ver: inspect.version });
             titleRow.appendChild(el('span', undefined, { style: 'color: var(--tok-status-success); font-weight: 600;' }, statusText));
@@ -891,7 +891,7 @@ export class SettingsModal {
           } else {
             const list = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:8px;' });
             for (const cand of candidates) {
-              const row = el('div', undefined, { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:var(--tok-bg-secondary);border-radius:6px;' });
+              const row = el('div', undefined, { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:var(--tok-bg-surface-2);border-radius:6px;' });
               const left = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:2px;' });
               
               const titleLine = el('div', undefined, { style: 'display:flex;align-items:center;gap:6px;' });
