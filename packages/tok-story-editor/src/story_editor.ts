@@ -993,6 +993,7 @@ export class StoryEditor {
         p.dataset.paraId = `${id}.${n}`;
         // Pressing Enter starts a new paragraph, not a new drop-cap section.
         delete p.dataset.dropCap;
+        delete p.dataset.hangFirstWordLines;
         p.classList.remove('tok-has-drop-cap');
       }
       seen.add(p.dataset.paraId as string);

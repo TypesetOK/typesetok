@@ -616,25 +616,42 @@ export class TypesetOkApp {
         }
         if (typo.columnSpan !== undefined) patch.columnSpan = typo.columnSpan;
         if (typo.dropCap !== undefined) patch.dropCap = typo.dropCap;
+        if (typo.hangFirstWordLines !== undefined) patch.hangFirstWordLines = typo.hangFirstWordLines;
         if (typo.justification !== undefined) {
           patch.ahaltermStretch = typo.justification.tier2OheltaremEnabled ? 'AutoVariable' : 'Off';
         }
         if (Object.keys(patch).length > 0) {
+          // A drop cap and a window under the first word are two ways to open a
+          // paragraph: turning one on turns the other off on the same paragraphs.
+          const openerPatch = (dc: any, hang: number | undefined, current: any): any => {
+            const out: any = {};
+            if (dc !== undefined) {
+              out.dropCap = dc;
+              if (dc?.enabled && (current?.hangFirstWordLines ?? 0) >= 2) out.hangFirstWordLines = 0;
+            }
+            if (hang !== undefined) {
+              out.hangFirstWordLines = hang;
+              if (hang >= 2 && current?.dropCap?.enabled) out.dropCap = { ...current.dropCap, enabled: false };
+            }
+            return out;
+          };
           if (sel?.paraId) {
             const p = activeFlowParas.find((x: any) => x.id === sel.paraId);
             const isHeading = Boolean(p?.styleId && /heading|כותרת/i.test(p.styleId));
-            const appliedPatch = isHeading && patch.dropCap !== undefined
-              ? (() => { const copy = { ...patch }; delete copy.dropCap; return copy; })()
-              : patch;
+            const appliedPatch: any = { ...patch };
+            delete appliedPatch.dropCap;
+            delete appliedPatch.hangFirstWordLines;
+            if (!isHeading) Object.assign(appliedPatch, openerPatch(patch.dropCap, patch.hangFirstWordLines, p?.patch));
             if (Object.keys(appliedPatch).length > 0) {
               this.storyEditor.setParagraphPatch(sel.paraId, appliedPatch);
               if (p) p.patch = { ...(p.patch || {}), ...appliedPatch };
             }
           } else if (activeFlowParas.length > 0) {
             const isHeadingPara = (p: any) => Boolean(p?.styleId && /heading|כותרת/i.test(p.styleId));
-            const hasDropCapInPatch = patch.dropCap !== undefined;
+            const hasOpenerInPatch = patch.dropCap !== undefined || patch.hangFirstWordLines !== undefined;
             const otherPatch = { ...patch };
             delete otherPatch.dropCap;
+            delete otherPatch.hangFirstWordLines;
             const hasOtherPatch = Object.keys(otherPatch).length > 0;
 
             if (hasOtherPatch) {
@@ -644,23 +661,24 @@ export class TypesetOkApp {
               }
             }
 
-            if (hasDropCapInPatch) {
-              const dc = patch.dropCap;
-              if (!dc?.enabled) {
+            if (hasOpenerInPatch) {
+              const applyOpener = (p: any) => {
+                const op = openerPatch(patch.dropCap, patch.hangFirstWordLines, p.patch);
+                this.storyEditor.setParagraphPatch(p.id, op);
+                p.patch = { ...(p.patch || {}), ...op };
+              };
+              const isOpener = (p: any) => Boolean(p.patch?.dropCap?.enabled) || (p.patch?.hangFirstWordLines ?? 0) >= 2;
+              const turningOn = patch.dropCap !== undefined ? Boolean(patch.dropCap?.enabled) : (patch.hangFirstWordLines ?? 0) >= 2;
+              if (!turningOn) {
                 for (const p of activeFlowParas) {
-                  if (p.patch?.dropCap) {
-                    this.storyEditor.setParagraphPatch(p.id, { dropCap: dc });
-                    p.patch = { ...(p.patch || {}), dropCap: dc };
-                  }
+                  if (p.patch?.dropCap || p.patch?.hangFirstWordLines !== undefined) applyOpener(p);
                 }
               } else {
-                const alreadyMarked = activeFlowParas.filter((p: any) => !isHeadingPara(p) && p.patch?.dropCap?.enabled);
+                const alreadyMarked = activeFlowParas.filter((p: any) => !isHeadingPara(p) && isOpener(p));
                 if (alreadyMarked.length > 0) {
-                  for (const p of alreadyMarked) {
-                    this.storyEditor.setParagraphPatch(p.id, { dropCap: dc });
-                    p.patch = { ...(p.patch || {}), dropCap: dc };
-                  }
+                  alreadyMarked.forEach(applyOpener);
                 } else {
+                  // First paragraph of each section: after a heading, a page break or an empty line.
                   let prevWasSectionBreak = true;
                   for (const p of activeFlowParas) {
                     const textTrimmed = String(p.text || '').trim();
@@ -669,8 +687,7 @@ export class TypesetOkApp {
                       continue;
                     }
                     if (prevWasSectionBreak) {
-                      this.storyEditor.setParagraphPatch(p.id, { dropCap: dc });
-                      p.patch = { ...(p.patch || {}), dropCap: dc };
+                      applyOpener(p);
                       prevWasSectionBreak = false;
                     }
                   }

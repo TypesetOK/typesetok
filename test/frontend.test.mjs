@@ -4621,3 +4621,34 @@ describe('Footnote anchors reach the engine', () => {
     assert.deepEqual(root.sections[0].flows.map((f) => f.flow_type), ['Main', 'Footnote']);
   });
 });
+
+describe('Window under the first word reaches the engine', () => {
+  const read = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf-8').replace(/\r\n/g, '\n');
+
+  test('paragraph patch hangFirstWordLines round-trips as hang_first_word_lines', async () => {
+    const { patchToStylePatchJson, stylePatchJsonToPatch, documentStateToDocumentRoot } = await loadTs('packages/tok-ui/src/engine/documentBridge.ts');
+    assert.equal(patchToStylePatchJson({ hangFirstWordLines: 3 }).hang_first_word_lines, 3);
+    assert.equal(stylePatchJsonToPatch({ hang_first_word_lines: 3 }).hangFirstWordLines, 3);
+    const root = documentStateToDocumentRoot({
+      title: 't',
+      templateType: 'prose',
+      flows: { gemara: [{ id: 'p1', styleId: 'normal', text: 'איתא במשנה', patch: { hangFirstWordLines: 3 } }] }
+    });
+    const para = root.sections[0].flows[0].paragraphs[0];
+    assert.ok(para.style_patches.some((p) => p.hang_first_word_lines === 3));
+  });
+
+  test('the story editor keeps the setting on the paragraph element and drops it on split', () => {
+    const conv = read('packages/tok-story-editor/src/dom_converter.ts');
+    assert.ok(conv.includes('pEl.dataset.hangFirstWordLines = String(patch.hangFirstWordLines)'));
+    assert.ok(conv.includes('patch.hangFirstWordLines = n'));
+    assert.ok(read('packages/tok-story-editor/src/types.ts').includes('delete p2Patch.hangFirstWordLines'));
+  });
+
+  test('the inspector control is applied to section openers and turns the drop cap off', () => {
+    const app = read('packages/tok-ui/src/app.ts');
+    assert.ok(app.includes('if (typo.hangFirstWordLines !== undefined) patch.hangFirstWordLines = typo.hangFirstWordLines;'));
+    assert.ok(app.includes("if (hang >= 2 && current?.dropCap?.enabled) out.dropCap = { ...current.dropCap, enabled: false };"));
+    assert.ok(app.includes('if (dc?.enabled && (current?.hangFirstWordLines ?? 0) >= 2) out.hangFirstWordLines = 0;'));
+  });
+});

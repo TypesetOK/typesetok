@@ -880,10 +880,10 @@ export class ContextualInspector {
       card.appendChild(button('החל חלון פתיחה (2 שורות) + שורה אחרונה ממורכזת', {
         className: 'tok-btn tok-btn-primary tok-btn-block tok-btn-sm',
         onClick: () => {
-          this.typographySettings.hangFirstWordLines = 2;
+          this.typographySettings.hangFirstWordLines = 3;
           this.typographySettings.centerLastLine = true;
           this.callbacks.onTypographyChange({
-            hangFirstWordLines: 2,
+            hangFirstWordLines: 3,
             centerLastLine: true,
             isOverride: true
           });
@@ -1288,11 +1288,20 @@ export class ContextualInspector {
       this.typographySettings.centerLastLine = v;
       this.callbacks.onTypographyChange({ centerLastLine: v, isOverride: true });
     }, { focusKey: 'center-last-line' }));
-    spanCard.appendChild(this.createScrubber('חלון פתיחה (שורות מתחת למילה)', this.typographySettings.hangFirstWordLines ?? 0, 'שורות', 0, 6, (v) => {
-      const lines = Math.round(v);
+    // The engine counts the word's own line: N lines under the word is N + 1.
+    const hangUnder = Math.max(0, (this.typographySettings.hangFirstWordLines ?? 0) - 1);
+    const hangRow = this.createScrubber(t('inspHangFirstWord'), hangUnder, t('inspHangFirstWordUnit'), 0, 5, (v) => {
+      const under = Math.round(v);
+      const lines = under > 0 ? under + 1 : 0;
       this.typographySettings.hangFirstWordLines = lines;
+      // A window and an enlarged drop cap do not go together on one paragraph.
+      const dropCapWasOn = Boolean(this.typographySettings.dropCap?.enabled);
+      if (lines >= 2 && this.typographySettings.dropCap) this.typographySettings.dropCap.enabled = false;
       this.callbacks.onTypographyChange({ hangFirstWordLines: lines, isOverride: true });
-    }));
+      if (lines >= 2 && dropCapWasOn) this.render();
+    });
+    hangRow.querySelector('label')?.appendChild(this.createTipQ(t('tipHangFirstWord')));
+    spanCard.appendChild(hangRow);
     spanCard.appendChild(el('div', 'tok-inspector-sub', undefined, 'פתיחת עמוד לפני פסקה'));
     spanCard.appendChild(segmented('פתיחת עמוד', [
       { id: 'Auto', label: 'רציף' },

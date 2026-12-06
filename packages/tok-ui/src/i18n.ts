@@ -464,6 +464,9 @@ export const strings: Translations = {
 
   // Drop Cap ("אות פתיח")
   inspDropCapTitle: { he: 'אות פתיח / מילת פתיחה', en: 'Drop Cap / Opening Word' },
+  inspHangFirstWord: { he: 'חלון מתחת למילה הראשונה', en: 'Window under the first word' },
+  inspHangFirstWordUnit: { he: 'שורות', en: 'lines' },
+  tipHangFirstWord: { he: 'המילה הראשונה נשארת בגודל רגיל בשורה הראשונה, והשורות שמתחתיה מוזחות ברוחב המילה כך שנשאר חלון ריק. 0 מבטל. במקום אות פתיחה מוגדלת.', en: 'The first word stays at text size on the first line, and the lines under it are indented by its width, leaving an empty window. 0 turns it off. Replaces an enlarged drop cap.' },
   inspDropCapEnable: { he: 'הפעל חלון במילת פתיחה', en: 'Enable Drop Cap' },
   inspDropCapLines: { he: 'גובה בשורות', en: 'Lines height' },
   inspDropCapWholeWord: { he: 'מילה שלמה (חלון מסורתי)', en: 'Whole opening word' },

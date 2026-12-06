@@ -50,6 +50,8 @@ export interface ParagraphStylePatch {
   color?: string;
   columnSpan?: 'SingleColumn' | 'SpanAllColumns';
   dropCap?: DropCapConfigData;
+  /** Lines beside an empty window under the first word (engine `hang_first_word_lines`); 0 or 1 = off. */
+  hangFirstWordLines?: number;
 }
 
 export interface ImageAttachmentData {
@@ -322,6 +324,7 @@ export function splitParagraph(p: StoryParagraph, offset: number, newId: string)
   const p2Patch = p.patch ? { ...p.patch } : undefined;
   if (p2Patch) {
     delete p2Patch.dropCap;
+    delete p2Patch.hangFirstWordLines;
   }
 
   const p2: StoryParagraph = {

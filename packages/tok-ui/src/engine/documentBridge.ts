@@ -212,6 +212,7 @@ export interface StylePatchJson {
   direction?: 'Rtl' | 'Ltr';
   column_span?: 'SingleColumn' | 'SpanAllColumns';
   drop_cap?: DropCapConfigJson;
+  hang_first_word_lines?: number;
 }
 
 export interface CharacterFormatJson {
@@ -887,6 +888,9 @@ export function patchToStylePatchJson(patch: ParagraphStylePatch): StylePatchJso
       font_size_pt: patch.dropCap.fontSizePt
     };
   }
+  if (patch.hangFirstWordLines !== undefined) {
+    json.hang_first_word_lines = Math.max(0, Math.min(255, Math.round(patch.hangFirstWordLines)));
+  }
   return json;
 }
 
@@ -919,6 +923,7 @@ export function stylePatchJsonToPatch(json: StylePatchJson): ParagraphStylePatch
       fontSizePt: json.drop_cap.font_size_pt
     };
   }
+  if (json.hang_first_word_lines != null) patch.hangFirstWordLines = json.hang_first_word_lines;
   return patch;
 }
 

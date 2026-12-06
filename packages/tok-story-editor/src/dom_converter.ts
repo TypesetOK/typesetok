@@ -67,6 +67,9 @@ export function applyPatchToElement(pEl: HTMLElement, patch?: ParagraphStylePatc
     pEl.dataset.dropCap = JSON.stringify(patch.dropCap);
     pEl.classList.toggle('tok-has-drop-cap', Boolean(patch.dropCap.enabled));
   }
+  if (patch.hangFirstWordLines !== undefined) {
+    pEl.dataset.hangFirstWordLines = String(patch.hangFirstWordLines);
+  }
 }
 
 /** Extracts a ParagraphStylePatch from a paragraph DOM element */
@@ -159,6 +162,15 @@ export function extractPatchFromElement(pEl: HTMLElement): ParagraphStylePatch |
       hasPatch = true;
     } catch {
       // ignore malformed dropCap attribute
+    }
+  }
+
+  const hangRaw = pEl.dataset.hangFirstWordLines;
+  if (hangRaw !== undefined) {
+    const n = parseInt(hangRaw, 10);
+    if (Number.isFinite(n)) {
+      patch.hangFirstWordLines = n;
+      hasPatch = true;
     }
   }
 
