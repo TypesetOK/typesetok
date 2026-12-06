@@ -36,6 +36,8 @@ export interface DocumentSettings {
   preflightWaivers?: { code: string; reason?: string }[];
   /** Sacred-text proofreading (Divine Names check, spellcheck off by default). */
   sacredProofEnabled?: boolean;
+  /** Whether running headers are displayed at the top of pages. */
+  runningHeaderEnabled?: boolean;
   baselineGridPt: number;
   baselineOffsetPt: number;
   gematriaFormat: 'standard' | 'with-geresh' | 'talmudic';

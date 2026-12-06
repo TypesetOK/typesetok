@@ -31,6 +31,7 @@ import { MissingFontsModal } from './components/MissingFontsModal';
 import { readQueuedImportFile } from './services/importFileReader';
 import { CustomFlowModal, CustomFlowData } from './components/CustomFlowModal';
 import { StyleEditorModal } from './components/StyleEditorModal';
+import { OrnamentsPickerModal } from './components/OrnamentsPickerModal';
 import { TextCleanupModal } from './components/TextCleanupModal';
 import { NakdanModal } from './components/NakdanModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
@@ -173,6 +174,7 @@ export class TypesetOkApp {
   private updatesDrawerInstance?: UpdatesDrawer;
   private majorUpdateModalInstance?: MajorUpdateModal;
   private exportDialogInstance?: ExportDialog;
+  private ornamentsPickerModalInstance?: OrnamentsPickerModal;
   private userGuideModalInstance?: UserGuideModal;
   private textStatsModalInstance?: TextStatsModal;
   private preflightModalInstance?: PreflightModal;
@@ -467,9 +469,11 @@ export class TypesetOkApp {
       onInsertFootnote: () => {
         const notesFlow = this.documentState.flows['notes'];
         if (notesFlow) {
-          const idx = notesFlow.length + 1;
-          notesFlow.push(createStoryParagraph(`(${idx}) הערה חדשה`, 'footnote'));
-          this.selectFlow('notes');
+          this.switchActiveFlow('notes');
+          const updatedNotes = this.documentState.flows['notes'];
+          const idx = updatedNotes.length + 1;
+          updatedNotes.push(createStoryParagraph(`(${idx}) הערה חדשה`, 'footnote'));
+          this.storyEditor.loadStory(updatedNotes);
           this.setDirty(true);
           this.scheduleRepaginate();
         } else {
@@ -486,11 +490,11 @@ export class TypesetOkApp {
         }
       },
       onInsertOrnament: () => {
-        this.openOrnamentsPicker?.();
+        this.openOrnamentsPicker();
       },
       onSetParagraphStyle: (styleId) => {
         const activeEditor = this.inlineStoryEditor || this.storyEditor;
-        const sel = activeEditor?.getSelectionState?.();
+        const sel = activeEditor?.getStorySelection();
         if (activeEditor && sel?.paraId) {
           activeEditor.setParagraphStyle(sel.paraId, styleId);
           this.setDirty(true);
@@ -1497,6 +1501,23 @@ export class TypesetOkApp {
   private openPreflightDialog(fromExportDialog = false): void {
     this.preflightReturnToExport = fromExportDialog;
     this.preflightModal.show(this.latestPreflightReport);
+  }
+
+  private openOrnamentsPicker(): void {
+    if (!this.ornamentsPickerModalInstance) {
+      this.ornamentsPickerModalInstance = new OrnamentsPickerModal((ornamentId, _assetPath) => {
+        const activeFlow = this.activeFlowId ? this.documentState.flows[this.activeFlowId] : undefined;
+        if (activeFlow) {
+          activeFlow.push(createStoryParagraph('❖', 'default-body', undefined, { alignment: 'Center' }));
+          this.storyEditor.loadStory(activeFlow);
+          this.setDirty(true);
+          this.scheduleRepaginate();
+        }
+        this.showToast(`נוסף עיטור: ${ornamentId}`);
+      });
+      this.root.appendChild(this.ornamentsPickerModalInstance.element);
+    }
+    void this.ornamentsPickerModalInstance.show();
   }
 
   private get textStatsModal(): TextStatsModal {
