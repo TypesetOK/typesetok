@@ -670,13 +670,26 @@ export class TypesetOkApp {
               };
               const isOpener = (p: any) => Boolean(p.patch?.dropCap?.enabled) || (p.patch?.hangFirstWordLines ?? 0) >= 2;
               const turningOn = patch.dropCap !== undefined ? Boolean(patch.dropCap?.enabled) : (patch.hangFirstWordLines ?? 0) >= 2;
-              if (!turningOn) {
+              if (turningOn && typo.openerScope === 'all') {
+                for (const p of activeFlowParas) {
+                  if (!isHeadingPara(p) && String(p.text || '').trim()) applyOpener(p);
+                }
+              } else if (!turningOn) {
                 for (const p of activeFlowParas) {
                   if (p.patch?.dropCap || p.patch?.hangFirstWordLines !== undefined) applyOpener(p);
                 }
               } else {
                 const alreadyMarked = activeFlowParas.filter((p: any) => !isHeadingPara(p) && isOpener(p));
-                if (alreadyMarked.length > 0) {
+                if (typo.openerScope === 'sections') {
+                  // Back from "every paragraph": clear all, then mark section openers below.
+                  for (const p of alreadyMarked) {
+                    const off: any = { hangFirstWordLines: 0 };
+                    if (p.patch?.dropCap) off.dropCap = { ...p.patch.dropCap, enabled: false };
+                    this.storyEditor.setParagraphPatch(p.id, off);
+                    p.patch = { ...(p.patch || {}), ...off };
+                  }
+                }
+                if (alreadyMarked.length > 0 && typo.openerScope !== 'sections') {
                   alreadyMarked.forEach(applyOpener);
                 } else {
                   // First paragraph of each section: after a heading, a page break or an empty line.

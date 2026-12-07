@@ -1411,6 +1411,22 @@ export class ContextualInspector {
       dcCard.appendChild(sizeRow);
     }
 
+    if (dc.enabled || textSize) {
+      // With no paragraph selected: section openers only, or every paragraph.
+      const scope = this.typographySettings.openerScope ?? 'sections';
+      dcCard.appendChild(el('div', 'tok-inspector-sub', undefined, t('inspOpenerScope')));
+      dcCard.appendChild(segmented(t('inspOpenerScope'), [
+        { id: 'sections', label: t('inspOpenerScopeSections') },
+        { id: 'all', label: t('inspOpenerScopeAll') }
+      ], scope, (id) => {
+        this.typographySettings.openerScope = id;
+        const opener = textSize
+          ? { hangFirstWordLines: hang }
+          : { dropCap: { ...dc, enabled: true } };
+        this.callbacks.onTypographyChange({ ...opener, openerScope: id, isOverride: true });
+      }, { fill: true, focusPrefix: 'opener-scope' }));
+    }
+
     if (textSize) {
       dcCard.appendChild(this.createScrubber(t('inspDropCapLines'), hang, '', 2, 6, (v) => {
         setTextSizeWindow(Math.round(v));

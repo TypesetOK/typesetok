@@ -4696,4 +4696,13 @@ describe('Window under the first word reaches the engine', () => {
     // No second, separate window control elsewhere in the inspector.
     assert.ok(!insp.includes('inspHangFirstWord'));
   });
+
+  test('the opening word can go on every paragraph', () => {
+    const insp = read('packages/tok-ui/src/components/ContextualInspector.ts');
+    assert.ok(insp.includes("{ id: 'all', label: t('inspOpenerScopeAll') }"));
+    const app = read('packages/tok-ui/src/app.ts');
+    assert.ok(app.includes("if (turningOn && typo.openerScope === 'all') {"));
+    assert.ok(app.includes("if (!isHeadingPara(p) && String(p.text || '').trim()) applyOpener(p);"));
+    assert.ok(app.includes("if (typo.openerScope === 'sections') {"));
+  });
 });

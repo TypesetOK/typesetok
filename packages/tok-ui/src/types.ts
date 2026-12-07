@@ -195,6 +195,8 @@ export interface TypographySettings {
   dropCap?: DropCapSettings;
   centerLastLine?: boolean;
   hangFirstWordLines?: number;
+  /** Which paragraphs an opening word applies to when no paragraph is selected. */
+  openerScope?: 'sections' | 'all';
   breakBefore?: 'Auto' | 'Page' | 'OddPage' | 'EvenPage';
   mayEndColumn?: boolean;
 }
