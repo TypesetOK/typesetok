@@ -1135,6 +1135,14 @@ impl ContinuousColumnPaginator {
             {
                 cur -= 1;
             }
+            // A drop cap and the lines beside it stay in one column: never end a column after
+            // the drop cap or inside its window.
+            while cur > col_start
+                && cur < slice.len()
+                && (slice[cur].in_drop_cap_window || slice[cur - 1].line.is_drop_cap)
+            {
+                cur -= 1;
+            }
             // Don't leave orphan/widow or break inside keep_together between columns unless at last column/page
             if cur > col_start && cur < slice.len() && col + 1 == num_cols {
                 // Keep_together paragraph rollback on page boundary if it fits on next page
@@ -1555,6 +1563,40 @@ mod tests {
         assert_eq!(pages[0].frames.len(), 2);
         assert_eq!(first.len(), 5);
         assert_eq!(pages[0].frames[1].lines.len(), 4);
+    }
+
+    #[test]
+    fn a_page_never_ends_inside_a_drop_cap_window() {
+        // 20 lines fill the page's two columns; a drop cap paragraph then starts
+        // two lines before the bottom of the second column.
+        let filler = make_para(0, 18, 14.0);
+        let mut opener = make_para(1, 6, 14.0);
+        opener.lines[0].is_drop_cap = true;
+        opener.lines[0].height = 42.0;
+        let area = PhysicalRect::new(40.0, 40.0, 340.0, 140.0);
+        let cfg = ColumnFlowConfig {
+            column_count: 2,
+            column_gutter_pt: 16.0,
+            column_distribution: ColumnDistributionMode::Sequential,
+            ..Default::default()
+        };
+        let pages =
+            ContinuousColumnPaginator::paginate_section(&[filler, opener], &[], &cfg, |_| area);
+        assert!(pages.len() >= 2);
+        for page in &pages {
+            for frame in &page.frames {
+                if let Some(last) = frame.lines.last() {
+                    assert!(!last.is_drop_cap, "a column ends with the drop cap");
+                }
+            }
+        }
+        // The drop cap and its three window lines are on the same page and column.
+        let page2 = &pages[1].frames[0].lines;
+        assert!(
+            page2[0].is_drop_cap,
+            "{:?}",
+            page2.iter().map(|l| l.is_drop_cap).collect::<Vec<_>>()
+        );
     }
 
     #[test]
