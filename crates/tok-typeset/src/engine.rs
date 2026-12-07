@@ -6866,6 +6866,42 @@ mod tests {
     }
 
     #[test]
+    fn narrow_lines_beside_a_drop_cap_never_strand_a_single_word() {
+        let eng = engine();
+        let dc = tok_core::styles::DropCapConfig {
+            enabled: true,
+            lines: 3,
+            whole_word: true,
+            margin_pt: 4.0,
+            font_weight: 700,
+            ..Default::default()
+        };
+        let text = "ומעתה יש לבאר את דברי הגמרא בסוגיא זו, שהרי לכאורה קשה מה שהקשו התוספות \
+                    בדיבור המתחיל ואם תאמר, ויש ליישב בפשיטות. ומעתה יש לבאר את דברי הגמרא";
+        let p = para(text).with_drop_cap(dc);
+        let col_w = 184.25;
+        let lines = eng.typeset_paragraph_shaped(
+            &p,
+            DEFAULT_FONT_FAMILY,
+            &MeasureProfile::uniform(col_w),
+            11.0,
+            14.5,
+        );
+        assert!(lines[0].is_drop_cap);
+        // The word is sized to the window but never takes more than 40% of the column.
+        assert!(lines[0].width <= col_w * 0.4 + 6.0, "{}", lines[0].width);
+        let window_w = col_w - lines[0].width;
+        for l in &lines[1..4] {
+            assert!(
+                l.width > window_w * 0.9,
+                "window line not filled: {} {}",
+                l.width,
+                l.text
+            );
+        }
+    }
+
+    #[test]
     fn test_typeset_paragraph_with_hebrew_drop_cap() {
         let eng = engine();
         let dc = tok_core::styles::DropCapConfig {

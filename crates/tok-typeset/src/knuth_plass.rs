@@ -533,6 +533,10 @@ impl KnuthPlassBreaker {
     const LAST_LINE_RUNT_DEMERITS: f64 = 5.0e6;
     /// Demerits per point of unavoidable overflow in the emergency pass.
     const OVERFLOW_DEMERITS_PER_PT: f64 = 1.0e8;
+    /// Extra demerits for a non-final line that has no glue to stretch.
+    const STRANDED_WORD_DEMERITS: f64 = 1.0e9;
+    /// Emergency pass only: demerits per squared adjustment ratio of a loose line.
+    const EMERGENCY_LOOSENESS_DEMERITS: f64 = 1.0e6;
 
     /// Breaks a stream of Box-Glue-Penalty items into optimal lines using a uniform target width.
     pub fn break_paragraph(
@@ -957,6 +961,18 @@ impl<'a> BreakContext<'a> {
                         self.evaluate_last_line(node, natural, target, delta, j, is_uniform);
                     demerits += extra_last;
                     last_line_violated = violated;
+                }
+                // A non-final line with no glue (one word stranded on a narrow line, e.g. next
+                // to a drop cap) cannot be justified at all and leaves a hole. Rate it below
+                // a few merely loose lines, whose badness is capped, so the emergency pass
+                // spreads the words instead of stranding one.
+                if !is_last && !forced && r == f64::INFINITY {
+                    demerits += KnuthPlassBreaker::STRANDED_WORD_DEMERITS;
+                }
+                // Badness is capped, so in the emergency pass a line stretched 80x would
+                // otherwise cost the same as one stretched 5x. Keep ranking them.
+                if emergency && r.is_finite() && r > 0.0 && !is_last && !forced {
+                    demerits += KnuthPlassBreaker::EMERGENCY_LOOSENESS_DEMERITS * r * r;
                 }
                 if overfull {
                     let overflow = (natural - shrink - target).max(0.0);

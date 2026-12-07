@@ -222,6 +222,43 @@ impl HebrewDropCapShaper {
                 font_bytes.as_deref().map(|v| v.as_slice()),
             );
 
+        // Auto size: the word's ink reaches from the letter tops of the first line
+        // (about half a line below the window top) down to the last window line's
+        // baseline, like a traditional opening word.
+        if config.font_size_pt.is_none() {
+            let span = (raw_bot_rel - raw_top_rel).max(1.0);
+            let desired = (window_height - line_height_pt.max(1.0) * 0.45).max(8.0);
+            // Never let a long opening word take more than a third of the column,
+            // so the narrow lines beside it keep room for several words.
+            let h_span = (raw_max_x.max(run.total_width_pt) - raw_min_x.min(0.0)).max(1.0);
+            let max_w = (column_width_pt * 0.4).max(20.0);
+            let scale = (desired / span).min(max_w / h_span);
+            if (scale - 1.0).abs() > 0.01 {
+                font_size = (font_size * scale).max(8.0);
+                let reshaped =
+                    session.shape_with_features(&opening_text, font_size, is_rtl, &drop_features);
+                run = reshaped.0;
+                choice = reshaped.1;
+                shaped_family = session
+                    .family_of(choice)
+                    .unwrap_or(&font_face_name)
+                    .to_string();
+                font_bytes = font_manager
+                    .get_font(&shaped_family)
+                    .map(|f| f.raw_bytes.clone());
+                let ext = Self::compute_outline_extrema(
+                    &run.glyphs,
+                    run.total_width_pt,
+                    font_size,
+                    font_bytes.as_deref().map(|v| v.as_slice()),
+                );
+                raw_min_x = ext.0;
+                raw_max_x = ext.1;
+                raw_top_rel = ext.2;
+                raw_bot_rel = ext.3;
+            }
+        }
+
         // If font_size was auto-computed and the vertical outline span (including upper/lower
         // niqqud and ta'amim) exceeds 94% of window_height, or horizontal ink exceeds 75% of column,
         // scale font_size down proportionally so glyph outlines never clip outside the window.
@@ -283,13 +320,12 @@ impl HebrewDropCapShaper {
             (win_x, win_w, gl_x)
         };
 
-        // Align the top of the drop cap's ink to the top of the first body line (~8% of line_height_pt),
-        // clamped so neither upper marks (`baseline_y + raw_top_rel >= 0`) nor lower marks (`baseline_y + raw_bot_rel <= window_height`) clip.
-        let target_top_y = (line_height_pt * 0.08).max(0.0);
-        let top_aligned_baseline = target_top_y - raw_top_rel;
+        // Sit the drop cap on the baseline of the last window line, clamped so neither
+        // upper marks (`baseline_y + raw_top_rel >= 0`) nor lower marks or final-form
+        // descenders (`baseline_y + raw_bot_rel <= window_height`) clip.
         let max_baseline = (window_height - raw_bot_rel.max(0.0)).max(0.0);
         let min_baseline = (-raw_top_rel).max(0.0).min(max_baseline);
-        let baseline_y = top_aligned_baseline.clamp(min_baseline, max_baseline);
+        let baseline_y = window_height.clamp(min_baseline, max_baseline);
 
         let mut curr_x = glyph_start_x;
         let glyph_boxes: Vec<GlyphBox> = run
