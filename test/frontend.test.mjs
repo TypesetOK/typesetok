@@ -4651,4 +4651,13 @@ describe('Window under the first word reaches the engine', () => {
     assert.ok(app.includes("if (hang >= 2 && current?.dropCap?.enabled) out.dropCap = { ...current.dropCap, enabled: false };"));
     assert.ok(app.includes('if (dc?.enabled && (current?.hangFirstWordLines ?? 0) >= 2) out.hangFirstWordLines = 0;'));
   });
+  test('the opening word is one setting with an enlarged or text size choice', () => {
+    const insp = read('packages/tok-ui/src/components/ContextualInspector.ts');
+    const card = insp.slice(insp.indexOf('private appendDropCapCard'));
+    assert.ok(card.includes("t('inspOpeningWordSize')"));
+    assert.ok(card.includes("{ id: 'text', label: t('inspOpeningWordText') }"));
+    assert.ok(card.includes('setTextSizeWindow(Math.max(2, dc.lines))'));
+    // No second, separate window control elsewhere in the inspector.
+    assert.ok(!insp.includes('inspHangFirstWord'));
+  });
 });

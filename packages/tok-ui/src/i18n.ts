@@ -464,9 +464,10 @@ export const strings: Translations = {
 
   // Drop Cap ("אות פתיח")
   inspDropCapTitle: { he: 'אות פתיח / מילת פתיחה', en: 'Drop Cap / Opening Word' },
-  inspHangFirstWord: { he: 'חלון מתחת למילה הראשונה', en: 'Window under the first word' },
-  inspHangFirstWordUnit: { he: 'שורות', en: 'lines' },
-  tipHangFirstWord: { he: 'המילה הראשונה נשארת בגודל רגיל בשורה הראשונה, והשורות שמתחתיה מוזחות ברוחב המילה כך שנשאר חלון ריק. 0 מבטל. במקום אות פתיחה מוגדלת.', en: 'The first word stays at text size on the first line, and the lines under it are indented by its width, leaving an empty window. 0 turns it off. Replaces an enlarged drop cap.' },
+  inspOpeningWordSize: { he: 'גודל המילה', en: 'Word size' },
+  inspOpeningWordBig: { he: 'מוגדלת', en: 'Enlarged' },
+  inspOpeningWordText: { he: 'בגודל הטקסט', en: 'Text size' },
+  tipOpeningWordSize: { he: 'מוגדלת: המילה גדלה לגובה כמה שורות, והשורות הצרות יושבות לצידה. בגודל הטקסט: המילה נשארת רגילה, והשורות שמתחתיה מוזזות ברוחבה, כך שנשאר חלון ריק מתחתיה.', en: 'Enlarged: the word spans several lines and the narrowed lines sit beside it. Text size: the word stays at text size and the lines under it are indented by its width, leaving an empty window.' },
   inspDropCapEnable: { he: 'הפעל חלון במילת פתיחה', en: 'Enable Drop Cap' },
   inspDropCapLines: { he: 'גובה בשורות', en: 'Lines height' },
   inspDropCapWholeWord: { he: 'מילה שלמה (חלון מסורתי)', en: 'Whole opening word' },

@@ -1288,20 +1288,6 @@ export class ContextualInspector {
       this.typographySettings.centerLastLine = v;
       this.callbacks.onTypographyChange({ centerLastLine: v, isOverride: true });
     }, { focusKey: 'center-last-line' }));
-    // The engine counts the word's own line: N lines under the word is N + 1.
-    const hangUnder = Math.max(0, (this.typographySettings.hangFirstWordLines ?? 0) - 1);
-    const hangRow = this.createScrubber(t('inspHangFirstWord'), hangUnder, t('inspHangFirstWordUnit'), 0, 5, (v) => {
-      const under = Math.round(v);
-      const lines = under > 0 ? under + 1 : 0;
-      this.typographySettings.hangFirstWordLines = lines;
-      // A window and an enlarged drop cap do not go together on one paragraph.
-      const dropCapWasOn = Boolean(this.typographySettings.dropCap?.enabled);
-      if (lines >= 2 && this.typographySettings.dropCap) this.typographySettings.dropCap.enabled = false;
-      this.callbacks.onTypographyChange({ hangFirstWordLines: lines, isOverride: true });
-      if (lines >= 2 && dropCapWasOn) this.render();
-    });
-    hangRow.querySelector('label')?.appendChild(this.createTipQ(t('tipHangFirstWord')));
-    spanCard.appendChild(hangRow);
     spanCard.appendChild(el('div', 'tok-inspector-sub', undefined, 'פתיחת עמוד לפני פסקה'));
     spanCard.appendChild(segmented('פתיחת עמוד', [
       { id: 'Auto', label: 'רציף' },
@@ -1374,7 +1360,7 @@ export class ContextualInspector {
       enabled: false,
       lines: 3,
       charactersCount: 1,
-      wholeWord: false,
+      wholeWord: true,
       fontWeight: FONT_WEIGHT_BOLD,
       marginPt: 2.5
     };
@@ -1386,10 +1372,54 @@ export class ContextualInspector {
       if (rerender) this.render();
     };
 
+    // One opening word, two sizes: enlarged (drop cap) or text size with a window
+    // under it (engine `hang_first_word_lines`, which counts the word's own line).
+    const hang = this.typographySettings.hangFirstWordLines ?? 0;
+    const textSize = !dc.enabled && hang >= 2;
+    const setTextSizeWindow = (lines: number) => {
+      this.typographySettings.hangFirstWordLines = lines;
+      if (this.typographySettings.dropCap) this.typographySettings.dropCap.enabled = false;
+      this.typographySettings.isOverride = true;
+      this.callbacks.onTypographyChange({ hangFirstWordLines: lines, isOverride: true });
+    };
+
     const dcCard = this.createCard(t('inspDropCapTitle'));
-    dcCard.appendChild(switchRow(t('inspDropCapEnable'), dc.enabled, (v) => {
-      commitDropCap({ enabled: v }, true);
+    dcCard.appendChild(switchRow(t('inspDropCapEnable'), dc.enabled || textSize, (v) => {
+      if (v) {
+        commitDropCap({ enabled: true }, true);
+        return;
+      }
+      const next = { ...dc, enabled: false };
+      this.typographySettings.dropCap = next;
+      this.typographySettings.hangFirstWordLines = 0;
+      this.typographySettings.isOverride = true;
+      this.callbacks.onTypographyChange({ dropCap: next, hangFirstWordLines: 0, isOverride: true });
+      this.render();
     }, { focusKey: 'drop-cap-enable' }));
+
+    if (dc.enabled || textSize) {
+      const sizeRow = segmented(t('inspOpeningWordSize'), [
+        { id: 'big', label: t('inspOpeningWordBig') },
+        { id: 'text', label: t('inspOpeningWordText') }
+      ], textSize ? 'text' : 'big', (id) => {
+        if (id === 'text') {
+          setTextSizeWindow(Math.max(2, dc.lines));
+          this.render();
+        } else {
+          commitDropCap({ enabled: true, wholeWord: true, lines: Math.max(2, Math.min(4, hang || dc.lines)) }, true);
+        }
+      }, { fill: true, focusPrefix: 'opening-word-size' });
+      const sizeLabel = el('div', 'tok-inspector-sub', undefined, t('inspOpeningWordSize'));
+      sizeLabel.appendChild(this.createTipQ(t('tipOpeningWordSize')));
+      dcCard.appendChild(sizeLabel);
+      dcCard.appendChild(sizeRow);
+    }
+
+    if (textSize) {
+      dcCard.appendChild(this.createScrubber(t('inspDropCapLines'), hang, '', 2, 6, (v) => {
+        setTextSizeWindow(Math.round(v));
+      }));
+    }
 
     if (dc.enabled) {
       dcCard.appendChild(switchRow(t('inspDropCapWholeWord'), dc.wholeWord, (v) => {
