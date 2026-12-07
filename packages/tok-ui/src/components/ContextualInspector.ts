@@ -1428,8 +1428,9 @@ export class ContextualInspector {
     }
 
     if (textSize) {
-      dcCard.appendChild(this.createScrubber(t('inspDropCapLines'), hang, '', 2, 6, (v) => {
-        setTextSizeWindow(Math.round(v));
+      // Counted under the word; the engine counts the word's own line too.
+      dcCard.appendChild(this.createScrubber(t('inspLinesUnderWord'), Math.max(1, hang - 1), '', 1, 5, (v) => {
+        setTextSizeWindow(Math.round(v) + 1);
       }));
     }
 

@@ -4697,6 +4697,15 @@ describe('Window under the first word reaches the engine', () => {
     assert.ok(!insp.includes('inspHangFirstWord'));
   });
 
+  test('inspector switches follow the paragraphs, not the last click', () => {
+    const app = read('packages/tok-ui/src/app.ts');
+    assert.ok(app.includes('centerLastLine: Boolean(patch.centerLastLine)'));
+    assert.ok(app.includes("centerLastLine: paras.some((p: any) => p.patch?.centerLastLine === true),"));
+    assert.ok(app.includes('if (!(sel && selPara)) this.syncOutlineSettingsToInspector();'));
+    const insp = read('packages/tok-ui/src/components/ContextualInspector.ts');
+    assert.ok(insp.includes("t('inspLinesUnderWord'), Math.max(1, hang - 1), '', 1, 5"));
+  });
+
   test('the opening word can go on every paragraph', () => {
     const insp = read('packages/tok-ui/src/components/ContextualInspector.ts');
     assert.ok(insp.includes("{ id: 'all', label: t('inspOpenerScopeAll') }"));

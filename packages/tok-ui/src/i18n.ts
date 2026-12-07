@@ -464,6 +464,7 @@ export const strings: Translations = {
 
   // Drop Cap ("אות פתיח")
   inspDropCapTitle: { he: 'פתיחה וסיום פסקה', en: 'Paragraph opening and ending' },
+  inspLinesUnderWord: { he: 'שורות מתחת למילה', en: 'Lines under the word' },
   inspOpenerScope: { he: 'איפה', en: 'Where' },
   inspOpenerScopeSections: { he: 'פתיחת פרק', en: 'Section openings' },
   inspOpenerScopeAll: { he: 'בכל פסקה', en: 'Every paragraph' },

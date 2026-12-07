@@ -38,7 +38,7 @@ import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
 import { StoryEditor, StoryParagraph, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
 import { PageDescriptor } from 'tok-viewer';
-import { ViewMode, MultiFlowItem, StyleToken, DocumentSettings } from './types';
+import { ViewMode, MultiFlowItem, StyleToken, DocumentSettings, TypographySettings } from './types';
 import { i18n, t, tf } from './i18n';
 import { themeManager } from './theme';
 import { FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR, getAvailableFonts, DOCUMENT_FONTS, getSafeFontStack, registerFontFamily, discoverSystemFonts, onFontsChanged } from './fonts';
@@ -2933,11 +2933,36 @@ export class TypesetOkApp {
           styleTokenId: selPara.styleId || 'main-text',
           styleTokenName: selPara.styleId || 'טקסט ראשי',
           isOverride: Boolean(selPara.patch && Object.keys(selPara.patch).length > 0),
-          dropCap: patch.dropCap
+          dropCap: patch.dropCap,
+          hangFirstWordLines: patch.hangFirstWordLines ?? 0,
+          centerLastLine: Boolean(patch.centerLastLine)
         };
         this.inspector.setMode('text-edit', undefined, typoData);
       }
     }
+    if (!(sel && selPara)) this.syncOutlineSettingsToInspector();
+  }
+
+  /**
+   * With no paragraph selected, the opening word and last line switches show the
+   * active flow's paragraphs, not just the last value clicked in the inspector.
+   */
+  private syncOutlineSettingsToInspector(): void {
+    if (!this.inspector) return;
+    const paras = (this.documentState.flows[this.activeFlowId || 'gemara'] || [])
+      .filter((p: any) => String(p.text || '').trim());
+    const current = this.inspector.getTypographySettings();
+    const dcPara = paras.find((p: any) => p.patch?.dropCap?.enabled);
+    const hangPara = paras.find((p: any) => (p.patch?.hangFirstWordLines ?? 0) >= 2);
+    const next: Partial<TypographySettings> = {
+      centerLastLine: paras.some((p: any) => p.patch?.centerLastLine === true),
+      hangFirstWordLines: hangPara ? hangPara.patch!.hangFirstWordLines : 0,
+    };
+    if (dcPara) next.dropCap = dcPara.patch!.dropCap;
+    else if (current.dropCap?.enabled) next.dropCap = { ...current.dropCap, enabled: false };
+    const changed = (Object.keys(next) as (keyof TypographySettings)[])
+      .some((k) => JSON.stringify(next[k]) !== JSON.stringify(current[k]));
+    if (changed) this.inspector.setTypographySettings(next);
   }
 
 
@@ -3871,6 +3896,7 @@ export class TypesetOkApp {
       if (newState.settings.justification) {
         this.inspector.setTypographySettings({ justification: newState.settings.justification });
       }
+      this.syncOutlineSettingsToInspector();
       this.canvas?.setMargins({
         marginTopMm: newState.settings.marginTopMm,
         marginBottomMm: newState.settings.marginBottomMm,
