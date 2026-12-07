@@ -617,6 +617,7 @@ export class TypesetOkApp {
         if (typo.columnSpan !== undefined) patch.columnSpan = typo.columnSpan;
         if (typo.dropCap !== undefined) patch.dropCap = typo.dropCap;
         if (typo.hangFirstWordLines !== undefined) patch.hangFirstWordLines = typo.hangFirstWordLines;
+        if (typo.centerLastLine !== undefined) patch.centerLastLine = typo.centerLastLine;
         if (typo.justification !== undefined) {
           patch.ahaltermStretch = typo.justification.tier2OheltaremEnabled ? 'AutoVariable' : 'Off';
         }

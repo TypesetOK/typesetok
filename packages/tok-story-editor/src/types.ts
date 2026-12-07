@@ -52,6 +52,8 @@ export interface ParagraphStylePatch {
   dropCap?: DropCapConfigData;
   /** Lines beside an empty window under the first word (engine `hang_first_word_lines`); 0 or 1 = off. */
   hangFirstWordLines?: number;
+  /** Center the paragraph's last line (engine `center_last_line`). */
+  centerLastLine?: boolean;
 }
 
 export interface ImageAttachmentData {

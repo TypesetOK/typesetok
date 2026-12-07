@@ -4651,6 +4651,16 @@ describe('Window under the first word reaches the engine', () => {
     assert.ok(app.includes("if (hang >= 2 && current?.dropCap?.enabled) out.dropCap = { ...current.dropCap, enabled: false };"));
     assert.ok(app.includes('if (dc?.enabled && (current?.hangFirstWordLines ?? 0) >= 2) out.hangFirstWordLines = 0;'));
   });
+  test('center last line reaches the engine and survives the editor', async () => {
+    const { patchToStylePatchJson, stylePatchJsonToPatch } = await loadTs('packages/tok-ui/src/engine/documentBridge.ts');
+    assert.equal(patchToStylePatchJson({ centerLastLine: true }).center_last_line, true);
+    assert.equal(stylePatchJsonToPatch({ center_last_line: false }).centerLastLine, false);
+    const conv = read('packages/tok-story-editor/src/dom_converter.ts');
+    assert.ok(conv.includes("pEl.dataset.centerLastLine = patch.centerLastLine ? '1' : '0';"));
+    assert.ok(conv.includes("patch.centerLastLine = centerRaw === '1';"));
+    assert.ok(read('packages/tok-ui/src/app.ts').includes('if (typo.centerLastLine !== undefined) patch.centerLastLine = typo.centerLastLine;'));
+  });
+
   test('the opening word is one setting with an enlarged or text size choice', () => {
     const insp = read('packages/tok-ui/src/components/ContextualInspector.ts');
     const card = insp.slice(insp.indexOf('private appendDropCapCard'));

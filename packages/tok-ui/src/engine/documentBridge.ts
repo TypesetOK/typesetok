@@ -213,6 +213,7 @@ export interface StylePatchJson {
   column_span?: 'SingleColumn' | 'SpanAllColumns';
   drop_cap?: DropCapConfigJson;
   hang_first_word_lines?: number;
+  center_last_line?: boolean;
 }
 
 export interface CharacterFormatJson {
@@ -891,6 +892,7 @@ export function patchToStylePatchJson(patch: ParagraphStylePatch): StylePatchJso
   if (patch.hangFirstWordLines !== undefined) {
     json.hang_first_word_lines = Math.max(0, Math.min(255, Math.round(patch.hangFirstWordLines)));
   }
+  if (patch.centerLastLine !== undefined) json.center_last_line = Boolean(patch.centerLastLine);
   return json;
 }
 
@@ -924,6 +926,7 @@ export function stylePatchJsonToPatch(json: StylePatchJson): ParagraphStylePatch
     };
   }
   if (json.hang_first_word_lines != null) patch.hangFirstWordLines = json.hang_first_word_lines;
+  if (json.center_last_line != null) patch.centerLastLine = json.center_last_line;
   return patch;
 }
 

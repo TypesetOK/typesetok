@@ -70,6 +70,9 @@ export function applyPatchToElement(pEl: HTMLElement, patch?: ParagraphStylePatc
   if (patch.hangFirstWordLines !== undefined) {
     pEl.dataset.hangFirstWordLines = String(patch.hangFirstWordLines);
   }
+  if (patch.centerLastLine !== undefined) {
+    pEl.dataset.centerLastLine = patch.centerLastLine ? '1' : '0';
+  }
 }
 
 /** Extracts a ParagraphStylePatch from a paragraph DOM element */
@@ -172,6 +175,12 @@ export function extractPatchFromElement(pEl: HTMLElement): ParagraphStylePatch |
       patch.hangFirstWordLines = n;
       hasPatch = true;
     }
+  }
+
+  const centerRaw = pEl.dataset.centerLastLine;
+  if (centerRaw === '1' || centerRaw === '0') {
+    patch.centerLastLine = centerRaw === '1';
+    hasPatch = true;
   }
 
   return hasPatch ? patch : undefined;
