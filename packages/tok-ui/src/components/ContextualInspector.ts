@@ -1284,10 +1284,6 @@ export class ContextualInspector {
       this.typographySettings.columnSpan = span;
       this.callbacks.onTypographyChange({ columnSpan: span });
     }, { focusKey: 'span-all-columns' }));
-    spanCard.appendChild(switchRow('מרכז שורה אחרונה', Boolean(this.typographySettings.centerLastLine), (v) => {
-      this.typographySettings.centerLastLine = v;
-      this.callbacks.onTypographyChange({ centerLastLine: v, isOverride: true });
-    }, { focusKey: 'center-last-line' }));
     spanCard.appendChild(el('div', 'tok-inspector-sub', undefined, 'פתיחת עמוד לפני פסקה'));
     spanCard.appendChild(segmented('פתיחת עמוד', [
       { id: 'Auto', label: 'רציף' },
@@ -1461,6 +1457,12 @@ export class ContextualInspector {
         commitDropCap({ fontSizePt: v > 0 ? v : undefined });
       }));
     }
+
+    // The paragraph's last line belongs with its opening: both shape the paragraph's outline.
+    dcCard.appendChild(switchRow(t('inspCenterLastLine'), Boolean(this.typographySettings.centerLastLine), (v) => {
+      this.typographySettings.centerLastLine = v;
+      this.callbacks.onTypographyChange({ centerLastLine: v, isOverride: true });
+    }, { focusKey: 'center-last-line' }));
 
     c.appendChild(dcCard);
   }

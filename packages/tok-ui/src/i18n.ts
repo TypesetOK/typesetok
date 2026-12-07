@@ -463,7 +463,8 @@ export const strings: Translations = {
   inspTabAdvanced: { he: 'GREP', en: 'GREP' },
 
   // Drop Cap ("אות פתיח")
-  inspDropCapTitle: { he: 'אות פתיח / מילת פתיחה', en: 'Drop Cap / Opening Word' },
+  inspDropCapTitle: { he: 'פתיחה וסיום פסקה', en: 'Paragraph opening and ending' },
+  inspCenterLastLine: { he: 'מרכז שורה אחרונה', en: 'Center last line' },
   inspOpeningWordSize: { he: 'גודל המילה', en: 'Word size' },
   inspOpeningWordBig: { he: 'מוגדלת', en: 'Enlarged' },
   inspOpeningWordText: { he: 'בגודל הטקסט', en: 'Text size' },

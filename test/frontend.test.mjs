@@ -4661,6 +4661,32 @@ describe('Window under the first word reaches the engine', () => {
     assert.ok(read('packages/tok-ui/src/app.ts').includes('if (typo.centerLastLine !== undefined) patch.centerLastLine = typo.centerLastLine;'));
   });
 
+  test('page view places moved right-to-left lines where the engine put their glyphs', async () => {
+    const { layoutToPageDescriptors } = await loadTs('packages/tok-ui/src/engine/typesetBridge.ts');
+    const glyphs = (from, to) => [{ glyph_id: 1, cluster: 0, x: from, y: 0, width: to - from, height: 10, character: 'א' }];
+    const line = (i, from, to, text) => ({
+      line_index: i, paragraph_id: 'p1', baseline_y: 14 * (i + 1), height: 14, width: to - from,
+      x_offset: 0, is_drop_cap: false, glyphs: glyphs(from, to), text, is_rtl: true, alignment: 'Justified'
+    });
+    const [page] = layoutToPageDescriptors([{
+      page_index: 0, page_number_gematria: 'א', dimensions: { x: 0, y: 0, width: 400, height: 600 },
+      frames: [{ frame_id: 'f', flow_id: 'main', rect: { x: 40, y: 40, width: 200, height: 300 }, lines: [
+        line(0, 0, 200, 'איתא במשנה ועוד'),
+        line(1, 0, 170, 'שורה מתחת לחלון'),
+        line(2, 60, 140, 'שורה ממורכזת'),
+        line(3, 120, 200, 'שורה רגילה'),
+      ] }]
+    }]);
+    const html = page.html || page.contentHtml || JSON.stringify(page);
+    const boxes = [...html.matchAll(/data-line-index=\\?"(\d)\\?"[^>]*?style=\\?"[^"\\]*?(left: [^;]+;(?: width: [^;]+;| right: 0;))/g)].map((m) => [m[1], m[2]]);
+    assert.deepEqual(boxes, [
+      ['0', 'left: 0; right: 0;'],
+      ['1', 'left: 0.00pt; width: 170.00pt;'],
+      ['2', 'left: 60.00pt; width: 80.00pt;'],
+      ['3', 'left: 0; right: 0;'],
+    ]);
+  });
+
   test('the opening word is one setting with an enlarged or text size choice', () => {
     const insp = read('packages/tok-ui/src/components/ContextualInspector.ts');
     const card = insp.slice(insp.indexOf('private appendDropCapCard'));

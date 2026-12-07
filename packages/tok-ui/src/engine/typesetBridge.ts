@@ -351,9 +351,28 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
       const frameMaxLineW = Math.max(0, ...(frame.lines || []).map((l) => l.width || 0));
       const dropCapLines = (frame.lines || []).filter((l) => l.is_drop_cap);
       const linesHtml = (frame.lines || []).map((line) => {
-        const boxLeft = line.x_offset || 0;
+        let boxLeft = line.x_offset || 0;
         let boxRight = widthPt;
-        if (!line.is_drop_cap && dropCapLines.length > 0) {
+        // The engine places every glyph. A right-to-left line that stops short of the
+        // frame's right edge was moved on purpose (window under the first word, centered
+        // last line), so the box follows the glyphs instead of flushing the text right.
+        let glyphPlaced = false;
+        if (line.is_rtl && !line.is_drop_cap && line.glyphs && line.glyphs.length > 0) {
+          let gl = Infinity;
+          let gr = -Infinity;
+          for (const g of line.glyphs) {
+            gl = Math.min(gl, g.x);
+            gr = Math.max(gr, g.x + g.width);
+          }
+          const left = boxLeft + gl;
+          const right = boxLeft + gr;
+          if (Number.isFinite(left) && Number.isFinite(right) && right > left && widthPt - right > 1) {
+            boxLeft = Math.max(0, left);
+            boxRight = Math.min(widthPt, right);
+            glyphPlaced = true;
+          }
+        }
+        if (!glyphPlaced && !line.is_drop_cap && dropCapLines.length > 0) {
           const lineTop = Math.max(0, line.baseline_y - line.height);
           const lineBot = line.baseline_y;
           for (const dc of dropCapLines) {
