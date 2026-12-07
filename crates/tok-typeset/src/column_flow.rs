@@ -147,6 +147,8 @@ pub struct ColumnLineItem {
     pub alignment: TextAlignment,
     pub image: Option<ImageAttachment>,
     pub ornament: Option<OrnamentRef>,
+    /// Line sits beside its paragraph's drop cap; a column may not start here.
+    pub in_drop_cap_window: bool,
 }
 
 /// Section-level configuration passed to `ContinuousColumnPaginator`.
@@ -260,6 +262,9 @@ impl ColumnBalanceSolver {
         let next = &items[idx];
         let same_para = prev.para_idx == next.para_idx;
 
+        if same_para && (prev.line.is_drop_cap || next.in_drop_cap_window) {
+            return None;
+        }
         if same_para {
             if prev.keep_together || prev.keep_with_next {
                 return None;
@@ -732,8 +737,20 @@ impl ColumnBalanceSolver {
                 if local_i > 0 {
                     y_cursor_mpt += item.advance_before_mpt;
                 }
-                let baseline_mpt = y_cursor_mpt + item.base_height_mpt;
                 let mut line = item.line.clone();
+                if line.is_drop_cap {
+                    // Drawn from the current top; the window lines start at the same top.
+                    let local_base = if line.baseline_y > 0.0 && line.baseline_y <= line.height {
+                        line.baseline_y
+                    } else {
+                        line.height * 0.82
+                    };
+                    line.baseline_y = y_cursor_mpt.to_pt() + local_base;
+                    lines.push(line);
+                    item_indices.push(idx);
+                    continue;
+                }
+                let baseline_mpt = y_cursor_mpt + item.base_height_mpt;
                 line.baseline_y = baseline_mpt.to_pt();
                 lines.push(line);
                 item_indices.push(idx);
@@ -952,6 +969,27 @@ impl ContinuousColumnPaginator {
                 None
             };
 
+            // A drop cap floats: it takes no height of its own, and the lines after it
+            // run beside it until its bottom. If the paragraph ends before that, the
+            // missing height is added after the last line.
+            let drop_cap_h = p
+                .lines
+                .first()
+                .filter(|l| l.is_drop_cap)
+                .map(|l| l.height.max(0.0));
+            let mut window_end = 0usize;
+            let mut shortfall_pt = 0.0f32;
+            if let Some(dc_h) = drop_cap_h {
+                let mut acc = 0.0f32;
+                let mut i = 1;
+                while i < line_count && acc + 0.5 < dc_h {
+                    acc += p.lines[i].height;
+                    i += 1;
+                }
+                window_end = i;
+                shortfall_pt = (dc_h - acc).max(0.0);
+            }
+
             for (l_idx, line) in p.lines.iter().enumerate() {
                 let advance_before_mpt = if l_idx == 0 {
                     Mpt::from_pt(p.space_before_pt.max(0.0))
@@ -959,16 +997,21 @@ impl ContinuousColumnPaginator {
                     Mpt::ZERO
                 };
                 let advance_after_mpt = if l_idx + 1 == line_count {
-                    Mpt::from_pt(p.space_after_pt.max(0.0))
+                    Mpt::from_pt(p.space_after_pt.max(0.0) + shortfall_pt)
                 } else {
                     Mpt::ZERO
                 };
+                let is_drop_cap = drop_cap_h.is_some() && l_idx == 0;
                 items.push(ColumnLineItem {
                     line: line.clone(),
                     para_idx: p_idx,
                     line_idx_in_para: l_idx,
                     para_line_count: line_count,
-                    base_height_mpt: Mpt::from_pt(line.height.max(1.0)),
+                    base_height_mpt: if is_drop_cap {
+                        Mpt::ZERO
+                    } else {
+                        Mpt::from_pt(line.height.max(1.0))
+                    },
                     advance_before_mpt,
                     advance_after_mpt,
                     keep_with_next: p.keep_with_next,
@@ -994,6 +1037,7 @@ impl ContinuousColumnPaginator {
                     } else {
                         None
                     },
+                    in_drop_cap_window: l_idx >= 1 && l_idx < window_end,
                 });
             }
         }
@@ -1471,6 +1515,61 @@ mod tests {
             ColumnGeometry::compute(PhysicalRect::new(0.0, 0.0, 120.0, 400.0), 6, 12.0, true);
         assert!(narrow.len() < 6);
         assert!(narrow[0].width >= MIN_COLUMN_WIDTH_PT - 1e-3);
+    }
+
+    #[test]
+    fn drop_cap_window_lines_run_beside_the_drop_cap() {
+        // Drop cap 3 lines tall, then 3 window lines and 5 full lines.
+        let mut para = make_para(0, 9, 14.0);
+        para.lines[0].is_drop_cap = true;
+        para.lines[0].height = 42.0;
+        para.lines[0].baseline_y = 34.0;
+        let area = PhysicalRect::new(40.0, 40.0, 340.0, 400.0);
+        let cfg = ColumnFlowConfig {
+            column_count: 2,
+            column_gutter_pt: 16.0,
+            column_distribution: ColumnDistributionMode::Balanced,
+            ..Default::default()
+        };
+        let pages = ContinuousColumnPaginator::paginate_section(&[para], &[], &cfg, |_| area);
+        assert_eq!(pages.len(), 1);
+        let first = &pages[0].frames[0].lines;
+        assert!(first[0].is_drop_cap);
+        assert!(
+            (first[0].baseline_y - 34.0).abs() < 0.01,
+            "{}",
+            first[0].baseline_y
+        );
+        // The first window line sits at the top, beside the drop cap, not under it.
+        assert!(
+            (first[1].baseline_y - 14.0).abs() < 0.01,
+            "{}",
+            first[1].baseline_y
+        );
+        assert!(
+            (first[3].baseline_y - 42.0).abs() < 0.01,
+            "{}",
+            first[3].baseline_y
+        );
+        // Balanced over 8 line heights, not 8 + the drop cap: 4 + 4.
+        assert_eq!(pages[0].frames.len(), 2);
+        assert_eq!(first.len(), 5);
+        assert_eq!(pages[0].frames[1].lines.len(), 4);
+    }
+
+    #[test]
+    fn a_column_never_starts_inside_a_drop_cap_window() {
+        let mut para = make_para(0, 4, 14.0);
+        para.lines[0].is_drop_cap = true;
+        para.lines[0].height = 42.0;
+        let items = ContinuousColumnPaginator::flatten_paragraphs(&[para]);
+        assert_eq!(items[0].base_height_mpt, Mpt::ZERO);
+        for idx in 1..=3 {
+            assert!(
+                ColumnBalanceSolver::boundary_penalty(&items, idx, true).is_none(),
+                "split at {idx}"
+            );
+        }
     }
 
     #[test]
