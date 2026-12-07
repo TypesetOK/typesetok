@@ -1489,6 +1489,12 @@ impl TypesettingEngine {
 
         for (idx, span) in spans.into_iter().enumerate() {
             let is_last = idx + 1 == total_lines;
+            // A line that ends at a manual line break (U+2028) is set like a last line:
+            // stretching it to the full measure leaves huge gaps between its few words.
+            let ends_at_line_break = !is_last
+                && span.end > span.start
+                && matches!(items.get(span.end - 1), Some(LayoutItem::Penalty { penalty, .. })
+                    if *penalty <= KnuthPlassBreaker::FORCED_BREAK_PENALTY);
             let logical: Vec<(u8, usize)> = (span.start..span.end)
                 .filter(|&i| !matches!(items[i], LayoutItem::Penalty { .. }))
                 .map(|i| (meta[i].level, i))
@@ -1586,6 +1592,7 @@ impl TypesettingEngine {
             let target_w = span.target_width;
             let is_justified_line = align == tok_core::styles::TextAlignment::JustifiedAll
                 || (!is_last
+                    && !ends_at_line_break
                     && matches!(
                         align,
                         tok_core::styles::TextAlignment::Justified
@@ -6824,6 +6831,38 @@ mod tests {
             .lines
             .iter()
             .any(|l| l.paragraph_id == Some(p3_id)));
+    }
+
+    #[test]
+    fn a_line_ending_at_a_manual_line_break_is_not_stretched() {
+        let eng = engine();
+        let text = format!(
+            "תוכ\"ד דלא{}יצא וכן הבין בדברי הגרעק\"א בגליון הש\"ס שם אלא שהקשה על התוספות אמאי לא יצא ידי חובתו בברכה זו כלל ועיקר",
+            LINE_BREAK
+        );
+        let p = para(&text);
+        let col_w = 300.0;
+        let profile = MeasureProfile::uniform(col_w);
+        let lines = eng.typeset_paragraph_shaped(&p, DEFAULT_FONT_FAMILY, &profile, 11.0, 16.0);
+        assert!(
+            lines.len() >= 3,
+            "{:?}",
+            lines.iter().map(|l| &l.text).collect::<Vec<_>>()
+        );
+        // The two words before the break keep their natural width, flush right.
+        assert!(
+            lines[0].width < col_w * 0.5,
+            "stretched: {}",
+            lines[0].width
+        );
+        let right = lines[0]
+            .glyphs
+            .iter()
+            .map(|g| g.x + g.width)
+            .fold(0.0_f32, f32::max);
+        assert!((right - col_w).abs() < 1.0, "not flush right: {right}");
+        // A normal full line after it is still justified.
+        assert!((lines[1].width - col_w).abs() < 1.0, "{}", lines[1].width);
     }
 
     #[test]
