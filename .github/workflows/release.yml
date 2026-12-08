@@ -225,12 +225,12 @@ jobs:
 
       - name: Audit Release Scope Since Previous Tag
         run: |
-          node scripts/audit-release-changes.mjs "${{ needs.check-release.outputs.tag_name }}"
+          node scripts/audit-release-changes.mjs "${{ needs.check-release.outputs.tag_name }}" --strict
 
       - name: Generate Release Notes from CHANGELOG.md
         id: release-notes
         run: |
-          node scripts/generate-release-notes.mjs "${{ needs.check-release.outputs.tag_name }}" --out release-notes.md --github-output "$GITHUB_OUTPUT"
+          node scripts/generate-release-notes.mjs "${{ needs.check-release.outputs.tag_name }}" --out release-notes.md --github-output "$GITHUB_OUTPUT" --strict
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -242,4 +242,4 @@ jobs:
           prerelease: false
           files: release-assets/*
           body_path: release-notes.md
-          generate_release_notes: ${{ steps.release-notes.outputs.has_changelog_entry != 'true' }}
+          generate_release_notes: false

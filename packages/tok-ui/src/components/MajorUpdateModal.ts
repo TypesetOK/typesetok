@@ -3,7 +3,6 @@ import { el, icon, iconButton, button } from '../ui';
 import { ModalController } from './ModalController';
 import { UpdatesStateManager } from '../updates/updatesManager';
 import { ChangelogEntry, HighlightCard } from '../updates/types';
-import { createVersionBadge } from '../updates/updatePills';
 import { IconName } from '../icons';
 
 export interface MajorUpdateModalCallbacks {
@@ -18,14 +17,13 @@ export class MajorUpdateModal {
   private modal: ModalController;
   private stateManager: UpdatesStateManager;
   private currentEntry?: ChangelogEntry;
-  private dontShowAgainCheckbox?: HTMLInputElement;
 
   constructor(callbacks: MajorUpdateModalCallbacks, customManager?: UpdatesStateManager) {
     this.callbacks = callbacks;
     this.stateManager = customManager || UpdatesStateManager.getInstance();
     this.element = el('div', 'tok-overlay tok-major-update-overlay');
 
-    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
+    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: false });
 
     i18n.onChange(() => {
       if (this.isVisible) this.render();
@@ -51,11 +49,7 @@ export class MajorUpdateModal {
     if (!this.isVisible) return;
 
     if (this.currentEntry) {
-      if (this.dontShowAgainCheckbox?.checked) {
-        this.stateManager.dismissMajorPrompt(this.currentEntry.version);
-      } else {
-        this.stateManager.markVersionAsSeen(this.currentEntry.version);
-      }
+      this.stateManager.markVersionAsSeen(this.currentEntry.version);
     }
 
     this.isVisible = false;
@@ -78,86 +72,48 @@ export class MajorUpdateModal {
 
     const dialog = el('div', 'tok-dialog tok-major-dialog');
     dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-modal', 'false');
     dialog.setAttribute('aria-label', t('whatsNewMajorTitle'));
 
-    // 1. Dialog Header
-    const head = el('header', 'tok-dialog-head tok-major-head');
-
-    const brandMark = el('span', 'tok-major-hero-icon', { 'aria-hidden': 'true' });
-    brandMark.appendChild(icon('sparkle', 24));
-    head.appendChild(brandMark);
-
-    const headText = el('div', 'tok-dialog-head-text');
-    const titleRow = el('div', 'tok-major-head-row');
-    titleRow.appendChild(el('h2', undefined, { 'data-modal-title': '' }, t('whatsNewMajorTitle')));
-    titleRow.appendChild(createVersionBadge(this.currentEntry.importance, this.currentEntry.badge));
-    headText.appendChild(titleRow);
-
-    headText.appendChild(el('p', undefined, undefined, t('whatsNewMajorSubtitle')));
-    head.appendChild(headText);
+    // Compact header
+    const head = el('header', 'tok-major-head');
+    const headTitleWrap = el('div', 'tok-major-head-row');
+    headTitleWrap.appendChild(el('span', 'tok-major-version-pill', { dir: 'ltr' }, `v${this.currentEntry.version}`));
+    headTitleWrap.appendChild(el('h2', 'tok-major-head-title', { 'data-modal-title': '' }, t('whatsNewMajorTitle')));
+    head.appendChild(headTitleWrap);
 
     head.appendChild(iconButton('close', t('aboutClose'), () => this.hide(), {
       attrs: { 'data-focus-key': 'close-x' }
     }));
     dialog.appendChild(head);
 
-    // 2. Dialog Body (content & highlights container)
-    const body = el('div', 'tok-dialog-body tok-major-body');
+    // Compact body: only major highlights (never full commit/fix list)
+    const body = el('div', 'tok-major-body');
+    const mainTitle = el('div', 'tok-major-main-title', undefined, this.currentEntry.title[lang] || this.currentEntry.title.en);
+    if (mainTitle.textContent) {
+      body.appendChild(mainTitle);
+    }
 
-    // Hero title banner
-    const heroBanner = el('div', 'tok-major-hero-banner');
-    const versionLabel = el('span', 'tok-major-version-pill', { dir: 'ltr' }, `v${this.currentEntry.version}`);
-    heroBanner.appendChild(versionLabel);
-
-    const mainTitle = el('h3', 'tok-major-main-title', undefined, this.currentEntry.title[lang] || this.currentEntry.title.en);
-    heroBanner.appendChild(mainTitle);
-
-    const summaryPara = el('p', 'tok-major-summary', undefined, this.currentEntry.summary[lang] || this.currentEntry.summary.en);
-    heroBanner.appendChild(summaryPara);
-
-    body.appendChild(heroBanner);
-
-    // Showcase Cards Grid
-    const grid = el('div', 'tok-major-showcase-grid');
-    if (this.currentEntry.highlights && this.currentEntry.highlights.length > 0) {
-      for (const cardData of this.currentEntry.highlights) {
-        grid.appendChild(this.createShowcaseCard(cardData, lang));
+    const highlights = this.currentEntry.highlights || [];
+    if (highlights.length > 0) {
+      const list = el('ul', 'tok-major-list');
+      for (const cardData of highlights.slice(0, 3)) {
+        list.appendChild(this.createShowcaseCard(cardData, lang));
       }
+      body.appendChild(list);
     } else {
-      // Fallback highlights from entry changes
-      for (const change of this.currentEntry.changes.slice(0, 4)) {
-        const fallbackCard: HighlightCard = {
-          id: change.category,
-          title: change.tag || { he: 'עדכון מרכזי', en: 'Highlight' },
-          description: change.text,
-          icon: 'sparkle'
-        };
-        grid.appendChild(this.createShowcaseCard(fallbackCard, lang));
+      const summaryText = this.currentEntry.summary[lang] || this.currentEntry.summary.en;
+      if (summaryText) {
+        body.appendChild(el('p', 'tok-major-summary', undefined, summaryText));
       }
     }
 
-    body.appendChild(grid);
     dialog.appendChild(body);
 
-    // 3. Dialog Footer
-    const foot = el('footer', 'tok-dialog-foot tok-major-foot');
-
-    // Don't show again checkbox
-    const checkboxLabel = el('label', 'tok-checkbox-label');
-    this.dontShowAgainCheckbox = el('input', 'tok-checkbox', {
-      type: 'checkbox'
-    }) as HTMLInputElement;
-    checkboxLabel.appendChild(this.dontShowAgainCheckbox);
-    checkboxLabel.appendChild(el('span', undefined, undefined, t('whatsNewDontShowAgain')));
-    foot.appendChild(checkboxLabel);
-
-    foot.appendChild(el('span', 'tok-grow'));
-
-    // Explore All Button
+    // Compact footer
+    const foot = el('footer', 'tok-major-foot');
     const exploreBtn = button(t('whatsNewExploreAll'), {
-      className: 'tok-btn tok-btn-secondary',
-      icon: 'pages',
+      className: 'tok-btn tok-btn-sm',
       attrs: { 'data-focus-key': 'explore-all' },
       onClick: () => {
         this.hide();
@@ -166,9 +122,10 @@ export class MajorUpdateModal {
     });
     foot.appendChild(exploreBtn);
 
-    // Primary Got It Button
+    foot.appendChild(el('span', 'tok-grow'));
+
     const gotItBtn = button(t('whatsNewGotIt'), {
-      className: 'tok-btn tok-btn-primary',
+      className: 'tok-btn tok-btn-primary tok-btn-sm',
       attrs: { 'data-focus-key': 'got-it' },
       onClick: () => this.hide()
     });
@@ -181,27 +138,15 @@ export class MajorUpdateModal {
   }
 
   private createShowcaseCard(card: HighlightCard, lang: Language): HTMLElement {
-    const cardEl = el('div', 'tok-major-card');
-
-    const cardHead = el('div', 'tok-major-card-head');
-    const iconWrap = el('div', 'tok-major-card-icon');
-    iconWrap.appendChild(icon((card.icon as IconName) || 'sparkle', 20));
-    cardHead.appendChild(iconWrap);
-
-    const titleWrap = el('div', 'tok-major-card-title-wrap');
-    const cardTitle = el('h4', 'tok-major-card-title', undefined, card.title[lang] || card.title.en);
-    titleWrap.appendChild(cardTitle);
-
-    if (card.badge) {
-      const cardBadge = el('span', 'tok-badge tok-badge-card', undefined, card.badge[lang] || card.badge.en);
-      titleWrap.appendChild(cardBadge);
+    const item = el('li', 'tok-major-item');
+    item.appendChild(icon((card.icon as IconName) || 'sparkle', 14));
+    const textWrap = el('div', 'tok-major-item-text');
+    textWrap.appendChild(el('strong', 'tok-major-item-title', undefined, card.title[lang] || card.title.en));
+    const desc = card.description[lang] || card.description.en;
+    if (desc) {
+      textWrap.appendChild(el('span', 'tok-major-item-desc', undefined, desc));
     }
-    cardHead.appendChild(titleWrap);
-    cardEl.appendChild(cardHead);
-
-    const descPara = el('p', 'tok-major-card-desc', undefined, card.description[lang] || card.description.en);
-    cardEl.appendChild(descPara);
-
-    return cardEl;
+    item.appendChild(textWrap);
+    return item;
   }
 }

@@ -65,8 +65,17 @@ export function auditReleaseScope({ targetVersion, strict = false } = {}) {
 
   const warnings = [];
   if (!entry) {
-    warnings.push(`Missing CHANGELOG.md entry for version ${version}.`);
+    warnings.push(`Missing manual CHANGELOG.md entry for version ${version}. Auto-generated commit notes are disallowed.`);
   } else {
+    if (!entry.title?.he && !entry.title?.en) {
+      warnings.push(`CHANGELOG entry ${version} is missing a manually written Title.`);
+    }
+    if (!entry.summary?.he && !entry.summary?.en) {
+      warnings.push(`CHANGELOG entry ${version} is missing a manually written Summary.`);
+    }
+    if (!entry.changes || entry.changes.length === 0) {
+      warnings.push(`CHANGELOG entry ${version} is missing ### Changes (full improvements and bugfixes for release notes).`);
+    }
     const combinedText = [
       entry.title?.he, entry.title?.en,
       entry.summary?.he, entry.summary?.en,
@@ -82,7 +91,7 @@ export function auditReleaseScope({ targetVersion, strict = false } = {}) {
       warnings.push(`Found ${uiFeatCount} UI feature/style commits since ${prevTag || 'start'}, consider setting Importance: major with Highlights.`);
     }
     if (entry.importance === 'major' && (!entry.highlights || entry.highlights.length === 0)) {
-      warnings.push(`Major release ${version} is missing ### Highlights.`);
+      warnings.push(`Major release ${version} is missing ### Highlights for the in-app popup.`);
     }
   }
 

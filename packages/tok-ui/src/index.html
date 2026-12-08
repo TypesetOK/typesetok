@@ -1101,60 +1101,56 @@
       50% { transform: scale(1.3); opacity: 0.8; }
     }
 
-    /* Side Drawer */
+    /* Updates Window */
     .tok-updates-overlay {
       position: fixed;
       inset: 0;
       z-index: 9100;
-      background: rgba(0, 0, 0, 0.45);
-      backdrop-filter: blur(2px);
+      background: rgba(0, 0, 0, 0.28);
       display: flex;
-      justify-content: flex-end;
+      align-items: center;
+      justify-content: center;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.2s ease;
-    }
-    [dir="ltr"] .tok-updates-overlay {
-      justify-content: flex-start;
+      transition: opacity 0.12s ease;
     }
     .tok-updates-overlay.tok-open {
       opacity: 1;
       pointer-events: auto;
     }
     .tok-updates-drawer {
-      width: 480px;
-      max-width: 90vw;
-      height: 100vh;
+      width: 390px;
+      max-width: 92vw;
+      max-height: 74vh;
+      border-radius: 12px;
+      border: 1px solid var(--tok-border-subtle);
       background: var(--tok-bg-surface-1);
-      box-shadow: -4px 0 24px rgba(0, 0, 0, 0.2);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
       display: flex;
       flex-direction: column;
-      transform: translateX(100%);
-      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    [dir="ltr"] .tok-updates-drawer {
-      box-shadow: 4px 0 24px rgba(0, 0, 0, 0.2);
-      transform: translateX(-100%);
+      overflow: hidden;
+      transform: scale(0.97);
+      transition: transform 0.12s ease;
     }
     .tok-updates-overlay.tok-open .tok-updates-drawer {
-      transform: translateX(0);
+      transform: scale(1);
     }
 
-    /* Drawer Header & Filter */
+    /* Updates Header */
     .tok-drawer-head {
-      height: 64px;
+      height: 50px;
       flex: none;
       display: flex;
       align-items: center;
-      gap: 12px;
-      padding: 0 20px;
+      gap: 10px;
+      padding: 0 14px;
       border-bottom: 1px solid var(--tok-border-subtle);
       background: var(--tok-bg-surface-2);
     }
     .tok-drawer-head-icon {
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
       background: rgba(30, 74, 158, 0.12);
       color: #1E4A9E;
       display: flex;
@@ -1405,169 +1401,133 @@
     }
 
     /* =========================================================
-       Major Release Popup Modal Styles
+       Compact Bottom-Right Major Update Toast/Card
        ========================================================= */
     .tok-major-update-overlay {
       position: fixed;
-      inset: 0;
+      right: 16px;
+      bottom: 32px;
+      left: auto;
+      top: auto;
       z-index: 1050;
-      background: rgba(0, 0, 0, 0.6);
-      backdrop-filter: blur(4px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      opacity: 0;
+      background: transparent;
       pointer-events: none;
-      transition: opacity 0.2s ease;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.12s ease, transform 0.12s ease;
     }
     .tok-major-update-overlay.tok-open {
       opacity: 1;
-      pointer-events: auto;
+      transform: translateY(0);
     }
     .tok-major-dialog {
-      width: 740px;
-      max-width: 94vw;
-      max-height: 90vh;
+      pointer-events: auto;
+      width: 310px;
+      max-width: calc(100vw - 32px);
+      max-height: 320px;
       background: var(--tok-bg-surface-1);
-      border-radius: 16px;
-      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+      border: 1px solid var(--tok-border-strong);
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      animation: tokRise 0.25s cubic-bezier(0.16, 1, 0.3, 1);
     }
     .tok-major-head {
-      background: linear-gradient(135deg, rgba(30, 74, 158, 0.08) 0%, rgba(124, 58, 237, 0.08) 100%);
-    }
-    .tok-major-hero-icon {
-      width: 44px;
-      height: 44px;
-      border-radius: 12px;
-      background: linear-gradient(135deg, #1E4A9E, #7c3aed);
-      color: #ffffff;
       display: flex;
       align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      box-shadow: 0 4px 12px rgba(124, 58, 237, 0.25);
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--tok-border-subtle);
+      background: var(--tok-bg-surface-2);
     }
     .tok-major-head-row {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 6px;
+      min-width: 0;
+    }
+    .tok-major-head-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--tok-text-primary);
+      margin: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tok-major-version-pill {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--tok-accent-primary);
+      background: var(--tok-accent-soft);
+      padding: 1px 6px;
+      border-radius: 6px;
+      flex-shrink: 0;
     }
     .tok-major-body {
       flex: 1;
       overflow-y: auto;
-      padding: 24px;
+      padding: 10px 12px;
       display: flex;
       flex-direction: column;
-      gap: 20px;
-    }
-    .tok-major-hero-banner {
-      background: var(--tok-bg-surface-2);
-      border: 1px solid var(--tok-border-subtle);
-      border-radius: 12px;
-      padding: 18px 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .tok-major-version-pill {
-      font-size: 12px;
-      font-weight: 700;
-      color: #7c3aed;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
+      gap: 8px;
     }
     .tok-major-main-title {
-      font-size: 18px;
-      font-weight: 700;
+      font-size: 12.5px;
+      font-weight: 600;
       color: var(--tok-text-primary);
-      margin: 0;
     }
     .tok-major-summary {
-      font-size: 13.5px;
+      font-size: 12px;
       color: var(--tok-text-secondary);
-      line-height: 1.5;
+      line-height: 1.4;
       margin: 0;
     }
-    .tok-major-showcase-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 14px;
-    }
-    @media (max-width: 640px) {
-      .tok-major-showcase-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-    .tok-major-card {
-      border: 1px solid var(--tok-border-subtle);
-      background: var(--tok-bg-surface-2);
-      border-radius: 12px;
-      padding: 16px;
+    .tok-major-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
     }
-    .tok-major-card-head {
+    .tok-major-item {
       display: flex;
-      align-items: center;
-      gap: 10px;
+      align-items: flex-start;
+      gap: 7px;
+      font-size: 11.5px;
+      color: var(--tok-text-secondary);
     }
-    .tok-major-card-icon {
-      width: 34px;
-      height: 34px;
-      border-radius: 8px;
-      background: rgba(30, 74, 158, 0.1);
-      color: #1E4A9E;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+    .tok-major-item > .tok-icon-wrap {
+      color: var(--tok-accent-primary);
       flex-shrink: 0;
+      margin-top: 2px;
     }
-    .tok-major-card-title-wrap {
+    .tok-major-item-text {
       display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
     }
-    .tok-major-card-title {
-      font-size: 13.5px;
+    .tok-major-item-title {
+      font-size: 12px;
       font-weight: 600;
       color: var(--tok-text-primary);
-      margin: 0;
     }
-    .tok-badge-card {
-      font-size: 10.5px;
-      padding: 1px 6px;
-      border-radius: 8px;
-      background: rgba(124, 58, 237, 0.12);
-      color: #7c3aed;
-      font-weight: 600;
-    }
-    .tok-major-card-desc {
-      font-size: 12px;
+    .tok-major-item-desc {
+      font-size: 11.5px;
       color: var(--tok-text-secondary);
-      line-height: 1.45;
-      margin: 0;
+      line-height: 1.35;
     }
     .tok-major-foot {
-      height: 64px;
-      padding: 0 24px;
-    }
-    .tok-checkbox-label {
-      display: inline-flex;
+      display: flex;
       align-items: center;
       gap: 8px;
-      font-size: 12px;
-      color: var(--tok-text-muted);
-      cursor: pointer;
-      user-select: none;
-    }
-    .tok-checkbox {
-      cursor: pointer;
+      padding: 8px 12px;
+      border-top: 1px solid var(--tok-border-subtle);
+      background: var(--tok-bg-surface-2);
     }
 
     /* =========================================================
