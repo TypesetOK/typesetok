@@ -225,24 +225,46 @@ pub fn is_installed_desktop() -> bool {
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     use winreg::RegKey;
 
-    const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{E1B385C9-5D8A-4A73-98FB-364F36AA8C80}_is1";
+    const UNINSTALL_KEYS: [&str; 2] = [
+        r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{E1B385C9-5D8A-4A73-98FB-364F36AA8C80}_is1",
+        r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{E1B385C9-5D8A-4A73-98FB-364F36AA8C80}_is1",
+    ];
     let Ok(executable) = std::env::current_exe() else {
         return false;
     };
     let executable = executable.canonicalize().unwrap_or(executable);
+    let exec_norm = executable
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .to_ascii_lowercase();
 
     [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER].iter().any(|root| {
-        let Ok(key) = RegKey::predef(*root).open_subkey(UNINSTALL_KEY) else {
-            return false;
-        };
-        let install_dir = key
-            .get_value::<String, _>("InstallLocation")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .map(PathBuf::from);
-        install_dir.is_some_and(|dir| {
-            let dir = dir.canonicalize().unwrap_or(dir);
-            executable.starts_with(dir)
+        UNINSTALL_KEYS.iter().any(|subkey| {
+            let Ok(key) = RegKey::predef(*root).open_subkey(subkey) else {
+                return false;
+            };
+            ["InstallLocation", "Inno Setup: App Path"]
+                .iter()
+                .any(|value_name| {
+                    let Ok(raw) = key.get_value::<String, _>(value_name) else {
+                        return false;
+                    };
+                    let trimmed = raw.trim().trim_matches('"');
+                    if trimmed.is_empty() {
+                        return false;
+                    }
+                    let dir = PathBuf::from(trimmed);
+                    let dir = dir.canonicalize().unwrap_or(dir);
+                    if executable.starts_with(&dir) {
+                        return true;
+                    }
+                    let dir_norm = dir
+                        .to_string_lossy()
+                        .trim_start_matches(r"\\?\")
+                        .trim_end_matches(['\\', '/'])
+                        .to_ascii_lowercase();
+                    !dir_norm.is_empty() && exec_norm.starts_with(&format!("{dir_norm}\\"))
+                })
         })
     })
 }
@@ -256,19 +278,27 @@ fn select_desktop_update_asset<'a>(
     version: &str,
     installed: bool,
 ) -> Option<&'a serde_json::Value> {
-    let expected = if installed {
-        format!("TypesetOK-v{version}-Setup.exe")
+    let candidates: Vec<String> = if installed {
+        vec![
+            format!("TypesetOK-v{version}-Setup.exe"),
+            format!("TypesetOK-v{version}-Setup-x64.exe"),
+        ]
     } else {
-        format!("TypesetOK-v{version}-windows-desktop-app.zip")
+        vec![format!("TypesetOK-v{version}-windows-desktop-app.zip")]
     };
-    assets.iter().find(|asset| {
-        let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
-        let url = asset
-            .get("browser_download_url")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        name.eq_ignore_ascii_case(&expected) && is_safe_release_asset_url(url)
-    })
+    for expected in &candidates {
+        if let Some(found) = assets.iter().find(|asset| {
+            let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let url = asset
+                .get("browser_download_url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            name.eq_ignore_ascii_case(expected) && is_safe_release_asset_url(url)
+        }) {
+            return Some(found);
+        }
+    }
+    None
 }
 
 #[cfg(windows)]
