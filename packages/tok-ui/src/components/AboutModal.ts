@@ -107,9 +107,23 @@ export class AboutModal {
     });
     const brandMark = el('span', 'tok-brand-mark', {
       'aria-hidden': 'true',
-      style: 'width:56px;height:56px;border-radius:14px;box-shadow:0 3px 10px rgba(30,74,158,0.25);flex-shrink:0;'
+      style: 'width:56px;height:56px;border-radius:14px;box-shadow:0 3px 10px rgba(30,74,158,0.25);flex-shrink:0;overflow:hidden;display:flex;align-items:center;justify-content:center;'
     });
-    brandMark.appendChild(icon('brand', 32));
+    const iconHref = (typeof document !== 'undefined'
+      ? document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.getAttribute('href')
+      : null) || './assets/icon.png';
+    const appIconImg = el('img', undefined, {
+      src: iconHref,
+      alt: '',
+      width: '56',
+      height: '56',
+      style: 'width:100%;height:100%;object-fit:cover;display:block;'
+    });
+    appIconImg.addEventListener('error', () => {
+      appIconImg.remove();
+      brandMark.appendChild(icon('brand', 32));
+    });
+    brandMark.appendChild(appIconImg);
     hero.appendChild(brandMark);
 
     const heroDetails = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px;flex:1;' });
