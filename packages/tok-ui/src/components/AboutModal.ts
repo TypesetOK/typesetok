@@ -198,20 +198,6 @@ export class AboutModal {
       onClick: () => openExternalUrl(REPO_URL)
     }));
 
-    foot.appendChild(button(t('whatsNewTitle'), {
-      className: 'tok-btn',
-      icon: 'sparkle',
-      attrs: { 'data-focus-key': 'whats-new' },
-      onClick: () => {
-        this.hide();
-        if (this.callbacks.onOpenWhatsNew) {
-          this.callbacks.onOpenWhatsNew();
-        } else {
-          (window as any).tokApp?.openWhatsNew?.();
-        }
-      }
-    }));
-
     foot.appendChild(el('span', 'tok-grow'));
 
     foot.appendChild(button(t('aboutClose'), {
