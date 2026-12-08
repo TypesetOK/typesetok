@@ -3,8 +3,20 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - '!CHANGELOG.md'
+      - 'docs/**'
+      - '.agents/**'
+      - '.gitignore'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - '!CHANGELOG.md'
+      - 'docs/**'
+      - '.agents/**'
+      - '.gitignore'
   workflow_dispatch:
 
 # Cancel in-progress runs for the same PR (do not cancel main branch runs)
@@ -20,10 +32,61 @@ env:
 
 jobs:
   # ──────────────────────────────────────────────
+  # Detect which parts of the codebase changed
+  # ──────────────────────────────────────────────
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      rust_or_desktop_ui: ${{ steps.filter.outputs.rust_or_desktop_ui }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            rust:
+              - 'crates/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.github/workflows/ci.yml'
+            rust_or_desktop_ui:
+              - 'crates/**'
+              - 'packages/tok-ui/**'
+              - 'packages/tok-canvas/**'
+              - 'packages/tok-story-editor/**'
+              - 'packages/tok-viewer/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'tsconfig.json'
+              - '.github/workflows/ci.yml'
+            frontend:
+              - 'packages/**'
+              - 'test/**'
+              - 'scripts/**'
+              - 'assets/**'
+              - 'schemas/**'
+              - 'crates/tok-cli/**'
+              - 'crates/tok-engine/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'tsconfig.json'
+              - 'CHANGELOG.md'
+              - '.github/workflows/ci.yml'
+
+  # ──────────────────────────────────────────────
   # Formatting check (fast, single OS)
   # ──────────────────────────────────────────────
   fmt:
     name: Rustfmt
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,6 +100,8 @@ jobs:
   # ──────────────────────────────────────────────
   clippy:
     name: Clippy
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -51,6 +116,8 @@ jobs:
   # ──────────────────────────────────────────────
   test:
     name: Test (${{ matrix.os }})
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.rust_or_desktop_ui == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -86,6 +153,8 @@ jobs:
   # ──────────────────────────────────────────────
   determinism:
     name: Determinism Check
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -99,6 +168,8 @@ jobs:
   # ──────────────────────────────────────────────
   frontend:
     name: Frontend & Desktop UI
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

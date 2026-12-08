@@ -3,6 +3,16 @@ name: Desktop App Build
 on:
   push:
     branches: [main]
+    paths:
+      - 'crates/**'
+      - 'packages/**'
+      - 'assets/**'
+      - 'scripts/build-desktop-bundle.mjs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
   workflow_dispatch:
 
 env:
