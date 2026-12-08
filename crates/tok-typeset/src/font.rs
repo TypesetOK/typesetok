@@ -589,12 +589,7 @@ impl FontManager {
         };
         let mut paths: Vec<PathBuf> = entries
             .filter_map(|e| e.ok().map(|ent| ent.path()))
-            .filter(|p| {
-                p.is_file()
-                    && p.extension().and_then(|s| s.to_str()).is_some_and(|ext| {
-                        ext.eq_ignore_ascii_case("ttf") || ext.eq_ignore_ascii_case("otf")
-                    })
-            })
+            .filter(|p| p.is_file() && is_font_file_name(p))
             .collect();
         paths.sort();
 
@@ -617,7 +612,7 @@ impl FontManager {
         results
     }
 
-    /// Registers installed, embeddable system TrueType fonts once per process and
+    /// Registers installed, embeddable system fonts (.ttf, .otf) once per process and
     /// merges them into this manager without overriding embedded or user-installed fonts.
     pub fn load_system_fonts(&mut self) {
         type CachedSystemFont = (String, String, u16, Arc<FontData>, FontInspectionReport);
@@ -666,12 +661,9 @@ impl FontManager {
                 };
                 let mut paths: Vec<PathBuf> = entries
                     .filter_map(|e| e.ok().map(|ent| ent.path()))
-                    .filter(|p| {
-                        p.is_file()
-                            && p.extension()
-                                .and_then(|s| s.to_str())
-                                .is_some_and(|ext| ext.eq_ignore_ascii_case("ttf"))
-                    })
+                    // Font files are recognized by content; the extension often lies
+                    // (TrueType outlines shipped as .otf are common in Hebrew fonts).
+                    .filter(|p| p.is_file() && is_font_file_name(p))
                     .collect();
                 paths.sort();
 
@@ -998,9 +990,26 @@ impl FontManager {
     }
 }
 
+/// `.ttf` or `.otf`, case-insensitive. Collections (`.ttc`) are not loaded.
+pub(crate) fn is_font_file_name(path: &Path) -> bool {
+    path.extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("ttf") || ext.eq_ignore_ascii_case("otf"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_font_file_names_include_otf() {
+        assert!(is_font_file_name(Path::new(r"C:\Fonts\frank.ttf")));
+        assert!(is_font_file_name(Path::new("פרנק.otf")));
+        assert!(is_font_file_name(Path::new("פרנק בולד.OTF")));
+        assert!(!is_font_file_name(Path::new("cambria.ttc")));
+        assert!(!is_font_file_name(Path::new("readme.txt")));
+        assert!(!is_font_file_name(Path::new("otf")));
+    }
 
     #[test]
     fn test_embedded_font_manager() {
