@@ -704,7 +704,7 @@ export class SettingsModal {
               const footer = el('div', undefined, { style: 'padding:14px 22px;border-top:1px solid var(--tok-border-subtle);display:flex;gap:8px;justify-content:flex-end;flex:none;background:var(--tok-bg-surface-1);' });
               footer.appendChild(button('מאוחר יותר', { className: 'tok-btn tok-btn-secondary', onClick: () => overlay.remove() }));
               if (host.has('downloadUpdate') && res.downloadUrl && res.downloadSha256) {
-                const downloadBtn = button('הורד עדכון', {
+                const downloadBtn = button('עדכן והתקן עכשיו', {
                   className: 'tok-btn tok-btn-primary',
                   icon: 'download',
                   onClick: async () => {
@@ -741,27 +741,15 @@ export class SettingsModal {
                       const downloadedPath = dlRes.filePath;
                       bar.style.width = '100%';
                       percent.textContent = '100%';
-                      status.textContent = 'ההורדה הושלמה';
+                      status.textContent = 'מתקין עדכון ומפעיל מחדש…';
                       floating.querySelectorAll('button').forEach((b) => b.remove());
-                      if (res.downloadKind === 'portable' || fileName.toLowerCase().endsWith('.zip')) {
-                        floating.appendChild(el('div', undefined, { style: 'font-size:12px;line-height:1.55;' }, 'קובץ הגרסה הניידת הורד ונשמר. כדי לעדכן, סגור את TypesetOK וחלץ את תוכן ה-ZIP לתיקיית התוכנה הקיימת, תוך החלפת הקבצים.'));
-                        floating.appendChild(el('div', undefined, { style: 'font-size:11px;color:var(--tok-text-secondary);overflow-wrap:anywhere;' }, downloadedPath));
-                      } else {
-                        floating.appendChild(el('div', undefined, { style: 'font-size:12px;line-height:1.5;' }, 'הקובץ הורד ואומת בהצלחה מול SHA-256 שפורסם ב-GitHub עבור הנכס הזה. האימות מאשר את שלמות הקובץ, אך אינו מהווה חתימת Authenticode של המפרסם.'));
-                        if (dlRes.sha256) floating.appendChild(el('div', undefined, { style: 'font-size:10px;color:var(--tok-text-secondary);font-family:monospace;overflow-wrap:anywhere;' }, `SHA-256: ${dlRes.sha256}`));
-                        floating.appendChild(button('הפעל התקנה', {
-                          className: 'tok-btn tok-btn-primary',
-                          icon: 'check',
-                          onClick: async () => {
-                            const apply = await host.applyUpdate(downloadedPath, false);
-                            if (!apply?.success) this.callbacks.showToast(apply?.error || t('actionFailed'));
-                          }
-                        }));
+                      const apply = await host.applyUpdate(downloadedPath, true);
+                      if (!apply?.success) {
+                        throw new Error(apply?.error || t('actionFailed'));
                       }
-                      floating.appendChild(button('סגור', { className: 'tok-btn tok-btn-secondary tok-btn-sm', onClick: () => floating.remove() }));
                     } catch (err: any) {
                       if (unsub) unsub();
-                      status.textContent = 'ההורדה נכשלה';
+                      status.textContent = 'העדכון נכשל';
                       floating.appendChild(el('div', undefined, { style: 'font-size:12px;color:var(--tok-status-error);' }, err?.message || String(err)));
                       floating.appendChild(button('סגור', { className: 'tok-btn tok-btn-secondary tok-btn-sm', onClick: () => floating.remove() }));
                     }

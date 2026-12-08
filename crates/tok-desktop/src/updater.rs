@@ -1125,25 +1125,261 @@ pub fn scan_usb_roots(roots: &[PathBuf], current_version: &str) -> Vec<OfflineUp
     candidates
 }
 
-pub fn apply_installer(file_path: &Path, silent: bool) -> ApplyUpdateResult {
-    if file_path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
-    {
+#[cfg(windows)]
+fn ps_single_quote(path: &Path) -> String {
+    path.to_string_lossy().replace('\'', "''")
+}
+
+#[cfg(windows)]
+fn spawn_hidden_powershell_script(script_name: &str, script_body: &str) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let script_path = std::env::temp_dir().join(format!("{script_name}_{}.ps1", std::process::id()));
+    let mut file = File::create(&script_path).map_err(|e| e.to_string())?;
+    // Write UTF-8 with BOM so Windows PowerShell 5.1 reads non-ASCII paths accurately.
+    file.write_all(&[0xEF, 0xBB, 0xBF])
+        .and_then(|_| file.write_all(script_body.as_bytes()))
+        .and_then(|_| file.flush())
+        .map_err(|e| e.to_string())?;
+
+    Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+        ])
+        .arg(&script_path)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+fn extract_portable_zip_to_staging(zip_path: &Path, staging_dir: &Path) -> Result<(), String> {
+    let file = File::open(zip_path).map_err(|e| e.to_string())?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+
+    let mut top_dirs: HashSet<String> = HashSet::new();
+    let mut has_root_file = false;
+    for index in 0..archive.len() {
+        let entry = archive.by_index(index).map_err(|e| e.to_string())?;
+        let name = entry
+            .name()
+            .map_err(|_| "קובץ הארכיון מכיל שם קובץ לא תקין".to_string())?;
+        let rel = Path::new(name);
+        if rel.is_absolute()
+            || rel.components().any(|part| {
+                matches!(
+                    part,
+                    std::path::Component::ParentDir | std::path::Component::Prefix(_)
+                )
+            })
+        {
+            return Err("קובץ הארכיון מכיל נתיב לא בטוח".to_string());
+        }
+        let mut comps = rel.components().filter_map(|c| match c {
+            std::path::Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+            _ => None,
+        });
+        if let Some(first) = comps.next() {
+            if entry.is_dir() || comps.next().is_some() {
+                top_dirs.insert(first);
+            } else {
+                has_root_file = true;
+            }
+        }
+    }
+
+    let strip_prefix = if !has_root_file && top_dirs.len() == 1 {
+        top_dirs.into_iter().next()
+    } else {
+        None
+    };
+
+    if staging_dir.exists() {
+        let _ = fs::remove_dir_all(staging_dir);
+    }
+    fs::create_dir_all(staging_dir).map_err(|e| e.to_string())?;
+
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
+        let name = entry
+            .name()
+            .map_err(|_| "קובץ הארכיון מכיל שם קובץ לא תקין".to_string())?
+            .to_string();
+        let mut rel = PathBuf::new();
+        for (i, comp) in Path::new(&name).components().enumerate() {
+            if let std::path::Component::Normal(part) = comp {
+                if i == 0 {
+                    if let Some(ref prefix) = strip_prefix {
+                        if part.to_string_lossy() == *prefix {
+                            continue;
+                        }
+                    }
+                }
+                rel.push(part);
+            }
+        }
+        if rel.as_os_str().is_empty() {
+            continue;
+        }
+        let out_path = staging_dir.join(&rel);
+        if entry.is_dir() {
+            fs::create_dir_all(&out_path).map_err(|e| e.to_string())?;
+        } else {
+            if let Some(parent) = out_path.parent() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            let mut out_file = File::create(&out_path).map_err(|e| e.to_string())?;
+            std::io::copy(&mut entry, &mut out_file).map_err(|e| e.to_string())?;
+        }
+    }
+
+    let exe_present = fs::read_dir(staging_dir)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .any(|e| {
+            e.path().is_file()
+                && e.file_name()
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case("TypesetOK.exe")
+        });
+    if !exe_present {
+        let _ = fs::remove_dir_all(staging_dir);
+        return Err("קובץ ההפעלה TypesetOK.exe לא נמצא בארכיון העדכון".to_string());
+    }
+
+    Ok(())
+}
+
+#[cfg(windows)]
+fn apply_portable_zip(zip_path: &Path) -> ApplyUpdateResult {
+    let current_exe = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => {
+            return ApplyUpdateResult {
+                success: false,
+                error: Some(e.to_string()),
+            };
+        }
+    };
+    let Some(target_dir) = current_exe.parent() else {
         return ApplyUpdateResult {
             success: false,
-            error: Some(
-                "עדכון הגרסה הניידת הוא קובץ ZIP ויש להחליף את תיקיית התוכנה לאחר סגירתה"
-                    .to_string(),
-            ),
+            error: Some("לא ניתן לאתר את תיקיית התוכנה".to_string()),
+        };
+    };
+
+    let staging_dir = zip_path
+        .parent()
+        .unwrap_or(target_dir)
+        .join(format!("staging_portable_{}", std::process::id()));
+    if let Err(e) = extract_portable_zip_to_staging(zip_path, &staging_dir) {
+        return ApplyUpdateResult {
+            success: false,
+            error: Some(e),
         };
     }
+
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'\n\
+         $pidToWait = {pid}\n\
+         try {{\n\
+           $proc = Get-Process -Id $pidToWait -ErrorAction SilentlyContinue\n\
+           if ($proc) {{ $proc.WaitForExit(15000) | Out-Null }}\n\
+         }} catch {{}}\n\
+         Start-Sleep -Milliseconds 300\n\
+         Copy-Item -Path '{staging}\\*' -Destination '{target}' -Recurse -Force\n\
+         Remove-Item -Path '{staging}' -Recurse -Force -ErrorAction SilentlyContinue\n\
+         Remove-Item -Path '{zip}' -Force -ErrorAction SilentlyContinue\n\
+         Start-Process -FilePath '{exe}'\n\
+         Remove-Item -Path $PSCommandPath -Force -ErrorAction SilentlyContinue\n",
+        pid = std::process::id(),
+        staging = ps_single_quote(&staging_dir),
+        target = ps_single_quote(target_dir),
+        zip = ps_single_quote(zip_path),
+        exe = ps_single_quote(&current_exe),
+    );
+
+    match spawn_hidden_powershell_script("tok_portable_update", &script) {
+        Ok(()) => ApplyUpdateResult {
+            success: true,
+            error: None,
+        },
+        Err(e) => {
+            let _ = fs::remove_dir_all(&staging_dir);
+            ApplyUpdateResult {
+                success: false,
+                error: Some(e),
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn apply_portable_zip(_zip_path: &Path) -> ApplyUpdateResult {
+    ApplyUpdateResult {
+        success: false,
+        error: Some("עדכון אוטומטי לגרסה ניידת נתמך ב-Windows בלבד".to_string()),
+    }
+}
+
+pub fn apply_installer(file_path: &Path, silent: bool) -> ApplyUpdateResult {
     if !file_path.is_file() {
         return ApplyUpdateResult {
             success: false,
             error: Some("קובץ ההתקנה לא נמצא".to_string()),
         };
+    }
+    if file_path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+    {
+        return apply_portable_zip(file_path);
+    }
+
+    if silent {
+        #[cfg(windows)]
+        {
+            let Ok(current_exe) = std::env::current_exe() else {
+                return ApplyUpdateResult {
+                    success: false,
+                    error: Some("לא ניתן לאתר את נתיב ההפעלה של התוכנה".to_string()),
+                };
+            };
+            let script = format!(
+                "$pidToWait = {pid}\n\
+                 try {{\n\
+                   $proc = Get-Process -Id $pidToWait -ErrorAction SilentlyContinue\n\
+                   if ($proc) {{ $proc.WaitForExit(15000) | Out-Null }}\n\
+                 }} catch {{}}\n\
+                 Start-Sleep -Milliseconds 300\n\
+                 $p = Start-Process -FilePath '{installer}' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru\n\
+                 if ($p -and $p.ExitCode -eq 0) {{\n\
+                   Start-Process -FilePath '{exe}'\n\
+                 }}\n\
+                 Remove-Item -Path $PSCommandPath -Force -ErrorAction SilentlyContinue\n",
+                pid = std::process::id(),
+                installer = ps_single_quote(file_path),
+                exe = ps_single_quote(&current_exe),
+            );
+            return match spawn_hidden_powershell_script("tok_installer_update", &script) {
+                Ok(()) => ApplyUpdateResult {
+                    success: true,
+                    error: None,
+                },
+                Err(e) => ApplyUpdateResult {
+                    success: false,
+                    error: Some(e),
+                },
+            };
+        }
     }
 
     let mut cmd = Command::new(file_path);

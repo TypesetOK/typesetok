@@ -1294,6 +1294,7 @@ pub async fn tok_download_update(
 
 #[tauri::command]
 pub fn tok_apply_update(
+    app: AppHandle,
     state: State<'_, AppState>,
     file_path: String,
     silent: Option<bool>,
@@ -1305,7 +1306,19 @@ pub fn tok_apply_update(
             .map_err(|_| "PathPolicy lock poisoned".to_string())?;
         paths.assert_authorized_update(&PathBuf::from(&file_path))?
     };
-    Ok(updater::apply_installer(&resolved, silent.unwrap_or(false)))
+    let is_silent = silent.unwrap_or(false);
+    let is_zip = resolved
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"));
+    let res = updater::apply_installer(&resolved, is_silent);
+    if res.success && (is_silent || is_zip) {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            app.exit(0);
+        });
+    }
+    Ok(res)
 }
 
 #[tauri::command]
