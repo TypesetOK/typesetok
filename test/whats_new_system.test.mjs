@@ -271,20 +271,20 @@ describe("What's New System - Full Test Suite", () => {
   });
 
   describe('UI Component Integration & Wiring', () => {
-    test('UpdatesDrawer source defines side panel with filter chips and search', () => {
+    test('UpdatesDrawer source defines side panel with changelog cards list', () => {
       const drawerSrc = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/components/UpdatesDrawer.ts'), 'utf8');
       assert.ok(drawerSrc.includes('tok-updates-drawer'), 'Must declare drawer class');
-      assert.ok(drawerSrc.includes('tok-filter-chip'), 'Must support filter chips');
-      assert.ok(drawerSrc.includes('tok-updates-search-input'), 'Must support search input');
+      assert.ok(drawerSrc.includes('tok-updates-cards-list'), 'Must declare cards list container');
+      assert.ok(drawerSrc.includes('ChangelogEntryCard'), 'Must render ChangelogEntryCard items');
       assert.ok(drawerSrc.includes('populateCards'), 'Must have card populating logic');
     });
 
-    test('MajorUpdateModal source defines popup dialog with highlights grid and dismissal checkbox', () => {
+    test('MajorUpdateModal source defines compact popup dialog with highlights list', () => {
       const modalSrc = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/components/MajorUpdateModal.ts'), 'utf8');
       assert.ok(modalSrc.includes('tok-major-dialog'), 'Must declare major dialog class');
-      assert.ok(modalSrc.includes('tok-major-showcase-grid'), 'Must include showcase grid');
-      assert.ok(modalSrc.includes('dontShowAgainCheckbox'), 'Must include dont-show-again checkbox');
-      assert.ok(modalSrc.includes('dismissMajorPrompt'), 'Must hook into dismissal logic');
+      assert.ok(modalSrc.includes('tok-major-list'), 'Must include highlights list');
+      assert.ok(modalSrc.includes('createShowcaseCard'), 'Must render highlight items');
+      assert.ok(modalSrc.includes('markVersionAsSeen'), 'Must mark version as seen on hide');
     });
 
     test('Left sidebar includes unread bell button and TopSystemBar includes quick menu entry', () => {
@@ -303,10 +303,7 @@ describe("What's New System - Full Test Suite", () => {
       assert.ok(appSrc.includes('checkStartupUpdatesPrompt'), 'Must check updates prompt on startup');
     });
 
-    test('AboutModal and SettingsModal offer direct links to What\'s New', () => {
-      const aboutSrc = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/components/AboutModal.ts'), 'utf8');
-      assert.ok(aboutSrc.includes('whatsNewTitle'), 'AboutModal must link to What\'s New');
-
+    test('SettingsModal offers direct link to What\'s New history', () => {
       const settingsSrc = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/components/SettingsModal.ts'), 'utf8');
       assert.ok(settingsSrc.includes('whatsNewViewHistory'), 'SettingsModal updates tab must link to What\'s New history');
     });

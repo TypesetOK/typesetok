@@ -56,6 +56,12 @@ class FakeClassList {
   add(...c) { c.forEach((x) => this.set.add(x)); }
   remove(...c) { c.forEach((x) => this.set.delete(x)); }
   contains(c) { return this.set.has(c); }
+  toggle(c, force) {
+    const shouldAdd = force === undefined ? !this.set.has(c) : Boolean(force);
+    if (shouldAdd) this.set.add(c);
+    else this.set.delete(c);
+    return shouldAdd;
+  }
 }
 
 class FakeStyle {

@@ -1222,7 +1222,7 @@ fn extract_portable_zip_to_staging(zip_path: &Path, staging_dir: &Path) -> Resul
         let name = entry
             .name()
             .map_err(|_| "קובץ הארכיון מכיל שם קובץ לא תקין".to_string())?;
-        let rel = Path::new(name);
+        let rel = Path::new(name.as_ref());
         if rel.is_absolute()
             || rel.components().any(|part| {
                 matches!(
