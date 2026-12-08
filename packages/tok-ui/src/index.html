@@ -184,10 +184,11 @@
       white-space: nowrap;
       transition: background 0.12s, border-color 0.12s, color 0.12s;
     }
-    .tok-btn:hover { background: var(--tok-bg-surface-hover); }
-    .tok-btn:disabled { opacity: 0.55; cursor: default; }
+    .tok-btn:hover:not(:disabled) { background: var(--tok-bg-surface-hover); }
+    .tok-btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .tok-btn-primary { background: var(--tok-accent-primary); border-color: transparent; color: var(--tok-on-accent); font-weight: 600; }
-    .tok-btn-primary:hover { background: var(--tok-accent-hover); }
+    .tok-btn-primary:hover:not(:disabled) { background: var(--tok-accent-hover); }
+    .tok-btn-primary:disabled { background: var(--tok-accent-primary); opacity: 0.4; }
     .tok-btn-danger { background: var(--tok-status-error); border-color: transparent; color: var(--tok-bg-surface-1); font-weight: 600; }
     .tok-btn-danger:hover { filter: brightness(1.08); }
     .tok-btn-ghost { border-color: transparent; color: var(--tok-text-secondary); }

@@ -318,6 +318,7 @@ export class NewBookWizardModal {
     for (const input of [this.titleInput, this.authorInput]) {
       input.addEventListener('input', () => {
         input.removeAttribute('aria-invalid');
+        this.updateCreateState();
         this.refreshPreview();
       });
     }
@@ -402,6 +403,7 @@ export class NewBookWizardModal {
     this.drawKinds();
     this.drawSizes();
     this.drawSources();
+    this.updateCreateState();
   }
 
   private drawKinds(): void {
@@ -466,6 +468,7 @@ export class NewBookWizardModal {
         if (this.source === id) return;
         this.source = id;
         this.drawSources();
+        this.updateCreateState();
         this.refreshPreview();
       });
       return b;
@@ -622,11 +625,13 @@ export class NewBookWizardModal {
       this.imported = null;
       this.reading = false;
       this.drawSourceBody();
+      this.updateCreateState();
       this.refreshPreview();
       return;
     }
     this.reading = true;
     this.drawSourceBody();
+    this.updateCreateState();
     const inputs: BatchFileInput[] = [];
     const readErrors: string[] = [];
     for (const f of this.files) {
@@ -656,6 +661,7 @@ export class NewBookWizardModal {
     this.imported = result;
     this.reading = false;
     this.drawSourceBody();
+    this.updateCreateState();
     this.refreshPreview();
   }
 
@@ -751,6 +757,19 @@ export class NewBookWizardModal {
   // ---------------------------------------------------------------------------
   // Create
   // ---------------------------------------------------------------------------
+
+  private canCreate(): boolean {
+    if (!this.titleInput?.value.trim()) return false;
+    if (this.source === 'word' && (this.reading || !this.files.length || !this.imported?.paragraphs.length)) {
+      return false;
+    }
+    return true;
+  }
+
+  private updateCreateState(): void {
+    if (!this.createBtn) return;
+    this.createBtn.disabled = !this.canCreate();
+  }
 
   private async create(empty: boolean): Promise<void> {
     const title = this.titleInput.value.trim();
