@@ -36,8 +36,9 @@
 [tok-desktop (Tauri v2)]
        │
        ├──► [tok-engine-service]  שכבת תיאום מאוחדת לעימוד, קדם-דפוס, אחסון ותוספים
-       ├──► [tok-core]            Canonical Document Model (TDM), Multi-Apparatus, B-Tree Rope, ULID, Hebrew Normalizer
+       ├──► [tok-core]            Canonical Document Model (TDM), Multi-Apparatus, B-Tree Rope, ULID, Hebrew Normalizer, Offline Nakdan
        ├──► [tok-typeset]         Unicode Bidi (UAX #9) + Masoretic Shaper + Knuth-Plass + Multi-Apparatus + Cassowary + Co-Pagination
+       ├──► [tok-layout-analyzer] מנוע ניתוח פריסת עמודים היברידי וסיווג תבניות
        │
        ▼
 [PageLayoutBox Geometry Tree (in DTP Points / pt)]
@@ -55,16 +56,17 @@
 
 ---
 
-### 9 חבילות הליבה ב-Rust (`crates/`)
+### 10 חבילות הליבה ב-Rust (`crates/`)
 
 | חבילה (Crate) | תפקיד ואחריות מרכזית |
 | :--- | :--- |
-| **`tok-core`** | מודל המסמך הקנוני (TDM): עץ מסמך אי-מוטבילי, `ropey` B-Tree Rope לטקסטים ארוכים, מזהי `ULID`, אינדוקס שברירי (`FractionalIndex`), מחסנית טרנזקציות ו-Undo/Redo דלתא, תצורות מערך הערות רב-שכבתי (`FootnoteApparatus`), טלאי עיצוב טיפוגרפיים, מספור כותרות וגימטריה בסיסית (`ט״ו`, `ט״ז`), ושער נרמול קלט טיפוגרפי עברי קנוני ($\text{Shin/Sin Dot} \rightarrow \text{Dagesh/Mapiq} \rightarrow \text{Niqqud} \rightarrow \text{Meteg} \rightarrow \text{Te'amim}$). |
-| **`tok-typeset`** | מנוע העימוד והטיפוגרפיה: שייפר מסורה וטעמי מקרא ייעודי (`MasoreticShaper`, נון הפוכה, פסיק, מתג עליון ותחתון ותכונות OpenType מקראיות), פירוק כיווניות `unicode-bidi` (UAX #9), עיצוב גופנים ב-Rust טהור (`rustybuzz` כולל GPOS `mark`/`mkmk`), אלגוריתם שבירת שורות גלובלי **Knuth-Plass**, מדרג יישור עברי תלת-שלבי (רווחי מילים מבוקרים $\rightarrow$ מתיחת אותיות אהלתר"ם $\rightarrow$ מיקרו-טרקינג $\pm 2\%$), פותר אילוצים ליניארי (**Cassowary**), מנוע גימטריה עברית עם טבלת טאבו (`ט״ו`, `ט״ז`, `ע״ר`, `ער״ב`, `ער״ה`, `חר״צ`, `ד״ש`, `שי״ד`, `שד״מ`, `נט״ש`, `תרח״צ`, `תשד״מ` ותווי `U+05F3`/`U+05F4`), חלוקת יחסי רוחב דינמיים לתזרימים רבניים (2, 3 ו-4 טורים בש"ס ומקראות גדולות תוך מעקב Recto/Verso מדויק), מנוע פריסת הערות שוליים רב-שכבתי מקבילי (`FootnotePaginator`), אותיות פתיחה עבריות (Drop Caps), ומנוע מצולעים וחיתוך Scanline לספיגת פירושים בצורת L. |
-| **`tok-pdf`** | מנוע קדם-דפוס נייטיבי (`pdf-writer`): הפקה ישירה של קובצי `PDF/X-1a:2001` (ISO 15930-1) ומצבי `PDF/X-4`, מרחב צבע `DeviceCMYK` וצבעי ספוט (`Separation`), תיבות דפוס תקניות (`MediaBox`, `CropBox`, `BleedBox`, `TrimBox`), סימני חיתוך ורישום (Crop & Registration Marks), קידוד תמונות PNG/JPEG ל-XObject (`image_xobject`), שיבוץ גופנים וטבלאות `/ToUnicode` לחיפוש והעתקת טקסט עברי, ומנוע בדיקות קדם-דפוס (`Preflight`). |
+| **`tok-core`** | מודל המסמך הקנוני (TDM): עץ מסמך אי-מוטבילי, `ropey` B-Tree Rope לטקסטים ארוכים, מזהי `ULID`, אינדוקס שברירי (`FractionalIndex`), מחסנית טרנזקציות ו-Undo/Redo דלתא, תצורות מערך הערות רב-שכבתי (`FootnoteApparatus`), טלאי עיצוב טיפוגרפיים, מספור כותרות וגימטריה בסיסית (`ט״ו`, `ט״ז`), שער נרמול קלט טיפוגרפי עברי קנוני ($\text{Shin/Sin Dot} \rightarrow \text{Dagesh/Mapiq} \rightarrow \text{Niqqud} \rightarrow \text{Meteg} \rightarrow \text{Te'amim}$), ומנוע נקדן אופליין מבוסס מילון וכללים לעברית ולשון הקודש. |
+| **`tok-typeset`** | מנוע העימוד והטיפוגרפיה: שייפר מסורה וטעמי מקרא ייעודי (`MasoreticShaper`, נון הפוכה, פסיק, מתג עליון ותחתון ותכונות OpenType מקראיות), פירוק כיווניות `unicode-bidi` (UAX #9), עיצוב גופנים ב-Rust טהור (`rustybuzz` כולל GPOS `mark`/`mkmk`), אלגוריתם שבירת שורות גלובלי **Knuth-Plass**, מדרג יישור עברי תלת-שלבי (רווחי מילים מבוקרים $\rightarrow$ מתיחת אותיות אהלתר"ם $\rightarrow$ מיקרו-טרקינג $\pm 2\%$), מצבי יישור מתקדמים (`justify-all`, גביע הפוך, מרכוז שורה אחרונה ותליית שורות ראשונות), פותר אילוצים ליניארי (**Cassowary**), מנוע גימטריה עברית עם טבלת טאבו (`ט״ו`, `ט״ז`, `ע״ר`, `ער״ב`, `ער״ה`, `חר״צ`, `ד״ש`, `שי״ד`, `שד״מ`, `נט״ש`, `תרח״צ`, `תשד״מ` ותווי `U+05F3`/`U+05F4`), חלוקת יחסי רוחב דינמיים לתזרימים רבניים (2, 3 ו-4 טורים בש"ס ומקראות גדולות תוך מעקב Recto/Verso מדויק), מנוע פריסת הערות שוליים רב-שכבתי מקבילי (`FootnotePaginator`), פריסת טבלאות מקוריות (`TableBlock`) ותמונות בגוף ובהערות שוליים, עיטורי מספור עמודים וקטוריים, כריכה ימנית (`binding_right`), אותיות פתיחה עבריות (Drop Caps), ומנוע מצולעים וחיתוך Scanline לספיגת פירושים בצורת L. |
+| **`tok-pdf`** | מנוע קדם-דפוס נייטיבי (`pdf-writer`): הפקה ישירה של קובצי `PDF/X-1a:2001` (ISO 15930-1) ומצבי `PDF/X-4`, מרחב צבע `DeviceCMYK` וצבעי ספוט (`Separation`), תיבות דפוס תקניות (`MediaBox`, `CropBox`, `BleedBox`, `TrimBox`), סימני חיתוך ורישום (Crop & Registration Marks), רינדור טבלאות, קווי טורים שחורים מלאים `0.5pt`, המרת אפור נייטרלי לשחור K-only, קידוד תמונות PNG/JPEG/TIFF ל-XObject (`image_xobject`), שיבוץ גופנים וטבלאות `/ToUnicode` לחיפוש והעתקת טקסט עברי, ומנוע בדיקות קדם-דפוס (`Preflight`). |
 | **`tok-storage`** | מנוע אחסון כפול: סביבת עבודה חסינת-קריסות ב-**`redb`** (ACID) + שמירה אטומית לקובץ חבילה `.tok` (ארכיב ZIP בדחיסת `Deflate` הכולל `manifest.json`, `document.json`, `assets/` ו-`previews/`). |
 | **`tok-plugin-host`** | מנוע הרחבות ותוספים דטרמיניסטי: הרצת תוספי ליבה מבוססי טרנזקציות אטומיות עם בדיקות הרשאות (`PluginCapability`) ובידוד קריסות (`catch_unwind`), כולל התוספים המובנים `tok.builtin.divine-shield` ו-`tok.builtin.hebrew-grep-acronym`. |
-| **`tok-engine-service`** | שכבת שירות מאוחדת ב-Rust המרכזת טעינת מסמכים, עימוד, ייצוא PDF/HTML, בדיקות `Preflight`, שמירת חבילות והרצת תוספים עבור `tok-desktop` ו-`tok-cli`. |
+| **`tok-layout-analyzer`** | מנוע ניתוח פריסת עמודים וזיהוי תבניות היברידי: ניתוח גאומטרי דטרמיניסטי (חילוץ וקטורי מ-PDF, XY-Cut, פרופילי היטל, זיהוי צורת L והיוריסטיקות כתב עברי) עם חלופת ONNX Runtime מקומית אופציונלית (`ort`), המפיק `LayoutRecommendation` עבור `LayoutFamily` ו-`TemplateType` ב-`tok-ui`. |
+| **`tok-engine-service`** | שכבת שירות מאוחדת ב-Rust המרכזת טעינת מסמכים, עימוד, ייצוא PDF/HTML, בדיקות `Preflight`, שמירת חבילות, ניתוח פריסה והרצת תוספים עבור `tok-desktop` ו-`tok-cli`. |
 | **`tok-ipc`** | ספריית פרוטוקול תקשורת (`TOKB` Binary Framing ו-`WorkerRequest` ב-JSON) להודעות פקודה ותגובה בין תהליכים. |
 | **`tok-cli`** | בינארי ה-CLI הראשי של המערכת, המשמש להרצה באצווה (Headless Batch Processing & CI) ולמצב `worker` מתמיד. |
 | **`tok-desktop`** | מעטפת שולחן העבודה הראשית ב-**Tauri v2**: מנהלת חלונות מקומיים, פקודות IPC של Tauri, גופני מערכת ב-Windows, שיוך קובצי `.tok`, טעינת תוספים ועדכונים מאומתי Ed25519, וקוראת ישירות ל-`tok-engine-service` בתוך אותו תהליך. |
@@ -75,7 +77,7 @@
 
 | חבילה (Package) | תפקיד ואחריות מרכזית |
 | :--- | :--- |
-| **`tok-ui`** | סביבת העבודה השולחנית המלאה: רכיב `SpreadCanvas` להקרנת `PageLayoutBox` להיטל DOM דטרמיניסטי, צינור סנכרון סגנונות וטיפוגרפיה חי בין סרגל המאפיינים, סרגל הכלים והקנבס, גרירה ישירה ונעילת תיבות טקסט על גבי הקנבס, הוספת תזרימים מותאמים אישית (כולל פריסת בלוקים מפוצלים בקצוות ללא חיבור ביניהם הזורמים לפי גובה), סינון סגנונות מותאם לתבנית הפעילה, מסך בחירת תבנית מודרך בפתיחת מסמך עם המלצה על ספר רציף, מערכת עדכונים ויומן שינויים ("מה חדש"), מנוע תוספים מוקשח (`PluginEngine`), ובדיקות קדם-דפוס חיות (`Preflight`). |
+| **`tok-ui`** | סביבת העבודה השולחנית המלאה: ערכת נושא Warm Paper & Copper, שלושה מצבי עבודה (`Writing` / `Normal` / `Typesetting`), רכיב `SpreadCanvas` להקרנת `PageLayoutBox` להיטל DOM דטרמיניסטי עם תצוגת עמוד בפאנל יחיד ועריכה מוטמעת בלחיצה כפולה, צינור סנכרון סגנונות וטיפוגרפיה חי, גרירה ישירה ונעילת תיבות טקסט, אשף עיצוב ספרי קודש, מודאלים ייעודיים (`SacredPagesModal`, `OrnamentsPickerModal`, `NakdanModal`, `ImportTemplateModal` עם זיהוי אוטומטי מ-`tok-layout-analyzer`), מערכת עדכונים ויומן שינויים ("מה חדש"), מנוע תוספים מוקשח (`PluginEngine`), ובדיקות קדם-דפוס חיות (`Preflight`) עם Waivers והגהת שמות קודש. |
 | **`tok-viewer`** | מנהל הווירטואליזציה של עמודי התצוגה (`PageDomVirtualizer`): שומר ב-DOM חלון פעיל של 3 עמודים בלבד (`[K-1, K, K+1]`) ומייצג את שאר עמודי הספר כאלמנטי Spacer קלי-משקל. |
 | **`tok-canvas`** | שכבת הכיסוי הגרפית השקופה (`CanvasInteractionOverlay`): ציור סמן דו-כיווני (`Dual Caret` / `RTL Caret`), תנועת סמן אופטימית מיידית (`<16ms`), בחירה ויזואלית לא-רציפה בטקסט מעורב, ובדיקת פגיעה מרחבית (`Hit-Testing`). |
 | **`tok-story-editor`** | עורך סיפור רציף (`Unpaginated Story Editor`) לעריכת תוכן מהירה ללא תקורת עימוד רב-עמודי, עם המרת DOM דו-כיוונית ללא אובדן נתונים, ושימור מלא של טלאי עיצוב וסגנונות מקומיים. |
@@ -129,6 +131,8 @@ npm run package:installer
 | **`inspect-package`** | `tok-cli inspect-package <INPUT.tok>` | בדיקת תקינות ארכיב `.tok` והדפסת סיכום מטא-דאטה (כותרת, גרסת סכמה ונכסים מוטמעים). |
 | **`inspect-font`** | `tok-cli inspect-font <PATH.ttf>` | בדיקת גופן חיצוני (`glyf`/OS2 `fsType`/כיסוי עברי) ופליטת דוח JSON. |
 | **`preflight`** | `tok-cli preflight <INPUT.json\|.tok\|--demo> [OUTPUT.json] [--fonts-dir <DIR>] [--assets-from <TOK>]` | הרצת בדיקות קדם-דפוס (`Preflight`) ופליטת דוח `PreflightReport` ב-JSON. |
+| **`analyze-layout`** | `tok-cli analyze-layout <INPUT> [OUTPUT.json]` | ניתוח פריסת עמוד מ-PDF או סריקה והמלצה על תבנית TypesetOK מתאימה. |
+| **`generate-layout-dataset`** | `tok-cli generate-layout-dataset <INPUT> <OUTPUT.json>` | ייצוא אנוטציות Ground-Truth סינתטיות מעמודים מעומדים לצורך אימון ובדיקה. |
 | **`run-plugins`** | `tok-cli run-plugins <INPUT.json\|.tok\|--demo> <OUTPUT.json>` | הרצת תוספי הליבה הדטרמיניסטיים המובנים (`tok.builtin.divine-shield`, `tok.builtin.hebrew-grep-acronym`) על המסמך. |
 | **`sync-heading-numbers`** | `tok-cli sync-heading-numbers <INPUT.json\|.tok\|--demo> <OUTPUT.json> [--plain]` | סנכרון מספור כותרות וסימנים לפי ראשי הפרקים והגימטריה העברית. |
 | **`verify-determinism`** | `tok-cli verify-determinism` | הרצת עימוד והפקת PDF/HTML עבור תרחיש פרוזה ותלמוד רב-תזרימי ואימות זהות מוחלטת ברמת הבייט (SHA-256). |

@@ -3,18 +3,19 @@
 ## Architecture
 TypesetOK הינה תוכנת DTP (עימוד וסדר דפוס) שולחנית אמיתית המיועדת לספרות עברית, ספרי קודש וטקסטים רב-זרימתיים מורכבים (כדוגמת דפי תלמוד ומפרשים).
 המערכת מבוססת על הפרדה מוחלטת בין מנוע הליבה (Core Engine) למעטפת הממשק (Desktop UI):
-1. **ליבת ה-Rust (Core Engine — 9 חבילות):**
-   - `tok-core`: מודל מסמך היררכי קפדני (`DocumentRoot`, `Flow`, `ParagraphNode`), אלגוריתמי עברית קנוניים, גימטריה, מספור דפי קודש ומחסנית Undo/Redo טרנזקציונית.
-   - `tok-typeset`: מנוע טיפוגרפי ועימוד מתקדם מבוסס Knuth-Plass Dynamic Programming, שלושת עמודי התווך של היישור העברי (רווחי מילים, אותיות אהלתר"ם מתרחבות ו-micro-tracking), פותר אילוצים גאומטריים Cassowary Simplex, ועימוד רב-זרימות קו-פגינציה (Co-Pagination) עם קפיצים אנכיים ועיגון פירושים.
-   - `tok-pdf`: הפקת דפוס מקצועית לפי תקני ISO PDF/X-1a ו-PDF/X-4, הגדרת תיבות עמוד (MediaBox, BleedBox, TrimBox), גזירת גופנים (Subsetting), קידוד תמונות PNG/JPEG (`image_xobject`) וטבלאות יוניקוד CMap.
+1. **ליבת ה-Rust (Core Engine — 10 חבילות):**
+   - `tok-core`: מודל מסמך היררכי קפדני (`DocumentRoot`, `Flow`, `ParagraphNode`), אלגוריתמי עברית קנוניים, גימטריה, מספור דפי קודש, מנוע נקדן אופליין ומחסנית Undo/Redo טרנזקציונית.
+   - `tok-typeset`: מנוע טיפוגרפי ועימוד מתקדם מבוסס Knuth-Plass Dynamic Programming, שלושת עמודי התווך של היישור העברי (רווחי מילים, אותיות אהלתר"ם מתרחבות ו-micro-tracking), מצבי יישור מתקדמים (`justify-all`, גביע הפוך), טבלאות ותמונות מקוריות בגוף ובהערות, פותר אילוצים גאומטריים Cassowary Simplex, ועימוד רב-זרימות קו-פגינציה (Co-Pagination) עם קפיצים אנכיים ועיגון פירושים.
+   - `tok-pdf`: הפקת דפוס מקצועית לפי תקני ISO PDF/X-1a ו-PDF/X-4, הגדרת תיבות עמוד (MediaBox, BleedBox, TrimBox), גזירת גופנים (Subsetting), רינדור טבלאות, קידוד תמונות PNG/JPEG/TIFF (`image_xobject`), המרת אפור לשחור K-only וטבלאות יוניקוד CMap.
    - `tok-storage`: חבילות `.tok` אטומיות מוגנות Zip-Bomb, וניהול נתונים ACID באמצעות `redb`.
    - `tok-plugin-host`: מארח תוספי ליבה מבודד עם בקרת הרשאות (`PluginCapability`).
+   - `tok-layout-analyzer`: מנוע ניתוח פריסת עמודים היברידי (גאומטריה דטרמיניסטית של PDF/סריקות + תמיכת ONNX אופציונלית) לזיהוי תזרימים והמלצת תבנית.
    - `tok-engine-service`: שכבת תיאום מאוחדת המשותפת ל-`tok-desktop` ול-`tok-cli`.
    - `tok-ipc`: פרוטוקול מסגור ו-Worker לתקשורת בין-תהליכית.
-   - `tok-cli`: ממשק שורת הפקודה (`typeset-document`, `render-pdf`, `render-html`, `save-package`, `open-package`, `verify-determinism`, `benchmark-typeset`, `worker`).
+   - `tok-cli`: ממשק שורת הפקודה (`typeset-document`, `render-pdf`, `render-html`, `save-package`, `open-package`, `preflight`, `analyze-layout`, `generate-layout-dataset`, `verify-determinism`, `benchmark-typeset`, `worker`).
    - `tok-desktop`: מעטפת שולחן העבודה הראשית ב-Tauri v2 הקוראת ישירות ל-`tok-engine-service` בתוך אותו תהליך.
 2. **מעטפת הממשק וה-Renderer (Desktop UI — 4 חבילות TypeScript):**
-   - `packages/tok-ui`: ממשק שולחני מהיר (Vanilla TypeScript נקי מ-React/Vue), רינדור נאמן ב-DOM של תוצאות הפריסה מ-Rust במיקום אבסולוטי מדויק בנקודות (pt), ומתאם `tauriHostAdapter.ts` מול Tauri v2.
+   - `packages/tok-ui`: ממשק שולחני מהיר (Vanilla TypeScript נקי מ-React/Vue) בעיצוב Warm Paper & Copper, שלושה מצבי עבודה (`Writing` / `Normal` / `Typesetting`), רינדור נאמן ב-DOM של תוצאות הפריסה מ-Rust במיקום אבסולוטי מדויק בנקודות (pt) עם עריכה ישירה בלחיצה כפולה, אשף עיצוב ספרי קודש, מודאלים ייעודיים (`SacredPagesModal`, `OrnamentsPickerModal`, `NakdanModal`, `ImportTemplateModal`), ומתאם `tauriHostAdapter.ts` מול Tauri v2.
    - `packages/tok-story-editor`: עורך טקסט עשיר בסגנון Story Editor של InDesign, היסטוריית שינויים, וחיפוש/החלפה עמידי ניקוד.
    - `packages/tok-viewer`: וירטואליזציית עמודים (`PageDomVirtualizer`).
    - `packages/tok-canvas`: שכבת כיסוי גרפית (`CanvasInteractionOverlay`).
@@ -85,7 +86,7 @@ TypesetOK הינה תוכנת DTP (עימוד וסדר דפוס) שולחנית 
   - `open-package <input.tok> <output.json>`:
     - Input: `.tok` package
     - Output: JSON `DocumentRoot`
-- **Error Handling**: Non-zero exit code / failed IPC call triggers an explicit UI error notification; fallback layout displays an explicit warning banner: `⚠️ תצוגה משוערת בלבד — מנוע העימוד Rust אינו זמין`.
+- **Error Handling**: Non-zero exit code / failed IPC call triggers an explicit UI error notification; fallback layout displays an explicit warning banner: `תצוגה משוערת בלבד — מנוע העימוד Rust אינו זמין`.
 
 ### 2. `tok-ui` ↔ `tok-story-editor`
 - **Method**: `storyEditor.flush()` / `storyEditor.getStory(true)`
@@ -103,6 +104,7 @@ TypesetOK הינה תוכנת DTP (עימוד וסדר דפוס) שולחנית 
   - `tok-pdf/`: PDF/X-1a & PDF/X-4, PageBoxes, Font subsetter, Image XObject, ToUnicode CMap, Preflight
   - `tok-storage/`: TokPackage ZIP, atomic file operations, `redb` workspace
   - `tok-plugin-host/`: Sandboxed core plugins (`divine-shield`, `hebrew-grep-acronym`)
+  - `tok-layout-analyzer/`: Hybrid page layout analysis and template classification engine
   - `tok-engine-service/`: Unified typesetting, export, storage, and plugin service layer
   - `tok-ipc/`: IPC framing and worker protocol
   - `tok-cli/`: CLI binary entry point, worker mode, and benchmarks
