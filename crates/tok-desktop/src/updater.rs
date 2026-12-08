@@ -16,6 +16,7 @@ const REPO_OWNER: &str = "TypesetOK";
 const REPO_NAME: &str = "typesetok";
 const REQUEST_TIMEOUT_SECS: u64 = 8;
 const MAX_INSTALLER_SIZE_BYTES: u64 = 512 * 1024 * 1024;
+const CURRENT_LICENSE_MD: &str = include_str!("../../../LICENSE.md");
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -104,8 +105,42 @@ pub struct UpdateCheckResult {
     pub download_kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub published_at: Option<String>,
+    pub license_changed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+fn normalize_license_text(text: &str) -> String {
+    text.replace("\r\n", "\n").trim().to_string()
+}
+
+async fn check_license_changed(client: &reqwest::Client, tag: &str) -> (bool, Option<String>) {
+    let clean_tag = tag.trim();
+    if clean_tag.is_empty() {
+        return (false, None);
+    }
+    let raw_url = format!(
+        "https://raw.githubusercontent.com/{REPO_OWNER}/{REPO_NAME}/{clean_tag}/LICENSE.md"
+    );
+    let Ok(resp) = client.get(&raw_url).send().await else {
+        return (false, None);
+    };
+    if !resp.status().is_success() {
+        return (false, None);
+    }
+    let Ok(remote_text) = resp.text().await else {
+        return (false, None);
+    };
+    if normalize_license_text(&remote_text) != normalize_license_text(CURRENT_LICENSE_MD) {
+        let github_url = format!(
+            "https://github.com/{REPO_OWNER}/{REPO_NAME}/blob/{clean_tag}/LICENSE.md"
+        );
+        (true, Some(github_url))
+    } else {
+        (false, None)
+    }
 }
 
 pub fn releases_page() -> String {
@@ -335,6 +370,8 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
                 download_sha256: None,
                 download_kind: "none".to_string(),
                 published_at: None,
+                license_changed: false,
+                license_url: None,
                 error: Some(e),
             };
         }
@@ -371,6 +408,8 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
                 download_sha256: None,
                 download_kind: "none".to_string(),
                 published_at: None,
+                license_changed: false,
+                license_url: None,
                 error: Some(final_err),
             };
         }
@@ -390,6 +429,8 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
             download_sha256: None,
             download_kind: "none".to_string(),
             published_at: None,
+            license_changed: false,
+            license_url: None,
             error: Some(format!("HTTP {}", resp.status().as_u16())),
         };
     }
@@ -410,6 +451,8 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
                 download_sha256: None,
                 download_kind: "none".to_string(),
                 published_at: None,
+                license_changed: false,
+                license_url: None,
                 error: Some(e.to_string()),
             };
         }
@@ -454,6 +497,12 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         .filter(|hex| hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
         .map(|hex| hex.to_ascii_lowercase());
 
+    let (license_changed, license_url) = if has_update {
+        check_license_changed(&client, tag).await
+    } else {
+        (false, None)
+    };
+
     let has_download = download_url.is_some();
     UpdateCheckResult {
         has_update,
@@ -487,6 +536,8 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
             .get("published_at")
             .and_then(|v| v.as_str())
             .map(|s| s.to_string()),
+        license_changed,
+        license_url,
         error: None,
     }
 }

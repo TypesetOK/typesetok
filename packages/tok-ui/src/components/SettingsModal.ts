@@ -689,6 +689,18 @@ export class SettingsModal {
               header.appendChild(closeBtn);
 
               const body = el('div', undefined, { style: 'padding:18px 22px;overflow-y:auto;min-height:0;flex:1;' });
+              if (res.licenseChanged) {
+                const licenseBox = el('div', undefined, { style: 'margin-bottom:14px;padding:12px;border-radius:8px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);display:flex;flex-direction:column;gap:8px;' });
+                licenseBox.appendChild(el('div', undefined, { style: 'font-size:13px;font-weight:600;color:var(--tok-text-primary);' }, 'קיימים שינויים ברישיון התוכנה בגרסה החדשה.'));
+                const targetLicenseUrl = String(res.licenseUrl || 'https://github.com/TypesetOK/typesetok/blob/main/LICENSE.md');
+                const licenseLink = button('צפייה ברישיון ב-GitHub', {
+                  className: 'tok-btn tok-btn-secondary tok-btn-sm',
+                  onClick: () => host.openReleaseUrl(targetLicenseUrl)
+                });
+                licenseLink.style.alignSelf = 'flex-start';
+                licenseBox.appendChild(licenseLink);
+                body.appendChild(licenseBox);
+              }
               const fileName = String(res.downloadFileName || 'קובץ העדכון');
               const fileSize = Number(res.downloadSize || 0);
               const sizeLabel = fileSize > 0 ? `${(fileSize / (1024 * 1024)).toFixed(1)} MB` : 'הגודל לא ידוע';
