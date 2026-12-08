@@ -1,5 +1,6 @@
 import { t, tf, i18n } from '../i18n';
 import { el, button } from '../ui';
+import { hostSettings } from '../platform/hostSettings.js';
 
 export interface TourStep {
   id: string;
@@ -133,7 +134,8 @@ export class GuidedTour {
 
   public hasSeen(): boolean {
     try {
-      return localStorage.getItem(this.storageKey) === '1';
+      if (hostSettings.get(this.storageKey) === '1') return true;
+      return typeof localStorage !== 'undefined' && localStorage.getItem(this.storageKey) === '1';
     } catch {
       return false;
     }
@@ -141,7 +143,10 @@ export class GuidedTour {
 
   public markSeen(): void {
     try {
-      localStorage.setItem(this.storageKey, '1');
+      hostSettings.set(this.storageKey, '1');
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(this.storageKey, '1');
+      }
     } catch {
       // Ignore storage errors in restricted environments.
     }
@@ -156,6 +161,7 @@ export class GuidedTour {
       this.autoTimer = null;
       if (this.hasSeen() || this.open) return;
       if (this.canAutoStart && !this.canAutoStart()) return;
+      this.markSeen();
       this.start();
     }, delayMs);
   }

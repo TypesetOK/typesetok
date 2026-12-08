@@ -908,7 +908,8 @@ export class TypesetOkApp {
       canAutoStart: () =>
         this.hasOpenDocument &&
         !this.welcomeModalInstance?.element.classList.contains('tok-open') &&
-        !this.newBookWizardInstance?.isOpen()
+        !this.newBookWizardInstance?.isOpen() &&
+        !this.majorUpdateModalInstance?.isOpen()
     });
     this.guidedTour.mount(this.root);
 
@@ -3074,7 +3075,24 @@ export class TypesetOkApp {
     const updatesManager = UpdatesStateManager.getInstance();
     getAppVersion().then((ver: string) => {
       const version = ver || updatesManager.getLatestEntry()?.version;
-      if (version && updatesManager.shouldPromptMajorUpdate(version)) {
+      if (!version) return;
+
+      // On a brand-new first install (no prior updates state or user settings),
+      // record the installed version without showing the post-update popup;
+      // the first-run guided tour handles onboarding.
+      const hasPriorInstall =
+        updatesManager.hasStoredState() ||
+        this.guidedTour?.hasSeen() ||
+        Boolean(hostSettings.get('tok_recent_projects')) ||
+        Boolean(hostSettings.get('tok_theme_settings'));
+
+      if (!hasPriorInstall) {
+        updatesManager.recordFirstInstallVersion(version);
+        return;
+      }
+
+      if (updatesManager.shouldPromptMajorUpdate(version)) {
+        this.guidedTour?.markSeen();
         this.openMajorUpdate(version);
       }
     }).catch((e: any) => {

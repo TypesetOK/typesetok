@@ -30,6 +30,7 @@ export class UpdatesStateManager {
   private state: UserUpdatesState;
   private entries: ChangelogEntry[];
   private listeners: Set<(state: UserUpdatesState) => void> = new Set();
+  private hadStoredState = false;
 
   private constructor(entries: ChangelogEntry[] = CHANGELOG_ENTRIES) {
     this.entries = [...entries].sort((a, b) => compareSemver(b.version, a.version));
@@ -58,6 +59,7 @@ export class UpdatesStateManager {
     try {
       const raw = hostSettings.get(STORAGE_KEY);
       if (raw) {
+        this.hadStoredState = true;
         const parsed = JSON.parse(raw);
         return {
           lastSeenVersion: typeof parsed.lastSeenVersion === 'string' ? parsed.lastSeenVersion : defaultState.lastSeenVersion,
@@ -95,6 +97,23 @@ export class UpdatesStateManager {
   public subscribe(listener: (state: UserUpdatesState) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  public hasStoredState(): boolean {
+    return this.hadStoredState;
+  }
+
+  public recordFirstInstallVersion(version: string): void {
+    const clean = (version || '').replace(/^v/i, '').trim();
+    if (!clean) return;
+    if (compareSemver(clean, this.state.lastSeenVersion) > 0) {
+      this.state.lastSeenVersion = clean;
+    }
+    if (compareSemver(clean, this.state.lastSeenMajorVersion) > 0) {
+      this.state.lastSeenMajorVersion = clean;
+    }
+    this.hadStoredState = true;
+    this.persistState();
   }
 
   public getState(): Readonly<UserUpdatesState> {
