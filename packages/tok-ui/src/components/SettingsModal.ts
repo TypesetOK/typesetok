@@ -689,8 +689,6 @@ export class SettingsModal {
               header.appendChild(closeBtn);
 
               const body = el('div', undefined, { style: 'padding:18px 22px;overflow-y:auto;min-height:0;flex:1;' });
-              body.appendChild(el('div', undefined, { style: 'font-size:13px;font-weight:650;margin-bottom:8px;' }, 'מה חדש בגרסה?'));
-              body.appendChild(el('div', undefined, { style: 'white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:13px;color:var(--tok-text-primary);padding:12px;background:var(--tok-bg-surface-2);border-radius:8px;max-height:38vh;overflow-y:auto;' }, String(res.releaseNotes ?? 'לא צורפו הערות שחרור לגרסה זו.')));
               const fileName = String(res.downloadFileName || 'קובץ העדכון');
               const fileSize = Number(res.downloadSize || 0);
               const sizeLabel = fileSize > 0 ? `${(fileSize / (1024 * 1024)).toFixed(1)} MB` : 'הגודל לא ידוע';
