@@ -351,12 +351,14 @@ export class ContextualInspector {
 
     if (this.isCollapsed) {
       this.element.classList.add('tok-collapsed');
+      this.element.classList.remove('tok-insp-no-rail');
       // Collapsed: only the tool rail stays (same rail as when expanded).
       this.element.appendChild(this.buildRail(true));
       return;
     }
 
     this.element.classList.remove('tok-collapsed');
+    this.element.classList.toggle('tok-insp-no-rail', this.panelMode !== 'settings');
 
     const mainCol = el('div', 'tok-inspector-main');
 
@@ -471,11 +473,11 @@ export class ContextualInspector {
       mainCol.appendChild(footer);
     }
 
-    // 4. Fixed Tool Rail (mirrors StructureBar on the right side)
-    const rail = this.buildRail(false);
-
+    // 4. Fixed Tool Rail (only shown in Settings mode)
     this.element.appendChild(mainCol);
-    this.element.appendChild(rail);
+    if (this.panelMode === 'settings') {
+      this.element.appendChild(this.buildRail(false));
+    }
 
     if (this.savedScrollTop > 0) {
       body.scrollTop = this.savedScrollTop;
@@ -709,33 +711,35 @@ export class ContextualInspector {
       rail.appendChild(expandBtn);
     }
 
-    const tabs: { id: InspectorTab; label: string; icon: IconName }[] = [
-      { id: 'marking', label: t('inspTabMarking'), icon: 'edit' },
-      { id: 'typography', label: t('inspTabTypo'), icon: 'typography' },
-      { id: 'document', label: t('inspTabDoc'), icon: 'pages' },
-      { id: 'numbering', label: t('inspTabNumbering'), icon: 'file' },
-      { id: 'frame', label: t('inspTabFrame'), icon: 'frame' },
-      { id: 'advanced', label: t('inspTabAdvanced'), icon: 'settings' }
-    ];
-    for (const tab of tabs) {
-      const btn = el('button', 'tok-rail-btn', {
-        type: 'button',
-        'data-insp-tab': tab.id,
-        'aria-pressed': String(this.activeTab === tab.id),
-        title: tab.label
-      });
-      btn.appendChild(icon(tab.icon, 18));
-      btn.appendChild(el('span', undefined, undefined, tab.label));
-      btn.addEventListener('click', () => {
-        this.activeTab = tab.id;
-        this.savedScrollTop = 0;
-        if (this.isCollapsed) {
-          this.setCollapsed(false);
-        } else {
-          this.render();
-        }
-      });
-      rail.appendChild(btn);
+    if (this.panelMode === 'settings') {
+      const tabs: { id: InspectorTab; label: string; icon: IconName }[] = [
+        { id: 'marking', label: t('inspTabMarking'), icon: 'edit' },
+        { id: 'typography', label: t('inspTabTypo'), icon: 'typography' },
+        { id: 'document', label: t('inspTabDoc'), icon: 'pages' },
+        { id: 'numbering', label: t('inspTabNumbering'), icon: 'file' },
+        { id: 'frame', label: t('inspTabFrame'), icon: 'frame' },
+        { id: 'advanced', label: t('inspTabAdvanced'), icon: 'settings' }
+      ];
+      for (const tab of tabs) {
+        const btn = el('button', 'tok-rail-btn', {
+          type: 'button',
+          'data-insp-tab': tab.id,
+          'aria-pressed': String(this.activeTab === tab.id),
+          title: tab.label
+        });
+        btn.appendChild(icon(tab.icon, 18));
+        btn.appendChild(el('span', undefined, undefined, tab.label));
+        btn.addEventListener('click', () => {
+          this.activeTab = tab.id;
+          this.savedScrollTop = 0;
+          if (this.isCollapsed) {
+            this.setCollapsed(false);
+          } else {
+            this.render();
+          }
+        });
+        rail.appendChild(btn);
+      }
     }
 
     if (collapsed) {
