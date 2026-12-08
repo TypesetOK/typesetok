@@ -134,9 +134,8 @@ async fn check_license_changed(client: &reqwest::Client, tag: &str) -> (bool, Op
         return (false, None);
     };
     if normalize_license_text(&remote_text) != normalize_license_text(CURRENT_LICENSE_MD) {
-        let github_url = format!(
-            "https://github.com/{REPO_OWNER}/{REPO_NAME}/blob/{clean_tag}/LICENSE.md"
-        );
+        let github_url =
+            format!("https://github.com/{REPO_OWNER}/{REPO_NAME}/blob/{clean_tag}/LICENSE.md");
         (true, Some(github_url))
     } else {
         (false, None)
@@ -1186,7 +1185,8 @@ fn spawn_hidden_powershell_script(script_name: &str, script_body: &str) -> Resul
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-    let script_path = std::env::temp_dir().join(format!("{script_name}_{}.ps1", std::process::id()));
+    let script_path =
+        std::env::temp_dir().join(format!("{script_name}_{}.ps1", std::process::id()));
     let mut file = File::create(&script_path).map_err(|e| e.to_string())?;
     // Write UTF-8 with BOM so Windows PowerShell 5.1 reads non-ASCII paths accurately.
     file.write_all(&[0xEF, 0xBB, 0xBF])
