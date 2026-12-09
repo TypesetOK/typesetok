@@ -851,7 +851,6 @@ export class TypesetOkApp {
       onWordCountClick: () => this.openTextStatsDialog(),
       onPageClick: () => this.showPagesViewer(),
       onExportPdf: () => this.handleSystemAction('export-pdf'),
-      onOpenTour: () => this.guidedTour?.start(),
       onOpenSettings: () => this.settingsModal.show(),
       onOpenAbout: () => this.aboutModal.show(),
       onOpenWhatsNew: () => this.openWhatsNew()
@@ -904,7 +903,7 @@ export class TypesetOkApp {
       { id: 'cleanup', sel: '[data-tour="file-menu"]', titleKey: 'tourStepCleanupTitle', bodyKey: 'tourStepCleanupBody' },
       { id: 'export', sel: '[data-tour="export"]', titleKey: 'tourStepExportTitle', bodyKey: 'tourStepExportBody' },
       { id: 'menu', sel: '[data-tour="file-menu"]', titleKey: 'tourStepMenuTitle', bodyKey: 'tourStepMenuBody' },
-      { id: 'done', sel: '[data-tour="tour"]', titleKey: 'tourStepDoneTitle', bodyKey: 'tourStepDoneBody' }
+      { id: 'done', titleKey: 'tourStepDoneTitle', bodyKey: 'tourStepDoneBody' }
     ];
     this.guidedTour = new GuidedTour({
       steps: tourSteps,
@@ -1462,6 +1461,7 @@ export class TypesetOkApp {
         },
         getZoom: () => this.canvas.getZoom(),
         onOpenWhatsNew: () => this.openWhatsNew(),
+        onStartTour: () => this.guidedTour?.start(),
         setZoom: (z) => {
           this.canvas.setZoom(z);
           this.statusBar.updateStats({ zoom: z });

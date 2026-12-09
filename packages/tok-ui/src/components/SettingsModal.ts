@@ -22,6 +22,7 @@ export interface SettingsModalCallbacks {
   getZoom?: () => number;
   setZoom?: (zoom: number) => void;
   onOpenWhatsNew?: () => void;
+  onStartTour?: () => void;
 }
 
 type SettingsTab = 'appearance' | 'fonts' | 'accessibility' | 'logs' | 'updates' | 'plugins';
@@ -346,6 +347,23 @@ export class SettingsModal {
       this.callbacks.showToast(`${t('settingsDocAutosave')}: ${onOff(val)}`);
     }, { description: t('settingsDocAutosaveHelp'), focusKey: 'doc-autosave' }));
     container.appendChild(group(t('settingsDocAutosave'), autosaveBox));
+
+    if (this.callbacks.onStartTour) {
+      const tourBox = el('div', 'tok-card', { style: 'display:flex;align-items:center;justify-content:space-between;gap:12px;' });
+      const tourDesc = el('span', undefined, { style: 'font-size:13px;color:var(--tok-text-secondary);' }, t('tourStatusTooltip'));
+      const tourBtn = button(t('tourStatusBtn'), {
+        className: 'tok-btn',
+        icon: 'help',
+        iconSize: 15,
+        onClick: () => {
+          this.hide();
+          this.callbacks.onStartTour?.();
+        }
+      });
+      tourBox.appendChild(tourDesc);
+      tourBox.appendChild(tourBtn);
+      container.appendChild(group(t('tourStatusBtn'), tourBox));
+    }
   }
 
   // --- Fonts ---

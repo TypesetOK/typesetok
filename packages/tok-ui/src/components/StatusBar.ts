@@ -255,20 +255,6 @@ export class StatusBar {
     });
     this.element.appendChild(this.zoomSelect);
 
-    if (this.callbacks.onOpenTour) {
-      const tourBtn = el('button', 'tok-status-btn tok-status-tour-btn', {
-        type: 'button',
-        'data-tour': 'tour',
-        'aria-keyshortcuts': 'F1',
-        title: t('tourStatusTooltip'),
-        style: 'cursor:pointer'
-      });
-      tourBtn.appendChild(icon('help', 13));
-      tourBtn.appendChild(el('span', undefined, undefined, t('tourStatusBtn')));
-      tourBtn.addEventListener('click', () => this.callbacks.onOpenTour?.());
-      this.element.appendChild(tourBtn);
-    }
-
     if (this.callbacks.onExportPdf) {
       const exportBtn = button(t('topBarExportPdf'), {
         className: 'tok-btn tok-btn-primary tok-btn-sm tok-status-export-btn',
