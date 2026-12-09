@@ -161,10 +161,6 @@ export class WelcomeModal {
     topStrip.appendChild(appIcon(24, 15));
     topStrip.appendChild(el('span', 'tok-brand-name', undefined, t('appName')));
     topStrip.appendChild(el('span', 'tok-grow', { 'data-tauri-drag-region': '' }));
-    const corner = el('div', 'tok-shelf-corner');
-    corner.appendChild(button(t('sidebarSettings'), { className: 'tok-link', attrs: { 'data-focus-key': 'settings' }, onClick: () => this.callbacks.onOpenSettings?.() }));
-    corner.appendChild(button(t('sidebarAbout'), { className: 'tok-link', attrs: { 'data-focus-key': 'about' }, onClick: () => this.callbacks.onOpenAbout?.() }));
-    topStrip.appendChild(corner);
 
     const winControls = el('div', 'tok-window-controls');
 
@@ -237,14 +233,18 @@ export class WelcomeModal {
     body.appendChild(card);
     this.element.appendChild(body);
 
-    // ---- Footer: user guide and version ----
+    // ---- Footer: user guide, version, settings and about ----
     const foot = el('footer', 'tok-welcome-foot');
     const guide = button(t('userGuide'), { className: 'tok-link', icon: 'help', iconSize: 15, onClick: () => this.callbacks.onOpenGuide?.() });
     foot.appendChild(guide);
-    foot.appendChild(el('span', 'tok-grow'));
     const verSpan = el('span');
     fillAppVersion(verSpan, (v) => tf('welcomeVersion', { v }));
     foot.appendChild(verSpan);
+    foot.appendChild(el('span', 'tok-grow'));
+    const corner = el('div', 'tok-shelf-corner');
+    corner.appendChild(button(t('sidebarSettings'), { className: 'tok-link', attrs: { 'data-focus-key': 'settings' }, onClick: () => this.callbacks.onOpenSettings?.() }));
+    corner.appendChild(button(t('sidebarAbout'), { className: 'tok-link', attrs: { 'data-focus-key': 'about' }, onClick: () => this.callbacks.onOpenAbout?.() }));
+    foot.appendChild(corner);
     this.element.appendChild(foot);
   }
 
