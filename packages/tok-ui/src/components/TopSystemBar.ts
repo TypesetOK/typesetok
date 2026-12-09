@@ -299,7 +299,6 @@ export class TopSystemBar {
     const search = el('button', 'tok-search-pill', { type: 'button', 'data-tour': 'command-palette', 'aria-keyshortcuts': 'Control+K' });
     search.appendChild(icon('search', 14));
     search.appendChild(el('span', undefined, undefined, t('topBarSearchPlaceholder')));
-    search.appendChild(kbd('Ctrl K'));
     search.addEventListener('click', () => this.callbacks.onOpenCommandPalette());
     start.appendChild(search);
 

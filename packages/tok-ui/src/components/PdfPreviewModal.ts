@@ -1,5 +1,5 @@
 import { t, i18n } from '../i18n';
-import { el, iconButton, button, kbd } from '../ui';
+import { el, iconButton, button } from '../ui';
 import { ModalController } from './ModalController';
 
 export interface PdfPreviewModalCallbacks {
@@ -114,7 +114,6 @@ export class PdfPreviewModal {
     headText.appendChild(el('h2', undefined, { 'data-modal-title': '' }, t('pdfPreviewTitle')));
     headText.appendChild(el('p', undefined, undefined, this.title));
     head.appendChild(headText);
-    head.appendChild(kbd('Esc'));
     head.appendChild(iconButton('close', t('pdfPreviewBack'), () => this.back(), { attrs: { 'data-focus-key': 'close' } }));
     card.appendChild(head);
 

@@ -5,7 +5,7 @@ import {
 } from '../theme';
 import { PluginEngine } from '../plugins/PluginEngine';
 import { IconName } from '../icons';
-import { el, icon, iconButton, button, kbd, switchRow, segmented, group, selectField } from '../ui';
+import { el, icon, iconButton, button, switchRow, segmented, group, selectField } from '../ui';
 import { ModalController } from './ModalController';
 import { fillAppVersion, getAppVersion } from '../appInfo';
 import { getHostBridge } from '../platform/hostBridge.js';
@@ -135,7 +135,6 @@ export class SettingsModal {
     const headText = el('div', 'tok-dialog-head-text');
     headText.appendChild(el('h2', undefined, { 'data-modal-title': '' }, t('settingsTitle')));
     head.appendChild(headText);
-    head.appendChild(kbd('Esc'));
     head.appendChild(iconButton('close', t('aboutClose'), () => this.hide(), { attrs: { 'data-focus-key': 'close' } }));
     card.appendChild(head);
 

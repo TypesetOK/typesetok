@@ -1,5 +1,5 @@
 import { i18n } from '../i18n';
-import { el, icon, iconButton, button, kbd } from '../ui';
+import { el, icon, iconButton, button } from '../ui';
 import { ModalController } from './ModalController';
 import { IconName } from '../icons';
 
@@ -646,7 +646,6 @@ export class UserGuideModal {
     headTitle.appendChild(el('h2', undefined, { 'data-modal-title': '' }, isEn ? 'User Guide' : 'מדריך למשתמש'));
     headTitle.appendChild(el('p', 'tok-guide-head-sub', undefined, isEn ? 'Everything you need to typeset and print with TypesetOK' : 'המדריך המלא לעימוד, ניקוד, תבניות וייצוא לדפוס ב-TypesetOK'));
     head.appendChild(headTitle);
-    head.appendChild(kbd('Esc'));
     head.appendChild(iconButton('close', isEn ? 'Close' : 'סגירה', () => this.hide(), {
       attrs: { 'data-focus-key': 'close' }
     }));

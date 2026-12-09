@@ -1,5 +1,5 @@
 import { t, tf, i18n } from '../i18n';
-import { el, iconButton, button, kbd, switchRow } from '../ui';
+import { el, iconButton, button, switchRow } from '../ui';
 import { ModalController } from './ModalController';
 import { getHostBridge } from '../platform/hostBridge.js';
 import type { StoryParagraph } from 'tok-story-editor';
@@ -139,7 +139,6 @@ export class NakdanModal {
     headText.appendChild(el('h2', undefined, { 'data-modal-title': '' }, t('nakdanTitle')));
     headText.appendChild(el('p', 'tok-dialog-subtitle', undefined, t('nakdanSubtitle')));
     head.appendChild(headText);
-    head.appendChild(kbd('Esc'));
     head.appendChild(iconButton('close', t('textCleanupCancel'), () => this.hide(), {
       attrs: { 'data-focus-key': 'close' }
     }));

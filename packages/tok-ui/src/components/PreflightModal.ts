@@ -1,5 +1,5 @@
 import { i18n } from '../i18n';
-import { el, iconButton, button, kbd } from '../ui';
+import { el, iconButton, button } from '../ui';
 import { ModalController } from './ModalController';
 import type { PreflightReport, PreflightCheckItem, PreflightIssue, PreflightStatus } from '../engine/typesetBridge';
 
@@ -275,7 +275,6 @@ export class PreflightModal {
       );
     }
     head.appendChild(headText);
-    head.appendChild(kbd('Esc'));
     head.appendChild(iconButton('close', isEn ? 'Close' : 'סגירה', () => this.hide(), {
       attrs: { 'data-focus-key': 'close' }
     }));
