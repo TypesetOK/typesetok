@@ -187,3 +187,74 @@ fn lexicon() -> &'static LexiconStore {
     })
 }
 
+fn is_hebrew_char(c: char) -> bool {
+    ('\u{0590}'..='\u{05FF}').contains(&c)
+}
+
+/// Detects whether text is primarily Hebrew, Aramaic, or English.
+pub fn detect_language(text: &str) -> TranslationLanguage {
+    let mut he_count = 0usize;
+    let mut en_count = 0usize;
+    for c in text.chars() {
+        if is_hebrew_char(c) {
+            he_count += 1;
+        } else if c.is_ascii_alphabetic() {
+            en_count += 1;
+        }
+    }
+    if en_count > he_count {
+        return TranslationLanguage::En;
+    }
+    if he_count == 0 {
+        return TranslationLanguage::En;
+    }
+    let clean = strip_nikud(text);
+    const ARAMAIC_MARKERS: &[&str] = &[
+        "׳×׳ ׳• ׳¨׳‘׳ ׳",
+        "׳׳׳™ ׳˜׳¢׳׳",
+        "׳׳ ׳ ׳”׳ ׳™ ׳׳™׳׳™",
+        "׳×׳ ׳©׳׳¢",
+        "׳׳™׳‘׳¢׳™׳ ׳׳”׳•",
+        "׳§׳׳׳¨",
+        "׳‘׳¢׳׳׳",
+        "׳׳™׳׳×׳",
+        "׳“׳›׳×׳™׳‘",
+        "׳׳™׳©׳ ׳",
+        "׳”׳›׳",
+        "׳”׳×׳",
+        "׳׳™׳×׳׳¨",
+        "׳₪׳©׳™׳˜׳",
+        "׳×׳™׳§׳•",
+    ];
+    let marker_hits = ARAMAIC_MARKERS
+        .iter()
+        .filter(|m| clean.contains(**m))
+        .count();
+    if marker_hits >= 1 {
+        TranslationLanguage::Arc
+    } else {
+        TranslationLanguage::He
+    }
+}
+
+fn is_sacred_name(token: &str) -> bool {
+    let clean = strip_nikud(token);
+    matches!(
+        clean.as_str(),
+        "׳”'" | "׳”׳³" | "׳™-׳”-׳•-׳”" | "׳™׳”׳•׳”" | "׳׳׳”׳™׳" | "׳׳׳•׳”׳™׳" | "׳׳׳§׳™׳" | "׳׳“׳ ׳™" | "׳©׳“׳™" | "׳¦׳‘׳׳•׳×"
+    )
+}
+
+fn is_number_or_citation(token: &str) -> bool {
+    if token.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | ':' | '-' | '/')) {
+        return token.chars().any(|c| c.is_ascii_digit());
+    }
+    // Hebrew gematria / acronym with geresh or gershayim (e.g. ׳₪"׳‘, ׳“׳£ ׳‘')
+    let has_geresh = token.contains('\'') || token.contains('׳³') || token.contains('"') || token.contains('׳´');
+    if has_geresh && token.chars().filter(|c| is_hebrew_char(*c)).count() <= 4 {
+        return true;
+    }
+    false
+}
+
+#[derive(Debug, Clone)]
