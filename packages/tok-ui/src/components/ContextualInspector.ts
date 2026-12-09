@@ -64,6 +64,7 @@ export interface InspectorCallbacks {
   onInsertSectionDivider?: (dividerText: string, label: string) => void;
   onApplyTemplate?: (templateId: string) => void;
   onPreviewTemplate?: (templateId: string | null) => void;
+  onPanelModeChange?: (mode: InspectorPanelMode) => void;
 }
 
 const FLOW_COLORS: Record<string, string> = { gemara: '#1E4A9E', rashi: '#B45309', tosafot: '#15803D', notes: '#7C3AED' };
@@ -165,6 +166,10 @@ export class ContextualInspector {
 
     onFontsChanged(() => this.render());
     this.render();
+  }
+
+  public getPanelMode(): InspectorPanelMode {
+    return this.panelMode;
   }
 
   public toggleCollapse(): void {
@@ -397,6 +402,7 @@ export class ContextualInspector {
       if (this.panelMode !== 'steps') {
         this.panelMode = 'steps';
         this.render();
+        this.callbacks.onPanelModeChange?.('steps');
       }
     });
     const settingsTabBtn = el('button', 'tok-seg-btn', {
@@ -409,6 +415,7 @@ export class ContextualInspector {
       if (this.panelMode !== 'settings') {
         this.panelMode = 'settings';
         this.render();
+        this.callbacks.onPanelModeChange?.('settings');
       }
     });
     modeSeg.appendChild(stepsTabBtn);

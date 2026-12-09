@@ -790,6 +790,7 @@ export class TypesetOkApp {
       },
       onOpenSettings: () => this.settingsModal.show(),
       onOpenWhatsNew: () => this.openWhatsNew(),
+      onPanelModeChange: (mode) => this.applyGuidedModeVisibility(mode),
       onMultiFlowAnchorsChange: (anchors) => {
         this.documentState.multiFlowAnchors = anchors;
         this.setDirty(true);
@@ -841,6 +842,7 @@ export class TypesetOkApp {
     }
 
     this.initStatusBar();
+    this.applyGuidedModeVisibility(this.inspector.getPanelMode());
   }
 
   private initStatusBar(): void {
@@ -1526,7 +1528,9 @@ export class TypesetOkApp {
    */
   private showPagesViewer(): void {
     // Opens the page list only; the view mode is left as it is.
-    this.structureBar.showTab('pages');
+    if (this.inspector?.getPanelMode() !== 'steps') {
+      this.structureBar.showTab('pages');
+    }
     if (this.currentViewMode !== 'story') this.canvas.scrollToPage(this.activePageIndex);
   }
 
@@ -4449,6 +4453,14 @@ export class TypesetOkApp {
   private currentWorkspaceMode: WorkspaceMode = 'normal';
   private previewRestoreTemplate: TemplateType | null = null;
 
+  private applyGuidedModeVisibility(mode: 'steps' | 'settings'): void {
+    const isGuided = mode === 'steps';
+    document.documentElement.dataset.guidedMode = mode;
+    if (this.currentWorkspaceMode === 'normal') {
+      this.structureBar.element.style.display = isGuided ? 'none' : '';
+    }
+  }
+
   public setWorkspaceMode(mode: WorkspaceMode): void {
     this.currentWorkspaceMode = mode;
     document.documentElement.dataset.workspaceMode = mode;
@@ -4464,7 +4476,8 @@ export class TypesetOkApp {
       this.setViewMode('canvas');
       this.topBar?.setViewMode('canvas');
     } else {
-      this.structureBar.element.style.display = '';
+      const isGuided = this.inspector?.getPanelMode() === 'steps';
+      this.structureBar.element.style.display = isGuided ? 'none' : '';
       this.inspector.element.style.display = '';
       this.setViewMode('split');
       this.topBar?.setViewMode('split');
