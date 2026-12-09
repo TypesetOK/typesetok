@@ -258,3 +258,70 @@ fn is_number_or_citation(token: &str) -> bool {
 }
 
 #[derive(Debug, Clone)]
+enum Token {
+    Word(String),
+    Space(String),
+    Punct(String),
+}
+
+fn tokenize(text: &str) -> Vec<Token> {
+    let mut tokens = Vec::new();
+    let mut chars = text.char_indices().peekable();
+
+    while let Some(&(start, ch)) = chars.peek() {
+        if ch == '\u{2028}' || ch.is_whitespace() {
+            let mut end = start + ch.len_utf8();
+            chars.next();
+            while let Some(&(i, c)) = chars.peek() {
+                if c == '\u{2028}' || c.is_whitespace() {
+                    end = i + c.len_utf8();
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            tokens.push(Token::Space(text[start..end].to_string()));
+        } else if is_word_char(ch) {
+            let mut end = start + ch.len_utf8();
+            chars.next();
+            while let Some(&(i, c)) = chars.peek() {
+                if is_word_char(c) {
+                    end = i + c.len_utf8();
+                    chars.next();
+                } else if matches!(c, '\'' | '׳³' | '"' | '׳´' | '-' | '\u{2013}') {
+                    // Keep internal apostrophe/gershayim/hyphen inside a word if followed by word char
+                    let next_slice = &text[i + c.len_utf8()..];
+                    if let Some(next_c) = next_slice.chars().next() {
+                        if is_word_char(next_c) || (matches!(c, '\'' | '׳³') && is_hebrew_char(ch)) {
+                            end = i + c.len_utf8();
+                            chars.next();
+                            continue;
+                        }
+                    }
+                    break;
+                } else {
+                    break;
+                }
+            }
+            tokens.push(Token::Word(text[start..end].to_string()));
+        } else {
+            let mut end = start + ch.len_utf8();
+            chars.next();
+            while let Some(&(i, c)) = chars.peek() {
+                if !c.is_whitespace() && c != '\u{2028}' && !is_word_char(c) {
+                    end = i + c.len_utf8();
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            tokens.push(Token::Punct(text[start..end].to_string()));
+        }
+    }
+    tokens
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || is_hebrew_char(c)
+}
+
