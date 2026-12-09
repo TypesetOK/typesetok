@@ -174,7 +174,6 @@ export class WelcomeModal {
 
     const head = el('header', 'tok-shelf-head');
     head.appendChild(el('h1', undefined, { id: 'tok-welcome-h', 'data-modal-title': '' }, t('appName')));
-    head.appendChild(el('p', 'tok-lead', undefined, t('shelfSubtitle')));
     card.appendChild(head);
 
     const actions = el('div', 'tok-shelf-actions');
