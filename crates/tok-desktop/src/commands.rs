@@ -1629,3 +1629,45 @@ pub async fn tok_translate_paragraphs(
     .await
     .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn tok_translate_docx_file(
+    state: State<'_, AppState>,
+    input_path: String,
+    output_path: String,
+    options: Option<tok_core::TranslateOptions>,
+) -> Result<tok_engine_service::doc_translate::FileTranslateReport, String> {
+    let in_path = authorize_read_path(&state, &input_path)?;
+    let out_path = authorize_read_path(&state, &output_path)?;
+    let opts = options.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        tok_engine_service::doc_translate::translate_docx_file(&in_path, &out_path, &opts)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn tok_translate_pdf_file(
+    state: State<'_, AppState>,
+    input_path: String,
+    output_path: String,
+    options: Option<tok_core::TranslateOptions>,
+) -> Result<tok_engine_service::doc_translate::FileTranslateReport, String> {
+    let in_path = authorize_read_path(&state, &input_path)?;
+    let out_path = authorize_read_path(&state, &output_path)?;
+    let opts = options.unwrap_or_default();
+    let fonts_dir = optional_fonts_dir(&state.fonts_dir);
+    tauri::async_runtime::spawn_blocking(move || {
+        tok_engine_service::doc_translate::translate_pdf_file(
+            &in_path,
+            &out_path,
+            &opts,
+            fonts_dir.as_deref(),
+        )
+        .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
