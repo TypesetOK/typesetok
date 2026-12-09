@@ -1,5 +1,5 @@
 import { t, tf, i18n } from '../i18n';
-import { el, icon, iconButton, button } from '../ui';
+import { el, iconButton, button, appIcon } from '../ui';
 import { ModalController } from './ModalController';
 import { fillAppVersion } from '../appInfo';
 import { getHostBridge } from '../platform/hostBridge.js';
@@ -90,6 +90,7 @@ export class AboutModal {
 
     // Header
     const head = el('div', 'tok-dialog-head');
+    head.appendChild(appIcon(24, 15));
     const headText = el('div', 'tok-dialog-head-text');
     headText.appendChild(el('h2', undefined, { 'data-modal-title': '' }, t('aboutTitle')));
     head.appendChild(headText);
@@ -105,25 +106,9 @@ export class AboutModal {
     const hero = el('div', 'tok-card', {
       style: 'align-self:stretch;display:flex;align-items:center;gap:18px;padding:18px 20px;background:var(--tok-bg-surface-2);border-radius:12px;'
     });
-    const brandMark = el('span', 'tok-brand-mark', {
-      'aria-hidden': 'true',
-      style: 'width:56px;height:56px;border-radius:14px;box-shadow:0 3px 10px rgba(30,74,158,0.25);flex-shrink:0;overflow:hidden;display:flex;align-items:center;justify-content:center;'
-    });
-    const iconHref = (typeof document !== 'undefined'
-      ? document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.getAttribute('href')
-      : null) || './assets/icon.png';
-    const appIconImg = el('img', undefined, {
-      src: iconHref,
-      alt: '',
-      width: '56',
-      height: '56',
-      style: 'width:100%;height:100%;object-fit:cover;display:block;'
-    });
-    appIconImg.addEventListener('error', () => {
-      appIconImg.remove();
-      brandMark.appendChild(icon('brand', 32));
-    });
-    brandMark.appendChild(appIconImg);
+    const brandMark = appIcon(56, 32);
+    brandMark.style.borderRadius = '14px';
+    brandMark.style.boxShadow = '0 3px 10px rgba(30,74,158,0.25)';
     hero.appendChild(brandMark);
 
     const heroDetails = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px;flex:1;' });
@@ -171,14 +156,15 @@ export class AboutModal {
       const grid = el('div', undefined, { style: 'display:flex;flex-wrap:wrap;gap:8px;' });
       for (const c of people) {
         const url = safeProfileUrl(c.url)!;
+        const displayName = (i18n.getLanguage() === 'en' && c.nameEn) ? c.nameEn : (c.name || c.login);
         const chip = el('button', 'tok-btn tok-btn-sm', {
           type: 'button',
-          title: `${c.name} (@${c.login})`,
+          title: `${displayName} (@${c.login})`,
           'data-focus-key': `contrib-${c.login}`,
           style: 'height:36px;padding:0 12px 0 6px;gap:8px;border-radius:18px;'
         });
         chip.appendChild(avatarEl(c, 24));
-        chip.appendChild(el('span', undefined, { style: 'font-size:12px;' }, c.name || c.login));
+        chip.appendChild(el('span', undefined, { style: 'font-size:12px;' }, displayName));
         chip.addEventListener('click', () => openExternalUrl(url));
         grid.appendChild(chip);
       }
