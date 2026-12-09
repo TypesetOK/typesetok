@@ -1539,3 +1539,26 @@ pub fn tok_strip_nikud(text: String) -> String {
 pub fn tok_vocalize_word_candidates(word: String) -> Vec<String> {
     tok_core::hebrew::vocalize_word_candidates(&word)
 }
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslateTextResult {
+    pub text: String,
+    pub words_translated: usize,
+    pub detected_source_lang: tok_core::TranslationLanguage,
+}
+
+#[tauri::command]
+pub fn tok_translate_text(
+    text: String,
+    options: Option<tok_core::TranslateOptions>,
+) -> TranslateTextResult {
+    let opts = options.unwrap_or_default();
+    let detected = tok_core::detect_language(&text);
+    let (translated, words_translated) = tok_core::translate_text(&text, &opts);
+    TranslateTextResult {
+        text: translated,
+        words_translated,
+        detected_source_lang: detected,
+    }
+}
