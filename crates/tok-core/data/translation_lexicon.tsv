@@ -1,0 +1,87 @@
+﻿# TypesetOK Offline Translation Lexicon
+# Format: pair\tsource\ttarget\tpos
+# Pairs: bi (he<->en), he-en, en-he, arc-he, arc-en
+# POS: n (noun), v (verb), adj (adjective), adv (adverb), prep (preposition), conj (conjunction), pron (pronoun), phr (phrase), num (number)
+
+# === Phrases & Collocations (Hebrew <-> English) ===
+bi	׳‘׳¢׳–׳¨׳× ׳”׳©׳	with God's help	phr
+bi	׳‘׳¡׳™׳™׳¢׳×׳ ׳“׳©׳׳™׳	with Heaven's help	phr
+bi	׳‘׳¨׳•׳ ׳”׳©׳	thank God	phr
+bi	׳”׳§׳“׳•׳© ׳‘׳¨׳•׳ ׳”׳•׳	the Holy One, blessed be He	phr
+bi	׳¨׳™׳‘׳•׳ ׳• ׳©׳ ׳¢׳•׳׳	Master of the Universe	phr
+bi	׳׳©׳•׳ ׳”׳§׳•׳“׳©	the Holy Tongue	phr
+bi	׳¡׳₪׳¨ ׳×׳•׳¨׳”	Torah scroll	n
+bi	׳‘׳™׳× ׳›׳ ׳¡׳×	synagogue	n
+bi	׳‘׳™׳× ׳׳“׳¨׳©	study hall	n
+bi	׳‘׳™׳× ׳׳§׳“׳©	Holy Temple	n
+bi	׳©׳•׳׳—׳ ׳¢׳¨׳•׳	Shulchan Aruch	n
+bi	׳×׳•׳¨׳” ׳©׳‘׳¢׳ ׳₪׳”	Oral Torah	n
+bi	׳×׳•׳¨׳” ׳©׳‘׳›׳×׳‘	Written Torah	n
+bi	׳¢׳•׳׳ ׳”׳‘׳	the World to Come	n
+bi	׳¢׳•׳׳ ׳”׳–׳”	this world	n
+bi	׳™׳•׳ ׳˜׳•׳‘	holiday	n
+bi	׳¨׳׳© ׳”׳©׳ ׳”	Rosh Hashanah	n
+bi	׳™׳•׳ ׳›׳™׳₪׳•׳¨	Yom Kippur	n
+bi	׳©׳‘׳× ׳©׳׳•׳	Shabbat Shalom	phr
+bi	׳׳–׳ ׳˜׳•׳‘	congratulations	phr
+bi	׳×׳•׳“׳” ׳¨׳‘׳”	thank you very much	phr
+bi	׳‘׳•׳§׳¨ ׳˜׳•׳‘	good morning	phr
+bi	׳¢׳¨׳‘ ׳˜׳•׳‘	good evening	phr
+bi	׳׳™׳׳” ׳˜׳•׳‘	good night	phr
+bi	׳©׳ ׳” ׳˜׳•׳‘׳”	happy new year	phr
+bi	׳©׳׳•׳ ׳¢׳׳™׳›׳	peace be upon you	phr
+bi	׳¢׳ ׳₪׳™	according to	prep
+bi	׳‘׳”׳×׳׳ ׳	in accordance with	prep
+bi	׳¢׳ ׳׳ ׳×	in order to	phr
+bi	׳׳₪׳™׳›׳	therefore	adv
+bi	׳׳›׳ ׳׳§׳•׳	nevertheless	adv
+bi	׳׳£ ׳¢׳ ׳₪׳™	even though	conj
+bi	׳‘׳›׳ ׳–׳׳×	still	adv
+bi	׳׳׳¨׳•׳× ׳–׳׳×	despite this	adv
+bi	׳›׳׳• ׳›׳	as well as	adv
+bi	׳‘׳ ׳•׳¡׳£ ׳׳›׳	in addition	adv
+bi	׳׳“׳•׳’׳׳”	for example	adv
+bi	׳׳׳©׳	for instance	adv
+bi	׳›׳׳•׳׳¨	that is to say	adv
+bi	׳–׳׳× ׳׳•׳׳¨׳×	meaning	phr
+bi	׳‘׳׳•׳₪׳ ׳›׳׳׳™	in general	adv
+bi	׳›׳×׳•׳¦׳׳” ׳	as a result of	prep
+bi	׳¢׳ ׳™׳“׳™	by means of	prep
+bi	׳׳׳ ׳¡׳₪׳§	without a doubt	adv
+bi	׳‘׳“׳¨׳ ׳›׳׳	usually	adv
+bi	׳׳“׳™ ׳™׳•׳	every day	adv
+bi	׳™׳×׳¨׳” ׳׳–׳•	moreover	adv
+bi	׳“׳‘׳¨ ׳׳—׳¨	another interpretation	phr
+bi	׳§׳ ׳•׳—׳•׳׳¨	all the more so	phr
+bi	׳׳׳• ׳“׳•׳•׳§׳	not necessarily	adv
+bi	׳׳›׳×׳—׳™׳׳”	a priori	adv
+bi	׳‘׳“׳™׳¢׳‘׳“	after the fact	adv
+bi	׳¢׳׳•׳“ ׳©׳¢׳¨	title page	n
+bi	׳×׳•׳›׳ ׳¢׳ ׳™׳™׳ ׳™׳	table of contents	n
+bi	׳”׳¢׳¨׳× ׳©׳•׳׳™׳™׳	footnote	n
+bi	׳”׳¢׳¨׳•׳× ׳©׳•׳׳™׳™׳	footnotes	n
+bi	׳›׳•׳×׳¨׳× ׳¨׳׳©׳™׳×	main heading	n
+bi	׳›׳•׳×׳¨׳× ׳׳©׳ ׳”	subtitle	n
+bi	׳›׳•׳×׳¨׳× ׳¢׳׳™׳•׳ ׳”	running header	n
+bi	׳›׳•׳×׳¨׳× ׳×׳—׳×׳•׳ ׳”	running footer	n
+bi	׳׳₪׳×׳— ׳¢׳ ׳™׳™׳ ׳™׳	index	n
+bi	׳¨׳•׳•׳— ׳‘׳™׳ ׳©׳•׳¨׳•׳×	line spacing	n
+bi	׳¨׳׳© ׳×׳™׳‘׳•׳×	acronym	n
+bi	׳₪׳¡׳§ ׳“׳™׳	verdict	n
+bi	׳‘׳™׳× ׳׳©׳₪׳˜	court	n
+bi	׳‘׳ ׳™ ׳׳“׳	human beings	n
+bi	׳‘׳ ׳׳“׳	person	n
+bi	׳׳¨׳¥ ׳™׳©׳¨׳׳	Land of Israel	n
+bi	׳¢׳ ׳™׳©׳¨׳׳	People of Israel	n
+bi	׳׳“׳™׳ ׳× ׳™׳©׳¨׳׳	State of Israel	n
+bi	׳©׳₪׳× ׳׳	mother tongue	n
+bi	׳ ׳§׳•׳“׳× ׳׳‘׳˜	point of view	n
+bi	׳©׳™׳×׳•׳£ ׳₪׳¢׳•׳׳”	cooperation	n
+bi	׳׳•׳¨׳— ׳—׳™׳™׳	way of life	n
+bi	׳₪׳¢׳ ׳׳—׳×	once	adv
+bi	׳›׳׳” ׳₪׳¢׳׳™׳	several times	adv
+bi	׳›׳ ׳”׳–׳׳	all the time	adv
+bi	׳¢׳“ ׳›׳”	so far	adv
+bi	׳׳׳—׳¨׳•׳ ׳”	recently	adv
+bi	׳‘׳§׳¨׳•׳‘	soon	adv
+
