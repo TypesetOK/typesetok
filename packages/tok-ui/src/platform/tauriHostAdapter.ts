@@ -102,6 +102,10 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'vocalizeText',
   'stripNikud',
   'vocalizeWordCandidates',
+  'translateText',
+  'translateParagraphs',
+  'translateDocxFile',
+  'translatePdfFile',
 ]);
 
 type RenderInputPayload =
@@ -519,5 +523,90 @@ export class TauriHostAdapter implements TokHostBridge {
 
   public vocalizeWordCandidates(word: string): Promise<string[]> {
     return this.invokeCmd<string[]>('tok_vocalize_word_candidates', { word });
+  }
+
+  public translateText(
+    text: string,
+    options?: {
+      sourceLang?: 'auto' | 'he' | 'en' | 'arc';
+      targetLang?: 'he' | 'en';
+      preserveSacredNames?: boolean;
+      preserveNumbersAndCitations?: boolean;
+      glossary?: Array<{ source: string; target: string }>;
+    }
+  ) {
+    return this.invokeCmd<{
+      text: string;
+      wordsTranslated: number;
+      detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
+    }>('tok_translate_text', { text, options });
+  }
+
+  public translateParagraphs(
+    paragraphs: Array<{ text: string; spans?: unknown[] }>,
+    options?: {
+      sourceLang?: 'auto' | 'he' | 'en' | 'arc';
+      targetLang?: 'he' | 'en';
+      preserveSacredNames?: boolean;
+      preserveNumbersAndCitations?: boolean;
+      glossary?: Array<{ source: string; target: string }>;
+    }
+  ) {
+    return this.invokeCmd<{
+      paragraphs: Array<{ text: string; spans: unknown[]; wordsTranslated: number }>;
+      totalWordsTranslated: number;
+      detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
+      elapsedMs: number;
+    }>('tok_translate_paragraphs', { paragraphs, options });
+  }
+
+  public translateDocxFile(
+    inputPath: string,
+    outputPath: string,
+    options?: {
+      sourceLang?: 'auto' | 'he' | 'en' | 'arc';
+      targetLang?: 'he' | 'en';
+      preserveSacredNames?: boolean;
+      preserveNumbersAndCitations?: boolean;
+      glossary?: Array<{ source: string; target: string }>;
+    }
+  ) {
+    return this.invokeCmd<{
+      inputPath: string;
+      outputPath: string;
+      format: string;
+      paragraphsProcessed: number;
+      uniqueSegments: number;
+      cacheHits: number;
+      wordsTranslated: number;
+      pagesCount: number;
+      elapsedMs: number;
+      detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
+    }>('tok_translate_docx_file', { inputPath, outputPath, options });
+  }
+
+  public translatePdfFile(
+    inputPath: string,
+    outputPath: string,
+    options?: {
+      sourceLang?: 'auto' | 'he' | 'en' | 'arc';
+      targetLang?: 'he' | 'en';
+      preserveSacredNames?: boolean;
+      preserveNumbersAndCitations?: boolean;
+      glossary?: Array<{ source: string; target: string }>;
+    }
+  ) {
+    return this.invokeCmd<{
+      inputPath: string;
+      outputPath: string;
+      format: string;
+      paragraphsProcessed: number;
+      uniqueSegments: number;
+      cacheHits: number;
+      wordsTranslated: number;
+      pagesCount: number;
+      elapsedMs: number;
+      detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
+    }>('tok_translate_pdf_file', { inputPath, outputPath, options });
   }
 }
