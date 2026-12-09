@@ -38,6 +38,7 @@ export type IconName =
   | 'templateColumns'
   | 'templateBlank'
   | 'sparkle'
+  | 'bell'
   | 'alignJustify'
   | 'alignJustifyAll'
   | 'alignGoblet'
@@ -330,6 +331,12 @@ const ICONS_SVG: Record<IconName, string> = {
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <path d="M10 2c0 4-3.5 8-8 8 4.5 0 8 4 8 8 0-4 3.5-8 8-8-4.5 0-8-4-8-8z"/>
       <path d="M15.5 2.5c0 1.2-1 2.5-2.5 2.5 1.5 0 2.5 1.3 2.5 2.5 0-1.2 1-2.5 2.5-2.5-1.5 0-2.5-1.3-2.5-2.5z"/>
+    </svg>
+  `,
+  bell: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15 7a5 5 0 0 0-10 0c0 5-2 6.5-2 6.5h14s-2-1.5-2-6.5"/>
+      <path d="M11.73 16.5a2 2 0 0 1-3.46 0"/>
     </svg>
   `,
   alignJustify: `
