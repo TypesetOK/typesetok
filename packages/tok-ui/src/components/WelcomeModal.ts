@@ -79,15 +79,15 @@ export class WelcomeModal {
     this.element.addEventListener('dragover', (e) => {
       if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
-      this.element.querySelector('.tok-dropzone')?.classList.add('tok-drag');
+      this.element.querySelector('.tok-book-more')?.classList.add('tok-drag');
     });
     this.element.addEventListener('dragleave', (e) => {
       if (e.target === this.element || !this.element.contains(e.relatedTarget as Node)) {
-        this.element.querySelector('.tok-dropzone')?.classList.remove('tok-drag');
+        this.element.querySelector('.tok-book-more')?.classList.remove('tok-drag');
       }
     });
     this.element.addEventListener('drop', (e) => {
-      this.element.querySelector('.tok-dropzone')?.classList.remove('tok-drag');
+      this.element.querySelector('.tok-book-more')?.classList.remove('tok-drag');
       const files = Array.from(e.dataTransfer?.files ?? []);
       if (!files.length) return;
       e.preventDefault();
@@ -221,12 +221,6 @@ export class WelcomeModal {
     card.appendChild(this.shelf);
     this.drawShelf();
 
-    const drop = el('div', 'tok-dropzone');
-    const dropIcon = icon('upload', 18);
-    drop.appendChild(dropIcon);
-    drop.appendChild(el('span', undefined, undefined, t('shelfDropHint')));
-    card.appendChild(drop);
-
     body.appendChild(card);
     this.element.appendChild(body);
 
@@ -256,7 +250,9 @@ export class WelcomeModal {
     for (const rec of list) shelf.appendChild(this.bookCard(rec));
 
     const more = el('button', 'tok-book tok-book-more', { type: 'button', role: 'listitem', 'data-focus-key': 'shelf-more' });
+    more.appendChild(icon('upload', 18));
     more.appendChild(el('span', 'tok-book-more-label', undefined, t('shelfMoreBooks')));
+    more.appendChild(el('span', 'tok-book-more-hint', undefined, t('shelfDropHint')));
     more.addEventListener('click', () => this.callbacks.onOpenProject());
     shelf.appendChild(more);
   }
