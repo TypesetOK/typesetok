@@ -177,24 +177,11 @@ export class WelcomeModal {
     card.appendChild(head);
 
     const actions = el('div', 'tok-shelf-actions');
-    actions.appendChild(button(t('shelfNewBook'), {
+    actions.appendChild(button(t('shelfCreateOrImportWord'), {
       className: 'tok-btn tok-btn-primary tok-shelf-big',
       icon: 'plus',
       attrs: { 'data-focus-key': 'new-book' },
-      onClick: () => this.callbacks.onNewBook({})
-    }));
-    actions.appendChild(button(t('shelfBookFromWord'), {
-      className: 'tok-btn tok-shelf-big',
-      icon: 'file',
-      attrs: { 'data-focus-key': 'new-book-word' },
       onClick: () => this.callbacks.onNewBook({ wordFirst: true })
-    }));
-    // The file dialog opens over this screen; the app hides it once a book is loaded.
-    actions.appendChild(button(t('shelfOpenBook'), {
-      className: 'tok-btn tok-shelf-big',
-      icon: 'folder',
-      attrs: { 'data-focus-key': 'open-book' },
-      onClick: () => this.callbacks.onOpenProject()
     }));
     card.appendChild(actions);
 
