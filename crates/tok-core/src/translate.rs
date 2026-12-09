@@ -982,3 +982,92 @@ pub fn translate_document_root(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::styles::CharacterFormat;
+
+    #[test]
+    fn translates_hebrew_to_english_with_prefixes_and_reordering() {
+        let opts = TranslateOptions {
+            source_lang: TranslationLanguage::He,
+            target_lang: TranslationLanguage::En,
+            ..Default::default()
+        };
+        let (tr, words) = translate_text("׳”׳¡׳₪׳¨ ׳”׳’׳“׳•׳ ׳•׳”׳˜׳•׳‘", &opts);
+        assert!(words >= 3);
+        let lower = tr.to_lowercase();
+        assert!(lower.contains("big") && lower.contains("book"), "got: {tr}");
+    }
+
+    #[test]
+    fn translates_aramaic_phrases_to_hebrew_and_english() {
+        let to_he = TranslateOptions {
+            source_lang: TranslationLanguage::Arc,
+            target_lang: TranslationLanguage::He,
+            ..Default::default()
+        };
+        let (tr_he, _) = translate_text("׳×׳ ׳• ׳¨׳‘׳ ׳ ׳׳׳™ ׳˜׳¢׳׳", &to_he);
+        assert!(tr_he.contains("׳©׳ ׳• ׳—׳›׳׳™׳ ׳•") && tr_he.contains("׳׳” ׳”׳˜׳¢׳"), "got: {tr_he}");
+
+        let to_en = TranslateOptions {
+            source_lang: TranslationLanguage::Arc,
+            target_lang: TranslationLanguage::En,
+            ..Default::default()
+        };
+        let (tr_en, _) = translate_text("׳×׳ ׳• ׳¨׳‘׳ ׳ ׳׳׳™ ׳˜׳¢׳׳", &to_en);
+        assert!(tr_en.contains("our Rabbis taught") && tr_en.contains("what is the reason"), "got: {tr_en}");
+    }
+
+    #[test]
+    fn preserves_spans_when_translating_paragraph() {
+        let text = "׳¡׳₪׳¨ ׳—׳“׳© ׳•׳˜׳•׳‘";
+        let spans = vec![TextSpan::new(
+            0,
+            3,
+            CharacterFormat {
+                font_weight: Some(700),
+                ..Default::default()
+            },
+        )];
+        let opts = TranslateOptions {
+            source_lang: TranslationLanguage::He,
+            target_lang: TranslationLanguage::En,
+            ..Default::default()
+        };
+        let (tr, out_spans, _) = translate_paragraph_with_spans(text, &spans, &opts);
+        assert!(tr.to_lowercase().contains("book"), "got: {tr}");
+        assert_eq!(out_spans.len(), 1);
+        assert_eq!(out_spans[0].format.font_weight, Some(700));
+        assert!(out_spans[0].end <= tr.chars().count());
+    }
+
+    #[test]
+    fn batch_parallel_deduplicates_identical_segments() {
+        let opts = TranslateOptions {
+            source_lang: TranslationLanguage::He,
+            target_lang: TranslationLanguage::En,
+            ..Default::default()
+        };
+        let inputs = vec!["׳©׳׳•׳".to_string(); 50];
+        let (out, stats) = translate_batch_parallel(&inputs, &opts);
+        assert_eq!(out.len(), 50);
+        assert_eq!(stats.unique_segments, 1);
+        assert_eq!(stats.cache_hits, 49);
+    }
+
+    #[test]
+    fn custom_glossary_overrides_lexicon() {
+        let opts = TranslateOptions {
+            source_lang: TranslationLanguage::He,
+            target_lang: TranslationLanguage::En,
+            glossary: vec![GlossaryEntry {
+                source: "׳‘׳™׳× ׳׳“׳¨׳©".to_string(),
+                target: "Beit Midrash".to_string(),
+            }],
+            ..Default::default()
+        };
+        let (tr, _) = translate_text("׳‘׳™׳× ׳׳“׳¨׳©", &opts);
+        assert_eq!(tr, "Beit Midrash");
+    }
+}
