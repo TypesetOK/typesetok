@@ -450,3 +450,46 @@ pub fn translate_pdf_file(
     })
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn translate_docx_preserves_xml_structure_and_formatting() {
+        let dir = tempfile::tempdir().unwrap();
+        let in_path = dir.path().join("input.docx");
+        let out_path = dir.path().join("output.docx");
+
+        let doc_xml = r#"<?xml version="1.0" encoding="UTF-8"?><w:document><w:body><w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>׳¡׳₪׳¨ ׳—׳“׳©</w:t></w:r></w:p></w:body></w:document>"#;
+        {
+            let f = File::create(&in_path).unwrap();
+            let mut zw = ZipWriter::new(f);
+            let opts = SimpleFileOptions::default();
+            zw.start_file("word/document.xml", opts).unwrap();
+            zw.write_all(doc_xml.as_bytes()).unwrap();
+            zw.start_file("word/styles.xml", opts).unwrap();
+            zw.write_all(b"<w:styles/>").unwrap();
+            zw.finish().unwrap();
+        }
+
+        let opts = TranslateOptions {
+            source_lang: TranslationLanguage::He,
+            target_lang: TranslationLanguage::En,
+            ..Default::default()
+        };
+        let report = translate_docx_file(&in_path, &out_path, &opts).unwrap();
+        assert_eq!(report.format, "docx");
+        assert!(report.words_translated >= 2);
+
+        let out_file = File::open(&out_path).unwrap();
+        let mut za = ZipArchive::new(out_file).unwrap();
+        let mut out_xml = String::new();
+        za.by_name("word/document.xml")
+            .unwrap()
+            .read_to_string(&mut out_xml)
+            .unwrap();
+        assert!(out_xml.contains("<w:pPr><w:jc w:val=\"right\"/></w:pPr>"));
+        assert!(out_xml.contains("<w:rPr><w:b/></w:rPr>"));
+        assert!(out_xml.to_lowercase().contains("book"));
+    }
+}

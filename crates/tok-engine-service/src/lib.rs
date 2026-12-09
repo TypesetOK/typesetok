@@ -5,6 +5,7 @@
 //! rendering so both `tok-cli` and future desktop hosts (`tok-desktop`) share a
 //! single source of truth with an in-memory [`TypesettingEngine`] paragraph cache.
 
+pub mod doc_translate;
 pub mod document;
 pub mod docx_import;
 pub mod error;
