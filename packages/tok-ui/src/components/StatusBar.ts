@@ -1,6 +1,7 @@
 import { t, tf, i18n } from '../i18n';
 import { el, icon, button } from '../ui';
 import { hostSettings } from '../platform/hostSettings.js';
+import { UpdatesBellButton } from '../updates/UpdatesBellButton';
 
 export type DisplayUnit = 'mm' | 'pt';
 
@@ -12,6 +13,9 @@ export interface StatusBarCallbacks {
   onExportPdf?: () => void;
   onOpenTour?: () => void;
   onUnitChange?: (unit: DisplayUnit) => void;
+  onOpenSettings?: () => void;
+  onOpenAbout?: () => void;
+  onOpenWhatsNew?: () => void;
 }
 
 export const ZOOM_PRESETS = [50, 75, 100, 125, 150, 200];
@@ -38,6 +42,7 @@ export class StatusBar {
   private unitBtn!: HTMLButtonElement;
   private unit: DisplayUnit = 'mm';
   private zoomSelect!: HTMLSelectElement;
+  private whatsNewBell?: UpdatesBellButton;
 
   constructor(callbacks: StatusBarCallbacks) {
     this.callbacks = callbacks;
@@ -141,7 +146,23 @@ export class StatusBar {
   }
 
   private build(): void {
+    this.whatsNewBell?.destroy();
+    this.whatsNewBell = undefined;
     this.element.innerHTML = '';
+
+    // Far right (start in RTL): About
+    if (this.callbacks.onOpenAbout) {
+      const aboutBtn = el('button', 'tok-status-btn', {
+        type: 'button',
+        title: t('sidebarAbout'),
+        'aria-label': t('sidebarAbout'),
+        style: 'cursor:pointer'
+      });
+      aboutBtn.appendChild(icon('info', 14));
+      aboutBtn.appendChild(el('span', undefined, undefined, t('sidebarAbout')));
+      aboutBtn.addEventListener('click', () => this.callbacks.onOpenAbout?.());
+      this.element.appendChild(aboutBtn);
+    }
 
     // Page indicator: opens the page view (it does NOT open command search)
     const pageItem = el('button', 'tok-status-btn', {
@@ -259,6 +280,31 @@ export class StatusBar {
       exportBtn.style.padding = '0 10px';
       exportBtn.style.fontSize = '12px';
       this.element.appendChild(exportBtn);
+    }
+
+    // Far left (end in RTL): What's New next to Settings, then Settings at far left
+    if (this.callbacks.onOpenWhatsNew) {
+      this.whatsNewBell = new UpdatesBellButton({
+        onClick: () => this.callbacks.onOpenWhatsNew?.(),
+        size: 14,
+        className: 'tok-status-btn tok-status-whatsnew-btn'
+      });
+      this.whatsNewBell.element.style.height = '22px';
+      this.whatsNewBell.element.style.padding = '0 6px';
+      this.element.appendChild(this.whatsNewBell.element);
+    }
+
+    if (this.callbacks.onOpenSettings) {
+      const settingsBtn = el('button', 'tok-status-btn', {
+        type: 'button',
+        title: t('sidebarSettings'),
+        'aria-label': t('sidebarSettings'),
+        style: 'cursor:pointer'
+      });
+      settingsBtn.appendChild(icon('settings', 14));
+      settingsBtn.appendChild(el('span', undefined, undefined, t('sidebarSettings')));
+      settingsBtn.addEventListener('click', () => this.callbacks.onOpenSettings?.());
+      this.element.appendChild(settingsBtn);
     }
 
     this.refresh();

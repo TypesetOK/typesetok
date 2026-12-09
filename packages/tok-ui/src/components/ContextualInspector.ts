@@ -18,7 +18,6 @@ import { IconName } from '../icons';
 import { t, tf, i18n } from '../i18n';
 import { el, icon, button, iconButton, switchRow, segmented, selectField } from '../ui';
 import { DOCUMENT_FONTS, DEFAULT_DOCUMENT_FONT, FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR, getAvailableFonts, onFontsChanged } from '../fonts';
-import { UpdatesBellButton } from '../updates/UpdatesBellButton';
 
 /**
  * Parses a scrubber field such as "11.5 pt", "-3 מ"מ" or "12,5". Returns null when no
@@ -381,17 +380,7 @@ export class ContextualInspector {
     const titleEl = el('span', 'tok-insp-header-title', undefined, t('inspInspectorTitle'));
     titleWrap.appendChild(titleEl);
     topBar.appendChild(titleWrap);
-
-    if (this.callbacks.onOpenWhatsNew) {
-      const bell = new UpdatesBellButton({
-        onClick: () => this.callbacks.onOpenWhatsNew?.(),
-        size: 16,
-        className: 'tok-btn tok-btn-ghost tok-insp-whatsnew-btn'
-      });
-      topBar.appendChild(bell.element);
-    } else {
-      topBar.appendChild(el('span', undefined, { style: 'width:28px;' }));
-    }
+    topBar.appendChild(el('span', undefined, { style: 'width:28px;' }));
 
     mainCol.appendChild(topBar);
 
@@ -457,21 +446,6 @@ export class ContextualInspector {
       }
     }
     body.appendChild(el('div', 'tok-insp-spacer'));
-
-    // 3. Footer with Settings button
-    if (this.callbacks.onOpenSettings) {
-      const footer = el('footer', 'tok-inspector-footer');
-      const settingsBtn = el('button', 'tok-btn tok-btn-ghost tok-insp-settings-btn tok-insp-settings-btn-labeled', {
-        type: 'button',
-        title: t('sidebarSettings'),
-        'aria-label': t('sidebarSettings')
-      });
-      settingsBtn.appendChild(icon('settings', 16));
-      settingsBtn.appendChild(el('span', undefined, undefined, t('sidebarSettings')));
-      settingsBtn.addEventListener('click', () => this.callbacks.onOpenSettings?.());
-      footer.appendChild(settingsBtn);
-      mainCol.appendChild(footer);
-    }
 
     // 4. Fixed Tool Rail (only shown in Settings mode)
     this.element.appendChild(mainCol);

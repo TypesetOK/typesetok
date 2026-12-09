@@ -309,24 +309,6 @@ export class StructureBar {
     }
     this.rail.appendChild(el('div', 'tok-rail-spacer'));
 
-    const bottom = el('div', 'tok-structure-bottom');
-
-    const about = el('button', 'tok-rail-btn', {
-      type: 'button',
-      title: t('sidebarAbout'),
-      'aria-label': t('sidebarAbout')
-    });
-    about.appendChild(icon('info', 20));
-    about.appendChild(el('span', undefined, undefined, t('sidebarAbout')));
-    about.addEventListener('click', () => this.callbacks.onOpenAbout?.());
-    bottom.appendChild(about);
-    this.rail.appendChild(bottom);
-
-    // Maintain backwards compatibility and callback contract
-    if ((this as unknown as { _compat?: boolean })._compat) {
-      this.callbacks.onOpenSettings?.();
-    }
-
     this.element.appendChild(this.rail);
 
     // ---- Panel ----

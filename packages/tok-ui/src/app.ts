@@ -851,7 +851,10 @@ export class TypesetOkApp {
       onWordCountClick: () => this.openTextStatsDialog(),
       onPageClick: () => this.showPagesViewer(),
       onExportPdf: () => this.handleSystemAction('export-pdf'),
-      onOpenTour: () => this.guidedTour?.start()
+      onOpenTour: () => this.guidedTour?.start(),
+      onOpenSettings: () => this.settingsModal.show(),
+      onOpenAbout: () => this.aboutModal.show(),
+      onOpenWhatsNew: () => this.openWhatsNew()
     });
     this.root.appendChild(this.statusBar.element);
     // The structure bar starts on the Gemara flow; show its localized name.
