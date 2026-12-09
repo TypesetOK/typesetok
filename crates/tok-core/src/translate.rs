@@ -745,3 +745,60 @@ pub fn translate_text(text: &str, opts: &TranslateOptions) -> (String, usize) {
 }
 
 /// Translates a batch of paragraphs/segments in parallel with Translation Memory deduplication.
+pub fn translate_batch_parallel(
+    texts: &[String],
+    opts: &TranslateOptions,
+) -> (Vec<String>, TranslateStats) {
+    let start = Instant::now();
+    let detected = texts
+        .iter()
+        .find(|s| !s.trim().is_empty())
+        .map(|s| detect_language(s))
+        .unwrap_or(TranslationLanguage::He);
+
+    let mut resolved_opts = opts.clone();
+    if resolved_opts.source_lang == TranslationLanguage::Auto {
+        resolved_opts.source_lang = detected;
+    }
+
+    // Deduplicate identical strings for Translation Memory speedups on huge documents
+    let mut unique_map: HashMap<&str, usize> = HashMap::new();
+    let mut unique_list: Vec<&str> = Vec::new();
+    let mut mapping: Vec<usize> = Vec::with_capacity(texts.len());
+
+    for t in texts {
+        if let Some(&u_idx) = unique_map.get(t.as_str()) {
+            mapping.push(u_idx);
+        } else {
+            let u_idx = unique_list.len();
+            unique_map.insert(t.as_str(), u_idx);
+            unique_list.push(t.as_str());
+            mapping.push(u_idx);
+        }
+    }
+
+    let translated_unique: Vec<(String, usize)> = unique_list
+        .par_iter()
+        .map(|s| translate_text(s, &resolved_opts))
+        .collect();
+
+    let total_words: usize = translated_unique.iter().map(|(_, w)| *w).sum();
+    let out: Vec<String> = mapping
+        .iter()
+        .map(|&u_idx| translated_unique[u_idx].0.clone())
+        .collect();
+
+    let stats = TranslateStats {
+        paragraphs_processed: texts.len(),
+        unique_segments: unique_list.len(),
+        cache_hits: texts.len().saturating_sub(unique_list.len()),
+        words_translated: total_words,
+        elapsed_ms: start.elapsed().as_millis() as u64,
+        detected_source_lang: detected,
+    };
+
+    (out, stats)
+}
+
+/// Translates a paragraph while preserving all character-level [`TextSpan`] formatting
+/// (bold, italic, underline, font, size, color, etc.).
