@@ -469,3 +469,279 @@ fn match_uppercase_style(orig: &str, translated: &str) -> String {
 
 /// Translates a single text string offline using the embedded lexicon + glossary.
 /// Returns `(translated_text, words_translated_count)`.
+pub fn translate_text(text: &str, opts: &TranslateOptions) -> (String, usize) {
+    if text.trim().is_empty() {
+        return (text.to_string(), 0);
+    }
+
+    let store = lexicon();
+    let src_lang = match opts.source_lang {
+        TranslationLanguage::Auto => detect_language(text),
+        other => other,
+    };
+    let dst_lang = match opts.target_lang {
+        TranslationLanguage::Auto => {
+            if src_lang == TranslationLanguage::En {
+                TranslationLanguage::He
+            } else {
+                TranslationLanguage::En
+            }
+        }
+        other => other,
+    };
+
+    if src_lang == dst_lang {
+        return (text.to_string(), 0);
+    }
+
+    let (primary_idx, fallback_idx, is_aramaic, is_to_he) = match (src_lang, dst_lang) {
+        (TranslationLanguage::He, TranslationLanguage::En) => (&store.he_en, None, false, false),
+        (TranslationLanguage::En, TranslationLanguage::He) => (&store.en_he, None, false, true),
+        (TranslationLanguage::Arc, TranslationLanguage::He) => {
+            (&store.arc_he, Some(&store.he_en), true, true)
+        }
+        (TranslationLanguage::Arc, TranslationLanguage::En) => {
+            (&store.arc_en, Some(&store.he_en), true, false)
+        }
+        _ => (&store.he_en, None, false, false),
+    };
+
+    // Build custom glossary map (normalized key -> target)
+    let mut glossary_map: HashMap<String, String> = HashMap::new();
+    let mut max_glossary_words = 1usize;
+    for g in &opts.glossary {
+        let k = normalize_key(&g.source);
+        if !k.is_empty() && !g.target.trim().is_empty() {
+            max_glossary_words = max_glossary_words.max(k.split_whitespace().count());
+            glossary_map.insert(k, g.target.trim().to_string());
+        }
+    }
+
+    let tokens = tokenize(text);
+    // Collect indices of Word tokens for multi-word phrase matching
+    let word_indices: Vec<usize> = tokens
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| matches!(t, Token::Word(_)).then_some(i))
+        .collect();
+
+    let max_phrase = primary_idx
+        .max_phrase_words
+        .max(fallback_idx.map(|f| f.max_phrase_words).unwrap_or(0))
+        .max(max_glossary_words)
+        .max(1);
+
+    // Output items with POS for light Noun/Adjective reordering
+    #[derive(Clone)]
+    enum OutItem {
+        TranslatedWord {
+            text: String,
+            pos: Pos,
+            is_he_prefix: bool,
+        },
+        Literal(String),
+    }
+
+    let mut out_items: Vec<OutItem> = Vec::with_capacity(tokens.len());
+    let mut words_translated = 0usize;
+    let mut wi = 0usize; // index into word_indices
+    let mut ti = 0usize; // index into tokens
+
+    while ti < tokens.len() {
+        match &tokens[ti] {
+            Token::Space(s) | Token::Punct(s) => {
+                out_items.push(OutItem::Literal(s.clone()));
+                ti += 1;
+            }
+            Token::Word(w) => {
+                // Find position in word_indices
+                while wi < word_indices.len() && word_indices[wi] < ti {
+                    wi += 1;
+                }
+
+                // 1. Check multi-word phrase match (only across contiguous words separated by single spaces)
+                let mut matched_phrase: Option<(usize, String, Pos)> = None;
+                let max_span = max_phrase.min(word_indices.len().saturating_sub(wi));
+                for len in (2..=max_span).rev() {
+                    let mut contiguous = true;
+                    let mut phrase_parts = Vec::with_capacity(len);
+                    for k in 0..len {
+                        let tok_idx = word_indices[wi + k];
+                        if k > 0 {
+                            let prev_idx = word_indices[wi + k - 1];
+                            if tok_idx != prev_idx + 2
+                                || !matches!(&tokens[prev_idx + 1], Token::Space(_))
+                            {
+                                contiguous = false;
+                                break;
+                            }
+                        }
+                        if let Token::Word(pw) = &tokens[tok_idx] {
+                            phrase_parts.push(normalize_key(pw));
+                        }
+                    }
+                    if !contiguous {
+                        continue;
+                    }
+                    let joined = phrase_parts.join(" ");
+                    if let Some(gt) = glossary_map.get(&joined) {
+                        matched_phrase = Some((len, gt.clone(), Pos::Other));
+                        break;
+                    }
+                    if let Some(entry) = primary_idx
+                        .phrases
+                        .get(&joined)
+                        .or_else(|| fallback_idx.and_then(|f| f.phrases.get(&joined)))
+                    {
+                        matched_phrase = Some((len, entry.target.clone(), entry.pos));
+                        break;
+                    }
+                }
+
+                if let Some((len, target, pos)) = matched_phrase {
+                    let styled = if !is_to_he {
+                        match_uppercase_style(w, &target)
+                    } else {
+                        target
+                    };
+                    out_items.push(OutItem::TranslatedWord {
+                        text: styled,
+                        pos,
+                        is_he_prefix: false,
+                    });
+                    words_translated += len;
+                    let last_tok_idx = word_indices[wi + len - 1];
+                    ti = last_tok_idx + 1;
+                    wi += len;
+                    continue;
+                }
+
+                // 2. Preserve sacred names, numbers, citations
+                if (opts.preserve_sacred_names && is_sacred_name(w))
+                    || (opts.preserve_numbers_and_citations && is_number_or_citation(w))
+                {
+                    out_items.push(OutItem::Literal(w.clone()));
+                    ti += 1;
+                    continue;
+                }
+
+                // 3. Single-word glossary lookup
+                let norm = normalize_key(w);
+                if let Some(gt) = glossary_map.get(&norm) {
+                    let styled = if !is_to_he {
+                        match_uppercase_style(w, gt)
+                    } else {
+                        gt.clone()
+                    };
+                    out_items.push(OutItem::TranslatedWord {
+                        text: styled,
+                        pos: Pos::Other,
+                        is_he_prefix: false,
+                    });
+                    words_translated += 1;
+                    ti += 1;
+                    continue;
+                }
+
+                // 4. Lexicon + morphological lookup
+                let lookup_res = if src_lang == TranslationLanguage::En {
+                    lookup_en_word_morph(w, primary_idx)
+                } else {
+                    lookup_he_word_morph(w, primary_idx, fallback_idx, is_aramaic)
+                };
+
+                if let Some((target, pos, hit)) = lookup_res {
+                    if hit {
+                        words_translated += 1;
+                    }
+                    if target.is_empty() {
+                        // Omitted particle (e.g., Hebrew "׳׳×" or English "a"/"an")
+                        // Also drop trailing single space if present
+                        if matches!(tokens.get(ti + 1), Some(Token::Space(sp)) if sp == " ") {
+                            ti += 2;
+                            continue;
+                        }
+                    } else {
+                        let styled = if !is_to_he {
+                            match_uppercase_style(w, &target)
+                        } else {
+                            target
+                        };
+                        let is_he_prefix = is_to_he
+                            && matches!(styled.as_str(), "׳”" | "׳•" | "׳‘" | "׳" | "׳" | "׳›" | "׳©");
+                        out_items.push(OutItem::TranslatedWord {
+                            text: styled,
+                            pos,
+                            is_he_prefix,
+                        });
+                    }
+                } else {
+                    out_items.push(OutItem::Literal(w.clone()));
+                }
+                ti += 1;
+            }
+        }
+    }
+
+    // Light Noun-Adjective reordering:
+    // he->en: [Noun] [Space(" ")] [Adj] => [Adj] [Space(" ")] [Noun]
+    // en->he: [Adj] [Space(" ")] [Noun] => [Noun] [Space(" ")] [Adj]
+    if out_items.len() >= 3 {
+        let mut i = 0usize;
+        while i + 2 < out_items.len() {
+            let swap = match (&out_items[i], &out_items[i + 1], &out_items[i + 2]) {
+                (
+                    OutItem::TranslatedWord { pos: p1, .. },
+                    OutItem::Literal(sp),
+                    OutItem::TranslatedWord { pos: p2, .. },
+                ) if sp == " " => {
+                    if !is_to_he {
+                        *p1 == Pos::Noun && *p2 == Pos::Adj
+                    } else {
+                        *p1 == Pos::Adj && *p2 == Pos::Noun
+                    }
+                }
+                _ => false,
+            };
+            if swap {
+                out_items.swap(i, i + 2);
+                i += 3;
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    // Render output string, attaching Hebrew single-letter prefixes (`׳”`, `׳•`, `׳‘`, `׳`, `׳`, `׳›`, `׳©`)
+    // directly to the following word when translating into Hebrew.
+    let mut result = String::with_capacity(text.len() + 16);
+    let mut idx = 0usize;
+    while idx < out_items.len() {
+        match &out_items[idx] {
+            OutItem::TranslatedWord {
+                text: wt,
+                is_he_prefix: true,
+                ..
+            } => {
+                if matches!(out_items.get(idx + 1), Some(OutItem::Literal(sp)) if sp == " ")
+                    && matches!(
+                        out_items.get(idx + 2),
+                        Some(OutItem::TranslatedWord { .. }) | Some(OutItem::Literal(_))
+                    )
+                {
+                    result.push_str(wt);
+                    idx += 2; // skip space so prefix attaches to next word
+                    continue;
+                }
+                result.push_str(wt);
+            }
+            OutItem::TranslatedWord { text: wt, .. } => result.push_str(wt),
+            OutItem::Literal(s) => result.push_str(s),
+        }
+        idx += 1;
+    }
+
+    (result, words_translated)
+}
+
+/// Translates a batch of paragraphs/segments in parallel with Translation Memory deduplication.
