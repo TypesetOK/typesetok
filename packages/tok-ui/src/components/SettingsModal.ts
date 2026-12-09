@@ -13,7 +13,6 @@ import { hostSettings } from '../platform/hostSettings.js';
 import { getAvailableFonts, registerFontFamily, discoverSystemFonts } from '../fonts';
 
 export interface SettingsModalCallbacks {
-  onLanguageChange: (lang: Language) => void;
   onClose: () => void;
   pluginEngine: PluginEngine;
   showToast: (msg: string) => void;
@@ -102,7 +101,7 @@ export class SettingsModal {
   }
 
   public show(initialTab?: SettingsTab): void {
-    if (initialTab && initialTab !== ('language' as any)) this.activeTab = initialTab;
+    if (initialTab) this.activeTab = initialTab;
     this.isVisible = true;
     this.element.classList.add('tok-open');
     this.render();

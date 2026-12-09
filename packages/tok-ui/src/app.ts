@@ -1446,9 +1446,6 @@ export class TypesetOkApp {
   private get settingsModal(): SettingsModal {
     if (!this.settingsModalInstance) {
       this.settingsModalInstance = new SettingsModal({
-        onLanguageChange: (lang) => {
-          this.showToast(tf('toastLangUpdated', { lang: t(lang === 'he' ? 'appLangHebrew' : 'appLangEnglish') }));
-        },
         onClose: () => {
           if (!this.hasOpenDocument) this.welcomeModal.show();
         },
