@@ -1,5 +1,5 @@
 import { t, tf, i18n } from '../i18n';
-import { el, icon, iconButton, button, kbd } from '../ui';
+import { el, icon, iconButton, button } from '../ui';
 import { ModalController } from './ModalController';
 
 export interface TextStatsData {
@@ -74,7 +74,6 @@ export class TextStatsModal {
     const headText = el('div', 'tok-dialog-head-text');
     headText.appendChild(el('h2', undefined, { 'data-modal-title': '' }, isEn ? 'Text & Word Statistics' : 'סטטיסטיקת טקסט ומילים'));
     head.appendChild(headText);
-    head.appendChild(kbd('Esc'));
     head.appendChild(iconButton('close', isEn ? 'Close' : 'סגירה', () => this.hide(), {
       attrs: { 'data-focus-key': 'close' }
     }));

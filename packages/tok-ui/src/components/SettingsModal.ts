@@ -5,7 +5,7 @@ import {
 } from '../theme';
 import { PluginEngine } from '../plugins/PluginEngine';
 import { IconName } from '../icons';
-import { el, icon, iconButton, button, kbd, switchRow, segmented, group, selectField } from '../ui';
+import { el, icon, iconButton, button, switchRow, segmented, group, selectField } from '../ui';
 import { ModalController } from './ModalController';
 import { fillAppVersion, getAppVersion } from '../appInfo';
 import { getHostBridge } from '../platform/hostBridge.js';
@@ -13,7 +13,6 @@ import { hostSettings } from '../platform/hostSettings.js';
 import { getAvailableFonts, registerFontFamily, discoverSystemFonts } from '../fonts';
 
 export interface SettingsModalCallbacks {
-  onLanguageChange: (lang: Language) => void;
   onClose: () => void;
   pluginEngine: PluginEngine;
   showToast: (msg: string) => void;
@@ -23,6 +22,7 @@ export interface SettingsModalCallbacks {
   getZoom?: () => number;
   setZoom?: (zoom: number) => void;
   onOpenWhatsNew?: () => void;
+  onStartTour?: () => void;
 }
 
 type SettingsTab = 'appearance' | 'fonts' | 'accessibility' | 'logs' | 'updates' | 'plugins';
@@ -102,7 +102,7 @@ export class SettingsModal {
   }
 
   public show(initialTab?: SettingsTab): void {
-    if (initialTab && initialTab !== ('language' as any)) this.activeTab = initialTab;
+    if (initialTab) this.activeTab = initialTab;
     this.isVisible = true;
     this.element.classList.add('tok-open');
     this.render();
@@ -136,7 +136,6 @@ export class SettingsModal {
     const headText = el('div', 'tok-dialog-head-text');
     headText.appendChild(el('h2', undefined, { 'data-modal-title': '' }, t('settingsTitle')));
     head.appendChild(headText);
-    head.appendChild(kbd('Esc'));
     head.appendChild(iconButton('close', t('aboutClose'), () => this.hide(), { attrs: { 'data-focus-key': 'close' } }));
     card.appendChild(head);
 
@@ -348,6 +347,23 @@ export class SettingsModal {
       this.callbacks.showToast(`${t('settingsDocAutosave')}: ${onOff(val)}`);
     }, { description: t('settingsDocAutosaveHelp'), focusKey: 'doc-autosave' }));
     container.appendChild(group(t('settingsDocAutosave'), autosaveBox));
+
+    if (this.callbacks.onStartTour) {
+      const tourBox = el('div', 'tok-card', { style: 'display:flex;align-items:center;justify-content:space-between;gap:12px;' });
+      const tourDesc = el('span', undefined, { style: 'font-size:13px;color:var(--tok-text-secondary);' }, t('tourStatusTooltip'));
+      const tourBtn = button(t('tourStatusBtn'), {
+        className: 'tok-btn',
+        icon: 'help',
+        iconSize: 15,
+        onClick: () => {
+          this.hide();
+          this.callbacks.onStartTour?.();
+        }
+      });
+      tourBox.appendChild(tourDesc);
+      tourBox.appendChild(tourBtn);
+      container.appendChild(group(t('tourStatusBtn'), tourBox));
+    }
   }
 
   // --- Fonts ---

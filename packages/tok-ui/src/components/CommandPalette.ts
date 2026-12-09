@@ -216,9 +216,6 @@ export class CommandPalette {
       spellcheck: 'false'
     });
     inputWrap.appendChild(this.inputEl);
-    const esc = kbd('Esc');
-    esc.setAttribute('aria-hidden', 'true');
-    inputWrap.appendChild(esc);
     modal.appendChild(inputWrap);
 
     // Results

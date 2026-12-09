@@ -195,7 +195,6 @@ export const strings: Translations = {
   settingsTitle: { he: 'הגדרות', en: 'Settings' },
   settingsTabAppearance: { he: 'מראה', en: 'Appearance' },
   settingsTabAccessibility: { he: 'נגישות', en: 'Accessibility' },
-  settingsTabLanguage: { he: 'שפה', en: 'Language' },
   settingsTabLogs: { he: 'יומן ותחזוקה', en: 'Logs & maintenance' },
   settingsTabUpdates: { he: 'עדכונים', en: 'Updates' },
   settingsTabPlugins: { he: 'תוספים', en: 'Plugins' },
@@ -218,12 +217,6 @@ export const strings: Translations = {
   accessEnhancedFocusDesc: { he: 'מסגרת בולטת במיוחד סביב רכיב נבחר בעת מעבר עם מקש Tab', en: 'Prominent focus indicators when navigating the interface via keyboard' },
   accessDyslexicFont: { he: 'גופן ממשק קריא במיוחד', en: 'Extra-legible interface font' },
   accessDyslexicFontDesc: { he: 'החלת גופן קריא בעל הבחנה גבוהה בין אותיות דומות', en: 'Use high-legibility sans-serif font across all interface panels' },
-
-  // Language Settings
-  languageSelect: { he: 'שפת הממשק', en: 'Interface language' },
-  languageHebrew: { he: 'עברית (מימין לשמאל)', en: 'Hebrew (right to left)' },
-  languageEnglish: { he: 'English (left to right)', en: 'English (left to right)' },
-  languageActiveBadge: { he: 'פעיל', en: 'Active' },
 
   // Logs Settings
   logsRetentionLabel: { he: 'שמירת יומנים (מחיקה אוטומטית)', en: 'Keep logs for (auto-cleanup)' },
@@ -519,7 +512,7 @@ export const strings: Translations = {
   cmdWelcomeTitle: { he: 'מסך פתיחה', en: 'Start screen' },
   cmdWelcomeSub: { he: 'בחירת תבנית או פרויקט קיים', en: 'Choose a template or an existing project' },
   cmdSettingsTitle: { he: 'הגדרות', en: 'Settings' },
-  cmdSettingsSub: { he: 'ערכות עיצוב, שפה, לוגים ותוספים', en: 'Themes, language, logs and plugins' },
+  cmdSettingsSub: { he: 'ערכות עיצוב, גופנים, לוגים ותוספים', en: 'Themes, fonts, logs and plugins' },
   cmdAboutTitle: { he: 'אודות TypesetOK', en: 'About TypesetOK' },
   cmdAboutSub: { he: 'גרסה, רישיון ומאגר GitHub', en: 'Version, license and GitHub repository' },
   cmdToggleLangTitle: { he: 'החלפת שפה (עברית / English)', en: 'Switch language (Hebrew / English)' },
@@ -588,7 +581,7 @@ export const strings: Translations = {
 
   // App shell: pages, panels and notifications
   appStoryEditorTitle: { he: 'עורך טקסט', en: 'Text Editor' },
-  sidebarSettingsDesc: { he: 'מראה, שפה ומקשים', en: 'Appearance & keys' },
+  sidebarSettingsDesc: { he: 'מראה, נגישות ותוספים', en: 'Appearance & plugins' },
   sidebarAboutDesc: { he: 'גרסה ורישיון', en: 'Version & info' },
   sidebarExpand: { he: 'הרחבת סרגל', en: 'Expand sidebar' },
   sidebarCollapse: { he: 'צמצום סרגל', en: 'Collapse sidebar' },
@@ -597,7 +590,6 @@ export const strings: Translations = {
   appPageStatus: { he: 'דף {page} · {index} מתוך {total}', en: 'Page {page} · {index} of {total}' },
   appLangHebrewRtl: { he: 'עברית (RTL)', en: 'Hebrew (RTL)' },
   appLangEnglishLtr: { he: 'English (LTR)', en: 'English (LTR)' },
-  appearanceLanguage: { he: 'שפת התוכנה', en: 'Application language' },
   appLangHebrew: { he: 'עברית', en: 'Hebrew' },
   appLangEnglish: { he: 'English', en: 'English' },
   appLayerShown: { he: 'מוצגת', en: 'shown' },
@@ -668,9 +660,7 @@ export const strings: Translations = {
   shelfSubtitle: { he: 'עימוד ספרים בעברית, בלי חשבון ובלי חיבור לרשת', en: 'Hebrew book typesetting, offline and without an account' },
   exitApp: { he: 'יציאה מהתוכנה', en: 'Exit application' },
   userGuide: { he: 'מדריך למשתמש', en: 'User Guide' },
-  shelfNewBook: { he: 'ספר חדש', en: 'New book' },
-  shelfBookFromWord: { he: 'ספר מקובץ Word', en: 'Book from Word file' },
-  shelfOpenBook: { he: 'פתח ספר', en: 'Open book' },
+  shelfCreateOrImportWord: { he: 'יצירת ספר / בחירת קבצי וורד מרובים', en: 'Create book / Select multiple Word files' },
   shelfRecentBooks: { he: 'ספרים אחרונים', en: 'Recent books' },
   shelfSearch: { he: 'חיפוש בספרים שלי', en: 'Search my books' },
   shelfNoMatch: { he: 'לא נמצא ספר כזה', en: 'No matching book' },

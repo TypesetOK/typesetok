@@ -1,6 +1,6 @@
 import { ViewMode } from '../types';
 import { t, i18n } from '../i18n';
-import { el, icon, iconButton, kbd, button } from '../ui';
+import { el, icon, iconButton, kbd, button, appIcon } from '../ui';
 import { getHostBridge } from '../platform/hostBridge.js';
 
 export type WorkspaceMode = 'writing' | 'normal' | 'typesetting';
@@ -69,24 +69,17 @@ export class TopSystemBar {
   private saveBadgeEl: HTMLElement | null = null;
   private undoBtn?: HTMLButtonElement;
   private redoBtn?: HTMLButtonElement;
+  private toolbarEl?: HTMLElement;
 
   constructor(callbacks: TopSystemBarCallbacks) {
     this.callbacks = callbacks;
-    this.element = document.createElement('header');
-    this.element.className = 'tok-top-bar';
-    this.element.setAttribute('data-tauri-drag-region', '');
+    this.element = document.createElement('div');
+    this.element.className = 'tok-top-shell';
     this.element.dir = i18n.getDirection();
 
     i18n.onChange(() => {
       this.element.dir = i18n.getDirection();
       this.render();
-    });
-
-    this.element.addEventListener('dblclick', (e) => {
-      const target = e.target as HTMLElement;
-      if (target === this.element || target.classList.contains('tok-top-center') || target.classList.contains('tok-top-bar')) {
-        this.toggleMaximize();
-      }
     });
 
     this.render();
@@ -214,7 +207,51 @@ export class TopSystemBar {
     this.closeDropdown();
     this.element.innerHTML = '';
 
-    // ---- Start side: Quick menu, view switcher, search, undo/redo ----
+    // ---- 1. Separate Studio Window Title Bar (matches Welcome screen) ----
+    const titleBar = el('div', 'tok-studio-titlebar', { 'data-tauri-drag-region': '' });
+    titleBar.addEventListener('dblclick', (e) => {
+      const target = e.target as HTMLElement;
+      if (target === titleBar || target.classList.contains('tok-grow')) {
+        this.toggleMaximize();
+      }
+    });
+
+    const brand = el('button', 'tok-brand-btn', {
+      type: 'button',
+      title: t('topBarProjects'),
+      'aria-label': `TypesetOK · ${t('topBarProjects')}`
+    });
+    brand.appendChild(appIcon(24, 15));
+    brand.appendChild(el('span', 'tok-brand-name', undefined, t('appName')));
+    brand.addEventListener('click', () => this.callbacks.onOpenProjects?.());
+    titleBar.appendChild(brand);
+
+    titleBar.appendChild(el('span', 'tok-grow', { 'data-tauri-drag-region': '' }));
+
+    const winControls = el('div', 'tok-window-controls');
+
+    const minBtn = el('button', 'tok-win-btn tok-win-min', { type: 'button', title: 'מזער', 'aria-label': 'Minimize' });
+    minBtn.innerHTML = '<svg viewBox="0 0 10 10"><line x1="1" y1="5" x2="9" y2="5" stroke-width="1.2" stroke-linecap="round"/></svg>';
+    minBtn.addEventListener('click', () => this.minimizeWindow());
+
+    const maxBtn = el('button', 'tok-win-btn tok-win-max', { type: 'button', title: 'הגדל/שחזר', 'aria-label': 'Maximize' });
+    maxBtn.innerHTML = '<svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke-width="1.1"/></svg>';
+    maxBtn.addEventListener('click', () => this.toggleMaximize());
+
+    const closeBtn = el('button', 'tok-win-btn tok-win-close', { type: 'button', title: 'סגור', 'aria-label': 'Close' });
+    closeBtn.innerHTML = '<svg viewBox="0 0 10 10"><line x1="2" y1="2" x2="8" y2="8" stroke-width="1.2" stroke-linecap="round"/><line x1="8" y1="2" x2="2" y2="8" stroke-width="1.2" stroke-linecap="round"/></svg>';
+    closeBtn.addEventListener('click', () => this.closeWindow());
+
+    winControls.appendChild(minBtn);
+    winControls.appendChild(maxBtn);
+    winControls.appendChild(closeBtn);
+    titleBar.appendChild(winControls);
+    this.element.appendChild(titleBar);
+
+    // ---- 2. Studio Action Toolbar ----
+    const toolbar = el('header', 'tok-top-bar');
+    this.toolbarEl = toolbar;
+
     const start = el('div', 'tok-top-side');
 
     const menuBtn = el('button', 'tok-btn tok-menu-btn', {
@@ -262,7 +299,6 @@ export class TopSystemBar {
     const search = el('button', 'tok-search-pill', { type: 'button', 'data-tour': 'command-palette', 'aria-keyshortcuts': 'Control+K' });
     search.appendChild(icon('search', 14));
     search.appendChild(el('span', undefined, undefined, t('topBarSearchPlaceholder')));
-    search.appendChild(kbd('Ctrl K'));
     search.addEventListener('click', () => this.callbacks.onOpenCommandPalette());
     start.appendChild(search);
 
@@ -281,25 +317,12 @@ export class TopSystemBar {
     start.appendChild(undo);
     start.appendChild(redo);
 
-    this.element.appendChild(start);
+    toolbar.appendChild(start);
 
-    // ---- Center: Brand logo + "TypesetOK" + " - " + Project Title ----
-    const center = el('div', 'tok-top-center', { 'data-tauri-drag-region': '' });
-    const brand = el('button', 'tok-brand-btn', {
-      type: 'button',
-      title: t('topBarProjects'),
-      'aria-label': `TypesetOK · ${t('topBarProjects')}`
-    });
-    const mark = el('span', 'tok-brand-mark', { 'aria-hidden': 'true' });
-    mark.appendChild(icon('brand', 15));
-    brand.appendChild(mark);
-    brand.appendChild(el('span', 'tok-brand-name', undefined, 'TypesetOK'));
-    brand.addEventListener('click', () => this.callbacks.onOpenProjects?.());
-    center.appendChild(brand);
+    // ---- Center: Document Title + Save Badge + Page Label ----
+    const center = el('div', 'tok-top-center');
 
     const cleanTitle = (this.documentTitle || 'ללא שם').replace(/\.tok$/i, '');
-    const sep = el('span', 'tok-doc-title-sep', { 'aria-hidden': 'true', 'data-tauri-drag-region': '' }, ' - ');
-    center.appendChild(sep);
 
     const titleSpan = el('span', 'tok-doc-title-name', {
       tabindex: '0',
@@ -320,40 +343,19 @@ export class TopSystemBar {
     center.appendChild(titleSpan);
 
     this.saveBadgeEl = el('span', `tok-save-badge${this.isDirty ? ' is-dirty' : ''}`, {
-      'data-tauri-drag-region': '',
       title: this.isDirty ? 'יש שינויים שלא נשמרו' : 'כל השינויים נשמרו'
     }, this.isDirty ? 'לא נשמר' : 'נשמר');
     center.appendChild(this.saveBadgeEl);
 
     if (this.pageLabel) {
-      const pageSep = el('span', 'tok-doc-title-sep', { 'aria-hidden': 'true', 'data-tauri-drag-region': '' }, ' / ');
+      const pageSep = el('span', 'tok-doc-title-sep', { 'aria-hidden': 'true' }, ' / ');
       center.appendChild(pageSep);
-      this.pageLabelEl = el('span', 'tok-doc-title-page', { 'data-tauri-drag-region': '' }, this.pageLabel);
+      this.pageLabelEl = el('span', 'tok-doc-title-page', undefined, this.pageLabel);
       center.appendChild(this.pageLabelEl);
     }
 
-    this.element.appendChild(center);
-
-    // ---- End side: Window control buttons (Minimize, Maximize/Restore, Close) ----
-    const winControls = el('div', 'tok-window-controls');
-
-    const minBtn = el('button', 'tok-win-btn tok-win-min', { type: 'button', title: 'מזער', 'aria-label': 'Minimize' });
-    minBtn.innerHTML = '<svg viewBox="0 0 10 10"><line x1="1" y1="5" x2="9" y2="5" stroke-width="1.2" stroke-linecap="round"/></svg>';
-    minBtn.addEventListener('click', () => this.minimizeWindow());
-
-    const maxBtn = el('button', 'tok-win-btn tok-win-max', { type: 'button', title: 'הגדל/שחזר', 'aria-label': 'Maximize' });
-    maxBtn.innerHTML = '<svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke-width="1.1"/></svg>';
-    maxBtn.addEventListener('click', () => this.toggleMaximize());
-
-    const closeBtn = el('button', 'tok-win-btn tok-win-close', { type: 'button', title: 'סגור', 'aria-label': 'Close' });
-    closeBtn.innerHTML = '<svg viewBox="0 0 10 10"><line x1="2" y1="2" x2="8" y2="8" stroke-width="1.2" stroke-linecap="round"/><line x1="8" y1="2" x2="2" y2="8" stroke-width="1.2" stroke-linecap="round"/></svg>';
-    closeBtn.addEventListener('click', () => this.closeWindow());
-
-    winControls.appendChild(minBtn);
-    winControls.appendChild(maxBtn);
-    winControls.appendChild(closeBtn);
-
-    this.element.appendChild(winControls);
+    toolbar.appendChild(center);
+    this.element.appendChild(toolbar);
   }
 
   private async minimizeWindow(): Promise<void> {
@@ -386,8 +388,9 @@ export class TopSystemBar {
     }
 
     const dropdown = el('div', 'tok-quick-menu', { role: 'menu', 'aria-label': t('topBarFileAndMenu') });
+    const hostEl = this.toolbarEl || this.element;
     if (i18n.getDirection() === 'rtl') {
-      dropdown.style.right = `${Math.max(0, this.element.clientWidth - (anchorBtn.offsetLeft + anchorBtn.offsetWidth))}px`;
+      dropdown.style.right = `${Math.max(0, hostEl.clientWidth - (anchorBtn.offsetLeft + anchorBtn.offsetWidth))}px`;
     } else {
       dropdown.style.left = `${Math.max(0, anchorBtn.offsetLeft)}px`;
     }
@@ -429,7 +432,7 @@ export class TopSystemBar {
       }
     });
 
-    this.element.appendChild(dropdown);
+    hostEl.appendChild(dropdown);
     this.activeDropdown = dropdown;
     anchorBtn.setAttribute('aria-expanded', 'true');
     this.activeAnchor = anchorBtn;

@@ -3706,7 +3706,7 @@ describe('Home screen, dialogs and About screen', () => {
     const welcome = read('packages/tok-ui/src/components/WelcomeModal.ts');
     assert.ok(!welcome.includes('tok-template-demo-card'), 'demo cards must be gone');
     assert.ok(!welcome.includes('welcomeDemoSection'), 'demo section title must be gone');
-    assert.ok(welcome.includes('shelfNewBook') && welcome.includes('shelfBookFromWord') && welcome.includes('shelfOpenBook'), 'new book, book from Word and open book actions');
+    assert.ok(welcome.includes('shelfCreateOrImportWord') && welcome.includes('shelfMoreBooks'), 'create/import book and more books actions');
   });
 
   test('isDemoProject and getRecentProjects purge demo projects completely from home screen', async () => {
@@ -3804,16 +3804,17 @@ describe('Home screen, dialogs and About screen', () => {
     assert.ok(html.includes('display 0.22s allow-discrete'), 'exit animation keeps the overlay visible while it fades');
   });
 
-  test('About screen shows the main developer and contributors from generated data, with safe links only', () => {
+  test('About screen shows the main developer and explicit contributors, with safe links only', () => {
     const about = read('packages/tok-ui/src/components/AboutModal.ts');
     assert.ok(about.includes('aboutMainDevBio') && about.includes('aboutThanksTitle'));
     assert.ok(about.includes("u.hostname === 'github.com'") && about.includes("u.protocol === 'https:'"), 'only https GitHub links');
     assert.ok(!about.includes('Knuth-Plass') && !about.includes('Hardened Lean Electron'), 'technical engine text was removed');
     const data = read('packages/tok-ui/src/contributors.generated.ts');
-    // The build rewrites this file as JSON (double quotes), so accept both quote styles.
     assert.ok(/login['"]?:\s*['"]Amlaach['"]/.test(data) && data.includes('https://github.com/Amlaach'));
-    const script = read('scripts/update-contributors.mjs');
-    assert.ok(script.includes("c.type === 'User'"), 'bots are excluded');
+    assert.ok(data.includes('נחלת דן') && data.includes('https://github.com/YSmauas'));
+    assert.ok(data.includes('tsoolgee') && data.includes('https://github.com/tsoolgee'));
+    assert.ok(data.includes('מוקד המערכות') && data.includes('https://github.com/efratElchadad'));
+    assert.ok(data.includes('elch') && data.includes('https://github.com/a0527198150-del'));
   });
 });
 
@@ -3854,9 +3855,10 @@ describe('Home screen keeps its place until a file is chosen; What\u2019s New op
     assert.ok(z('.tok-updates-overlay') > z('.tok-welcome-overlay'), 'drawer must be above the welcome overlay');
   });
 
-  test('every build refreshes the contributors list first', () => {
+  test('build script does not fetch contributors from GitHub', () => {
     const pkg = JSON.parse(read('package.json'));
-    assert.ok(pkg.scripts.build.startsWith('npm run contributors'));
+    assert.ok(!pkg.scripts.contributors);
+    assert.ok(!pkg.scripts.build.includes('contributors'));
   });
 });
 

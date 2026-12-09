@@ -1,5 +1,5 @@
 import { t, tf, i18n } from '../i18n';
-import { el, icon, iconButton, button, kbd, switchRow } from '../ui';
+import { el, icon, iconButton, button, switchRow } from '../ui';
 import { ModalController } from './ModalController';
 import { CleanupOptions, DEFAULT_CLEANUP_OPTIONS, analyzeParagraphs } from '../engine/textCleanup';
 import type { StoryParagraph } from 'tok-story-editor';
@@ -97,7 +97,6 @@ export class TextCleanupModal {
     headText.appendChild(el('h2', undefined, { 'data-modal-title': '' }, t('textCleanupTitle')));
     headText.appendChild(el('p', 'tok-dialog-subtitle', undefined, t('textCleanupSubtitle')));
     head.appendChild(headText);
-    head.appendChild(kbd('Esc'));
     head.appendChild(iconButton('close', t('textCleanupCancel'), () => this.hide(), {
       attrs: { 'data-focus-key': 'close' }
     }));

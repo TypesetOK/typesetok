@@ -1,6 +1,6 @@
 import { t, tf, i18n } from '../i18n';
 import type { PreflightReport } from '../engine/typesetBridge';
-import { el, iconButton, button, kbd, switchRow, segmented, group, selectField } from '../ui';
+import { el, iconButton, button, switchRow, segmented, group, selectField } from '../ui';
 import { ModalController } from './ModalController';
 import { getHostBridge } from '../platform/hostBridge.js';
 
@@ -171,7 +171,6 @@ export class ExportDialog {
     headText.appendChild(el('h2', undefined, { 'data-modal-title': '' }, t('exportTitle')));
     headText.appendChild(el('p', undefined, undefined, tf('exportSubtitle', { doc: this.context.documentTitle.replace(/\.tok$/i, ''), n: this.context.pageCount })));
     head.appendChild(headText);
-    head.appendChild(kbd('Esc'));
     head.appendChild(iconButton('close', t('aboutClose'), () => this.hide(), { attrs: { 'data-focus-key': 'close' } }));
     card.appendChild(head);
 

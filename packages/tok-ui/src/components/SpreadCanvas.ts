@@ -622,15 +622,15 @@ export class SpreadCanvas {
     this.zoomHud.appendChild(zoomIn);
 
     const fitBtn = button('התאם לחלון', {
-      className: 'tok-btn tok-btn-ghost tok-btn-xs',
+      className: 'tok-btn tok-btn-ghost tok-btn-xs tok-guided-hide',
       attrs: { title: 'התאמה מלאה לחלון', style: 'font-size:11px;padding:0 6px;height:24px;' },
       onClick: () => this.fitToWindow()
     });
     this.zoomHud.appendChild(fitBtn);
 
-    this.zoomHud.appendChild(el('span', 'tok-stage-sep', { 'aria-hidden': 'true' }));
+    this.zoomHud.appendChild(el('span', 'tok-stage-sep tok-guided-hide', { 'aria-hidden': 'true' }));
 
-    const viewGroup = el('div', 'tok-seg tok-seg-compact', { role: 'group', 'aria-label': 'תצוגת עמודים' });
+    const viewGroup = el('div', 'tok-seg tok-seg-compact tok-guided-hide', { role: 'group', 'aria-label': 'תצוגת עמודים' });
     const views: { id: StageViewMode; label: string }[] = [
       { id: 'page', label: 'עמוד' },
       { id: 'spread', label: 'פריסה' },

@@ -65,6 +65,7 @@ export interface InspectorCallbacks {
   onInsertSectionDivider?: (dividerText: string, label: string) => void;
   onApplyTemplate?: (templateId: string) => void;
   onPreviewTemplate?: (templateId: string | null) => void;
+  onPanelModeChange?: (mode: InspectorPanelMode) => void;
 }
 
 const FLOW_COLORS: Record<string, string> = { gemara: '#1E4A9E', rashi: '#B45309', tosafot: '#15803D', notes: '#7C3AED' };
@@ -166,6 +167,10 @@ export class ContextualInspector {
 
     onFontsChanged(() => this.render());
     this.render();
+  }
+
+  public getPanelMode(): InspectorPanelMode {
+    return this.panelMode;
   }
 
   public toggleCollapse(): void {
@@ -381,17 +386,7 @@ export class ContextualInspector {
     const titleEl = el('span', 'tok-insp-header-title', undefined, t('inspInspectorTitle'));
     titleWrap.appendChild(titleEl);
     topBar.appendChild(titleWrap);
-
-    if (this.callbacks.onOpenWhatsNew) {
-      const bell = new UpdatesBellButton({
-        onClick: () => this.callbacks.onOpenWhatsNew?.(),
-        size: 16,
-        className: 'tok-btn tok-btn-ghost tok-insp-whatsnew-btn'
-      });
-      topBar.appendChild(bell.element);
-    } else {
-      topBar.appendChild(el('span', undefined, { style: 'width:28px;' }));
-    }
+    topBar.appendChild(el('span', undefined, { style: 'width:28px;' }));
 
     mainCol.appendChild(topBar);
 
@@ -408,6 +403,7 @@ export class ContextualInspector {
       if (this.panelMode !== 'steps') {
         this.panelMode = 'steps';
         this.render();
+        this.callbacks.onPanelModeChange?.('steps');
       }
     });
     const settingsTabBtn = el('button', 'tok-seg-btn', {
@@ -420,6 +416,7 @@ export class ContextualInspector {
       if (this.panelMode !== 'settings') {
         this.panelMode = 'settings';
         this.render();
+        this.callbacks.onPanelModeChange?.('settings');
       }
     });
     modeSeg.appendChild(stepsTabBtn);
@@ -457,21 +454,6 @@ export class ContextualInspector {
       }
     }
     body.appendChild(el('div', 'tok-insp-spacer'));
-
-    // 3. Footer with Settings button
-    if (this.callbacks.onOpenSettings) {
-      const footer = el('footer', 'tok-inspector-footer');
-      const settingsBtn = el('button', 'tok-btn tok-btn-ghost tok-insp-settings-btn tok-insp-settings-btn-labeled', {
-        type: 'button',
-        title: t('sidebarSettings'),
-        'aria-label': t('sidebarSettings')
-      });
-      settingsBtn.appendChild(icon('settings', 16));
-      settingsBtn.appendChild(el('span', undefined, undefined, t('sidebarSettings')));
-      settingsBtn.addEventListener('click', () => this.callbacks.onOpenSettings?.());
-      footer.appendChild(settingsBtn);
-      mainCol.appendChild(footer);
-    }
 
     // 4. Fixed Tool Rail (only shown in Settings mode)
     this.element.appendChild(mainCol);

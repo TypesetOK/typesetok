@@ -26,7 +26,7 @@ export class UpdatesBellButton {
     }) as HTMLButtonElement;
 
     // Vector Icon
-    const iconEl = icon('sparkle', options.size || 18);
+    const iconEl = icon('bell', options.size || 18);
     this.element.appendChild(iconEl);
 
     // Unread indicator dot

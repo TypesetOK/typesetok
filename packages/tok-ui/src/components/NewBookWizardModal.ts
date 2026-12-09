@@ -759,7 +759,7 @@ export class NewBookWizardModal {
   // ---------------------------------------------------------------------------
 
   private canCreate(): boolean {
-    if (!this.titleInput?.value.trim()) return false;
+    if (!this.titleInput?.value.trim() || !this.authorInput?.value.trim()) return false;
     if (this.source === 'word' && (this.reading || !this.files.length || !this.imported?.paragraphs.length)) {
       return false;
     }

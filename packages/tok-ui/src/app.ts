@@ -790,6 +790,7 @@ export class TypesetOkApp {
       },
       onOpenSettings: () => this.settingsModal.show(),
       onOpenWhatsNew: () => this.openWhatsNew(),
+      onPanelModeChange: (mode) => this.applyGuidedModeVisibility(mode),
       onMultiFlowAnchorsChange: (anchors) => {
         this.documentState.multiFlowAnchors = anchors;
         this.setDirty(true);
@@ -841,6 +842,7 @@ export class TypesetOkApp {
     }
 
     this.initStatusBar();
+    this.applyGuidedModeVisibility(this.inspector.getPanelMode());
   }
 
   private initStatusBar(): void {
@@ -851,7 +853,9 @@ export class TypesetOkApp {
       onWordCountClick: () => this.openTextStatsDialog(),
       onPageClick: () => this.showPagesViewer(),
       onExportPdf: () => this.handleSystemAction('export-pdf'),
-      onOpenTour: () => this.guidedTour?.start()
+      onOpenSettings: () => this.settingsModal.show(),
+      onOpenAbout: () => this.aboutModal.show(),
+      onOpenWhatsNew: () => this.openWhatsNew()
     });
     this.root.appendChild(this.statusBar.element);
     // The structure bar starts on the Gemara flow; show its localized name.
@@ -901,7 +905,7 @@ export class TypesetOkApp {
       { id: 'cleanup', sel: '[data-tour="file-menu"]', titleKey: 'tourStepCleanupTitle', bodyKey: 'tourStepCleanupBody' },
       { id: 'export', sel: '[data-tour="export"]', titleKey: 'tourStepExportTitle', bodyKey: 'tourStepExportBody' },
       { id: 'menu', sel: '[data-tour="file-menu"]', titleKey: 'tourStepMenuTitle', bodyKey: 'tourStepMenuBody' },
-      { id: 'done', sel: '[data-tour="tour"]', titleKey: 'tourStepDoneTitle', bodyKey: 'tourStepDoneBody' }
+      { id: 'done', titleKey: 'tourStepDoneTitle', bodyKey: 'tourStepDoneBody' }
     ];
     this.guidedTour = new GuidedTour({
       steps: tourSteps,
@@ -1446,9 +1450,6 @@ export class TypesetOkApp {
   private get settingsModal(): SettingsModal {
     if (!this.settingsModalInstance) {
       this.settingsModalInstance = new SettingsModal({
-        onLanguageChange: (lang) => {
-          this.showToast(tf('toastLangUpdated', { lang: t(lang === 'he' ? 'appLangHebrew' : 'appLangEnglish') }));
-        },
         onClose: () => {
           if (!this.hasOpenDocument) this.welcomeModal.show();
         },
@@ -1462,6 +1463,7 @@ export class TypesetOkApp {
         },
         getZoom: () => this.canvas.getZoom(),
         onOpenWhatsNew: () => this.openWhatsNew(),
+        onStartTour: () => this.guidedTour?.start(),
         setZoom: (z) => {
           this.canvas.setZoom(z);
           this.statusBar.updateStats({ zoom: z });
@@ -1526,7 +1528,9 @@ export class TypesetOkApp {
    */
   private showPagesViewer(): void {
     // Opens the page list only; the view mode is left as it is.
-    this.structureBar.showTab('pages');
+    if (this.inspector?.getPanelMode() !== 'steps') {
+      this.structureBar.showTab('pages');
+    }
     if (this.currentViewMode !== 'story') this.canvas.scrollToPage(this.activePageIndex);
   }
 
@@ -4449,6 +4453,14 @@ export class TypesetOkApp {
   private currentWorkspaceMode: WorkspaceMode = 'normal';
   private previewRestoreTemplate: TemplateType | null = null;
 
+  private applyGuidedModeVisibility(mode: 'steps' | 'settings'): void {
+    const isGuided = mode === 'steps';
+    document.documentElement.dataset.guidedMode = mode;
+    if (this.currentWorkspaceMode === 'normal') {
+      this.structureBar.element.style.display = isGuided ? 'none' : '';
+    }
+  }
+
   public setWorkspaceMode(mode: WorkspaceMode): void {
     this.currentWorkspaceMode = mode;
     document.documentElement.dataset.workspaceMode = mode;
@@ -4464,7 +4476,8 @@ export class TypesetOkApp {
       this.setViewMode('canvas');
       this.topBar?.setViewMode('canvas');
     } else {
-      this.structureBar.element.style.display = '';
+      const isGuided = this.inspector?.getPanelMode() === 'steps';
+      this.structureBar.element.style.display = isGuided ? 'none' : '';
       this.inspector.element.style.display = '';
       this.setViewMode('split');
       this.topBar?.setViewMode('split');

@@ -1,6 +1,7 @@
 import { t, tf, i18n } from '../i18n';
 import { el, icon, button } from '../ui';
 import { hostSettings } from '../platform/hostSettings.js';
+import { UpdatesBellButton } from '../updates/UpdatesBellButton';
 
 export type DisplayUnit = 'mm' | 'pt';
 
@@ -12,6 +13,9 @@ export interface StatusBarCallbacks {
   onExportPdf?: () => void;
   onOpenTour?: () => void;
   onUnitChange?: (unit: DisplayUnit) => void;
+  onOpenSettings?: () => void;
+  onOpenAbout?: () => void;
+  onOpenWhatsNew?: () => void;
 }
 
 export const ZOOM_PRESETS = [50, 75, 100, 125, 150, 200];
@@ -38,6 +42,7 @@ export class StatusBar {
   private unitBtn!: HTMLButtonElement;
   private unit: DisplayUnit = 'mm';
   private zoomSelect!: HTMLSelectElement;
+  private whatsNewBell?: UpdatesBellButton;
 
   constructor(callbacks: StatusBarCallbacks) {
     this.callbacks = callbacks;
@@ -141,7 +146,23 @@ export class StatusBar {
   }
 
   private build(): void {
+    this.whatsNewBell?.destroy();
+    this.whatsNewBell = undefined;
     this.element.innerHTML = '';
+
+    // Far right (start in RTL): About
+    if (this.callbacks.onOpenAbout) {
+      const aboutBtn = el('button', 'tok-status-btn', {
+        type: 'button',
+        title: t('sidebarAbout'),
+        'aria-label': t('sidebarAbout'),
+        style: 'cursor:pointer'
+      });
+      aboutBtn.appendChild(icon('info', 14));
+      aboutBtn.appendChild(el('span', undefined, undefined, t('sidebarAbout')));
+      aboutBtn.addEventListener('click', () => this.callbacks.onOpenAbout?.());
+      this.element.appendChild(aboutBtn);
+    }
 
     // Page indicator: opens the page view (it does NOT open command search)
     const pageItem = el('button', 'tok-status-btn', {
@@ -170,13 +191,13 @@ export class StatusBar {
     });
     this.element.appendChild(countBtn);
 
-    const flowItem = el('span');
+    const flowItem = el('span', 'tok-guided-hide');
     flowItem.appendChild(el('span', undefined, undefined, `${t('statusActiveFlow')}: `));
     this.flowText = el('strong', undefined, { style: 'font-weight:600;color:var(--tok-text-primary)' });
     flowItem.appendChild(this.flowText);
     this.element.appendChild(flowItem);
 
-    const layoutStatus = el('span', 'tok-status-layout', {
+    const layoutStatus = el('span', 'tok-status-layout tok-guided-hide', {
       style: 'display:inline-flex;align-items:center;gap:5px;color:var(--tok-text-muted);font-size:11.5px;'
     });
     this.layoutDot = el('span', 'tok-dot', {
@@ -190,7 +211,7 @@ export class StatusBar {
 
     this.element.appendChild(el('span', 'tok-grow'));
 
-    this.unitBtn = el('button', 'tok-status-btn', {
+    this.unitBtn = el('button', 'tok-status-btn tok-guided-hide', {
       type: 'button',
       title: 'לחץ להחלפת יחידת מידה (מ״מ / נקודות)',
       style: 'cursor:pointer;font-size:11.5px;'
@@ -215,7 +236,7 @@ export class StatusBar {
     this.busyItem.appendChild(this.busyText);
     this.element.appendChild(this.busyItem);
 
-    this.element.appendChild(el('span', undefined, undefined, t('statusJustificationRules')));
+    this.element.appendChild(el('span', 'tok-guided-hide', undefined, t('statusJustificationRules')));
 
     this.pfItem = el('button', 'tok-status-btn', { type: 'button', 'data-tour': 'preflight' });
     this.pfItem.appendChild(el('span', 'tok-dot', { 'aria-hidden': 'true' }));
@@ -224,7 +245,7 @@ export class StatusBar {
     this.pfItem.addEventListener('click', () => this.callbacks.onPreflightClick());
     this.element.appendChild(this.pfItem);
 
-    this.zoomSelect = el('select', 'tok-status-btn', { 'aria-label': t('statusZoom'), title: t('statusZoom'), style: 'cursor:pointer' });
+    this.zoomSelect = el('select', 'tok-status-btn tok-guided-hide', { 'aria-label': t('statusZoom'), title: t('statusZoom'), style: 'cursor:pointer' });
     for (const z of ZOOM_PRESETS) this.zoomSelect.appendChild(this.createZoomOption(z));
     this.zoomSelect.addEventListener('change', () => {
       const z = parseInt(this.zoomSelect.value, 10);
@@ -233,20 +254,6 @@ export class StatusBar {
       this.callbacks.onZoomChange(z);
     });
     this.element.appendChild(this.zoomSelect);
-
-    if (this.callbacks.onOpenTour) {
-      const tourBtn = el('button', 'tok-status-btn tok-status-tour-btn', {
-        type: 'button',
-        'data-tour': 'tour',
-        'aria-keyshortcuts': 'F1',
-        title: t('tourStatusTooltip'),
-        style: 'cursor:pointer'
-      });
-      tourBtn.appendChild(icon('help', 13));
-      tourBtn.appendChild(el('span', undefined, undefined, t('tourStatusBtn')));
-      tourBtn.addEventListener('click', () => this.callbacks.onOpenTour?.());
-      this.element.appendChild(tourBtn);
-    }
 
     if (this.callbacks.onExportPdf) {
       const exportBtn = button(t('topBarExportPdf'), {
@@ -259,6 +266,31 @@ export class StatusBar {
       exportBtn.style.padding = '0 10px';
       exportBtn.style.fontSize = '12px';
       this.element.appendChild(exportBtn);
+    }
+
+    // Far left (end in RTL): What's New next to Settings, then Settings at far left
+    if (this.callbacks.onOpenWhatsNew) {
+      this.whatsNewBell = new UpdatesBellButton({
+        onClick: () => this.callbacks.onOpenWhatsNew?.(),
+        size: 14,
+        className: 'tok-status-btn tok-status-whatsnew-btn'
+      });
+      this.whatsNewBell.element.style.height = '22px';
+      this.whatsNewBell.element.style.padding = '0 6px';
+      this.element.appendChild(this.whatsNewBell.element);
+    }
+
+    if (this.callbacks.onOpenSettings) {
+      const settingsBtn = el('button', 'tok-status-btn', {
+        type: 'button',
+        title: t('sidebarSettings'),
+        'aria-label': t('sidebarSettings'),
+        style: 'cursor:pointer'
+      });
+      settingsBtn.appendChild(icon('settings', 14));
+      settingsBtn.appendChild(el('span', undefined, undefined, t('sidebarSettings')));
+      settingsBtn.addEventListener('click', () => this.callbacks.onOpenSettings?.());
+      this.element.appendChild(settingsBtn);
     }
 
     this.refresh();

@@ -1,10 +1,11 @@
 import { t, tf, i18n } from '../i18n';
-import { el, icon, iconButton, button } from '../ui';
+import { el, icon, iconButton, button, appIcon } from '../ui';
 import { confirmDialog } from './ConfirmDialog';
 import { ModalController } from './ModalController';
 import { fillAppVersion } from '../appInfo';
 import { BatchQueuedFile, isSupportedImportFileName } from '../engine/batchFileOrder';
 import { createQueuedFileFromPath, createQueuedFileFromWebFile } from './BatchImportModal';
+import { getHostBridge } from '../platform/hostBridge.js';
 import {
   RecentProject,
   isDemoProject,
@@ -79,15 +80,15 @@ export class WelcomeModal {
     this.element.addEventListener('dragover', (e) => {
       if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
-      this.element.querySelector('.tok-dropzone')?.classList.add('tok-drag');
+      this.element.querySelector('.tok-book-more')?.classList.add('tok-drag');
     });
     this.element.addEventListener('dragleave', (e) => {
       if (e.target === this.element || !this.element.contains(e.relatedTarget as Node)) {
-        this.element.querySelector('.tok-dropzone')?.classList.remove('tok-drag');
+        this.element.querySelector('.tok-book-more')?.classList.remove('tok-drag');
       }
     });
     this.element.addEventListener('drop', (e) => {
-      this.element.querySelector('.tok-dropzone')?.classList.remove('tok-drag');
+      this.element.querySelector('.tok-book-more')?.classList.remove('tok-drag');
       const files = Array.from(e.dataTransfer?.files ?? []);
       if (!files.length) return;
       e.preventDefault();
@@ -149,23 +150,43 @@ export class WelcomeModal {
   private renderContent(): void {
     this.element.innerHTML = '';
 
-    // ---- Top strip: brand, settings/about, return or exit ----
-    const topStrip = el('div', 'tok-welcome-top');
-    const brandMark = el('span', 'tok-brand-mark', { 'aria-hidden': 'true' });
-    brandMark.appendChild(icon('brand', 18));
-    topStrip.appendChild(brandMark);
+    // ---- Top strip: brand, settings/about, standard window controls ----
+    const topStrip = el('div', 'tok-welcome-top', { 'data-tauri-drag-region': '' });
+    topStrip.addEventListener('dblclick', (e) => {
+      if (e.target === topStrip) {
+        const host = getHostBridge();
+        if (host.has('maximizeWindow')) void host.maximizeWindow();
+      }
+    });
+    topStrip.appendChild(appIcon(24, 15));
     topStrip.appendChild(el('span', 'tok-brand-name', undefined, t('appName')));
-    topStrip.appendChild(el('span', 'tok-grow'));
-    const corner = el('div', 'tok-shelf-corner');
-    corner.appendChild(button(t('sidebarSettings'), { className: 'tok-link', attrs: { 'data-focus-key': 'settings' }, onClick: () => this.callbacks.onOpenSettings?.() }));
-    corner.appendChild(button(t('sidebarAbout'), { className: 'tok-link', attrs: { 'data-focus-key': 'about' }, onClick: () => this.callbacks.onOpenAbout?.() }));
-    topStrip.appendChild(corner);
+    topStrip.appendChild(el('span', 'tok-grow', { 'data-tauri-drag-region': '' }));
+
+    const winControls = el('div', 'tok-window-controls');
+
+    const minBtn = el('button', 'tok-win-btn tok-win-min', { type: 'button', title: 'מזער', 'aria-label': 'Minimize' });
+    minBtn.innerHTML = '<svg viewBox="0 0 10 10"><line x1="1" y1="5" x2="9" y2="5" stroke-width="1.2" stroke-linecap="round"/></svg>';
+    minBtn.addEventListener('click', () => {
+      const host = getHostBridge();
+      if (host.has('minimizeWindow')) void host.minimizeWindow();
+    });
+
+    const maxBtn = el('button', 'tok-win-btn tok-win-max', { type: 'button', title: 'הגדל/שחזר', 'aria-label': 'Maximize' });
+    maxBtn.innerHTML = '<svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke-width="1.1"/></svg>';
+    maxBtn.addEventListener('click', () => {
+      const host = getHostBridge();
+      if (host.has('maximizeWindow')) void host.maximizeWindow();
+    });
 
     const closeLabel = t(this.hasOpenDocument ? 'returnToDocument' : 'exitApp');
-    const closeOrExitBtn = iconButton('close', `${closeLabel} (Esc)`, () => {
-      this.close();
-    }, { size: 16, attrs: { title: closeLabel, style: 'width:32px;height:32px;' } });
-    topStrip.appendChild(closeOrExitBtn);
+    const closeBtn = el('button', 'tok-win-btn tok-win-close', { type: 'button', title: `${closeLabel} (Esc)`, 'aria-label': closeLabel });
+    closeBtn.innerHTML = '<svg viewBox="0 0 10 10"><line x1="2" y1="2" x2="8" y2="8" stroke-width="1.2" stroke-linecap="round"/><line x1="8" y1="2" x2="2" y2="8" stroke-width="1.2" stroke-linecap="round"/></svg>';
+    closeBtn.addEventListener('click', () => this.close());
+
+    winControls.appendChild(minBtn);
+    winControls.appendChild(maxBtn);
+    winControls.appendChild(closeBtn);
+    topStrip.appendChild(winControls);
     this.element.appendChild(topStrip);
 
     // ---- Body ----
@@ -173,29 +194,16 @@ export class WelcomeModal {
     const card = el('div', 'tok-welcome-card tok-shelf');
 
     const head = el('header', 'tok-shelf-head');
+    head.appendChild(appIcon(40, 26));
     head.appendChild(el('h1', undefined, { id: 'tok-welcome-h', 'data-modal-title': '' }, t('appName')));
-    head.appendChild(el('p', 'tok-lead', undefined, t('shelfSubtitle')));
     card.appendChild(head);
 
     const actions = el('div', 'tok-shelf-actions');
-    actions.appendChild(button(t('shelfNewBook'), {
+    actions.appendChild(button(t('shelfCreateOrImportWord'), {
       className: 'tok-btn tok-btn-primary tok-shelf-big',
       icon: 'plus',
       attrs: { 'data-focus-key': 'new-book' },
-      onClick: () => this.callbacks.onNewBook({})
-    }));
-    actions.appendChild(button(t('shelfBookFromWord'), {
-      className: 'tok-btn tok-shelf-big',
-      icon: 'file',
-      attrs: { 'data-focus-key': 'new-book-word' },
       onClick: () => this.callbacks.onNewBook({ wordFirst: true })
-    }));
-    // The file dialog opens over this screen; the app hides it once a book is loaded.
-    actions.appendChild(button(t('shelfOpenBook'), {
-      className: 'tok-btn tok-shelf-big',
-      icon: 'folder',
-      attrs: { 'data-focus-key': 'open-book' },
-      onClick: () => this.callbacks.onOpenProject()
     }));
     card.appendChild(actions);
 
@@ -222,23 +230,21 @@ export class WelcomeModal {
     card.appendChild(this.shelf);
     this.drawShelf();
 
-    const drop = el('div', 'tok-dropzone');
-    const dropIcon = icon('upload', 18);
-    drop.appendChild(dropIcon);
-    drop.appendChild(el('span', undefined, undefined, t('shelfDropHint')));
-    card.appendChild(drop);
-
     body.appendChild(card);
     this.element.appendChild(body);
 
-    // ---- Footer: user guide and version ----
+    // ---- Footer: user guide, version, settings and about ----
     const foot = el('footer', 'tok-welcome-foot');
     const guide = button(t('userGuide'), { className: 'tok-link', icon: 'help', iconSize: 15, onClick: () => this.callbacks.onOpenGuide?.() });
     foot.appendChild(guide);
-    foot.appendChild(el('span', 'tok-grow'));
     const verSpan = el('span');
     fillAppVersion(verSpan, (v) => tf('welcomeVersion', { v }));
     foot.appendChild(verSpan);
+    foot.appendChild(el('span', 'tok-grow'));
+    const corner = el('div', 'tok-shelf-corner');
+    corner.appendChild(button(t('sidebarSettings'), { className: 'tok-link', attrs: { 'data-focus-key': 'settings' }, onClick: () => this.callbacks.onOpenSettings?.() }));
+    corner.appendChild(button(t('sidebarAbout'), { className: 'tok-link', attrs: { 'data-focus-key': 'about' }, onClick: () => this.callbacks.onOpenAbout?.() }));
+    foot.appendChild(corner);
     this.element.appendChild(foot);
   }
 
@@ -257,7 +263,9 @@ export class WelcomeModal {
     for (const rec of list) shelf.appendChild(this.bookCard(rec));
 
     const more = el('button', 'tok-book tok-book-more', { type: 'button', role: 'listitem', 'data-focus-key': 'shelf-more' });
+    more.appendChild(icon('upload', 18));
     more.appendChild(el('span', 'tok-book-more-label', undefined, t('shelfMoreBooks')));
+    more.appendChild(el('span', 'tok-book-more-hint', undefined, t('shelfDropHint')));
     more.addEventListener('click', () => this.callbacks.onOpenProject());
     shelf.appendChild(more);
   }
