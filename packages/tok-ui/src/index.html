@@ -913,8 +913,10 @@
     /* Welcome / start screen (full window) */
     .tok-welcome-overlay { position: fixed; inset: 0; z-index: 8000; display: none; flex-direction: column; background: var(--tok-bg-app); color: var(--tok-text-primary); animation: tokFade 0.15s ease-out; }
     .tok-welcome-overlay.tok-open { display: flex; }
-    .tok-welcome-top { height: var(--tok-top-bar-height); flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--tok-border-subtle); }
-    .tok-welcome-top .tok-grow { flex: 1; }
+    .tok-welcome-top { height: var(--tok-top-bar-height); flex: none; display: flex; align-items: center; gap: 10px; padding: 0 0 0 16px; border-bottom: 1px solid var(--tok-border-subtle); user-select: none; -webkit-app-region: drag; }
+    [dir="rtl"] .tok-welcome-top { padding: 0 16px 0 0; }
+    .tok-welcome-top * { -webkit-app-region: no-drag; }
+    .tok-welcome-top .tok-grow { flex: 1; -webkit-app-region: drag; }
     .tok-welcome-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; justify-content: center; padding: 36px 56px; }
     .tok-welcome-card { width: 100%; max-width: 1040px; display: flex; flex-direction: column; gap: 22px; }
     .tok-shelf-corner { display: flex; align-items: center; gap: 16px; margin-inline-end: 8px; font-size: 13px; }
