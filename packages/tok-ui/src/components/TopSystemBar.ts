@@ -36,6 +36,7 @@ const MENU_ITEMS: MenuItem[] = [
   { type: 'separator' },
   { labelKey: 'menuTextCleanup', shortcut: 'Ctrl+Shift+C', action: 'open-text-cleanup' },
   { labelKey: 'menuNakdan', action: 'open-nakdan' },
+  { labelKey: 'menuTranslate', action: 'open-translate' },
   { labelKey: 'menuNormalizeNiqqud', action: 'normalize-hebrew' },
   { labelKey: 'menuShieldDivineNames', action: 'shield-divine-names' },
   { labelKey: 'menuRecalcGematria', action: 'recalculate-gematria' },
