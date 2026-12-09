@@ -191,13 +191,13 @@ export class StatusBar {
     });
     this.element.appendChild(countBtn);
 
-    const flowItem = el('span');
+    const flowItem = el('span', 'tok-guided-hide');
     flowItem.appendChild(el('span', undefined, undefined, `${t('statusActiveFlow')}: `));
     this.flowText = el('strong', undefined, { style: 'font-weight:600;color:var(--tok-text-primary)' });
     flowItem.appendChild(this.flowText);
     this.element.appendChild(flowItem);
 
-    const layoutStatus = el('span', 'tok-status-layout', {
+    const layoutStatus = el('span', 'tok-status-layout tok-guided-hide', {
       style: 'display:inline-flex;align-items:center;gap:5px;color:var(--tok-text-muted);font-size:11.5px;'
     });
     this.layoutDot = el('span', 'tok-dot', {
@@ -211,7 +211,7 @@ export class StatusBar {
 
     this.element.appendChild(el('span', 'tok-grow'));
 
-    this.unitBtn = el('button', 'tok-status-btn', {
+    this.unitBtn = el('button', 'tok-status-btn tok-guided-hide', {
       type: 'button',
       title: 'לחץ להחלפת יחידת מידה (מ״מ / נקודות)',
       style: 'cursor:pointer;font-size:11.5px;'
@@ -236,7 +236,7 @@ export class StatusBar {
     this.busyItem.appendChild(this.busyText);
     this.element.appendChild(this.busyItem);
 
-    this.element.appendChild(el('span', undefined, undefined, t('statusJustificationRules')));
+    this.element.appendChild(el('span', 'tok-guided-hide', undefined, t('statusJustificationRules')));
 
     this.pfItem = el('button', 'tok-status-btn', { type: 'button', 'data-tour': 'preflight' });
     this.pfItem.appendChild(el('span', 'tok-dot', { 'aria-hidden': 'true' }));
@@ -245,7 +245,7 @@ export class StatusBar {
     this.pfItem.addEventListener('click', () => this.callbacks.onPreflightClick());
     this.element.appendChild(this.pfItem);
 
-    this.zoomSelect = el('select', 'tok-status-btn', { 'aria-label': t('statusZoom'), title: t('statusZoom'), style: 'cursor:pointer' });
+    this.zoomSelect = el('select', 'tok-status-btn tok-guided-hide', { 'aria-label': t('statusZoom'), title: t('statusZoom'), style: 'cursor:pointer' });
     for (const z of ZOOM_PRESETS) this.zoomSelect.appendChild(this.createZoomOption(z));
     this.zoomSelect.addEventListener('change', () => {
       const z = parseInt(this.zoomSelect.value, 10);
