@@ -1,5 +1,5 @@
 import { t, tf, i18n } from '../i18n';
-import { el, icon, iconButton, button } from '../ui';
+import { el, icon, iconButton, button, appIcon } from '../ui';
 import { confirmDialog } from './ConfirmDialog';
 import { ModalController } from './ModalController';
 import { fillAppVersion } from '../appInfo';
@@ -158,9 +158,7 @@ export class WelcomeModal {
         if (host.has('maximizeWindow')) void host.maximizeWindow();
       }
     });
-    const brandMark = el('span', 'tok-brand-mark', { 'aria-hidden': 'true' });
-    brandMark.appendChild(icon('brand', 18));
-    topStrip.appendChild(brandMark);
+    topStrip.appendChild(appIcon(24, 15));
     topStrip.appendChild(el('span', 'tok-brand-name', undefined, t('appName')));
     topStrip.appendChild(el('span', 'tok-grow', { 'data-tauri-drag-region': '' }));
     const corner = el('div', 'tok-shelf-corner');
@@ -200,6 +198,7 @@ export class WelcomeModal {
     const card = el('div', 'tok-welcome-card tok-shelf');
 
     const head = el('header', 'tok-shelf-head');
+    head.appendChild(appIcon(40, 26));
     head.appendChild(el('h1', undefined, { id: 'tok-welcome-h', 'data-modal-title': '' }, t('appName')));
     card.appendChild(head);
 

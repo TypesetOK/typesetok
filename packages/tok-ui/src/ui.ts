@@ -36,6 +36,30 @@ export function icon(name: IconName, size = 16): HTMLElement {
   return span;
 }
 
+/** Application brand icon using assets/icon.png with SVG fallback. */
+export function appIcon(size = 24, fallbackSize = Math.round(size * 0.65)): HTMLElement {
+  const wrap = el('span', 'tok-app-icon', {
+    'aria-hidden': 'true',
+    style: `width:${size}px;height:${size}px;display:inline-flex;align-items:center;justify-content:center;flex:none;overflow:hidden;border-radius:${Math.max(4, Math.round(size * 0.22))}px;`
+  });
+  const iconHref = (typeof document !== 'undefined'
+    ? document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.getAttribute('href')
+    : null) || './assets/icon.png';
+  const img = el('img', undefined, {
+    src: iconHref,
+    alt: '',
+    width: String(size),
+    height: String(size),
+    style: 'width:100%;height:100%;object-fit:cover;display:block;'
+  });
+  img.addEventListener('error', () => {
+    img.remove();
+    wrap.appendChild(icon('brand', fallbackSize));
+  });
+  wrap.appendChild(img);
+  return wrap;
+}
+
 /** Button with an optional leading icon and a text label. */
 export function button(
   label: string,
