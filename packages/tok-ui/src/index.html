@@ -282,15 +282,25 @@
     /* ==========================================================================
        Top bar (Window title & system controls)
        ========================================================================== */
+    .tok-top-shell {
+      display: flex; flex-direction: column; flex: none; position: relative; z-index: 50;
+    }
+    .tok-studio-titlebar {
+      height: var(--tok-top-bar-height, 50px); flex: none;
+      display: flex; align-items: center; gap: 8px; padding: 0 0 0 12px;
+      background: var(--tok-bg-app); border-bottom: 1px solid var(--tok-border-subtle);
+      user-select: none; -webkit-app-region: drag;
+    }
+    [dir="rtl"] .tok-studio-titlebar { padding: 0 12px 0 0; }
+    .tok-studio-titlebar * { -webkit-app-region: no-drag; }
+    .tok-studio-titlebar .tok-grow { flex: 1; -webkit-app-region: drag; }
     .tok-top-bar {
-      height: var(--tok-top-bar-height, 50px); min-height: var(--tok-top-bar-height, 50px);
-      display: flex; align-items: center; justify-content: space-between; padding: 0 4px 0 10px;
+      height: 44px; min-height: 44px;
+      display: flex; align-items: center; justify-content: space-between; padding: 0 10px;
       background: var(--tok-bg-app); border-bottom: 1px solid var(--tok-border-subtle);
       position: relative; z-index: 50; user-select: none;
-      -webkit-app-region: drag;
     }
-    [dir="rtl"] .tok-top-bar { padding: 0 10px 0 4px; }
-    .tok-top-bar * { -webkit-app-region: no-drag; }
+    [dir="rtl"] .tok-top-bar { padding: 0 10px; }
     .tok-top-side { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .tok-top-center {
       position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
