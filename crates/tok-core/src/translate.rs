@@ -802,3 +802,183 @@ pub fn translate_batch_parallel(
 
 /// Translates a paragraph while preserving all character-level [`TextSpan`] formatting
 /// (bold, italic, underline, font, size, color, etc.).
+pub fn translate_paragraph_with_spans(
+    text: &str,
+    spans: &[TextSpan],
+    opts: &TranslateOptions,
+) -> (String, Vec<TextSpan>, usize) {
+    if spans.is_empty() {
+        let (tr, words) = translate_text(text, opts);
+        return (tr, Vec::new(), words);
+    }
+
+    let chars: Vec<char> = text.chars().collect();
+    let total_chars = chars.len();
+    let norm_spans = normalize_spans(spans.to_vec(), total_chars);
+    if norm_spans.is_empty() {
+        let (tr, words) = translate_text(text, opts);
+        return (tr, Vec::new(), words);
+    }
+
+    // Build contiguous segments covering [0..total_chars]
+    let mut segments: Vec<(usize, usize, Option<&TextSpan>)> = Vec::new();
+    let mut cursor = 0usize;
+    for sp in &norm_spans {
+        if sp.start > cursor {
+            segments.push((cursor, sp.start, None));
+        }
+        segments.push((sp.start, sp.end, Some(sp)));
+        cursor = sp.end;
+    }
+    if cursor < total_chars {
+        segments.push((cursor, total_chars, None));
+    }
+
+    let mut out_text = String::with_capacity(text.len() + 32);
+    let mut out_spans = Vec::with_capacity(norm_spans.len());
+    let mut total_words = 0usize;
+
+    for (seg_start, seg_end, maybe_span) in segments {
+        let seg_str: String = chars[seg_start..seg_end].iter().collect();
+        // Preserve leading and trailing whitespace around formatted runs so spacing stays intact
+        let leading_ws: String = seg_str.chars().take_while(|c| c.is_whitespace()).collect();
+        let trailing_ws: String = seg_str
+            .chars()
+            .rev()
+            .take_while(|c| c.is_whitespace())
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect();
+        let trimmed = seg_str.trim();
+
+        let translated_core = if trimmed.is_empty() {
+            String::new()
+        } else {
+            let (tr, words) = translate_text(trimmed, opts);
+            total_words += words;
+            tr
+        };
+
+        let seg_out = if trimmed.is_empty() {
+            seg_str
+        } else {
+            format!("{leading_ws}{translated_core}{trailing_ws}")
+        };
+
+        let new_char_start = out_text.chars().count();
+        out_text.push_str(&seg_out);
+        let new_char_end = out_text.chars().count();
+
+        if let Some(sp) = maybe_span {
+            if new_char_start < new_char_end {
+                out_spans.push(TextSpan::new(new_char_start, new_char_end, sp.format.clone()));
+            }
+        }
+    }
+
+    let final_len = out_text.chars().count();
+    (out_text, normalize_spans(out_spans, final_len), total_words)
+}
+
+/// Translates a [`DocumentRoot`] in place (all flows or a single flow), preserving
+/// all paragraph styles, [`TextSpan`]s, [`TableBlock`]s, image captions, and section titles.
+pub fn translate_document_root(
+    doc: &mut DocumentRoot,
+    opts: &TranslateOptions,
+    flow_filter: Option<&str>,
+) -> TranslateStats {
+    let start = Instant::now();
+    let mut resolved_opts = opts.clone();
+    if resolved_opts.source_lang == TranslationLanguage::Auto {
+        let sample = doc
+            .sections
+            .iter()
+            .flat_map(|s| s.flows.iter())
+            .flat_map(|f| f.paragraphs.iter())
+            .find(|p| !p.text.trim().is_empty())
+            .map(|p| p.text.as_str())
+            .unwrap_or("");
+        resolved_opts.source_lang = detect_language(sample);
+    }
+
+    let mut total_paragraphs = 0usize;
+    let mut total_words = 0usize;
+
+    for sec in &mut doc.sections {
+        for flow in &mut sec.flows {
+            if let Some(filter_id) = flow_filter {
+                if flow.id.0 != filter_id {
+                    continue;
+                }
+            }
+
+            let results: Vec<(
+                String,
+                Vec<TextSpan>,
+                Option<crate::model::TableBlock>,
+                Option<String>,
+                usize,
+            )> = flow
+                .paragraphs
+                .par_iter()
+                .map(|p| {
+                    let (new_text, new_spans, mut words) =
+                        translate_paragraph_with_spans(&p.text, &p.spans, &resolved_opts);
+
+                    let new_table = p.table.as_ref().map(|tbl| {
+                        let mut cloned = tbl.clone();
+                        for row in &mut cloned.rows {
+                            for cell in &mut row.cells {
+                                let (ct, cs, cw) = translate_paragraph_with_spans(
+                                    &cell.text,
+                                    &cell.spans,
+                                    &resolved_opts,
+                                );
+                                cell.text = ct;
+                                cell.spans = cs;
+                                words += cw;
+                            }
+                        }
+                        cloned
+                    });
+
+                    let new_caption = p.image.as_ref().and_then(|img| {
+                        img.caption.as_ref().map(|cap| {
+                            let (ct, cw) = translate_text(cap, &resolved_opts);
+                            words += cw;
+                            ct
+                        })
+                    });
+
+                    (new_text, new_spans, new_table, new_caption, words)
+                })
+                .collect();
+
+            total_paragraphs += flow.paragraphs.len();
+            for (p, (new_text, new_spans, new_table, new_caption, words)) in
+                flow.paragraphs.iter_mut().zip(results.into_iter())
+            {
+                p.text = new_text;
+                p.spans = new_spans;
+                if let Some(tbl) = new_table {
+                    p.table = Some(tbl);
+                }
+                if let (Some(img), Some(cap)) = (p.image.as_mut(), new_caption) {
+                    img.caption = Some(cap);
+                }
+                total_words += words;
+            }
+        }
+    }
+
+    TranslateStats {
+        paragraphs_processed: total_paragraphs,
+        unique_segments: total_paragraphs,
+        cache_hits: 0,
+        words_translated: total_words,
+        elapsed_ms: start.elapsed().as_millis() as u64,
+        detected_source_lang: resolved_opts.source_lang,
+    }
+}
+
