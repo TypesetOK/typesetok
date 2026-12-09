@@ -13,5 +13,6 @@ thiserror = { workspace = true }
 unicode-normalization = { workspace = true }
 log = { workspace = true }
 regex = { workspace = true }
+rayon = { workspace = true }
 
 [dev-dependencies]
