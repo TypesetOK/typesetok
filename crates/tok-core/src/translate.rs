@@ -325,3 +325,147 @@ fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || is_hebrew_char(c)
 }
 
+fn hebrew_prefix_label(p: char, is_aramaic: bool) -> Option<&'static str> {
+    match p {
+        '׳•' => Some("and"),
+        '׳”' => Some("the"),
+        '׳‘' => Some("in"),
+        '׳›' => Some("like"),
+        '׳' => Some("to"),
+        '׳' => Some("from"),
+        '׳©' => Some("that"),
+        '׳“' if is_aramaic => Some("of"),
+        _ => None,
+    }
+}
+
+fn lookup_he_word_morph(
+    raw_word: &str,
+    idx: &PairIndex,
+    fallback_idx: Option<&PairIndex>,
+    is_aramaic: bool,
+) -> Option<(String, Pos, bool)> {
+    let clean = normalize_key(raw_word);
+    if clean.is_empty() {
+        return None;
+    }
+
+    let lookup_exact = |k: &str| -> Option<&LexEntry> {
+        idx.words
+            .get(k)
+            .or_else(|| fallback_idx.and_then(|f| f.words.get(k)))
+    };
+
+    if let Some(entry) = lookup_exact(&clean) {
+        if entry.target == "_" {
+            return Some((String::new(), entry.pos, true));
+        }
+        return Some((entry.target.clone(), entry.pos, true));
+    }
+
+    // Try stripping up to 2 Hebrew prefixes (e.g., ׳•׳”, ׳•׳‘, ׳•׳, ׳›׳©, ׳׳”, ׳©׳”, ׳“׳”)
+    let chars: Vec<char> = clean.chars().collect();
+    for prefix_len in [1usize, 2usize] {
+        if chars.len() > prefix_len + 1 {
+            let mut prefix_words = Vec::new();
+            let mut valid = true;
+            for &pc in &chars[..prefix_len] {
+                if let Some(lbl) = hebrew_prefix_label(pc, is_aramaic) {
+                    prefix_words.push(lbl);
+                } else {
+                    valid = false;
+                    break;
+                }
+            }
+            if valid {
+                let stem: String = chars[prefix_len..].iter().collect();
+                if let Some(entry) = lookup_exact(&stem) {
+                    let target = if entry.target == "_" {
+                        String::new()
+                    } else {
+                        entry.target.clone()
+                    };
+                    let combined = if target.is_empty() {
+                        prefix_words.join(" ")
+                    } else {
+                        format!("{} {}", prefix_words.join(" "), target)
+                    };
+                    return Some((combined, entry.pos, true));
+                }
+            }
+        }
+    }
+
+    // Try stripping common Hebrew plural/possessive suffixes
+    let suffixes: &[(&str, &str, &str)] = &[
+        ("׳™׳", "", "s"),
+        ("׳•׳×", "", "s"),
+        ("׳•", "his ", ""),
+        ("׳”", "her ", ""),
+        ("׳", "their ", ""),
+        ("׳ ׳•", "our ", ""),
+        ("׳™", "my ", ""),
+    ];
+    for &(suf, pre_en, post_en) in suffixes {
+        if clean.ends_with(suf) && clean.chars().count() > suf.chars().count() + 1 {
+            let stem = &clean[..clean.len() - suf.len()];
+            if let Some(entry) = lookup_exact(stem) {
+                let out = format!("{pre_en}{}{post_en}", entry.target);
+                return Some((out, entry.pos, true));
+            }
+        }
+    }
+
+    None
+}
+
+fn lookup_en_word_morph(raw_word: &str, idx: &PairIndex) -> Option<(String, Pos, bool)> {
+    let lower = raw_word.trim().to_lowercase();
+    if lower.is_empty() {
+        return None;
+    }
+    if let Some(entry) = idx.words.get(&lower) {
+        if entry.target == "_" {
+            return Some((String::new(), entry.pos, true));
+        }
+        return Some((entry.target.clone(), entry.pos, true));
+    }
+
+    // English stem fallbacks
+    let stems: Vec<String> = [
+        lower.strip_suffix("ies").map(|s| format!("{s}y")),
+        lower.strip_suffix("es").map(|s| s.to_string()),
+        lower.strip_suffix('s').map(|s| s.to_string()),
+        lower.strip_suffix("ed").map(|s| s.to_string()),
+        lower.strip_suffix("ing").map(|s| s.to_string()),
+        lower.strip_suffix("ly").map(|s| s.to_string()),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|s| s.len() >= 2)
+    .collect();
+
+    for stem in stems {
+        if let Some(entry) = idx.words.get(&stem) {
+            return Some((entry.target.clone(), entry.pos, true));
+        }
+    }
+    None
+}
+
+fn match_uppercase_style(orig: &str, translated: &str) -> String {
+    let mut chars = orig.chars();
+    let Some(first) = chars.next() else {
+        return translated.to_string();
+    };
+    if first.is_ascii_uppercase() && !translated.is_empty() {
+        let mut t_chars = translated.chars();
+        if let Some(tf) = t_chars.next() {
+            return format!("{}{}", tf.to_uppercase(), t_chars.as_str());
+        }
+    }
+    translated.to_string()
+}
+
+/// Translates a single text string offline using the embedded lexicon + glossary.
+/// Returns `(translated_text, words_translated_count)`.
