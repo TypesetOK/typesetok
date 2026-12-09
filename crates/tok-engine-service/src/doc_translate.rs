@@ -247,3 +247,105 @@ pub fn translate_docx_file(
     })
 }
 
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+/// Extracts vector pages from both uncompressed PDF streams and `FlateDecode` compressed streams.
+fn extract_pdf_pages_all_streams(pdf_bytes: &[u8]) -> Result<Vec<VectorPageData>, EngineServiceError> {
+    if !pdf_bytes.starts_with(b"%PDF-") {
+        return Err(EngineServiceError::Parse(
+            "Input file is not a valid PDF (%PDF- header missing)".into(),
+        ));
+    }
+
+    let mut pages = extract_vector_pages(pdf_bytes, 1, usize::MAX).unwrap_or_default();
+    if !pages.is_empty() {
+        return Ok(pages);
+    }
+
+    // Fallback: decompress FlateDecode PDF streams and run vector text extraction
+    let mut synthetic_pdf = Vec::from(&b"%PDF-1.4\n"[..]);
+    let mut pos = 0usize;
+    while let Some(rel) = find_subslice(&pdf_bytes[pos..], b"stream") {
+        let stream_kw = pos + rel;
+        let after_kw = &pdf_bytes[stream_kw + 6..];
+        let data_offset = if after_kw.starts_with(b"\r\n") {
+            2
+        } else if after_kw.starts_with(b"\n") {
+            1
+        } else {
+            pos = stream_kw + 6;
+            continue;
+        };
+        let data_start = stream_kw + 6 + data_offset;
+        let Some(end_rel) = find_subslice(&pdf_bytes[data_start..], b"endstream") else {
+            break;
+        };
+        let raw_stream = &pdf_bytes[data_start..data_start + end_rel];
+        let trimmed = raw_stream
+            .strip_suffix(b"\r\n")
+            .or_else(|| raw_stream.strip_suffix(b"\n"))
+            .unwrap_or(raw_stream);
+
+        let mut decoder = ZlibDecoder::new(trimmed);
+        let mut decompressed = Vec::new();
+        if decoder.read_to_end(&mut decompressed).is_ok() && !decompressed.is_empty() {
+            synthetic_pdf.extend_from_slice(&decompressed);
+            synthetic_pdf.push(b'\n');
+        }
+        pos = data_start + end_rel + 9;
+    }
+
+    if synthetic_pdf.len() > 16 {
+        pages = extract_vector_pages(&synthetic_pdf, 1, usize::MAX).unwrap_or_default();
+    }
+    Ok(pages)
+}
+
+/// Groups vector spans on a page into ordered paragraph strings.
+fn group_page_spans_to_paragraphs(page: &VectorPageData) -> Vec<(String, bool)> {
+    let mut spans = page.text_spans.clone();
+    // Sort top-to-bottom (higher y_pt first in PDF coordinates)
+    spans.sort_by(|a, b| {
+        b.y_pt
+            .partial_cmp(&a.y_pt)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| {
+                a.x_pt
+                    .partial_cmp(&b.x_pt)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+    });
+
+    let mut lines: Vec<(f32, f32, String)> = Vec::new();
+    for sp in spans {
+        let text = sp.text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let tol = (sp.font_size_pt * 0.55).max(3.0);
+        if let Some(last) = lines.last_mut() {
+            if (last.0 - sp.y_pt).abs() <= tol {
+                if !last.2.ends_with(' ') && !text.starts_with(' ') {
+                    last.2.push(' ');
+                }
+                last.2.push_str(text);
+                last.1 = last.1.max(sp.font_size_pt);
+                continue;
+            }
+        }
+        lines.push((sp.y_pt, sp.font_size_pt, text.to_string()));
+    }
+
+    lines
+        .into_iter()
+        .map(|(_, font_sz, text)| {
+            let is_heading = font_sz >= 14.5;
+            (text, is_heading)
+        })
+        .collect()
+}
+
+/// Translates a `.pdf` file to `output_path` offline, preserving page geometry, headings,
+/// and typography by re-rendering through `tok-pdf` with embedded Unicode fonts.
