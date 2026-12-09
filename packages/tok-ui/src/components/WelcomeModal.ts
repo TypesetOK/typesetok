@@ -5,6 +5,7 @@ import { ModalController } from './ModalController';
 import { fillAppVersion } from '../appInfo';
 import { BatchQueuedFile, isSupportedImportFileName } from '../engine/batchFileOrder';
 import { createQueuedFileFromPath, createQueuedFileFromWebFile } from './BatchImportModal';
+import { getHostBridge } from '../platform/hostBridge.js';
 import {
   RecentProject,
   isDemoProject,
@@ -149,23 +150,49 @@ export class WelcomeModal {
   private renderContent(): void {
     this.element.innerHTML = '';
 
-    // ---- Top strip: brand, settings/about, return or exit ----
-    const topStrip = el('div', 'tok-welcome-top');
+    // ---- Top strip: brand, settings/about, standard window controls ----
+    const topStrip = el('div', 'tok-welcome-top', { 'data-tauri-drag-region': '' });
+    topStrip.addEventListener('dblclick', (e) => {
+      if (e.target === topStrip) {
+        const host = getHostBridge();
+        if (host.has('maximizeWindow')) void host.maximizeWindow();
+      }
+    });
     const brandMark = el('span', 'tok-brand-mark', { 'aria-hidden': 'true' });
     brandMark.appendChild(icon('brand', 18));
     topStrip.appendChild(brandMark);
     topStrip.appendChild(el('span', 'tok-brand-name', undefined, t('appName')));
-    topStrip.appendChild(el('span', 'tok-grow'));
+    topStrip.appendChild(el('span', 'tok-grow', { 'data-tauri-drag-region': '' }));
     const corner = el('div', 'tok-shelf-corner');
     corner.appendChild(button(t('sidebarSettings'), { className: 'tok-link', attrs: { 'data-focus-key': 'settings' }, onClick: () => this.callbacks.onOpenSettings?.() }));
     corner.appendChild(button(t('sidebarAbout'), { className: 'tok-link', attrs: { 'data-focus-key': 'about' }, onClick: () => this.callbacks.onOpenAbout?.() }));
     topStrip.appendChild(corner);
 
+    const winControls = el('div', 'tok-window-controls');
+
+    const minBtn = el('button', 'tok-win-btn tok-win-min', { type: 'button', title: 'מזער', 'aria-label': 'Minimize' });
+    minBtn.innerHTML = '<svg viewBox="0 0 10 10"><line x1="1" y1="5" x2="9" y2="5" stroke-width="1.2" stroke-linecap="round"/></svg>';
+    minBtn.addEventListener('click', () => {
+      const host = getHostBridge();
+      if (host.has('minimizeWindow')) void host.minimizeWindow();
+    });
+
+    const maxBtn = el('button', 'tok-win-btn tok-win-max', { type: 'button', title: 'הגדל/שחזר', 'aria-label': 'Maximize' });
+    maxBtn.innerHTML = '<svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke-width="1.1"/></svg>';
+    maxBtn.addEventListener('click', () => {
+      const host = getHostBridge();
+      if (host.has('maximizeWindow')) void host.maximizeWindow();
+    });
+
     const closeLabel = t(this.hasOpenDocument ? 'returnToDocument' : 'exitApp');
-    const closeOrExitBtn = iconButton('close', `${closeLabel} (Esc)`, () => {
-      this.close();
-    }, { size: 16, attrs: { title: closeLabel, style: 'width:32px;height:32px;' } });
-    topStrip.appendChild(closeOrExitBtn);
+    const closeBtn = el('button', 'tok-win-btn tok-win-close', { type: 'button', title: `${closeLabel} (Esc)`, 'aria-label': closeLabel });
+    closeBtn.innerHTML = '<svg viewBox="0 0 10 10"><line x1="2" y1="2" x2="8" y2="8" stroke-width="1.2" stroke-linecap="round"/><line x1="8" y1="2" x2="2" y2="8" stroke-width="1.2" stroke-linecap="round"/></svg>';
+    closeBtn.addEventListener('click', () => this.close());
+
+    winControls.appendChild(minBtn);
+    winControls.appendChild(maxBtn);
+    winControls.appendChild(closeBtn);
+    topStrip.appendChild(winControls);
     this.element.appendChild(topStrip);
 
     // ---- Body ----
