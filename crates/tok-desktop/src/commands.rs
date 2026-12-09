@@ -1562,3 +1562,70 @@ pub fn tok_translate_text(
         detected_source_lang: detected,
     }
 }
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslateParagraphInput {
+    pub text: String,
+    #[serde(default)]
+    pub spans: Vec<tok_core::TextSpan>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslateParagraphOutput {
+    pub text: String,
+    pub spans: Vec<tok_core::TextSpan>,
+    pub words_translated: usize,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslateParagraphsResult {
+    pub paragraphs: Vec<TranslateParagraphOutput>,
+    pub total_words_translated: usize,
+    pub detected_source_lang: tok_core::TranslationLanguage,
+    pub elapsed_ms: u64,
+}
+
+#[tauri::command]
+pub async fn tok_translate_paragraphs(
+    paragraphs: Vec<TranslateParagraphInput>,
+    options: Option<tok_core::TranslateOptions>,
+) -> Result<TranslateParagraphsResult, String> {
+    let opts = options.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        use rayon::prelude::*;
+        let start = std::time::Instant::now();
+        let detected = paragraphs
+            .iter()
+            .find(|p| !p.text.trim().is_empty())
+            .map(|p| tok_core::detect_language(&p.text))
+            .unwrap_or(tok_core::TranslationLanguage::He);
+        let mut resolved_opts = opts;
+        if resolved_opts.source_lang == tok_core::TranslationLanguage::Auto {
+            resolved_opts.source_lang = detected;
+        }
+        let out: Vec<TranslateParagraphOutput> = paragraphs
+            .par_iter()
+            .map(|p| {
+                let (text, spans, words_translated) =
+                    tok_core::translate_paragraph_with_spans(&p.text, &p.spans, &resolved_opts);
+                TranslateParagraphOutput {
+                    text,
+                    spans,
+                    words_translated,
+                }
+            })
+            .collect();
+        let total_words_translated: usize = out.iter().map(|p| p.words_translated).sum();
+        TranslateParagraphsResult {
+            paragraphs: out,
+            total_words_translated,
+            detected_source_lang: detected,
+            elapsed_ms: start.elapsed().as_millis() as u64,
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
