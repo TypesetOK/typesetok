@@ -349,3 +349,104 @@ fn group_page_spans_to_paragraphs(page: &VectorPageData) -> Vec<(String, bool)> 
 
 /// Translates a `.pdf` file to `output_path` offline, preserving page geometry, headings,
 /// and typography by re-rendering through `tok-pdf` with embedded Unicode fonts.
+pub fn translate_pdf_file(
+    input_path: &Path,
+    output_path: &Path,
+    opts: &TranslateOptions,
+    fonts_dir: Option<&Path>,
+) -> Result<FileTranslateReport, EngineServiceError> {
+    let start = Instant::now();
+    let pdf_bytes = fs::read(input_path)?;
+    let pages = extract_pdf_pages_all_streams(&pdf_bytes)?;
+    if pages.is_empty() {
+        return Err(EngineServiceError::Parse(
+            "No extractable vector text found in PDF (scanned/image-only PDFs require OCR first)".into(),
+        ));
+    }
+
+    let pages_count = pages.len();
+    let (page_w_pt, page_h_pt) = (pages[0].width_pt, pages[0].height_pt);
+
+    let mut raw_paras: Vec<(usize, String, bool)> = Vec::new();
+    for (page_idx, page) in pages.iter().enumerate() {
+        for (text, is_heading) in group_page_spans_to_paragraphs(page) {
+            raw_paras.push((page_idx, text, is_heading));
+        }
+    }
+
+    let texts_only: Vec<String> = raw_paras.iter().map(|(_, t, _)| t.clone()).collect();
+    let (translated, stats) = translate_batch_parallel(&texts_only, opts);
+
+    let title = input_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Translated PDF");
+    let mut doc = DocumentRoot::new(title);
+    // Preserve original PDF page dimensions (pt -> mm)
+    let pt_to_mm = 25.4_f32 / 72.0_f32;
+    doc.metadata.document_settings = Some(serde_json::json!({
+        "pageWidthMm": (page_w_pt * pt_to_mm).max(50.0),
+        "pageHeightMm": (page_h_pt * pt_to_mm).max(50.0),
+    }));
+
+    let mut doc_paras = Vec::with_capacity(translated.len());
+    let mut prev_page = 0usize;
+    for (idx, ((page_idx, _, is_heading), tr_text)) in
+        raw_paras.into_iter().zip(translated.into_iter()).enumerate()
+    {
+        let style_id = if is_heading {
+            "heading-1"
+        } else {
+            "default-body"
+        };
+        let mut p = ParagraphNode::new(
+            FractionalIndex::new(format!("{:06}", idx + 1)),
+            style_id,
+            &tr_text,
+        );
+        if idx > 0 && page_idx != prev_page {
+            p.overrides = Some(tok_core::LayoutLockOverrides {
+                force_page_break_before: true,
+                ..Default::default()
+            });
+        }
+        prev_page = page_idx;
+        doc_paras.push(p);
+    }
+
+    if let Some(flow) = doc.sections[0].main_flow_mut() {
+        flow.paragraphs = doc_paras;
+    }
+
+    let doc_json = serde_json::to_string(&doc)?;
+    let mut session = WorkspaceSession::new();
+    let req = PdfRenderRequest::from_ui_options(Some("pdf"), None, Some(false), Some(false), Some(false));
+    session.render_pdf_from_json_or_path(
+        Some(&doc_json),
+        None,
+        output_path,
+        fonts_dir,
+        None,
+        &req,
+    )?;
+
+    let detected = texts_only
+        .iter()
+        .find(|s| !s.trim().is_empty())
+        .map(|s| detect_language(s))
+        .unwrap_or(stats.detected_source_lang);
+
+    Ok(FileTranslateReport {
+        input_path: input_path.to_string_lossy().to_string(),
+        output_path: output_path.to_string_lossy().to_string(),
+        format: "pdf".to_string(),
+        paragraphs_processed: stats.paragraphs_processed,
+        unique_segments: stats.unique_segments,
+        cache_hits: stats.cache_hits,
+        words_translated: stats.words_translated,
+        pages_count,
+        elapsed_ms: start.elapsed().as_millis() as u64,
+        detected_source_lang: detected,
+    })
+}
+
