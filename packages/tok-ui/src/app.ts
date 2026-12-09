@@ -34,6 +34,7 @@ import { StyleEditorModal } from './components/StyleEditorModal';
 import { OrnamentsPickerModal } from './components/OrnamentsPickerModal';
 import { TextCleanupModal } from './components/TextCleanupModal';
 import { NakdanModal } from './components/NakdanModal';
+import { TranslateModal, TranslateParagraphUpdate } from './components/TranslateModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
 import { StoryEditor, StoryParagraph, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
@@ -190,6 +191,7 @@ export class TypesetOkApp {
   private styleEditorModalInstance?: StyleEditorModal;
   private textCleanupModalInstance?: TextCleanupModal;
   private nakdanModalInstance?: NakdanModal;
+  private translateModalInstance?: TranslateModal;
   private missingFontsModalInstance?: MissingFontsModal;
   private pendingImportResult: { result: ImportResult; filePath?: string } | null = null;
   private isChangingActiveDocumentTemplate = false;
@@ -1904,6 +1906,17 @@ export class TypesetOkApp {
     return this.nakdanModalInstance;
   }
 
+  private get translateModal(): TranslateModal {
+    if (!this.translateModalInstance) {
+      this.translateModalInstance = new TranslateModal({
+        onApply: (updates) => this.applyTranslateUpdates(updates),
+        onToast: (msg) => this.showToast(msg)
+      });
+      this.root.appendChild(this.translateModalInstance.element);
+    }
+    return this.translateModalInstance;
+  }
+
   private get missingFontsModal(): MissingFontsModal {
     if (!this.missingFontsModalInstance) {
       this.missingFontsModalInstance = new MissingFontsModal({
@@ -2098,6 +2111,68 @@ export class TypesetOkApp {
     this.scheduleWordCountUpdate();
     this.scheduleRepaginate();
     this.showToast(tf('nakdanToastSuccess', { count: updates.length }));
+  }
+
+  public openTranslateModal(): void {
+    const activeKey = this.activeFlowId || 'gemara';
+    this.translateModal.show({
+      activeFlowId: activeKey,
+      activeFlowDisplayName: this.flowDisplayName(activeKey),
+      getParagraphs: (scope) => {
+        if (scope === 'activeFlow') {
+          const paras = this.storyEditor
+            ? this.storyEditor.getStory(true)
+            : (this.documentState.flows[activeKey] || []);
+          return paras.map((paragraph, index) => ({ flowId: activeKey, paragraph, index }));
+        }
+        const all: Array<{ flowId: string; paragraph: StoryParagraph; index: number }> = [];
+        for (const [k, paras] of Object.entries(this.documentState.flows)) {
+          const list = k === this.activeFlowId && this.storyEditor
+            ? this.storyEditor.getStory(true)
+            : paras;
+          list.forEach((paragraph, index) => all.push({ flowId: k, paragraph, index }));
+        }
+        return all;
+      }
+    });
+  }
+
+  private applyTranslateUpdates(updates: TranslateParagraphUpdate[]): void {
+    if (updates.length === 0) return;
+    const byFlow = new Map<string, Map<number, TranslateParagraphUpdate>>();
+    for (const u of updates) {
+      let m = byFlow.get(u.flowId);
+      if (!m) {
+        m = new Map();
+        byFlow.set(u.flowId, m);
+      }
+      m.set(u.paragraphIndex, u);
+    }
+
+    for (const [flowId, paraMap] of byFlow.entries()) {
+      const cur = flowId === this.activeFlowId && this.storyEditor
+        ? this.storyEditor.getStory(true)
+        : (this.documentState.flows[flowId] || []);
+      const updated = cur.map((p, idx) => {
+        const next = paraMap.get(idx);
+        if (!next) return p;
+        return next.newSpans !== undefined
+          ? { ...p, text: next.newText, spans: next.newSpans }
+          : { ...p, text: next.newText };
+      });
+      if (flowId === this.activeFlowId && this.storyEditor) {
+        this.storyEditor.executeTransaction(t('translateTitle'), () => {
+          this.storyEditor!.loadStory(updated, false);
+        });
+      } else {
+        this.documentState.flows[flowId] = updated;
+      }
+    }
+
+    this.setDirty(true);
+    this.scheduleWordCountUpdate();
+    this.scheduleRepaginate();
+    this.showToast(tf('translateToastSuccess', { count: updates.length }));
   }
 
   private openTextStatsDialog(): void {
