@@ -219,3 +219,113 @@ arc-en	׳“׳›׳×׳™׳‘	as it is written	phr
 arc-he	׳©׳ ׳׳׳¨	׳©׳ ׳׳׳¨	conj
 arc-en	׳©׳ ׳׳׳¨	as it is said	phr
 
+# === Core Pronouns, Prepositions, Conjunctions ===
+bi	׳׳ ׳™	I	pron
+bi	׳׳×׳”	you	pron
+bi	׳׳×	you	pron
+bi	׳”׳•׳	he	pron
+bi	׳”׳™׳	she	pron
+bi	׳׳ ׳—׳ ׳•	we	pron
+bi	׳׳×׳	you	pron
+bi	׳׳×׳	you	pron
+bi	׳”׳	they	pron
+bi	׳”׳	they	pron
+bi	׳–׳”	this	pron
+bi	׳–׳׳×	this	pron
+bi	׳׳׳”	these	pron
+bi	׳׳׳•	those	pron
+bi	׳׳™	who	pron
+bi	׳׳”	what	pron
+bi	׳׳™׳–׳”	which	pron
+bi	׳©׳	of	prep
+bi	׳׳×	the	prep
+he-en	׳׳×	_	prep
+bi	׳¢׳	with	prep
+bi	׳‘׳׳™	without	prep
+bi	׳׳׳	without	prep
+bi	׳¢׳	on	prep
+bi	׳×׳—׳×	under	prep
+bi	׳׳×׳—׳×	beneath	prep
+bi	׳׳¢׳	above	prep
+bi	׳‘׳™׳	between	prep
+bi	׳׳¦׳	near	prep
+bi	׳׳™׳“	next to	prep
+bi	׳׳•׳	opposite	prep
+bi	׳׳₪׳ ׳™	before	prep
+bi	׳׳—׳¨׳™	after	prep
+bi	׳׳׳—׳¨	after	prep
+bi	׳‘׳×׳•׳	inside	prep
+bi	׳׳—׳•׳¥	outside	prep
+bi	׳¡׳‘׳™׳‘	around	prep
+bi	׳“׳¨׳	through	prep
+bi	׳›׳ ׳’׳“	against	prep
+bi	׳ ׳’׳“	against	prep
+bi	׳‘׳¢׳“	for	prep
+bi	׳׳׳¢׳	for the sake of	prep
+bi	׳‘׳’׳׳	because of	prep
+bi	׳׳₪׳ ׳™	because	conj
+bi	׳›׳™	because	conj
+bi	׳׳‘׳	but	conj
+bi	׳׳	however	conj
+bi	׳׳•׳׳	however	conj
+bi	׳׳•	or	conj
+bi	׳׳	if	conj
+bi	׳׳™׳׳•	if	conj
+bi	׳’׳	also	adv
+bi	׳׳£	even	adv
+bi	׳¨׳§	only	adv
+bi	׳‘׳׳‘׳“	only	adv
+bi	׳¢׳•׳“	still	adv
+bi	׳›׳‘׳¨	already	adv
+bi	׳¢׳›׳©׳™׳•	now	adv
+bi	׳¢׳×׳”	now	adv
+bi	׳׳–	then	adv
+bi	׳©׳	there	adv
+bi	׳›׳׳	here	adv
+bi	׳₪׳”	here	adv
+bi	׳×׳׳™׳“	always	adv
+bi	׳׳¢׳•׳׳	never	adv
+bi	׳׳₪׳¢׳׳™׳	sometimes	adv
+bi	׳׳׳•׳“	very	adv
+bi	׳”׳¨׳‘׳”	many	adv
+bi	׳׳¢׳˜	few	adv
+bi	׳™׳•׳×׳¨	more	adv
+bi	׳₪׳—׳•׳×	less	adv
+bi	׳”׳›׳™	most	adv
+bi	׳›׳	so	adv
+bi	׳›׳	yes	adv
+bi	׳׳	not	adv
+bi	׳׳™׳	there is no	v
+bi	׳™׳©	there is	v
+bi	׳›׳	all	adj
+bi	׳׳—׳“	one	num
+bi	׳׳—׳×	one	num
+bi	׳©׳ ׳™׳™׳	two	num
+bi	׳©׳×׳™׳™׳	two	num
+bi	׳©׳ ׳™	two	num
+bi	׳©׳×׳™	two	num
+bi	׳©׳׳•׳©׳”	three	num
+bi	׳©׳׳•׳©	three	num
+bi	׳׳¨׳‘׳¢׳”	four	num
+bi	׳׳¨׳‘׳¢	four	num
+bi	׳—׳׳™׳©׳”	five	num
+bi	׳—׳׳©	five	num
+bi	׳©׳™׳©׳”	six	num
+bi	׳©׳©	six	num
+bi	׳©׳‘׳¢׳”	seven	num
+bi	׳©׳‘׳¢	seven	num
+bi	׳©׳׳•׳ ׳”	eight	num
+bi	׳×׳©׳¢׳”	nine	num
+bi	׳¢׳©׳¨׳”	ten	num
+bi	׳¢׳©׳¨	ten	num
+bi	׳׳׳”	hundred	num
+bi	׳׳׳£	thousand	num
+bi	׳¨׳׳©׳•׳	first	adj
+bi	׳¨׳׳©׳•׳ ׳”	first	adj
+bi	׳©׳ ׳™	second	adj
+bi	׳©׳׳™׳©׳™	third	adj
+bi	׳¨׳‘׳™׳¢׳™	fourth	adj
+bi	׳—׳׳™׳©׳™	fifth	adj
+bi	׳׳—׳¨׳•׳	last	adj
+bi	׳׳—׳¨׳•׳ ׳”	last	adj
+
