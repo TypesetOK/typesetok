@@ -64,7 +64,7 @@ describe('Phase 3 Lifecycle Integration: Window Closing, Safe Exit, and Guards',
   test('7. WelcomeModal allows safe exit and does not trap user when no document is open', () => {
     assert.ok(!welcomeSrc.includes('if (!this.hasOpenDocument) return;'), 'WelcomeModal must not unconditionally block closing');
     assert.ok(welcomeSrc.includes('onExitApp'), 'WelcomeModal must invoke onExitApp callback on close without document');
-    assert.ok(welcomeSrc.includes('closeOrExitBtn'), 'WelcomeModal top strip must include close/exit button');
+    assert.ok(welcomeSrc.includes('closeBtn') && welcomeSrc.includes('tok-win-close'), 'WelcomeModal top strip must include close/exit button');
   });
 
   test('8. Lifecycle state synchronization: window.__tokIsDirty and appInstance', () => {

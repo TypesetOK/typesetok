@@ -3706,7 +3706,7 @@ describe('Home screen, dialogs and About screen', () => {
     const welcome = read('packages/tok-ui/src/components/WelcomeModal.ts');
     assert.ok(!welcome.includes('tok-template-demo-card'), 'demo cards must be gone');
     assert.ok(!welcome.includes('welcomeDemoSection'), 'demo section title must be gone');
-    assert.ok(welcome.includes('shelfNewBook') && welcome.includes('shelfBookFromWord') && welcome.includes('shelfOpenBook'), 'new book, book from Word and open book actions');
+    assert.ok(welcome.includes('shelfCreateOrImportWord') && welcome.includes('shelfMoreBooks'), 'create/import book and more books actions');
   });
 
   test('isDemoProject and getRecentProjects purge demo projects completely from home screen', async () => {

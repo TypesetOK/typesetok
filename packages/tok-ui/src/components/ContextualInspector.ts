@@ -18,6 +18,7 @@ import { IconName } from '../icons';
 import { t, tf, i18n } from '../i18n';
 import { el, icon, button, iconButton, switchRow, segmented, selectField } from '../ui';
 import { DOCUMENT_FONTS, DEFAULT_DOCUMENT_FONT, FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR, getAvailableFonts, onFontsChanged } from '../fonts';
+import { UpdatesBellButton } from '../updates/UpdatesBellButton';
 
 /**
  * Parses a scrubber field such as "11.5 pt", "-3 מ"מ" or "12,5". Returns null when no

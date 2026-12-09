@@ -458,10 +458,8 @@ describe('Phase 0 Host Bridge & Persistent Settings', () => {
 
   test('10. TopSystemBar applies data-tauri-drag-region only to non-interactive drag elements', () => {
     const topBarSrc = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/components/TopSystemBar.ts'), 'utf-8');
-    assert.ok(topBarSrc.includes("this.element.setAttribute('data-tauri-drag-region', '')"));
-    assert.ok(topBarSrc.includes("el('div', 'tok-top-center', { 'data-tauri-drag-region': '' })"));
-    assert.ok(topBarSrc.includes("'data-tauri-drag-region': '' }, ' - ')"));
-    assert.ok(topBarSrc.includes("el('span', 'tok-doc-title-page', { 'data-tauri-drag-region': '' }"));
+    assert.ok(topBarSrc.includes("el('div', 'tok-studio-titlebar', { 'data-tauri-drag-region': '' })"));
+    assert.ok(topBarSrc.includes("el('span', 'tok-grow', { 'data-tauri-drag-region': '' })"));
     // Interactive buttons must not hijack click targets as drag regions
     for (const marker of ['menuBtn', 'minBtn', 'maxBtn', 'closeBtn', 'brand']) {
       const snippetRe = new RegExp(`const\\s+${marker}\\s*=[^;]+data-tauri-drag-region`);

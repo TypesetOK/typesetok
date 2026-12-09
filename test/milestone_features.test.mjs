@@ -168,11 +168,10 @@ describe('UI/UX Feature 4: Full Bilingual Hebrew/English with RTL/LTR (עברי�
 });
 
 describe('UI/UX Feature 5: Sidebar Bottom Section (רווח והגדרות ואודות)', () => {
-  test('StructureBar contains bottom spacer with Settings and About buttons', () => {
-    const structureTs = path.join(rootDir, 'packages/tok-ui/src/components/StructureBar.ts');
-    assert.equal(fs.existsSync(structureTs), true);
-    const content = fs.readFileSync(structureTs, 'utf-8');
-    assert.equal(content.includes('tok-structure-bottom'), true);
+  test('StatusBar contains Settings and About buttons', () => {
+    const statusBarTs = path.join(rootDir, 'packages/tok-ui/src/components/StatusBar.ts');
+    assert.equal(fs.existsSync(statusBarTs), true);
+    const content = fs.readFileSync(statusBarTs, 'utf-8');
     assert.equal(content.includes('onOpenSettings'), true);
     assert.equal(content.includes('onOpenAbout'), true);
   });
