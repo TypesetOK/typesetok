@@ -10,6 +10,7 @@ import { ModalController } from './ModalController';
 import { fillAppVersion, getAppVersion } from '../appInfo';
 import { getHostBridge } from '../platform/hostBridge.js';
 import { hostSettings } from '../platform/hostSettings.js';
+import { otzariaService } from '../services/otzariaService.js';
 import { getAvailableFonts, registerFontFamily, discoverSystemFonts } from '../fonts';
 
 export interface SettingsModalCallbacks {
@@ -347,6 +348,83 @@ export class SettingsModal {
       this.callbacks.showToast(`${t('settingsDocAutosave')}: ${onOff(val)}`);
     }, { description: t('settingsDocAutosaveHelp'), focusKey: 'doc-autosave' }));
     container.appendChild(group(t('settingsDocAutosave'), autosaveBox));
+
+    // Otzaria Integration section
+    const otzariaBox = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:10px' });
+    const otzariaStatusLine = el('div', 'tok-muted', { style: 'font-size:12.5px;' }, '...');
+    const renderOtzariaStatusLine = () => {
+      const st = otzariaService.getCachedStatus();
+      if (!st) {
+        otzariaStatusLine.textContent = t('otzariaStatusNotInstalled');
+        return;
+      }
+      const statusText =
+        st.status === 'available'
+          ? t('otzariaStatusAvailable')
+          : st.status === 'installed_protocol_missing'
+            ? t('otzariaStatusPortable')
+            : st.status === 'protocol_broken'
+              ? t('otzariaStatusBroken')
+              : t('otzariaStatusNotInstalled');
+      const parts = [statusText];
+      if (st.version) parts.push(`v${st.version}`);
+      if (st.executablePath) parts.push(st.executablePath);
+      otzariaStatusLine.textContent = parts.join(' | ');
+    };
+    renderOtzariaStatusLine();
+    otzariaBox.appendChild(otzariaStatusLine);
+
+    const portableRow = el('div', undefined, { style: 'display:flex;gap:8px;align-items:center;' });
+    const portableInput = el('input', 'tok-input', {
+      type: 'text',
+      dir: 'ltr',
+      value: hostSettings.get('otzaria_portable_path') || '',
+      placeholder: 'C:\\Otzaria\\otzaria.exe',
+      style: 'flex:1;font-size:12px;'
+    }) as HTMLInputElement;
+    portableInput.addEventListener('change', () => {
+      hostSettings.set('otzaria_portable_path', portableInput.value.trim());
+      void otzariaService.refreshStatus(true).then(renderOtzariaStatusLine);
+    });
+    const browsePortableBtn = button(t('otzariaPortablePathBrowse'), {
+      className: 'tok-btn tok-btn-secondary',
+      onClick: async () => {
+        const picked = await getHostBridge().otzariaBrowsePortable?.();
+        if (picked) {
+          portableInput.value = picked;
+          hostSettings.set('otzaria_portable_path', picked);
+          await otzariaService.refreshStatus(true);
+          renderOtzariaStatusLine();
+        }
+      }
+    });
+    portableRow.append(portableInput, browsePortableBtn);
+    otzariaBox.appendChild(el('label', 'tok-muted', { style: 'font-size:12px;' }, t('otzariaPortablePathLabel')));
+    otzariaBox.appendChild(portableRow);
+
+    const bridgeInput = el('input', 'tok-input', {
+      type: 'text',
+      dir: 'ltr',
+      value: hostSettings.get('otzaria_bridge_url') || '',
+      placeholder: 'http://127.0.0.1:18492',
+      style: 'width:100%;font-size:12px;'
+    }) as HTMLInputElement;
+    bridgeInput.addEventListener('change', () => {
+      hostSettings.set('otzaria_bridge_url', bridgeInput.value.trim());
+      void otzariaService.refreshStatus(true).then(renderOtzariaStatusLine);
+    });
+    otzariaBox.appendChild(el('label', 'tok-muted', { style: 'font-size:12px;' }, t('otzariaBridgeUrlLabel')));
+    otzariaBox.appendChild(bridgeInput);
+
+    const refreshBtn = button(t('otzariaRefreshStatus'), {
+      className: 'tok-btn tok-btn-ghost',
+      onClick: async () => {
+        await otzariaService.refreshStatus(true);
+        renderOtzariaStatusLine();
+      }
+    });
+    otzariaBox.appendChild(refreshBtn);
+    container.appendChild(group(t('otzariaIntegrationTitle'), otzariaBox));
 
     if (this.callbacks.onStartTour) {
       const tourBox = el('div', 'tok-card', { style: 'display:flex;align-items:center;justify-content:space-between;gap:12px;' });

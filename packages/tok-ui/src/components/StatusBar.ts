@@ -2,6 +2,8 @@ import { t, tf, i18n } from '../i18n';
 import { el, icon, button } from '../ui';
 import { hostSettings } from '../platform/hostSettings.js';
 import { UpdatesBellButton } from '../updates/UpdatesBellButton';
+import { otzariaService } from '../services/otzariaService.js';
+import type { OtzariaStatusReport } from '../platform/hostBridge.js';
 
 export type DisplayUnit = 'mm' | 'pt';
 
@@ -43,6 +45,10 @@ export class StatusBar {
   private unit: DisplayUnit = 'mm';
   private zoomSelect!: HTMLSelectElement;
   private whatsNewBell?: UpdatesBellButton;
+  private otzariaBtn?: HTMLButtonElement;
+  private otzariaText?: HTMLElement;
+  private otzariaDot?: HTMLElement;
+  private unsubOtzaria?: () => void;
 
   constructor(callbacks: StatusBarCallbacks) {
     this.callbacks = callbacks;
@@ -60,7 +66,33 @@ export class StatusBar {
       this.build();
     });
 
+    this.unsubOtzaria = otzariaService.onStatusChange((report) => {
+      this.updateOtzariaStatus(report);
+    });
+
     this.build();
+  }
+
+  private updateOtzariaStatus(report: OtzariaStatusReport | null): void {
+    if (!this.otzariaText || !this.otzariaDot || !this.otzariaBtn) return;
+    const status = report?.status ?? 'not_installed';
+    let label = t('otzariaStatusNotInstalled');
+    let color = 'var(--tok-text-muted)';
+    if (status === 'available') {
+      label = t('otzariaStatusAvailable');
+      color = 'var(--tok-status-success)';
+    } else if (status === 'installed_protocol_missing') {
+      label = t('otzariaStatusPortable');
+      color = 'var(--tok-status-warning, #d97706)';
+    } else if (status === 'protocol_broken') {
+      label = t('otzariaStatusBroken');
+      color = 'var(--tok-danger, #dc2626)';
+    }
+    this.otzariaText.textContent = label;
+    this.otzariaDot.style.background = color;
+    this.otzariaBtn.title = report?.executablePath
+      ? `${label} (${report.executablePath})`
+      : label;
   }
 
   public updateStats(params: {
@@ -208,6 +240,23 @@ export class StatusBar {
     layoutStatus.appendChild(this.layoutDot);
     layoutStatus.appendChild(this.layoutText);
     this.element.appendChild(layoutStatus);
+
+    this.otzariaBtn = el('button', 'tok-status-btn tok-guided-hide', {
+      type: 'button',
+      style: 'cursor:pointer;display:inline-flex;align-items:center;gap:5px;font-size:11.5px;'
+    }) as HTMLButtonElement;
+    this.otzariaDot = el('span', 'tok-dot', {
+      'aria-hidden': 'true',
+      style: 'width:6px;height:6px;border-radius:50%;background:var(--tok-text-muted);display:inline-block;'
+    });
+    this.otzariaText = el('span');
+    this.otzariaBtn.append(this.otzariaDot, this.otzariaText);
+    this.otzariaBtn.addEventListener('click', () => {
+      void otzariaService.refreshStatus(true);
+      this.callbacks.onOpenSettings?.();
+    });
+    this.element.appendChild(this.otzariaBtn);
+    this.updateOtzariaStatus(otzariaService.getCachedStatus());
 
     this.element.appendChild(el('span', 'tok-grow'));
 
