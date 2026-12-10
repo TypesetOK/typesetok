@@ -46,6 +46,29 @@ export interface VisualLineRun {
   color_css: string;
 }
 
+export interface PlacedTableCellBox {
+  rect: PhysicalRect;
+  lines: LineBox[];
+  is_header?: boolean;
+}
+
+export interface PlacedTableRowBox {
+  rect: PhysicalRect;
+  cells: PlacedTableCellBox[];
+  col_xs?: number[];
+  is_header?: boolean;
+  draw_top_rule?: boolean;
+}
+
+export interface RunningHeaderBox {
+  text: string;
+  folio_text: string;
+  is_recto: boolean;
+  folio_position?: string;
+  suppressed: boolean;
+  height_pt: number;
+}
+
 export interface LineBox {
   line_index: number;
   paragraph_id?: string | null;
@@ -61,6 +84,8 @@ export interface LineBox {
   alignment?: 'Justified' | 'JustifiedAll' | 'InvertedGoblet' | 'Right' | 'Left' | 'Center';
   visual_runs?: VisualLineRun[];
   adjustment_ratio?: number | null;
+  table_row?: PlacedTableRowBox | null;
+  inline_image?: PlacedImageBox | null;
 }
 
 export interface TextFrameBox {
@@ -168,6 +193,7 @@ export interface PageLayoutBox {
   images?: PlacedImageBox[];
   ornaments?: PlacedOrnamentBox[];
   diagnostics?: LayoutDiagnostic[];
+  running_header?: RunningHeaderBox | null;
 }
 
 /**
@@ -351,6 +377,42 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
       const frameMaxLineW = Math.max(0, ...(frame.lines || []).map((l) => l.width || 0));
       const dropCapLines = (frame.lines || []).filter((l) => l.is_drop_cap);
       const linesHtml = (frame.lines || []).map((line) => {
+        if (line.table_row) {
+          const row = line.table_row;
+          const rowTop = Math.max(0, line.baseline_y - line.height);
+          const rowH = Math.max(1, row.rect?.height || line.height);
+          const rowW = Math.max(1, row.rect?.width || widthPt);
+          const paraAttr = line.paragraph_id ? ` data-para-id="${escapeHtml(String(line.paragraph_id))}"` : '';
+          const cellsHtml = (row.cells || [])
+            .map((cell) => {
+              const cellLinesHtml = (cell.lines || [])
+                .map((cl) => {
+                  const clTop = Math.max(0, cl.baseline_y - cl.height);
+                  const clFont = formatEngineFont(cl.fonts?.[0], isPrimary);
+                  const clSize = (cl.glyphs && cl.glyphs.length > 0 && cl.glyphs[0].height > 0)
+                    ? cl.glyphs[0].height
+                    : Math.max(7, Math.round(cl.height * 0.76 * 10) / 10);
+                  const clContent = (cl.visual_runs && cl.visual_runs.length > 0)
+                    ? renderVisualRunsHtml(cl.visual_runs, isPrimary)
+                    : renderLineText(cl.text, cl.is_drop_cap);
+                  return `<div class="tok-table-cell-line" style="position: absolute; top: ${clTop.toFixed(2)}pt; left: 2pt; right: 2pt; height: ${Math.max(1, cl.height).toFixed(2)}pt; line-height: ${Math.max(1, cl.height).toFixed(2)}pt; font-family: ${clFont.fontFamily}; font-size: ${clSize.toFixed(2)}pt;${cell.is_header || row.is_header ? ' font-weight: 700;' : ''} direction: ${cl.is_rtl ? 'rtl' : 'ltr'}; text-align: ${cl.is_rtl ? 'right' : 'left'}; white-space: nowrap; overflow: hidden;">${clContent}</div>`;
+                })
+                .join('');
+              return `<div class="tok-table-cell" style="position: absolute; left: ${cell.rect.x.toFixed(2)}pt; top: ${cell.rect.y.toFixed(2)}pt; width: ${cell.rect.width.toFixed(2)}pt; height: ${cell.rect.height.toFixed(2)}pt; border-inline-end: 0.4pt solid rgba(40,40,40,0.4); box-sizing: border-box; overflow: hidden;">${cellLinesHtml}</div>`;
+            })
+            .join('');
+          const topBorder = row.draw_top_rule ? 'border-top: 0.6pt solid rgba(40,40,40,0.65);' : '';
+          const headerBg = row.is_header ? 'background: rgba(148,163,184,0.12);' : '';
+          return `<div class="tok-line-box tok-table-row" data-line-index="${line.line_index}"${paraAttr} style="position: absolute; top: ${rowTop.toFixed(2)}pt; left: 0; width: ${rowW.toFixed(2)}pt; height: ${rowH.toFixed(2)}pt; ${topBorder} border-bottom: 0.5pt solid rgba(40,40,40,0.55); border-inline-start: 0.4pt solid rgba(40,40,40,0.4); ${headerBg} box-sizing: border-box;">${cellsHtml}</div>`;
+        }
+        if (line.inline_image) {
+          const img = line.inline_image;
+          const imgTop = Math.max(0, line.baseline_y - line.height);
+          const dpi = Math.round(Math.min(img.effective_dpi_x, img.effective_dpi_y));
+          const lowDpiClass = dpi > 0 && dpi < 300 ? ' tok-low-dpi' : '';
+          const paraAttr = line.paragraph_id ? ` data-para-id="${escapeHtml(String(line.paragraph_id))}"` : '';
+          return `<div class="tok-line-box tok-placed-image tok-inline-image${lowDpiClass}" data-line-index="${line.line_index}"${paraAttr} data-asset-path="${escapeHtml(img.asset_path)}" data-dpi="${dpi}" style="position: absolute; top: ${imgTop.toFixed(2)}pt; left: ${img.rect.x.toFixed(2)}pt; width: ${img.rect.width.toFixed(2)}pt; height: ${img.rect.height.toFixed(2)}pt; border: 0.5pt dashed rgba(100,116,139,0.55); background: rgba(148,163,184,0.08); display: flex; align-items: center; justify-content: center; overflow: hidden; box-sizing: border-box;"><span style="font-size: 7pt; color: #475569; direction: ltr; text-align: center; padding: 2pt;">${escapeHtml(img.asset_path)} (${dpi} DPI)</span></div>`;
+        }
         let boxLeft = line.x_offset || 0;
         let boxRight = widthPt;
         // The engine places every glyph. A right-to-left line that stops short of the
@@ -521,8 +583,15 @@ const BUILTIN_ORNAMENT_SVGS: Record<string, string> = {
       })
       .join('\n');
 
+    const rh = pageBox.running_header;
+    const runningHeaderHtml =
+      rh && !rh.suppressed && rh.text && rh.text.trim().length > 0
+        ? `<div class="tok-running-header" data-layer-id="decorations" data-recto="${rh.is_recto ? 'true' : 'false'}" style="position: absolute; top: 10pt; left: 48pt; right: 48pt; height: ${Math.max(12, rh.height_pt || 14).toFixed(2)}pt; line-height: ${Math.max(12, rh.height_pt || 14).toFixed(2)}pt; text-align: center; font-family: ${ENGINE_FONT_STACK}; font-size: 9pt; color: var(--tok-ink-soft, #444); direction: rtl; pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 0.4pt solid rgba(40,40,40,0.22);">${escapeHtml(rh.text)}</div>`
+        : '';
+
     const htmlContent = `
       <div class="tok-page-layout-rust" data-page-index="${pageIndex}" style="position: relative; width: 100%; height: 100%; overflow: hidden;">
+        ${runningHeaderHtml}
         ${columnRulesHtml}
         ${imagesHtml}
         ${ornamentsHtml}
