@@ -1490,6 +1490,29 @@ pub fn tok_insert_toc_section(
 }
 
 #[tauri::command]
+pub fn tok_generate_indexes(
+    mut doc_json: Value,
+    config: tok_engine_service::index_service::IndexAppendixConfig,
+) -> Result<Value, String> {
+    let root: tok_core::model::DocumentRoot =
+        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
+    let report = tok_engine_service::index_service::generate_indexes_report(&root, &config);
+    serde_json::to_value(report).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn tok_insert_index_appendix(
+    mut doc_json: Value,
+    config: tok_engine_service::index_service::IndexAppendixConfig,
+) -> Result<Value, String> {
+    let mut root: tok_core::model::DocumentRoot =
+        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
+    let report = tok_engine_service::index_service::insert_index_appendix(&mut root, &config);
+    let document = serde_json::to_value(root).map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "document": document, "report": report }))
+}
+
+#[tauri::command]
 pub fn tok_apply_preflight_waivers(
     report_json: Value,
     waivers: Vec<tok_engine_service::proof::PreflightWaiver>,

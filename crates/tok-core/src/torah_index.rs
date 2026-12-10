@@ -346,6 +346,160 @@ pub fn build_citation_index<'a>(
     map.into_values().collect()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamedIndexEntry {
+    pub term: String,
+    pub category: String,
+    pub pages: Vec<(usize, String)>,
+}
+
+/// Formats a `TorahCitation` into a clean Hebrew display string for an index appendix.
+pub fn format_citation_label(c: &TorahCitation) -> String {
+    match c.kind {
+        TorahCorpusKind::Tanakh => match &c.verse_or_amud {
+            Some(v) => format!("{} פרק {} פסוק {}", c.book_or_tractate, c.chapter_or_daf, v),
+            None => format!("{} פרק {}", c.book_or_tractate, c.chapter_or_daf),
+        },
+        TorahCorpusKind::TalmudBavli => match &c.verse_or_amud {
+            Some(a) => format!("מסכת {} דף {} {}", c.book_or_tractate, c.chapter_or_daf, a),
+            None => format!("מסכת {} דף {}", c.book_or_tractate, c.chapter_or_daf),
+        },
+        TorahCorpusKind::Rambam => match &c.verse_or_amud {
+            Some(h) => format!("רמב\"ם {} פרק {} הלכה {}", c.book_or_tractate, c.chapter_or_daf, h),
+            None => format!("רמב\"ם {} פרק {}", c.book_or_tractate, c.chapter_or_daf),
+        },
+        TorahCorpusKind::ShulchanAruch => match &c.verse_or_amud {
+            Some(s) => format!("{} סימן {} סעיף {}", c.book_or_tractate, c.chapter_or_daf, s),
+            None => format!("{} סימן {}", c.book_or_tractate, c.chapter_or_daf),
+        },
+    }
+}
+
+fn default_torah_persons() -> &'static [&'static str] {
+    &[
+        "רש\"י",
+        "תוספות",
+        "רמב\"ם",
+        "רמב\"ן",
+        "רא\"ש",
+        "רשב\"א",
+        "ריטב\"א",
+        "ר\"ן",
+        "רי\"ף",
+        "בעל הטורים",
+        "בית יוסף",
+        "רמ\"א",
+        "ש\"ך",
+        "ט\"ז",
+        "מגן אברהם",
+        "משנה ברורה",
+        "ערוך השולחן",
+        "מהרש\"א",
+        "מהר\"ם",
+        "רבי עקיבא איגר",
+        "חתם סופר",
+        "נודע ביהודה",
+        "פרי מגדים",
+        "חזון איש",
+        "הגר\"א",
+        "אור החיים",
+        "כלי יקר",
+        "ספורנו",
+        "אבן עזרא",
+        "רד\"ק",
+        "רבי עקיבא",
+        "רבי מאיר",
+        "רבי יהודה",
+        "רבי שמעון",
+        "אביי",
+        "רבא",
+        "רב אשי",
+        "רבינא",
+    ]
+}
+
+/// Builds an alphabetical Persons / Sages index from `pages` using built-in sage names plus `extra_names`.
+pub fn build_person_index<'a>(
+    pages: impl Iterator<Item = (usize, &'a str, &'a str)>,
+    extra_names: &[String],
+) -> Vec<NamedIndexEntry> {
+    let mut map: BTreeMap<String, NamedIndexEntry> = BTreeMap::new();
+    let mut candidates: Vec<String> = default_torah_persons().iter().map(|s| (*s).to_string()).collect();
+    for name in extra_names {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() && !candidates.iter().any(|c| c == trimmed) {
+            candidates.push(trimmed.to_string());
+        }
+    }
+
+    for (page_num, gematria, text) in pages {
+        for person in &candidates {
+            if text.contains(person.as_str()) {
+                let entry = map.entry(person.clone()).or_insert_with(|| NamedIndexEntry {
+                    term: person.clone(),
+                    category: "אישים".to_string(),
+                    pages: Vec::new(),
+                });
+                if !entry.pages.iter().any(|(p, _)| *p == page_num) {
+                    entry.pages.push((page_num, gematria.to_string()));
+                }
+            }
+        }
+    }
+
+    map.into_values().collect()
+}
+
+/// Builds an alphabetical Subject / Topic index from `pages` using `keywords` and inline `[[מפתח:...]]` tags.
+pub fn build_topic_index<'a>(
+    pages: impl Iterator<Item = (usize, &'a str, &'a str)>,
+    keywords: &[String],
+) -> Vec<NamedIndexEntry> {
+    static TAG_RE: OnceLock<Regex> = OnceLock::new();
+    let tag_re = TAG_RE.get_or_init(|| {
+        Regex::new(r"\[\[(?:מפתח|index):([^\]]+)\]\]").expect("valid topic tag regex")
+    });
+
+    let mut map: BTreeMap<String, NamedIndexEntry> = BTreeMap::new();
+    let clean_keywords: Vec<String> = keywords
+        .iter()
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .collect();
+
+    for (page_num, gematria, text) in pages {
+        for cap in tag_re.captures_iter(text) {
+            if let Some(m) = cap.get(1) {
+                let term = m.as_str().trim().to_string();
+                if !term.is_empty() {
+                    let entry = map.entry(term.clone()).or_insert_with(|| NamedIndexEntry {
+                        term,
+                        category: "עניינים".to_string(),
+                        pages: Vec::new(),
+                    });
+                    if !entry.pages.iter().any(|(p, _)| *p == page_num) {
+                        entry.pages.push((page_num, gematria.to_string()));
+                    }
+                }
+            }
+        }
+        for kw in &clean_keywords {
+            if text.contains(kw.as_str()) {
+                let entry = map.entry(kw.clone()).or_insert_with(|| NamedIndexEntry {
+                    term: kw.clone(),
+                    category: "עניינים".to_string(),
+                    pages: Vec::new(),
+                });
+                if !entry.pages.iter().any(|(p, _)| *p == page_num) {
+                    entry.pages.push((page_num, gematria.to_string()));
+                }
+            }
+        }
+    }
+
+    map.into_values().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

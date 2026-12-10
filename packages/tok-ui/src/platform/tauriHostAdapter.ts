@@ -685,4 +685,24 @@ export class TauriHostAdapter implements TokHostBridge {
       { docJson, config, insertIndex }
     );
   }
+
+  public generateIndexes(
+    docJson: unknown,
+    config: import('./hostBridge.js').IndexAppendixConfigPayload
+  ) {
+    return this.invokeCmd<import('./hostBridge.js').IndexAppendixReportPayload>(
+      'tok_generate_indexes',
+      { docJson, config }
+    );
+  }
+
+  public insertIndexAppendix(
+    docJson: unknown,
+    config: import('./hostBridge.js').IndexAppendixConfigPayload
+  ) {
+    return this.invokeCmd<{
+      document: unknown;
+      report: import('./hostBridge.js').IndexAppendixReportPayload;
+    }>('tok_insert_index_appendix', { docJson, config });
+  }
 }

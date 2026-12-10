@@ -10,6 +10,7 @@ pub mod document;
 pub mod docx_import;
 pub mod error;
 pub mod export;
+pub mod index_service;
 pub mod io;
 pub mod layout_analysis;
 pub mod ornaments_lib;

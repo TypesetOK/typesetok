@@ -375,6 +375,39 @@ export interface TokHostMethods {
     config: TocConfigPayload,
     insertIndex?: number
   ) => Promise<{ document: unknown; entries: TocEntryPayload[] }>;
+
+  // Automatic Torah Indexes (Sources, Persons, Topics)
+  generateIndexes?: (
+    docJson: unknown,
+    config: IndexAppendixConfigPayload
+  ) => Promise<IndexAppendixReportPayload>;
+  insertIndexAppendix?: (
+    docJson: unknown,
+    config: IndexAppendixConfigPayload
+  ) => Promise<{ document: unknown; report: IndexAppendixReportPayload }>;
+}
+
+export interface IndexAppendixConfigPayload {
+  include_sources: boolean;
+  include_persons: boolean;
+  include_topics: boolean;
+  use_gematria_pages: boolean;
+  appendix_title: string;
+  topic_keywords: string[];
+  extra_persons: string[];
+}
+
+export interface FormattedIndexItemPayload {
+  label: string;
+  group: string;
+  pages_display: string;
+  pages_count: number;
+}
+
+export interface IndexAppendixReportPayload {
+  formatted_sources: FormattedIndexItemPayload[];
+  formatted_persons: FormattedIndexItemPayload[];
+  formatted_topics: FormattedIndexItemPayload[];
 }
 
 export type TocLayoutMode = 'LineByLine' | 'InlineRunIn';
