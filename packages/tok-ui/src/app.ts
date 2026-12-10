@@ -577,7 +577,24 @@ export class TypesetOkApp {
     // 3d. Left Side (Trailing in RTL): Contextual Inspector
     this.inspector = new ContextualInspector({
       onDocumentChange: (settings) => {
-        this.documentState.settings = { ...(this.documentState.settings || this.inspector.getDocumentSettings()), ...settings };
+        const resolved = { ...settings };
+        if (resolved.pageSize && (resolved.pageWidthMm === undefined || resolved.pageHeightMm === undefined)) {
+          const presetDims: Record<string, { w: number; h: number }> = {
+            '17x24': { w: 170, h: 240 },
+            '15x21': { w: 150, h: 210 },
+            '12x17': { w: 120, h: 170 },
+            A5: { w: 148, h: 210 },
+            B5: { w: 176, h: 250 },
+            A4: { w: 210, h: 297 },
+            Crown: { w: 189, h: 246 },
+          };
+          const dims = presetDims[resolved.pageSize];
+          if (dims) {
+            if (resolved.pageWidthMm === undefined) resolved.pageWidthMm = dims.w;
+            if (resolved.pageHeightMm === undefined) resolved.pageHeightMm = dims.h;
+          }
+        }
+        this.documentState.settings = { ...(this.documentState.settings || this.inspector.getDocumentSettings()), ...resolved };
         if (settings.baselineGridPt || settings.baselineOffsetPt !== undefined) {
           const pt = settings.baselineGridPt || this.documentState.settings.baselineGridPt || 13;
           const offset = settings.baselineOffsetPt !== undefined ? settings.baselineOffsetPt : this.documentState.settings.baselineOffsetPt;
@@ -4347,7 +4364,10 @@ export class TypesetOkApp {
     this.activeFlowId = 'gemara';
     this.storyEditor.loadStory(this.documentState.flows.gemara);
     // The side panel must list the flows of this template, not whatever was loaded before.
-    this.structureBar.setFlows(getFlowsForTemplate(this.documentState.templateType));
+    const templateFlows = getFlowsForTemplate(this.documentState.templateType);
+    this.structureBar.setFlows(templateFlows);
+    this.inspector.setFlows(templateFlows);
+    this.inspector.setActiveTemplate(this.documentState.templateType);
     this.syncStatusBarFlow();
     this.activePageIndex = 0;
     this.structureBar.setActivePage(0);
@@ -4768,6 +4788,7 @@ export class TypesetOkApp {
     const activeTemplate = this.documentState.templateType;
     this.structureBar.setFlows(getFlowsForTemplate(activeTemplate));
     this.inspector.setFlows(getFlowsForTemplate(activeTemplate));
+    this.inspector.setActiveTemplate(activeTemplate);
     this.inspector.setMultiFlowContext(this.documentState.flows, this.documentState.multiFlowAnchors || []);
     this.syncStatusBarFlow();
     this.inspector.setGrepRules(this.documentState.grepRules);
@@ -4993,6 +5014,7 @@ export class TypesetOkApp {
     // Update structure bar and ensure active flow is valid
     this.structureBar.setFlows(templateFlows);
     this.inspector.setFlows(templateFlows);
+    this.inspector.setActiveTemplate(newTemplate);
     if (!this.activeFlowId || !templateFlows.some((f) => f.id === this.activeFlowId)) {
       this.activeFlowId = templateFlows[0]?.id || 'gemara';
     }

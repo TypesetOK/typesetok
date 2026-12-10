@@ -296,6 +296,14 @@ export class ContextualInspector {
     }
   }
 
+  public setActiveTemplate(templateId: string): void {
+    if (!templateId || this.activeTemplateId === templateId) return;
+    this.activeTemplateId = templateId;
+    if (this.panelMode === 'guided') {
+      this.render();
+    }
+  }
+
   public setFlows(flows: Array<{ id: string; name: string; color?: string }>): void {
     this.availableFlows = flows;
     if (this.mode === 'text-frame' || this.mode === 'text-edit') {
@@ -549,10 +557,11 @@ export class ContextualInspector {
       container.appendChild(el('p', 'tok-wiz-hint', undefined, 'העבר עכבר כדי לראות על העמוד, לחץ כדי להחיל'));
       const grid = el('div', 'tok-wiz-tpl-grid');
       const templates: { id: string; title: string; desc: string }[] = [
-        { id: 'prose', title: 'ספר עיון', desc: 'טור אחד, הערות בתחתית' },
-        { id: 'notes', title: 'שו״ת', desc: 'כותרות לימין, אות פתיחה' },
-        { id: 'gemara', title: 'פירוש', desc: 'שני טורים, גופן קטן' },
-        { id: 'bulletin', title: 'קונטרס', desc: 'צפוף, פרקים ברצף' }
+        { id: 'prose', title: 'ספר קריאה', desc: 'טקסט רציף, טור אחד או שניים' },
+        { id: 'notes', title: 'ספר עיון', desc: 'טקסט ראשי עם הערות שוליים בתחתית' },
+        { id: 'gemara', title: 'צורת הדף', desc: 'גמרא במרכז, רש״י ותוספות מהצדדים' },
+        { id: 'mikraot', title: 'מקראות גדולות', desc: 'ארבעה טורים מקבילים של מקרא ומפרשים' },
+        { id: 'bulletin', title: 'עלון שבועי', desc: 'שני טורים מקבילים ומסגרת הודעות בתחתית' }
       ];
       for (const tpl of templates) {
         const card = el('button', `tok-wiz-tpl-card${this.activeTemplateId === tpl.id ? ' is-active' : ''}`, {
@@ -588,7 +597,15 @@ export class ContextualInspector {
       }
       container.appendChild(grid);
     } else if (stepNum === 2) {
-      const sizes = ['17x24', '15x21', '12x17', 'A5', 'B5', 'A4'];
+      const sizeDims: Record<string, { w: number; h: number }> = {
+        '17x24': { w: 170, h: 240 },
+        '15x21': { w: 150, h: 210 },
+        '12x17': { w: 120, h: 170 },
+        A5: { w: 148, h: 210 },
+        B5: { w: 176, h: 250 },
+        A4: { w: 210, h: 297 },
+      };
+      const sizes = Object.keys(sizeDims);
       const row = el('div', 'tok-wiz-field-row');
       row.appendChild(el('label', undefined, undefined, 'גודל עמוד'));
       const sel = el('select', 'tok-select') as HTMLSelectElement;
@@ -598,7 +615,16 @@ export class ContextualInspector {
         sel.appendChild(opt);
       }
       sel.addEventListener('change', () => {
-        this.callbacks.onDocumentChange({ pageSize: sel.value as DocumentSettings['pageSize'] });
+        const dims = sizeDims[sel.value];
+        this.documentSettings.pageSize = sel.value as DocumentSettings['pageSize'];
+        if (dims) {
+          this.documentSettings.pageWidthMm = dims.w;
+          this.documentSettings.pageHeightMm = dims.h;
+        }
+        this.callbacks.onDocumentChange({
+          pageSize: this.documentSettings.pageSize,
+          ...(dims ? { pageWidthMm: dims.w, pageHeightMm: dims.h } : {}),
+        });
         this.completedWizardSteps.add(2);
       });
       row.appendChild(sel);
