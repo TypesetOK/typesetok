@@ -682,22 +682,36 @@ export class SettingsModal {
             resultBox.appendChild(el('div', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary)' }, 'פרטי העדכון זמינים בחלון ייעודי.'));
 
             const openUpdateDialog = () => {
-              const overlay = el('div', undefined, { style: 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.48);display:flex;align-items:center;justify-content:center;padding:20px;' });
-              const dialog = el('section', undefined, { role: 'dialog', 'aria-modal': 'true', style: 'width:min(560px,100%);max-height:min(82vh,720px);display:flex;flex-direction:column;background:var(--tok-bg-surface-1);color:var(--tok-text-primary);border:1px solid var(--tok-border-subtle);border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.28);overflow:hidden;' });
-              const header = el('div', undefined, { style: 'padding:20px 22px 14px;border-bottom:1px solid var(--tok-border-subtle);display:flex;align-items:center;gap:12px;flex:none;' });
+              const overlay = el('div', 'tok-overlay tok-open tok-update-overlay');
+              overlay.dir = i18n.getDirection();
+              const closeDialog = () => {
+                document.removeEventListener('keydown', onEscape, true);
+                overlay.remove();
+              };
+              const onEscape = (event: KeyboardEvent) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  closeDialog();
+                }
+              };
+              document.addEventListener('keydown', onEscape, true);
+
+              const dialog = el('section', 'tok-dialog tok-update-dialog', { role: 'dialog', 'aria-modal': 'true' });
+              const header = el('div', 'tok-update-dialog-head');
               header.appendChild(icon('download', 24));
-              const titleWrap = el('div', undefined, { style: 'min-width:0;flex:1;' });
-              titleWrap.appendChild(el('div', undefined, { style: 'font-size:18px;font-weight:700;' }, 'עדכון חדש זמין'));
-              titleWrap.appendChild(el('div', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);margin-top:3px;' }, `גרסה ${String(res.latestVersion ?? '')} · מותקנת ${String(res.currentVersion ?? '')}`));
+              const titleWrap = el('div', 'tok-update-dialog-title-wrap');
+              titleWrap.appendChild(el('div', 'tok-update-dialog-title', undefined, 'עדכון חדש זמין'));
+              titleWrap.appendChild(el('div', 'tok-update-dialog-subtitle', undefined, `גרסה ${String(res.latestVersion ?? '')} · מותקנת ${String(res.currentVersion ?? '')}`));
               header.appendChild(titleWrap);
-              const closeBtn = button('×', { className: 'tok-btn tok-btn-ghost tok-btn-sm', onClick: () => overlay.remove() });
+              const closeBtn = button('×', { className: 'tok-btn tok-btn-ghost tok-btn-sm', onClick: closeDialog });
               closeBtn.setAttribute('aria-label', 'סגירה');
               header.appendChild(closeBtn);
 
-              const body = el('div', undefined, { style: 'padding:18px 22px;overflow-y:auto;min-height:0;flex:1;' });
+              const body = el('div', 'tok-update-dialog-body');
               if (res.licenseChanged) {
-                const licenseBox = el('div', undefined, { style: 'margin-bottom:14px;padding:12px;border-radius:8px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);display:flex;flex-direction:column;gap:8px;' });
-                licenseBox.appendChild(el('div', undefined, { style: 'font-size:13px;font-weight:600;color:var(--tok-text-primary);' }, 'קיימים שינויים ברישיון התוכנה בגרסה החדשה.'));
+                const licenseBox = el('div', 'tok-update-license-box');
+                licenseBox.appendChild(el('div', 'tok-update-license-title', undefined, 'קיימים שינויים ברישיון התוכנה בגרסה החדשה.'));
                 const targetLicenseUrl = String(res.licenseUrl || 'https://github.com/TypesetOK/typesetok/blob/main/LICENSE.md');
                 const licenseLink = button('צפייה ברישיון ב-GitHub', {
                   className: 'tok-btn tok-btn-secondary tok-btn-sm',
@@ -711,31 +725,32 @@ export class SettingsModal {
               const fileSize = Number(res.downloadSize || 0);
               const sizeLabel = fileSize > 0 ? `${(fileSize / (1024 * 1024)).toFixed(1)} MB` : 'הגודל לא ידוע';
               const kindLabel = res.downloadKind === 'portable' ? 'גרסה ניידת · ZIP' : 'מתקין רגיל · Windows';
-              const fileMeta = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px;margin-top:14px;font-size:12px;' });
-              fileMeta.appendChild(el('div', undefined, { style: 'font-weight:600;overflow-wrap:anywhere;' }, fileName));
-              fileMeta.appendChild(el('div', undefined, { style: 'color:var(--tok-text-secondary);' }, `${kindLabel} · ${sizeLabel}`));
+              const fileMeta = el('div', 'tok-update-file-meta');
+              fileMeta.appendChild(el('div', 'tok-update-file-name', undefined, fileName));
+              fileMeta.appendChild(el('div', 'tok-update-file-info', undefined, `${kindLabel} · ${sizeLabel}`));
               body.appendChild(fileMeta);
               if (res.downloadUrl && !res.downloadSha256) {
-                body.appendChild(el('div', undefined, { style: 'margin-top:12px;padding:10px;border-radius:8px;background:var(--tok-bg-surface-2);font-size:12px;line-height:1.5;color:var(--tok-text-secondary);' }, 'GitHub לא סיפק checksum לקובץ הזה. לכן ההורדה הישירה מתוך התוכנה מושבתת; אפשר לפתוח את עמוד השחרור ולהוריד ידנית.'));
+                body.appendChild(el('div', 'tok-update-checksum-note', undefined, 'GitHub לא סיפק checksum לקובץ הזה. לכן ההורדה הישירה מתוך התוכנה מושבתת; אפשר לפתוח את עמוד השחרור ולהוריד ידנית.'));
               }
 
-              const footer = el('div', undefined, { style: 'padding:14px 22px;border-top:1px solid var(--tok-border-subtle);display:flex;gap:8px;justify-content:flex-end;flex:none;background:var(--tok-bg-surface-1);' });
-              footer.appendChild(button('מאוחר יותר', { className: 'tok-btn tok-btn-secondary', onClick: () => overlay.remove() }));
+              const footer = el('div', 'tok-update-dialog-foot');
+              footer.appendChild(button('מאוחר יותר', { className: 'tok-btn tok-btn-secondary', onClick: closeDialog }));
               if (host.has('downloadUpdate') && res.downloadUrl && res.downloadSha256) {
                 const downloadBtn = button('עדכן והתקן עכשיו', {
                   className: 'tok-btn tok-btn-primary',
                   icon: 'download',
                   onClick: async () => {
                     downloadBtn.disabled = true;
-                    overlay.remove();
-                    const floating = el('div', undefined, { style: 'position:fixed;z-index:10001;left:20px;bottom:20px;width:min(390px,calc(100vw - 40px));padding:16px;background:var(--tok-bg-surface-1);color:var(--tok-text-primary);border:1px solid var(--tok-border-subtle);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.24);display:flex;flex-direction:column;gap:10px;' });
-                    const status = el('div', undefined, { style: 'font-size:14px;font-weight:650;' }, 'מוריד עדכון…');
-                    const name = el('div', undefined, { style: 'font-size:11px;color:var(--tok-text-secondary);overflow-wrap:anywhere;' }, fileName);
-                    const percent = el('div', undefined, { style: 'font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;' }, '0%');
-                    const barBg = el('div', undefined, { style: 'height:7px;background:var(--tok-border-subtle);border-radius:8px;overflow:hidden;' });
-                    const bar = el('div', undefined, { style: 'width:0%;height:100%;background:var(--tok-accent-primary);transition:width .18s ease;' });
+                    closeDialog();
+                    const floating = el('div', 'tok-update-floating');
+                    floating.dir = i18n.getDirection();
+                    const status = el('div', 'tok-update-floating-status', undefined, 'מוריד עדכון…');
+                    const name = el('div', 'tok-update-floating-name', undefined, fileName);
+                    const percent = el('div', 'tok-update-floating-percent', undefined, '0%');
+                    const barBg = el('div', 'tok-update-floating-bar-bg');
+                    const bar = el('div', 'tok-update-floating-bar');
                     barBg.appendChild(bar);
-                    const metrics = el('div', undefined, { style: 'display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--tok-text-secondary);font-variant-numeric:tabular-nums;' });
+                    const metrics = el('div', 'tok-update-floating-metrics');
                     const transferred = el('span', undefined, undefined, `0 MB / ${fileSize ? (fileSize / 1048576).toFixed(1) + ' MB' : '? MB'}`);
                     const speed = el('span');
                     metrics.append(transferred, speed);
@@ -768,7 +783,7 @@ export class SettingsModal {
                     } catch (err: any) {
                       if (unsub) unsub();
                       status.textContent = 'העדכון נכשל';
-                      floating.appendChild(el('div', undefined, { style: 'font-size:12px;color:var(--tok-status-error);' }, err?.message || String(err)));
+                      floating.appendChild(el('div', 'tok-update-floating-error', undefined, err?.message || String(err)));
                       floating.appendChild(button('סגור', { className: 'tok-btn tok-btn-secondary tok-btn-sm', onClick: () => floating.remove() }));
                     }
                   }
@@ -779,7 +794,7 @@ export class SettingsModal {
               }
               dialog.append(header, body, footer);
               overlay.appendChild(dialog);
-              overlay.addEventListener('click', (event) => { if (event.target === overlay) overlay.remove(); });
+              overlay.addEventListener('click', (event) => { if (event.target === overlay) closeDialog(); });
               document.body.appendChild(overlay);
             };
 
