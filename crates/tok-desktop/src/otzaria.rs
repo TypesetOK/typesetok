@@ -568,6 +568,224 @@ pub async fn resolve_reference_via_bridge(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OtzariaBatchVerifyItem {
+    pub raw_match: String,
+    pub canonical_label: String,
+    pub paragraph_id: String,
+    pub status: String, // "verified" | "invalid" | "unresolved"
+    pub reason: String,
+    pub preview_snippet: Option<String>,
+    pub deep_link: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OtzariaVerifyReport {
+    pub total_citations: usize,
+    pub verified_count: usize,
+    pub invalid_count: usize,
+    pub unresolved_count: usize,
+    pub bridge_available: bool,
+    pub items: Vec<OtzariaBatchVerifyItem>,
+}
+
+fn bavli_max_daf(tractate: &str) -> Option<u16> {
+    match tractate {
+        "ברכות" => Some(64),
+        "שבת" => Some(157),
+        "עירובין" => Some(105),
+        "פסחים" => Some(121),
+        "ראש השנה" => Some(35),
+        "יומא" => Some(88),
+        "סוכה" => Some(56),
+        "ביצה" => Some(40),
+        "תענית" => Some(31),
+        "מגילה" => Some(32),
+        "מועד קטן" => Some(29),
+        "חגיגה" => Some(27),
+        "יבמות" => Some(122),
+        "כתובות" => Some(112),
+        "נדרים" => Some(91),
+        "נזיר" => Some(66),
+        "סוטה" => Some(49),
+        "גיטין" => Some(90),
+        "קידושין" => Some(82),
+        "בבא קמא" => Some(119),
+        "בבא מציעא" => Some(119),
+        "בבא בתרא" => Some(176),
+        "סנהדרין" => Some(113),
+        "מכות" => Some(24),
+        "שבועות" => Some(49),
+        "עבודה זרה" => Some(76),
+        "הוריות" => Some(14),
+        "זבחים" => Some(120),
+        "מנחות" => Some(110),
+        "חולין" => Some(142),
+        "בכורות" => Some(61),
+        "ערכין" => Some(34),
+        "תמורה" => Some(34),
+        "כריתות" => Some(28),
+        "מעילה" => Some(22),
+        "נדה" => Some(73),
+        _ => None,
+    }
+}
+
+fn shulchan_aruch_max_siman(section: &str) -> Option<u16> {
+    match section {
+        "אורח חיים" => Some(697),
+        "יורה דעה" => Some(403),
+        "אבן העזר" => Some(178),
+        "חושן משפט" => Some(427),
+        _ => None,
+    }
+}
+
+fn url_encode_query(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(*b, b'-' | b'_' | b'.' | b'~') {
+            out.push(*b as char);
+        } else if *b == b' ' {
+            out.push_str("%20");
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
+}
+
+/// Scans all paragraphs in `doc` for Torah citations, validates structural bounds,
+/// and resolves them via the Otzaria local bridge when available.
+pub async fn verify_document_citations(
+    doc: &tok_core::model::DocumentRoot,
+    bridge_url: Option<&str>,
+) -> OtzariaVerifyReport {
+    use tok_core::torah_index::{extract_torah_citations, format_citation_label, TorahCorpusKind};
+
+    let mut items = Vec::new();
+    let mut bridge_available = true;
+    let mut verified_count = 0usize;
+    let mut invalid_count = 0usize;
+    let mut unresolved_count = 0usize;
+
+    for sec in &doc.sections {
+        for flow in &sec.flows {
+            for para in &flow.paragraphs {
+                if para.text.trim().is_empty() {
+                    continue;
+                }
+                for cit in extract_torah_citations(&para.text) {
+                    let canonical_label = format_citation_label(&cit);
+                    let fallback_uri =
+                        format!("otzaria://open/detection?q={}", url_encode_query(&cit.raw_match));
+
+                    // Structural bounds validation
+                    let mut structural_err: Option<String> = None;
+                    match cit.kind {
+                        TorahCorpusKind::TalmudBavli => {
+                            if cit.chapter_or_daf < 2 {
+                                structural_err = Some(format!(
+                                    "דף {} אינו תקין בתלמוד בבלי (מתחיל מדף ב׳)",
+                                    cit.chapter_or_daf
+                                ));
+                            } else if let Some(max_d) = bavli_max_daf(&cit.book_or_tractate) {
+                                if cit.chapter_or_daf > max_d {
+                                    structural_err = Some(format!(
+                                        "במסכת {} קיימים עד דף {} בלבד (צוין דף {})",
+                                        cit.book_or_tractate, max_d, cit.chapter_or_daf
+                                    ));
+                                }
+                            }
+                        }
+                        TorahCorpusKind::ShulchanAruch => {
+                            if let Some(max_s) = shulchan_aruch_max_siman(&cit.book_or_tractate) {
+                                if cit.chapter_or_daf == 0 || cit.chapter_or_daf > max_s {
+                                    structural_err = Some(format!(
+                                        "בשולחן ערוך {} קיימים סימנים א׳–{} בלבד",
+                                        cit.book_or_tractate, max_s
+                                    ));
+                                }
+                            }
+                        }
+                        _ => {
+                            if cit.chapter_or_daf == 0 {
+                                structural_err = Some("מספר פרק אינו תקין".to_string());
+                            }
+                        }
+                    }
+
+                    if let Some(err_msg) = structural_err {
+                        invalid_count += 1;
+                        items.push(OtzariaBatchVerifyItem {
+                            raw_match: cit.raw_match,
+                            canonical_label,
+                            paragraph_id: para.id.to_string(),
+                            status: "invalid".to_string(),
+                            reason: err_msg,
+                            preview_snippet: None,
+                            deep_link: fallback_uri,
+                        });
+                        continue;
+                    }
+
+                    if bridge_available && items.len() < 80 {
+                        let res = resolve_reference_via_bridge(&cit.raw_match, bridge_url).await;
+                        bridge_available = res.bridge_available;
+                        if let Some(best) = res.matches.first() {
+                            verified_count += 1;
+                            items.push(OtzariaBatchVerifyItem {
+                                raw_match: cit.raw_match,
+                                canonical_label,
+                                paragraph_id: para.id.to_string(),
+                                status: "verified".to_string(),
+                                reason: format!("מאומת באוצריא: {}", best.book_title),
+                                preview_snippet: best.snippet.clone(),
+                                deep_link: best.canonical_deep_link.clone(),
+                            });
+                            continue;
+                        } else if res.bridge_available {
+                            invalid_count += 1;
+                            items.push(OtzariaBatchVerifyItem {
+                                raw_match: cit.raw_match,
+                                canonical_label,
+                                paragraph_id: para.id.to_string(),
+                                status: "invalid".to_string(),
+                                reason: "המראה מקום לא נמצא במאגר אוצריא המקומי".to_string(),
+                                preview_snippet: None,
+                                deep_link: fallback_uri,
+                            });
+                            continue;
+                        }
+                    }
+
+                    unresolved_count += 1;
+                    items.push(OtzariaBatchVerifyItem {
+                        raw_match: cit.raw_match,
+                        canonical_label,
+                        paragraph_id: para.id.to_string(),
+                        status: "unresolved".to_string(),
+                        reason: "תקין מבנית (גשר אוצריא אינו זמין לאימות תוכן)".to_string(),
+                        preview_snippet: None,
+                        deep_link: fallback_uri,
+                    });
+                }
+            }
+        }
+    }
+
+    OtzariaVerifyReport {
+        total_citations: items.len(),
+        verified_count,
+        invalid_count,
+        unresolved_count,
+        bridge_available,
+        items,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

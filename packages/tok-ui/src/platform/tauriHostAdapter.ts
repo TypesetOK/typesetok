@@ -715,4 +715,11 @@ export class TauriHostAdapter implements TokHostBridge {
       { docJson, options }
     );
   }
+
+  public otzariaVerifyDocument(docJson: unknown) {
+    return this.invokeCmd<import('./hostBridge.js').OtzariaVerifyReportPayload>(
+      'tok_otzaria_verify_document',
+      { docJson }
+    );
+  }
 }

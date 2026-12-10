@@ -37,6 +37,7 @@ import { NakdanModal } from './components/NakdanModal';
 import { TranslateModal, TranslateParagraphUpdate } from './components/TranslateModal';
 import { TocModal } from './components/TocModal';
 import { TorahIndexModal } from './components/TorahIndexModal';
+import { OtzariaVerifyModal } from './components/OtzariaVerifyModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
 import { StoryEditor, StoryParagraph, StorySelection, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
@@ -201,6 +202,7 @@ export class TypesetOkApp {
   private translateModalInstance?: TranslateModal;
   private tocModalInstance?: TocModal;
   private torahIndexModalInstance?: TorahIndexModal;
+  private otzariaVerifyModalInstance?: OtzariaVerifyModal;
   private missingFontsModalInstance?: MissingFontsModal;
   private pendingImportResult: { result: ImportResult; filePath?: string } | null = null;
   private isChangingActiveDocumentTemplate = false;
@@ -1966,6 +1968,18 @@ export class TypesetOkApp {
       this.root.appendChild(this.torahIndexModalInstance.element);
     }
     return this.torahIndexModalInstance;
+  }
+
+  private get otzariaVerifyModal(): OtzariaVerifyModal {
+    if (!this.otzariaVerifyModalInstance) {
+      this.otzariaVerifyModalInstance = new OtzariaVerifyModal({
+        getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
+        getHostBridge: () => this.hostBridge,
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error' ? 'error' : 'info'),
+      });
+      this.root.appendChild(this.otzariaVerifyModalInstance.element);
+    }
+    return this.otzariaVerifyModalInstance;
   }
 
   private get missingFontsModal(): MissingFontsModal {
@@ -5024,6 +5038,10 @@ export class TypesetOkApp {
       case 'open-torah-index':
       case 'torah-index':
         this.torahIndexModal.show();
+        break;
+      case 'open-otzaria-verify':
+      case 'otzaria-verify':
+        this.otzariaVerifyModal.show();
         break;
       case 'normalize-hebrew': {
         const activeKey = this.activeFlowId || 'gemara';

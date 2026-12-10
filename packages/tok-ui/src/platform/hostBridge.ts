@@ -391,6 +391,28 @@ export interface TokHostMethods {
     docJson: unknown,
     options?: ProofreadOptionsPayload
   ) => Promise<SacredProofIssuePayload[]>;
+
+  // Otzaria Batch Citation Verification
+  otzariaVerifyDocument?: (docJson: unknown) => Promise<OtzariaVerifyReportPayload>;
+}
+
+export interface OtzariaVerifyItemPayload {
+  rawMatch: string;
+  canonicalLabel: string;
+  paragraphId: string;
+  status: 'verified' | 'invalid' | 'unresolved';
+  reason: string;
+  previewSnippet?: string | null;
+  deepLink: string;
+}
+
+export interface OtzariaVerifyReportPayload {
+  totalCitations: number;
+  verifiedCount: number;
+  invalidCount: number;
+  unresolvedCount: number;
+  bridgeAvailable: boolean;
+  items: OtzariaVerifyItemPayload[];
 }
 
 export interface ProofreadOptionsPayload {

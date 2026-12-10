@@ -1821,3 +1821,20 @@ pub async fn tok_otzaria_browse_portable(app: AppHandle) -> Result<Option<String
     .map_err(|e| e.to_string())?;
     Ok(picked.map(|p| p.to_string()))
 }
+
+#[tauri::command]
+pub async fn tok_otzaria_verify_document(
+    state: State<'_, AppState>,
+    mut doc_json: Value,
+) -> Result<crate::otzaria::OtzariaVerifyReport, String> {
+    let root: tok_core::model::DocumentRoot =
+        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
+    let bridge_url = {
+        let settings = state
+            .settings
+            .lock()
+            .map_err(|_| "Settings lock poisoned")?;
+        settings.snapshot().get("otzaria_bridge_url").cloned()
+    };
+    Ok(crate::otzaria::verify_document_citations(&root, bridge_url.as_deref()).await)
+}
