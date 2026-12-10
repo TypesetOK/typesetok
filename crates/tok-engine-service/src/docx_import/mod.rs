@@ -6,6 +6,7 @@
 pub mod archive;
 pub mod ir;
 pub mod numbering;
+pub mod settings;
 pub mod styles;
 
 use serde::{Deserialize, Serialize};
