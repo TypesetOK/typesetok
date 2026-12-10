@@ -5,6 +5,7 @@
 
 pub mod archive;
 pub mod ir;
+pub mod styles;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
