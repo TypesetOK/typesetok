@@ -44,6 +44,7 @@ const MENU_ITEMS: MenuItem[] = [
   { labelKey: 'menuImageProperties', action: 'open-image-properties' },
   { labelKey: 'menuTableEditor', action: 'open-table-editor' },
   { labelKey: 'menuVisualDiff', action: 'open-visual-diff' },
+  { labelKey: 'menuOfflineOcr', action: 'open-offline-ocr' },
   { labelKey: 'menuNormalizeNiqqud', action: 'normalize-hebrew' },
   { labelKey: 'menuShieldDivineNames', action: 'shield-divine-names' },
   { labelKey: 'menuRecalcGematria', action: 'recalculate-gematria' },

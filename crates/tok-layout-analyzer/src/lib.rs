@@ -23,6 +23,7 @@ pub mod metrics;
 pub mod ml_labels;
 pub mod ml_onnx;
 pub mod noise_filter;
+pub mod ocr;
 pub mod pdf_vector;
 pub mod pipeline;
 pub mod preprocess;
@@ -43,6 +44,9 @@ pub mod xycut;
 pub use error::{AnalyzerError, AnalyzerResult};
 pub use geometry::NormalizedBBox;
 pub use input::{AnalysisInput, AnalysisOptions, PageRange};
+pub use ocr::{
+    recognize_scanned_file, OcrDocumentResult, OcrLanguageMode, OcrPageResult, OcrRegionResult,
+};
 pub use pipeline::analyze_document_pages;
 pub use profile::{DetectedRegion, PageSpatialProfile, RegionClass};
 pub use raster::GrayImage;

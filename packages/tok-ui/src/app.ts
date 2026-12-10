@@ -42,6 +42,7 @@ import { MasterPagesModal } from './components/MasterPagesModal';
 import { ImagePropertiesModal } from './components/ImagePropertiesModal';
 import { TableEditorModal } from './components/TableEditorModal';
 import { VisualDiffModal } from './components/VisualDiffModal';
+import { OcrImportModal } from './components/OcrImportModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
 import { StoryEditor, StoryParagraph, StorySelection, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
@@ -211,6 +212,7 @@ export class TypesetOkApp {
   private imagePropertiesModalInstance?: ImagePropertiesModal;
   private tableEditorModalInstance?: TableEditorModal;
   private visualDiffModalInstance?: VisualDiffModal;
+  private ocrImportModalInstance?: OcrImportModal;
   private missingFontsModalInstance?: MissingFontsModal;
   private pendingImportResult: { result: ImportResult; filePath?: string } | null = null;
   private isChangingActiveDocumentTemplate = false;
@@ -2166,6 +2168,30 @@ export class TypesetOkApp {
       this.root.appendChild(this.visualDiffModalInstance.element);
     }
     return this.visualDiffModalInstance;
+  }
+
+  private get ocrImportModal(): OcrImportModal {
+    if (!this.ocrImportModalInstance) {
+      this.ocrImportModalInstance = new OcrImportModal({
+        getHostBridge: () => this.hostBridge,
+        onInsertRecognizedText: (paragraphs) => {
+          const activeKey = this.activeFlowId || Object.keys(this.documentState.flows || {})[0] || 'gemara';
+          const flowParas = this.documentState.flows[activeKey] || [];
+          for (const text of paragraphs) {
+            flowParas.push({
+              id: crypto.randomUUID ? crypto.randomUUID() : `ocr-${Date.now()}-${Math.random()}`,
+              styleId: 'default',
+              text,
+            } as unknown as (typeof flowParas)[number]);
+          }
+          this.documentState.flows[activeKey] = flowParas;
+          this.setDirty(true);
+        },
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error' ? 'error' : 'info'),
+      });
+      this.root.appendChild(this.ocrImportModalInstance.element);
+    }
+    return this.ocrImportModalInstance;
   }
 
   private get missingFontsModal(): MissingFontsModal {
@@ -5244,6 +5270,10 @@ export class TypesetOkApp {
       case 'open-visual-diff':
       case 'visual-diff':
         this.visualDiffModal.show();
+        break;
+      case 'open-offline-ocr':
+      case 'offline-ocr':
+        this.ocrImportModal.show();
         break;
       case 'export-epub3': {
         void (async () => {

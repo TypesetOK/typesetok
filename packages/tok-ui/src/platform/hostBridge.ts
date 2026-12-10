@@ -418,6 +418,29 @@ export interface TokHostMethods {
     footnotesCount: number;
     bytesWritten: number;
   }>;
+
+  // Offline Hebrew/Aramaic OCR
+  runOfflineOcr?: (
+    filePath: string,
+    lang?: 'hebrew_and_aramaic' | 'hebrew_only' | 'hebrew_rashi_script' | 'hebrew_and_english'
+  ) => Promise<OcrDocumentResultPayload>;
+}
+
+export interface OcrDocumentResultPayload {
+  pages: Array<{
+    pageIndex: number;
+    fullText: string;
+    regions: Array<{
+      regionClass: string;
+      text: string;
+      confidence: number;
+      scriptMode: string;
+    }>;
+    engineUsed: string;
+    warnings: string[];
+  }>;
+  totalCharacters: number;
+  engineUsed: string;
 }
 
 export interface VisualDiffItemPayload {

@@ -1873,3 +1873,18 @@ pub async fn tok_export_epub3(
     .await
     .map_err(|e| e.to_string())?
 }
+
+#[tauri::command]
+pub async fn tok_run_offline_ocr(
+    state: State<'_, AppState>,
+    file_path: String,
+    lang: Option<String>,
+) -> Result<tok_layout_analyzer::OcrDocumentResult, String> {
+    let resolved = authorize_read_path(&state, &file_path)?;
+    let mode = tok_layout_analyzer::OcrLanguageMode::from_str_opt(lang.as_deref());
+    tauri::async_runtime::spawn_blocking(move || {
+        tok_layout_analyzer::recognize_scanned_file(&resolved, mode).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

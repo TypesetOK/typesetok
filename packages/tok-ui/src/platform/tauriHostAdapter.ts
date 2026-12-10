@@ -748,4 +748,14 @@ export class TauriHostAdapter implements TokHostBridge {
       bytesWritten: number;
     }>('tok_export_epub3', { docJson, outputPath, options });
   }
+
+  public runOfflineOcr(
+    filePath: string,
+    lang?: 'hebrew_and_aramaic' | 'hebrew_only' | 'hebrew_rashi_script' | 'hebrew_and_english'
+  ) {
+    return this.invokeCmd<import('./hostBridge.js').OcrDocumentResultPayload>(
+      'tok_run_offline_ocr',
+      { filePath, lang }
+    );
+  }
 }

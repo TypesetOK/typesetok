@@ -319,6 +319,7 @@ fn main() {
             commands::tok_otzaria_verify_document,
             commands::tok_visual_diff_documents,
             commands::tok_export_epub3,
+            commands::tok_run_offline_ocr,
             commands::tok_send_command,
             commands::tok_report_startup_trace,
             commands::analyze_page_layout,
