@@ -3653,7 +3653,11 @@ describe('Side panel flows follow the document template (new and opened document
   };
 
   test('creating a document from a template refreshes the structure bar flows', () => {
-    assert.ok(bodyOf('private handleTemplateSelect(').includes('this.structureBar.setFlows(getFlowsForTemplate('));
+    const body = bodyOf('private handleTemplateSelect(');
+    assert.ok(
+      body.includes('getFlowsForTemplate(this.documentState.templateType)') &&
+      body.includes('this.structureBar.setFlows('),
+    );
   });
 
   test('opening a saved document refreshes the structure bar flows', () => {
@@ -3678,7 +3682,8 @@ describe('Installer language is adopted by the app on first run', () => {
 
   test('the Inno Setup installer still records the chosen language', () => {
     const iss = read('scripts/installer.iss');
-    assert.ok(iss.includes("'Software\\TypesetOK', 'Language', 'he'") && iss.includes("'Software\\TypesetOK', 'Language', 'en'"));
+    assert.ok(iss.includes("if ActiveLanguage = 'hebrew' then") && iss.includes("LangCode := 'he'") && iss.includes("LangCode := 'en'"));
+    assert.ok(iss.includes("'Software\\TypesetOK', 'Language', LangCode"));
   });
 });
 
@@ -3806,7 +3811,8 @@ describe('Home screen, dialogs and About screen', () => {
 
   test('About screen shows the main developer and explicit contributors, with safe links only', () => {
     const about = read('packages/tok-ui/src/components/AboutModal.ts');
-    assert.ok(about.includes('aboutMainDevBio') && about.includes('aboutThanksTitle'));
+    assert.ok(about.includes('aboutMainDevName') && about.includes('aboutThanksTitle'));
+    assert.ok(about.includes('aboutSoftwareDetails') && about.includes('aboutYeshivaStand'));
     assert.ok(about.includes("u.hostname === 'github.com'") && about.includes("u.protocol === 'https:'"), 'only https GitHub links');
     assert.ok(!about.includes('Knuth-Plass') && !about.includes('Hardened Lean Electron'), 'technical engine text was removed');
     const data = read('packages/tok-ui/src/contributors.generated.ts');
