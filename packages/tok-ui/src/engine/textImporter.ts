@@ -111,6 +111,7 @@ export interface ImportOptions {
   numberingXml?: string;
   stylesXml?: string;
   footnoteNumbering?: 'hebrew' | 'numeric';
+  preimportedResult?: ImportResult;
 }
 
 export interface ImportResult {
@@ -2673,7 +2674,9 @@ function importSingleBatchEntry(
     ...file.options,
     fileName: file.fileName
   };
-  const res = opts.docxXml
+  const res = opts.preimportedResult
+    ? opts.preimportedResult
+    : opts.docxXml
     ? parseDocxXml(opts.docxXml, opts)
     : importDocument(file.content, opts);
 

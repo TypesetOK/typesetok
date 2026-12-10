@@ -28,7 +28,7 @@ export async function readQueuedImportFile(item: BatchQueuedFile): Promise<Batch
         fileName: item.fileName,
         format: 'docx',
         preimportedResult: preimported,
-      } as any,
+      },
     };
   }
   if (item.filePath && host.has('readImportFile')) {
