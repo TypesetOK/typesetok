@@ -4,6 +4,7 @@
 //! with extracted binary assets and structured [`ImportReport`] diagnostics.
 
 pub mod archive;
+pub mod document;
 pub mod ir;
 pub mod numbering;
 pub mod settings;

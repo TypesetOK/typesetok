@@ -1,0 +1,388 @@
+//! Streaming `quick-xml` parser for `word/document.xml` body, paragraphs, runs, and fields.
+
+use super::archive::RelTarget;
+use super::ir::{
+    IrBlock, IrImageRef, IrInline, IrLinkTarget, IrParagraph, IrRunProps, IrSectionProps,
+};
+use super::styles::{attr_val, parse_ppr_into, parse_rpr_into};
+use super::{DocxImportError, ImportWarning};
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::Reader;
+use std::collections::HashMap;
+use std::io::BufRead;
+
+/// Parses a field instruction string (`HYPERLINK`, `REF`, `PAGEREF`, etc.).
+pub fn parse_field_instruction(raw: &str) -> Option<IrLinkTarget> {
+    let trimmed = raw.trim();
+    let mut parts = trimmed.splitn(2, char::is_whitespace);
+    let kind = parts.next()?.to_ascii_uppercase();
+    let rest = parts.next().unwrap_or("").trim();
+
+    if kind == "HYPERLINK" {
+        let mut anchor: Option<String> = None;
+        let mut url: Option<String> = None;
+        let mut tokens = rest.split_whitespace().peekable();
+        while let Some(tok) = tokens.next() {
+            if tok.eq_ignore_ascii_case("\\l") {
+                if let Some(a) = tokens.next() {
+                    anchor = Some(a.trim_matches('"').trim_matches('\'').to_string());
+                }
+            } else if !tok.starts_with('\\') && url.is_none() {
+                url = Some(tok.trim_matches('"').trim_matches('\'').to_string());
+            }
+        }
+        return match (url, anchor) {
+            (Some(u), Some(a)) => Some(IrLinkTarget::ExternalUrl(format!("{u}#{a}"))),
+            (Some(u), None) => Some(IrLinkTarget::ExternalUrl(u)),
+            (None, Some(a)) => Some(IrLinkTarget::InternalAnchor(a)),
+            (None, None) => None,
+        };
+    }
+
+    if kind == "REF" || kind == "PAGEREF" {
+        let bookmark = rest
+            .split_whitespace()
+            .find(|t| !t.starts_with('\\'))
+            .map(|t| t.trim_matches('"').trim_matches('\'').to_string())?;
+        return Some(IrLinkTarget::InternalAnchor(bookmark));
+    }
+
+    None
+}
+
+#[derive(Debug, Default)]
+struct ComplexFieldState {
+    collecting_instr: bool,
+    instr_buf: String,
+    active_link: Option<IrLinkTarget>,
+}
+
+/// Parses `<w:p>` until `</w:p>`.
+pub fn parse_paragraph<R: BufRead>(
+    reader: &mut Reader<R>,
+    rels: &HashMap<String, RelTarget>,
+    warnings: &mut Vec<ImportWarning>,
+) -> Result<IrParagraph, DocxImportError> {
+    let mut para = IrParagraph::default();
+    let mut buf = Vec::new();
+    let mut field_state = ComplexFieldState::default();
+    let mut hyperlink_stack: Vec<Option<IrLinkTarget>> = Vec::new();
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) => {
+                let local = e.local_name();
+                match local.as_ref() {
+                    b"pPr" => {
+                        parse_ppr_into(reader, &mut para.props)?;
+                    }
+                    b"hyperlink" => {
+                        let anchor = attr_val(reader, e, b"anchor");
+                        let rid = attr_val(reader, e, b"id");
+                        let link = if let Some(a) = anchor {
+                            Some(IrLinkTarget::InternalAnchor(a))
+                        } else if let Some(id) = rid {
+                            if let Some(rel) = rels.get(&id) {
+                                Some(IrLinkTarget::ExternalUrl(rel.target.clone()))
+                            } else {
+                                Some(IrLinkTarget::RelId(id))
+                            }
+                        } else {
+                            None
+                        };
+                        hyperlink_stack.push(link);
+                    }
+                    b"fldSimple" => {
+                        let instr = attr_val(reader, e, b"instr").unwrap_or_default();
+                        hyperlink_stack.push(parse_field_instruction(&instr));
+                    }
+                    b"r" => {
+                        let current_link = hyperlink_stack
+                            .last()
+                            .and_then(|l| l.clone())
+                            .or_else(|| field_state.active_link.clone());
+                        parse_run(
+                            reader,
+                            current_link,
+                            &mut field_state,
+                            &mut para.inlines,
+                            warnings,
+                        )?;
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Empty(ref e)) => {
+                let local = e.local_name();
+                if local.as_ref() == b"br" {
+                    if attr_val(reader, e, b"type").as_deref() == Some("page") {
+                        para.inlines.push(IrInline::PageBreak);
+                    }
+                }
+            }
+            Ok(Event::End(ref e)) => match e.local_name().as_ref() {
+                b"hyperlink" | b"fldSimple" => {
+                    hyperlink_stack.pop();
+                }
+                b"p" => break,
+                _ => {}
+            },
+            Ok(Event::Eof) => break,
+            Err(e) => {
+                return Err(DocxImportError::XmlParse {
+                    part: "w:p".to_string(),
+                    message: e.to_string(),
+                });
+            }
+            _ => {}
+        }
+        buf.clear();
+    }
+
+    Ok(para)
+}
+
+fn parse_run<R: BufRead>(
+    reader: &mut Reader<R>,
+    link: Option<IrLinkTarget>,
+    field_state: &mut ComplexFieldState,
+    out: &mut Vec<IrInline>,
+    warnings: &mut Vec<ImportWarning>,
+) -> Result<(), DocxImportError> {
+    let mut props = IrRunProps::default();
+    let mut buf = Vec::new();
+    let mut text_buf = String::new();
+    let mut in_text = false;
+    let mut in_instr = false;
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) => {
+                let local = e.local_name();
+                match local.as_ref() {
+                    b"rPr" => parse_rpr_into(reader, &mut props)?,
+                    b"t" => in_text = true,
+                    b"instrText" => in_instr = true,
+                    b"drawing" => {
+                        if let Some(img) = parse_drawing_inline(reader, warnings)? {
+                            flush_text(&mut text_buf, &props, &link, out);
+                            out.push(IrInline::Image(img));
+                        }
+                    }
+                    _ => handle_run_empty(reader, e, local.as_ref(), field_state, &mut text_buf, &props, &link, out),
+                }
+            }
+            Ok(Event::Empty(ref e)) => {
+                let local = e.local_name();
+                handle_run_empty(reader, e, local.as_ref(), field_state, &mut text_buf, &props, &link, out);
+            }
+            Ok(Event::Text(ref e)) => {
+                if let Ok(t) = e.unescape() {
+                    if in_text && !field_state.collecting_instr {
+                        text_buf.push_str(&t);
+                    } else if in_instr && field_state.collecting_instr {
+                        field_state.instr_buf.push_str(&t);
+                    }
+                }
+            }
+            Ok(Event::End(ref e)) => match e.local_name().as_ref() {
+                b"t" => in_text = false,
+                b"instrText" => in_instr = false,
+                b"r" => break,
+                _ => {}
+            },
+            Ok(Event::Eof) => break,
+            Err(e) => {
+                return Err(DocxImportError::XmlParse {
+                    part: "w:r".to_string(),
+                    message: e.to_string(),
+                });
+            }
+            _ => {}
+        }
+        buf.clear();
+    }
+
+    flush_text(&mut text_buf, &props, &link, out);
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_run_empty<R: BufRead>(
+    reader: &Reader<R>,
+    e: &BytesStart<'_>,
+    local: &[u8],
+    field_state: &mut ComplexFieldState,
+    text_buf: &mut String,
+    props: &IrRunProps,
+    link: &Option<IrLinkTarget>,
+    out: &mut Vec<IrInline>,
+) {
+    match local {
+        b"tab" => text_buf.push('\t'),
+        b"br" | b"cr" => {
+            if attr_val(reader, e, b"type").as_deref() == Some("page") {
+                flush_text(text_buf, props, link, out);
+                out.push(IrInline::PageBreak);
+            } else {
+                text_buf.push('\u{2028}');
+            }
+        }
+        b"noBreakHyphen" => text_buf.push('\u{2011}'),
+        b"softHyphen" => text_buf.push('\u{00AD}'),
+        b"fldChar" => {
+            if let Some(ft) = attr_val(reader, e, b"fldCharType") {
+                match ft.as_str() {
+                    "begin" => {
+                        field_state.collecting_instr = true;
+                        field_state.instr_buf.clear();
+                        field_state.active_link = None;
+                    }
+                    "separate" => {
+                        field_state.collecting_instr = false;
+                        field_state.active_link = parse_field_instruction(&field_state.instr_buf);
+                    }
+                    "end" => {
+                        field_state.collecting_instr = false;
+                        field_state.instr_buf.clear();
+                        field_state.active_link = None;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        b"footnoteReference" => {
+            if let Some(id) = attr_val(reader, e, b"id") {
+                flush_text(text_buf, props, link, out);
+                out.push(IrInline::NoteRef {
+                    note_id: id,
+                    is_endnote: false,
+                });
+            }
+        }
+        b"endnoteReference" => {
+            if let Some(id) = attr_val(reader, e, b"id") {
+                flush_text(text_buf, props, link, out);
+                out.push(IrInline::NoteRef {
+                    note_id: id,
+                    is_endnote: true,
+                });
+            }
+        }
+        _ => {}
+    }
+}
+
+fn flush_text(
+    text_buf: &mut String,
+    props: &IrRunProps,
+    link: &Option<IrLinkTarget>,
+    out: &mut Vec<IrInline>,
+) {
+    if !text_buf.is_empty() {
+        out.push(IrInline::Text {
+            text: std::mem::take(text_buf),
+            props: props.clone(),
+            link: link.clone(),
+        });
+    }
+}
+
+/// Parses `<w:drawing>` until `</w:drawing>`, extracting `IrImageRef` if present.
+fn parse_drawing_inline<R: BufRead>(
+    reader: &mut Reader<R>,
+    _warnings: &mut Vec<ImportWarning>,
+) -> Result<Option<IrImageRef>, DocxImportError> {
+    let mut buf = Vec::new();
+    let mut rel_id: Option<String> = None;
+    let mut width_pt: Option<f32> = None;
+    let mut height_pt: Option<f32> = None;
+    let mut alt_text: Option<String> = None;
+    let mut is_floating = false;
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
+                let local = e.local_name();
+                match local.as_ref() {
+                    b"anchor" => is_floating = true,
+                    b"extent" => {
+                        if let Some(cx) = attr_val(reader, e, b"cx").and_then(|s| s.parse::<f32>().ok()) {
+                            width_pt = Some((cx / 12700.0 * 10.0).round() / 10.0);
+                        }
+                        if let Some(cy) = attr_val(reader, e, b"cy").and_then(|s| s.parse::<f32>().ok()) {
+                            height_pt = Some((cy / 12700.0 * 10.0).round() / 10.0);
+                        }
+                    }
+                    b"docPr" => {
+                        if let Some(d) = attr_val(reader, e, b"descr").or_else(|| attr_val(reader, e, b"title")) {
+                            if !d.trim().is_empty() {
+                                alt_text = Some(d);
+                            }
+                        }
+                    }
+                    b"blip" => {
+                        if let Some(r) = attr_val(reader, e, b"embed").or_else(|| attr_val(reader, e, b"link")) {
+                            rel_id = Some(r);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::End(ref e)) if e.local_name().as_ref() == b"drawing" => break,
+            Ok(Event::Eof) => break,
+            Err(e) => {
+                return Err(DocxImportError::XmlParse {
+                    part: "w:drawing".to_string(),
+                    message: e.to_string(),
+                });
+            }
+            _ => {}
+        }
+        buf.clear();
+    }
+
+    Ok(rel_id.map(|id| IrImageRef {
+        rel_id: id,
+        width_pt,
+        height_pt,
+        alt_text,
+        is_floating,
+    }))
+}
+
+/// Parses `word/document.xml` body blocks.
+pub fn parse_document_body(
+    xml: &str,
+    rels: &HashMap<String, RelTarget>,
+    warnings: &mut Vec<ImportWarning>,
+) -> Result<(Vec<IrBlock>, Option<IrSectionProps>), DocxImportError> {
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().trim_text(false);
+    let mut buf = Vec::new();
+    let mut blocks = Vec::new();
+    let final_sect_pr = None;
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
+                b"p" => {
+                    let para = parse_paragraph(&mut reader, rels, warnings)?;
+                    blocks.push(IrBlock::Paragraph(para));
+                }
+                _ => {}
+            },
+            Ok(Event::Eof) => break,
+            Err(e) => {
+                return Err(DocxImportError::XmlParse {
+                    part: "word/document.xml".to_string(),
+                    message: e.to_string(),
+                });
+            }
+            _ => {}
+        }
+        buf.clear();
+    }
+
+    Ok((blocks, final_sect_pr))
+}
