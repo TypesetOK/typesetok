@@ -473,3 +473,407 @@ pub(crate) fn map_ir_paragraph(
 
     out
 }
+
+fn map_ir_table(
+    tbl: &IrTable,
+    sheet: &StyleSheet,
+    warnings: &mut Vec<ImportWarning>,
+    referenced_fonts: &mut BTreeSet<String>,
+) -> TableBlock {
+    let mut rows = Vec::new();
+    let mut merges: Vec<TableCellMerge> = Vec::new();
+    let mut active_vmerges: HashMap<usize, (usize, usize)> = HashMap::new();
+    let mut max_cols = tbl.grid_cols_pt.len();
+    let mut repeat_header = false;
+
+    for (r_idx, ir_row) in tbl.rows.iter().enumerate() {
+        if ir_row.is_header {
+            repeat_header = true;
+        }
+        let mut cells = Vec::new();
+        let mut col_cursor = 0usize;
+
+        for ir_cell in &ir_row.cells {
+            let col_span = ir_cell.col_span.max(1);
+            match ir_cell.v_merge {
+                Some(IrVMerge::Restart) => {
+                    active_vmerges.insert(col_cursor, (r_idx, col_span));
+                }
+                Some(IrVMerge::Continue) => {
+                    if let Some(&(start_row, cs)) = active_vmerges.get(&col_cursor) {
+                        if let Some(existing) = merges
+                            .iter_mut()
+                            .find(|m| m.row == start_row && m.col == col_cursor)
+                        {
+                            existing.row_span += 1;
+                        } else {
+                            merges.push(TableCellMerge {
+                                row: start_row,
+                                col: col_cursor,
+                                row_span: 2,
+                                col_span: cs,
+                            });
+                        }
+                    }
+                }
+                None => {
+                    active_vmerges.remove(&col_cursor);
+                    if col_span > 1 {
+                        merges.push(TableCellMerge {
+                            row: r_idx,
+                            col: col_cursor,
+                            row_span: 1,
+                            col_span,
+                        });
+                    }
+                }
+            }
+
+            let mut cell_text = String::new();
+            let mut cell_spans = Vec::new();
+            let mut has_nested_tbl = false;
+
+            for blk in &ir_cell.blocks {
+                match blk {
+                    IrBlock::Paragraph(p) => {
+                        let mut p_text = String::new();
+                        let mut p_spans = Vec::new();
+                        for inl in &p.inlines {
+                            if let IrInline::Text { text: rt, props: rp, link } = inl {
+                                let mut eff_r = sheet.effective_r_props(
+                                    p.props.style_id.as_deref(),
+                                    rp.style_id.as_deref(),
+                                );
+                                merge_run_props(&mut eff_r, rp);
+                                let run_rtl = eff_r.rtl.unwrap_or_else(|| contains_hebrew(rt));
+                                let fmt = map_run_props_to_char_format(
+                                    &eff_r,
+                                    run_rtl,
+                                    link.as_ref(),
+                                    referenced_fonts,
+                                );
+                                let s = p_text.chars().count();
+                                p_text.push_str(rt);
+                                let e = p_text.chars().count();
+                                if !fmt.is_empty() && e > s {
+                                    p_spans.push(TextSpan::new(s, e, fmt));
+                                }
+                            }
+                        }
+                        if !p_text.is_empty() {
+                            if !cell_text.is_empty() {
+                                cell_text.push('\u{2028}');
+                            }
+                            let offset = cell_text.chars().count();
+                            cell_text.push_str(&p_text);
+                            for mut sp in p_spans {
+                                sp.start += offset;
+                                sp.end += offset;
+                                cell_spans.push(sp);
+                            }
+                        }
+                    }
+                    IrBlock::Table(_) => {
+                        has_nested_tbl = true;
+                    }
+                }
+            }
+
+            if has_nested_tbl {
+                warnings.push(ImportWarning::warn(
+                    "DOCX_NESTED_TABLE_SIMPLIFIED",
+                    "Nested table inside table cell was simplified",
+                ));
+            }
+
+            let alignment = ir_cell
+                .alignment
+                .map(|al| map_alignment(al, tbl.bidi_visual.unwrap_or(true)));
+            cells.push(TableCell {
+                text: cell_text,
+                spans: cell_spans,
+                alignment,
+            });
+            col_cursor += col_span;
+        }
+        max_cols = max_cols.max(cells.len());
+        rows.push(TableRow {
+            cells,
+            is_header: ir_row.is_header,
+        });
+    }
+
+    let col_widths = if !tbl.grid_cols_pt.is_empty() {
+        let sum: f32 = tbl.grid_cols_pt.iter().sum::<f32>().max(1.0);
+        tbl.grid_cols_pt.iter().map(|w| (*w / sum * 1000.0).round() / 1000.0).collect()
+    } else if max_cols > 0 {
+        let eq = (1.0 / max_cols as f32 * 1000.0).round() / 1000.0;
+        vec![eq; max_cols]
+    } else {
+        Vec::new()
+    };
+
+    TableBlock {
+        rows,
+        col_widths,
+        rules: if tbl.has_borders {
+            TableRules::All
+        } else {
+            TableRules::None
+        },
+        col_alignments: Vec::new(),
+        merges,
+        repeat_header,
+    }
+}
+
+/// Converts [`IrDocument`] and package metadata into [`DocxImportOutput`].
+pub fn map_ir_to_document(
+    ir_doc: &IrDocument,
+    pkg: &DocxPackage,
+    sheet: &StyleSheet,
+    numbering_reg: &NumberingRegistry,
+    settings: &DocxSettings,
+    title: &str,
+    options: &DocxImportOptions,
+    mut warnings: Vec<ImportWarning>,
+) -> Result<DocxImportOutput, DocxImportError> {
+    let resolved_title = options
+        .title
+        .as_deref()
+        .or(settings.title.as_deref())
+        .unwrap_or(title);
+    let mut doc = DocumentRoot::new(resolved_title);
+    if let Some(ref author) = settings.author {
+        doc.metadata.author = author.clone();
+    }
+
+    let mut extracted_assets: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut referenced_fonts: BTreeSet<String> = BTreeSet::new();
+    let mut numbering_state = NumberingState::default();
+
+    let mut main_paras: Vec<ParagraphNode> = Vec::new();
+    let mut emitted_footnotes: Vec<ParagraphNode> = Vec::new();
+    let mut anchors = MultiFlowAnchorMap::default();
+    let mut idx_counter = 1usize;
+    let mut footnote_seq = 0usize;
+    let mut table_count = 0usize;
+    let mut link_count = 0usize;
+    let primary_flow_id = FlowId::main();
+
+    for blk in &ir_doc.blocks {
+        match blk {
+            IrBlock::Paragraph(p) => {
+                let nodes = map_ir_paragraph(
+                    p,
+                    &mut idx_counter,
+                    sheet,
+                    numbering_reg,
+                    &mut numbering_state,
+                    pkg,
+                    options,
+                    ir_doc,
+                    &mut extracted_assets,
+                    &mut referenced_fonts,
+                    &mut emitted_footnotes,
+                    &mut anchors,
+                    &mut warnings,
+                    &mut footnote_seq,
+                    &mut link_count,
+                    &primary_flow_id,
+                );
+                main_paras.extend(nodes);
+            }
+            IrBlock::Table(t) => {
+                let tbl_block = map_ir_table(t, sheet, &mut warnings, &mut referenced_fonts);
+                if !tbl_block.rows.is_empty() {
+                    let mut p = ParagraphNode::new(
+                        FractionalIndex::new(format!("{idx_counter:06}")),
+                        "default-body",
+                        "",
+                    );
+                    p.table = Some(tbl_block);
+                    main_paras.push(p);
+                    idx_counter += 1;
+                    table_count += 1;
+                }
+            }
+        }
+    }
+
+    if main_paras.is_empty() {
+        return Err(DocxImportError::EmptyDocument);
+    }
+
+    // Register custom styles from word/styles.xml on DocumentRoot
+    for st in sheet.styles.values() {
+        let tok_id = map_style_id_to_tok(&st.id, Some(&st.name));
+        match st.kind {
+            StyleKind::Paragraph => {
+                if !doc.paragraph_styles.iter().any(|ps| ps.id == tok_id) {
+                    let mut ps = ParagraphStyle {
+                        id: tok_id,
+                        name: st.name.clone(),
+                        ..Default::default()
+                    };
+                    if let Some(ref f) = st.r_props.font_cs.as_ref().or(st.r_props.font_ascii.as_ref()) {
+                        ps.font_family = (*f).clone();
+                        referenced_fonts.insert((*f).clone());
+                    }
+                    if let Some(sz) = st.r_props.font_size_cs_pt.or(st.r_props.font_size_pt) {
+                        ps.font_size_pt = sz;
+                    }
+                    if let Some(b) = st.r_props.bold {
+                        ps.font_weight = if b { 700 } else { 400 };
+                    }
+                    doc.paragraph_styles.push(ps);
+                }
+            }
+            StyleKind::Character => {
+                if !doc.character_styles.iter().any(|cs| cs.id == st.id) {
+                    let mut cs = CharacterStyle::new(st.id.clone(), st.name.clone());
+                    cs.font_family = st
+                        .r_props
+                        .font_cs
+                        .clone()
+                        .or_else(|| st.r_props.font_ascii.clone());
+                    cs.font_size_pt = st.r_props.font_size_cs_pt.or(st.r_props.font_size_pt);
+                    cs.bold = st.r_props.bold;
+                    cs.italic = st.r_props.italic;
+                    doc.character_styles.push(cs);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Apply section properties & page settings
+    if let Some(ref sect_pr) = ir_doc.final_sect_pr {
+        if let Some(cols) = sect_pr.column_count {
+            if cols > 1 {
+                doc.sections[0].column_count = Some(cols.clamp(1, 6));
+                doc.sections[0].column_gutter_pt = sect_pr.column_space_pt;
+                doc.sections[0].draw_column_rule = sect_pr.column_sep.unwrap_or(false);
+            }
+        }
+        if let Some(bt) = sect_pr.break_type {
+            doc.sections[0].page_break_mode = match bt {
+                IrSectionBreakType::OddPage => PageBreakMode::OddPage,
+                IrSectionBreakType::EvenPage => PageBreakMode::EvenPage,
+                IrSectionBreakType::NextPage => PageBreakMode::Page,
+                IrSectionBreakType::Continuous => PageBreakMode::Auto,
+            };
+        }
+        if options.apply_page_settings {
+            if let (Some(w_pt), Some(h_pt)) = (sect_pr.page_width_pt, sect_pr.page_height_pt) {
+                let pt_to_mm = |pt: f32| ((pt * 25.4 / 72.0) * 10.0).round() / 10.0;
+                let mut map = serde_json::Map::new();
+                map.insert("pageWidthMm".into(), serde_json::json!(pt_to_mm(w_pt)));
+                map.insert("pageHeightMm".into(), serde_json::json!(pt_to_mm(h_pt)));
+                if let Some(mt) = sect_pr.margin_top_pt {
+                    map.insert("marginTopMm".into(), serde_json::json!(pt_to_mm(mt)));
+                }
+                if let Some(mb) = sect_pr.margin_bottom_pt {
+                    map.insert("marginBottomMm".into(), serde_json::json!(pt_to_mm(mb)));
+                }
+                if let Some(ml) = sect_pr.margin_left_pt {
+                    map.insert("marginOutsideMm".into(), serde_json::json!(pt_to_mm(ml)));
+                }
+                if let Some(mr) = sect_pr.margin_right_pt {
+                    map.insert("marginInsideMm".into(), serde_json::json!(pt_to_mm(mr)));
+                }
+                doc.metadata.document_settings = Some(serde_json::Value::Object(map));
+            }
+        }
+        if !sect_pr.header_rel_ids.is_empty() {
+            if let Some(doc_rels) = pkg.relationships.get("word/document.xml") {
+                for (kind, rid) in &sect_pr.header_rel_ids {
+                    if kind == "default" {
+                        if let Some(rel) = doc_rels.get(rid) {
+                            let target = resolve_ooxml_target("word/document.xml", &rel.target);
+                            if let Some(hxml) = pkg.headers.get(&target) {
+                                let htxt = extract_header_footer_text(hxml);
+                                if !htxt.is_empty() {
+                                    doc.running_header = Some(RunningHeaderConfig {
+                                        recto_rule: HeaderExtractionRule::Static(htxt.clone()),
+                                        verso_rule: HeaderExtractionRule::Static(htxt),
+                                        recto_folio: HeaderFolioPosition::OuterMargin,
+                                        verso_folio: HeaderFolioPosition::OuterMargin,
+                                        ..Default::default()
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(flow) = doc.sections[0].main_flow_mut() {
+        flow.paragraphs = main_paras;
+    }
+
+    if !emitted_footnotes.is_empty() {
+        let mut fn_flow = Flow::new(FlowId::new("notes"), FlowType::Footnote);
+        fn_flow.paragraphs = emitted_footnotes;
+        doc.sections[0].flows.push(fn_flow);
+        doc.sections[0].layout_kind = Some("footnote_band".to_string());
+    }
+
+    if !anchors.anchors.is_empty() {
+        doc.sections[0].anchors = anchors.clone();
+        doc.multi_flow_anchors = Some(anchors);
+    }
+
+    let all_text: String = doc.sections[0]
+        .flows
+        .iter()
+        .flat_map(|f| f.paragraphs.iter().map(|p| p.text.as_str()))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let (lang, dir) = detect_lang_and_dir(&all_text, settings.rtl_document);
+    doc.metadata.primary_language = lang.to_string();
+    doc.metadata.progression = if dir == "rtl" {
+        Progression::Rtl
+    } else {
+        Progression::Ltr
+    };
+
+    let paragraph_count = doc.sections[0]
+        .main_flow()
+        .map(|f| f.paragraphs.len())
+        .unwrap_or(0);
+    let footnote_count = doc.sections[0]
+        .find_flow("notes")
+        .map(|f| f.paragraphs.len())
+        .unwrap_or(0);
+    let image_count = extracted_assets.len();
+    let asset_paths: Vec<String> = extracted_assets.keys().cloned().collect();
+    let word_count = all_text.split_whitespace().count();
+
+    let report = ImportReport {
+        paragraph_count,
+        table_count,
+        footnote_count,
+        endnote_count: ir_doc.endnotes.len(),
+        image_count,
+        section_count: doc.sections.len(),
+        link_count,
+        style_count: sheet.styles.len(),
+        word_count,
+        detected_language: lang.to_string(),
+        detected_direction: dir.to_string(),
+        referenced_fonts: referenced_fonts.into_iter().collect(),
+        warnings,
+    };
+
+    let _ = SectionNode::new;
+    Ok(DocxImportOutput {
+        document: doc,
+        assets: extracted_assets,
+        asset_paths,
+        report,
+    })
+}
+
