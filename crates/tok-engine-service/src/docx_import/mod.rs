@@ -6,6 +6,7 @@
 pub mod archive;
 pub mod document;
 pub mod ir;
+pub mod notes;
 pub mod numbering;
 pub mod settings;
 pub mod styles;
