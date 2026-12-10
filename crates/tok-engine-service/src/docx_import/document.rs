@@ -57,6 +57,36 @@ struct ComplexFieldState {
     active_link: Option<IrLinkTarget>,
 }
 
+/// Skips all events until the matching closing tag of `target_local`.
+pub fn skip_element<R: BufRead>(
+    reader: &mut Reader<R>,
+    target_local: &[u8],
+) -> Result<(), DocxImportError> {
+    let mut buf = Vec::new();
+    let mut depth = 1usize;
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) if e.local_name().as_ref() == target_local => depth += 1,
+            Ok(Event::End(ref e)) if e.local_name().as_ref() == target_local => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(e) => {
+                return Err(DocxImportError::XmlParse {
+                    part: String::from_utf8_lossy(target_local).into_owned(),
+                    message: e.to_string(),
+                });
+            }
+            _ => {}
+        }
+        buf.clear();
+    }
+    Ok(())
+}
+
 /// Parses `<w:p>` until `</w:p>`.
 pub fn parse_paragraph<R: BufRead>(
     reader: &mut Reader<R>,
@@ -95,6 +125,16 @@ pub fn parse_paragraph<R: BufRead>(
                     b"fldSimple" => {
                         let instr = attr_val(reader, e, b"instr").unwrap_or_default();
                         hyperlink_stack.push(parse_field_instruction(&instr));
+                    }
+                    b"del" => {
+                        skip_element(reader, b"del")?;
+                        warnings.push(ImportWarning::info(
+                            "DOCX_TRACKED_DELETION_SKIPPED",
+                            "Skipped tracked deletion (<w:del>) during import",
+                        ));
+                    }
+                    b"Fallback" => {
+                        skip_element(reader, b"Fallback")?;
                     }
                     b"r" => {
                         let current_link = hyperlink_stack
@@ -164,9 +204,12 @@ fn parse_run<R: BufRead>(
                     b"t" => in_text = true,
                     b"instrText" => in_instr = true,
                     b"drawing" => {
-                        if let Some(img) = parse_drawing_inline(reader, warnings)? {
+                        if let Some((img, txbx_inlines)) = parse_drawing_inline(reader, warnings)? {
                             flush_text(&mut text_buf, &props, &link, out);
-                            out.push(IrInline::Image(img));
+                            if let Some(image) = img {
+                                out.push(IrInline::Image(image));
+                            }
+                            out.extend(txbx_inlines);
                         }
                     }
                     _ => handle_run_empty(reader, e, local.as_ref(), field_state, &mut text_buf, &props, &link, out),
@@ -288,24 +331,87 @@ fn flush_text(
     }
 }
 
-/// Parses `<w:drawing>` until `</w:drawing>`, extracting `IrImageRef` if present.
+/// Parses `<w:drawing>` until `</w:drawing>`, extracting `IrImageRef` and any `w:txbxContent` text.
 fn parse_drawing_inline<R: BufRead>(
     reader: &mut Reader<R>,
-    _warnings: &mut Vec<ImportWarning>,
-) -> Result<Option<IrImageRef>, DocxImportError> {
+    warnings: &mut Vec<ImportWarning>,
+) -> Result<Option<(Option<IrImageRef>, Vec<IrInline>)>, DocxImportError> {
     let mut buf = Vec::new();
     let mut rel_id: Option<String> = None;
     let mut width_pt: Option<f32> = None;
     let mut height_pt: Option<f32> = None;
     let mut alt_text: Option<String> = None;
     let mut is_floating = false;
+    let mut txbx_inlines: Vec<IrInline> = Vec::new();
+    let empty_rels = HashMap::new();
 
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
+            Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
                     b"anchor" => is_floating = true,
+                    b"Fallback" => skip_element(reader, b"Fallback")?,
+                    b"txbxContent" => {
+                        let mut tb_buf = Vec::new();
+                        loop {
+                            match reader.read_event_into(&mut tb_buf) {
+                                Ok(Event::Start(ref pe)) if pe.local_name().as_ref() == b"p" => {
+                                    let p = parse_paragraph(reader, &empty_rels, warnings)?;
+                                    if !txbx_inlines.is_empty() && !p.inlines.is_empty() {
+                                        txbx_inlines.push(IrInline::Text {
+                                            text: " ".to_string(),
+                                            props: IrRunProps::default(),
+                                            link: None,
+                                        });
+                                    }
+                                    txbx_inlines.extend(p.inlines);
+                                }
+                                Ok(Event::End(ref pe)) if pe.local_name().as_ref() == b"txbxContent" => break,
+                                Ok(Event::Eof) => break,
+                                Err(err) => {
+                                    return Err(DocxImportError::XmlParse {
+                                        part: "w:txbxContent".to_string(),
+                                        message: err.to_string(),
+                                    });
+                                }
+                                _ => {}
+                            }
+                            tb_buf.clear();
+                        }
+                        if !txbx_inlines.is_empty() {
+                            warnings.push(ImportWarning::info(
+                                "DOCX_TEXTBOX_FLATTENED",
+                                "Extracted text box (<w:txbxContent>) inline to preserve content",
+                            ));
+                        }
+                    }
+                    b"extent" => {
+                        if let Some(cx) = attr_val(reader, e, b"cx").and_then(|s| s.parse::<f32>().ok()) {
+                            width_pt = Some((cx / 12700.0 * 10.0).round() / 10.0);
+                        }
+                        if let Some(cy) = attr_val(reader, e, b"cy").and_then(|s| s.parse::<f32>().ok()) {
+                            height_pt = Some((cy / 12700.0 * 10.0).round() / 10.0);
+                        }
+                    }
+                    b"docPr" => {
+                        if let Some(d) = attr_val(reader, e, b"descr").or_else(|| attr_val(reader, e, b"title")) {
+                            if !d.trim().is_empty() {
+                                alt_text = Some(d);
+                            }
+                        }
+                    }
+                    b"blip" => {
+                        if let Some(r) = attr_val(reader, e, b"embed").or_else(|| attr_val(reader, e, b"link")) {
+                            rel_id = Some(r);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Empty(ref e)) => {
+                let local = e.local_name();
+                match local.as_ref() {
                     b"extent" => {
                         if let Some(cx) = attr_val(reader, e, b"cx").and_then(|s| s.parse::<f32>().ok()) {
                             width_pt = Some((cx / 12700.0 * 10.0).round() / 10.0);
@@ -342,13 +448,18 @@ fn parse_drawing_inline<R: BufRead>(
         buf.clear();
     }
 
-    Ok(rel_id.map(|id| IrImageRef {
+    let img = rel_id.map(|id| IrImageRef {
         rel_id: id,
         width_pt,
         height_pt,
         alt_text,
         is_floating,
-    }))
+    });
+    if img.is_none() && txbx_inlines.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some((img, txbx_inlines)))
+    }
 }
 
 /// Parses `word/document.xml` body blocks.
@@ -369,6 +480,16 @@ pub fn parse_document_body(
                 b"p" => {
                     let para = parse_paragraph(&mut reader, rels, warnings)?;
                     blocks.push(IrBlock::Paragraph(para));
+                }
+                b"del" => {
+                    skip_element(&mut reader, b"del")?;
+                    warnings.push(ImportWarning::info(
+                        "DOCX_TRACKED_DELETION_SKIPPED",
+                        "Skipped tracked deletion (<w:del>) during import",
+                    ));
+                }
+                b"Fallback" => {
+                    skip_element(&mut reader, b"Fallback")?;
                 }
                 _ => {}
             },
