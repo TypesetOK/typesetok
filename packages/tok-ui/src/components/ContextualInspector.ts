@@ -299,7 +299,7 @@ export class ContextualInspector {
   public setActiveTemplate(templateId: string): void {
     if (!templateId || this.activeTemplateId === templateId) return;
     this.activeTemplateId = templateId;
-    if (this.panelMode === 'guided') {
+    if (this.panelMode === 'steps') {
       this.render();
     }
   }
