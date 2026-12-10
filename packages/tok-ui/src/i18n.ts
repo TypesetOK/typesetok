@@ -495,6 +495,15 @@ export const strings: Translations = {
   aboutGithubBtn: { he: 'מאגר הפרויקט ב-GitHub', en: 'Project on GitHub' },
   aboutClose: { he: 'סגירה', en: 'Close' },
   aboutAppDesc: { he: 'מערכת שולחנית מקצועית לסדר ועימוד דפוס עברי, ספרי קודש וספרות עברית.', en: 'A professional desktop typesetting system for Hebrew print, sacred texts and Hebrew literature.' },
+  aboutSoftwareTitle: { he: 'על התוכנה', en: 'About the software' },
+  aboutSoftwareDetails: {
+    he: 'TypesetOK היא תוכנת עימוד וסדר דפוס שולחנית המיועדת לספרות עברית, ספרי קודש, שו"ת, מקראות גדולות וצורת הדף. התוכנה פועלת באופן מקומי מלא ללא תלות בשירותי ענן, וכוללת מנוע שבירת שורות ויישור עברי (Knuth-Plass ואהלת"ם), תמיכה מלאה בניקוד וטעמים, עמודים מרובי זרמים והערות שוליים, נקדן לא מקוון, וייצוא PDF/X מוכן לדפוס.',
+    en: 'TypesetOK is a desktop typesetting application built for Hebrew literature, sacred books, Responsa, Mikraot Gedolot, and Talmudic page layouts. It runs completely offline with no cloud dependency, featuring a Knuth-Plass and Hebrew elongation (Ahalterm) justification engine, full niqqud and cantillation support, multi-stream layouts and footnotes, an offline vocalizer, and print-ready PDF/X export.'
+  },
+  aboutYeshivaStand: {
+    he: 'TypesetOK עומדת לצד בחורי הישיבות, האברכים ולומדי התורה, ונבנתה כדי להנגיש כלי עימוד והוצאה לאור מקצועיים לחידושי תורה ולספרי קודש.',
+    en: 'TypesetOK stands alongside yeshiva students and Torah scholars, built to make professional typesetting and publishing tools accessible for Torah scholarship and sacred books.'
+  },
   aboutDevelopedBy: { he: 'פותח על ידי', en: 'Developed by' },
   aboutMainDevName: { he: 'המלאך', en: 'HaMalach (Amlaach)' },
   aboutMainDevBio: { he: 'בחור ישיבה שאוהב לעזור', en: 'A yeshiva student who loves to help' },
