@@ -107,6 +107,10 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'translateParagraphs',
   'translateDocxFile',
   'translatePdfFile',
+  'otzariaGetStatus',
+  'otzariaOpenLink',
+  'otzariaResolveRef',
+  'otzariaBrowsePortable',
 ]);
 
 type RenderInputPayload =
@@ -639,5 +643,25 @@ export class TauriHostAdapter implements TokHostBridge {
       elapsedMs: number;
       detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
     }>('tok_translate_pdf_file', { inputPath, outputPath, options });
+  }
+
+  public otzariaGetStatus(checkBridge?: boolean) {
+    return this.invokeCmd<import('./hostBridge.js').OtzariaStatusReport>('tok_otzaria_get_status', {
+      checkBridge,
+    });
+  }
+
+  public otzariaOpenLink(uri: string) {
+    return this.invokeCmd<void>('tok_otzaria_open_link', { uri });
+  }
+
+  public otzariaResolveRef(reference: string) {
+    return this.invokeCmd<import('./hostBridge.js').OtzariaResolveResponse>('tok_otzaria_resolve_ref', {
+      reference,
+    });
+  }
+
+  public otzariaBrowsePortable() {
+    return this.invokeCmd<string | null>('tok_otzaria_browse_portable');
   }
 }

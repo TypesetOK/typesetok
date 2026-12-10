@@ -38,6 +38,44 @@ export interface ScannedImportFile {
   ext: string;
 }
 
+export type OtzariaInstallStatus =
+  | 'available'
+  | 'installed_protocol_missing'
+  | 'protocol_broken'
+  | 'not_installed';
+
+export interface OtzariaStatusReport {
+  status: OtzariaInstallStatus;
+  canLaunchDeepLink: boolean;
+  protocolRegistered: boolean;
+  protocolCommand?: string | null;
+  executablePath?: string | null;
+  installKind?: string | null;
+  version?: string | null;
+  bridgeUrl?: string | null;
+  bridgeReachable: boolean;
+  diagnostics: string[];
+}
+
+export interface OtzariaResolvedMatch {
+  bookId?: number | null;
+  bookTitle: string;
+  sourceType: string;
+  index?: number | null;
+  pdfPage?: number | null;
+  isPdf: boolean;
+  canonicalDeepLink: string;
+  matchedRef: string;
+  confidence?: number | null;
+  snippet?: string | null;
+}
+
+export interface OtzariaResolveResponse {
+  bridgeAvailable: boolean;
+  matches: OtzariaResolvedMatch[];
+  error?: string | null;
+}
+
 export interface TokHostMethods {
   sendCommand: (cmd: unknown) => Promise<unknown>;
   onEvent: (callback: (event: unknown) => void) => () => void;
@@ -320,6 +358,12 @@ export interface TokHostMethods {
     elapsedMs: number;
     detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
   }>;
+
+  // Otzaria Integration
+  otzariaGetStatus?: (checkBridge?: boolean) => Promise<OtzariaStatusReport>;
+  otzariaOpenLink?: (uri: string) => Promise<void>;
+  otzariaResolveRef?: (reference: string) => Promise<OtzariaResolveResponse>;
+  otzariaBrowsePortable?: () => Promise<string | null>;
 }
 
 export interface TokHostBridge extends TokHostMethods {
@@ -599,6 +643,32 @@ export class ElectronHostAdapter implements TokHostBridge {
   public removeSetting(key: string): Promise<{ success: boolean }> {
     return this.call('removeSetting', key);
   }
+  public otzariaGetStatus(checkBridge?: boolean): Promise<OtzariaStatusReport> {
+    return typeof this.raw.otzariaGetStatus === 'function'
+      ? this.call('otzariaGetStatus', checkBridge)
+      : Promise.resolve({
+          status: 'not_installed',
+          canLaunchDeepLink: false,
+          protocolRegistered: false,
+          bridgeReachable: false,
+          diagnostics: ['otzariaGetStatus unavailable on this host'],
+        });
+  }
+  public otzariaOpenLink(uri: string): Promise<void> {
+    return typeof this.raw.otzariaOpenLink === 'function'
+      ? this.call('otzariaOpenLink', uri)
+      : this.openExternal(uri);
+  }
+  public otzariaResolveRef(reference: string): Promise<OtzariaResolveResponse> {
+    return typeof this.raw.otzariaResolveRef === 'function'
+      ? this.call('otzariaResolveRef', reference)
+      : Promise.resolve({ bridgeAvailable: false, matches: [] });
+  }
+  public otzariaBrowsePortable(): Promise<string | null> {
+    return typeof this.raw.otzariaBrowsePortable === 'function'
+      ? this.call('otzariaBrowsePortable')
+      : Promise.resolve(null);
+  }
 }
 
 export class WebPreviewAdapter implements TokHostBridge {
@@ -809,6 +879,27 @@ export class WebPreviewAdapter implements TokHostBridge {
   }
   public removeSetting(): Promise<{ success: boolean }> {
     return Promise.resolve({ success: false });
+  }
+  public otzariaGetStatus(): Promise<OtzariaStatusReport> {
+    return Promise.resolve({
+      status: 'not_installed',
+      canLaunchDeepLink: false,
+      protocolRegistered: false,
+      bridgeReachable: false,
+      diagnostics: ['Web preview environment'],
+    });
+  }
+  public otzariaOpenLink(uri: string): Promise<void> {
+    if (typeof window !== 'undefined' && typeof window.open === 'function') {
+      window.open(uri, '_blank', 'noopener,noreferrer');
+    }
+    return Promise.resolve();
+  }
+  public otzariaResolveRef(): Promise<OtzariaResolveResponse> {
+    return Promise.resolve({ bridgeAvailable: false, matches: [] });
+  }
+  public otzariaBrowsePortable(): Promise<string | null> {
+    return Promise.resolve(null);
   }
 }
 

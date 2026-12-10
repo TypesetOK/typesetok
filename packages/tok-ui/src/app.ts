@@ -37,7 +37,11 @@ import { NakdanModal } from './components/NakdanModal';
 import { TranslateModal, TranslateParagraphUpdate } from './components/TranslateModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
-import { StoryEditor, StoryParagraph, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
+import { StoryEditor, StoryParagraph, StorySelection, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
+import { otzariaService, buildLinkMetaFromMatch } from './services/otzariaService.js';
+import { detectPrimaryTorahReference } from './services/otzariaRefDetector.js';
+import { showOtzariaMatchModal } from './components/OtzariaMatchModal.js';
+import { showOtzariaContextMenu, ensureOtzariaStyles } from './components/OtzariaContextMenu.js';
 import { PageDescriptor } from 'tok-viewer';
 import { ViewMode, MultiFlowItem, StyleToken, DocumentSettings, TypographySettings } from './types';
 import { i18n, t, tf } from './i18n';
@@ -525,6 +529,8 @@ export class TypesetOkApp {
     };
     this.storyEditor.onTextChange(() => syncStoryToDocument());
     this.storyEditor.onStoryChange((paras) => syncStoryToDocument(paras));
+    this.attachOtzariaEditorHandlers(this.storyEditor);
+    void otzariaService.refreshStatus(false);
 
     this.storyEditor.getElement().addEventListener('keydown', (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
@@ -2392,6 +2398,7 @@ export class TypesetOkApp {
         this.toggleFindReplaceBar(true);
       }
     });
+    this.attachOtzariaEditorHandlers(editor);
 
     // Focus the clicked paragraph inside the inline editor.
     requestAnimationFrame(() => {
@@ -2421,7 +2428,9 @@ export class TypesetOkApp {
         target.closest('.tok-inspector') ||
         target.closest('.tok-top-bar') ||
         target.closest('.tok-structure-bar') ||
-        target.closest('.tok-modal-backdrop')
+        target.closest('.tok-modal-backdrop') ||
+        target.closest('.tok-overlay') ||
+        target.closest('.tok-context-menu')
       ) {
         return;
       }
@@ -2457,6 +2466,165 @@ export class TypesetOkApp {
     if (repaginate) {
       this.scheduleRepaginate(0);
     }
+  }
+
+  private attachOtzariaEditorHandlers(editor: StoryEditor): void {
+    ensureOtzariaStyles();
+    const editorEl = editor.getElement();
+
+    editorEl.addEventListener('click', (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const linkEl = target?.closest<HTMLElement>('.tok-otzaria-link');
+      if (!linkEl) return;
+      const linkUrl = linkEl.dataset.linkUrl;
+      if (!linkUrl) return;
+      const sel = editor.getStorySelection();
+      if (sel && !sel.isCollapsed) return;
+      if (e.ctrlKey || e.metaKey || e.detail === 1) {
+        void otzariaService.openDeepLink(linkUrl).catch((err) => {
+          this.showToast(err instanceof Error ? err.message : t('otzariaUnavailableHint'), true);
+        });
+      }
+    });
+
+    editorEl.addEventListener('contextmenu', async (e: MouseEvent) => {
+      const sel = editor.getStorySelection();
+      if (!sel) return;
+
+      const story = editor.getStory(true);
+      const para = story.find((p) => p.id === sel.paraId);
+      if (!para) return;
+
+      const chars = Array.from(para.text || '');
+      let start = sel.start;
+      let end = sel.end;
+      let existingSpan = para.spans?.find(
+        (s) => s.format.linkUrl && (sel.isCollapsed ? s.start <= start && s.end >= start : s.end > start && s.start < end)
+      );
+
+      if (sel.isCollapsed && existingSpan) {
+        start = existingSpan.start;
+        end = existingSpan.end;
+      }
+
+      const selectedText = chars.slice(start, end).join('').trim();
+      const detected = selectedText ? detectPrimaryTorahReference(selectedText) : null;
+      const existingLinkUrl = existingSpan?.format.linkUrl;
+
+      // Show Otzaria context menu when a reference is detected, an Otzaria link is clicked,
+      // or the user has selected a short phrase that could be a citation.
+      if (!detected && !existingLinkUrl && (!selectedText || selectedText.length > 100)) {
+        return;
+      }
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      const status = otzariaService.getCachedStatus() || (await otzariaService.refreshStatus(false));
+      const actionSel: StorySelection = { paraId: sel.paraId, start, end, isCollapsed: false };
+
+      showOtzariaContextMenu({
+        x: e.clientX,
+        y: e.clientY,
+        selectedText,
+        existingLinkUrl,
+        status,
+        onSearch: () => {
+          void this.handleOtzariaSearch(selectedText);
+        },
+        onAddLink: () => {
+          void this.handleOtzariaAddLink(editor, actionSel, selectedText);
+        },
+        onOpen: () => {
+          void this.handleOtzariaOpen(editor, actionSel, selectedText, existingLinkUrl);
+        },
+        onRemoveLink: existingLinkUrl
+          ? () => this.handleOtzariaRemoveLink(editor, actionSel)
+          : undefined,
+      });
+    });
+  }
+
+  private async handleOtzariaSearch(selectedText: string): Promise<void> {
+    try {
+      await otzariaService.searchReference(selectedText);
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : t('otzariaUnavailableHint'), true);
+    }
+  }
+
+  private async handleOtzariaAddLink(
+    editor: StoryEditor,
+    sel: StorySelection,
+    selectedText: string
+  ): Promise<void> {
+    const resolution = await otzariaService.resolveReference(selectedText);
+    const detected = resolution.detectedCandidates[0];
+    let chosenLink: string | null = null;
+    let chosenMeta = null;
+
+    if (resolution.matches.length === 1 && !detected?.isAmbiguous) {
+      const m = resolution.matches[0];
+      chosenLink = m.canonicalDeepLink;
+      chosenMeta = buildLinkMetaFromMatch(m, selectedText);
+    } else {
+      const picked = await showOtzariaMatchModal(selectedText, resolution);
+      if (!picked) return;
+      chosenLink = picked.canonicalDeepLink;
+      chosenMeta = buildLinkMetaFromMatch(picked.match, selectedText);
+    }
+
+    if (!chosenLink) return;
+    editor.setStorySelection(sel);
+    editor.formatSelection({
+      linkUrl: chosenLink,
+      linkMeta: chosenMeta ?? undefined,
+    });
+    if (this.activeFlowId) {
+      this.documentState.flows[this.activeFlowId] = editor.getStory(true);
+      this.setDirty(true);
+    }
+    this.scheduleRepaginate();
+    this.showToast(t('otzariaLinkEmbeddedToast'));
+  }
+
+  private async handleOtzariaOpen(
+    editor: StoryEditor,
+    sel: StorySelection,
+    selectedText: string,
+    existingLinkUrl?: string
+  ): Promise<void> {
+    if (existingLinkUrl) {
+      try {
+        await otzariaService.openDeepLink(existingLinkUrl);
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : t('otzariaUnavailableHint'), true);
+      }
+      return;
+    }
+
+    const shouldResolve = await confirmDialog({
+      title: t('otzariaActionOpen'),
+      message: t('otzariaNoLinkResolvePrompt'),
+      confirmLabel: t('otzariaActionAddLink'),
+      cancelLabel: t('otzariaActionSearch'),
+    });
+    if (shouldResolve) {
+      await this.handleOtzariaAddLink(editor, sel, selectedText);
+    } else {
+      await this.handleOtzariaSearch(selectedText);
+    }
+  }
+
+  private handleOtzariaRemoveLink(editor: StoryEditor, sel: StorySelection): void {
+    editor.setStorySelection(sel);
+    editor.clearFormattingSelection();
+    if (this.activeFlowId) {
+      this.documentState.flows[this.activeFlowId] = editor.getStory(true);
+      this.setDirty(true);
+    }
+    this.scheduleRepaginate();
+    this.showToast(t('otzariaLinkRemovedToast'));
   }
 
   /** Undo/redo in the active editor (inline page editor or backing story editor). */

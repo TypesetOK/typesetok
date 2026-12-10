@@ -563,6 +563,7 @@ impl CharacterStyle {
             masoretic_variant: self.masoretic_variant,
             opentype_features: self.opentype_features.clone(),
             link_url: None,
+            link_meta: None,
         }
     }
 }
@@ -683,6 +684,25 @@ impl StylePatch {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ReferenceLinkMeta {
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub book_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub book_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pdf_page: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_text: Option<String>,
+}
+
 /// Direct character formatting carried by a [`TextSpan`]. Every field is
 /// optional: `None` means "inherit from the paragraph".
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -714,6 +734,8 @@ pub struct CharacterFormat {
     pub opentype_features: Option<Vec<OpenTypeFeatureSetting>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_meta: Option<ReferenceLinkMeta>,
 }
 
 impl CharacterFormat {
@@ -746,6 +768,7 @@ impl CharacterFormat {
                 .clone()
                 .or_else(|| self.opentype_features.clone()),
             link_url: other.link_url.clone().or_else(|| self.link_url.clone()),
+            link_meta: other.link_meta.clone().or_else(|| self.link_meta.clone()),
         }
     }
 
