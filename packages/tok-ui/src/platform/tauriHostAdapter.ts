@@ -729,4 +729,23 @@ export class TauriHostAdapter implements TokHostBridge {
       { baselineDocJson, currentDocJson }
     );
   }
+
+  public exportEpub3(
+    docJson: unknown,
+    outputPath: string,
+    options?: {
+      title?: string;
+      author?: string;
+      language?: string;
+      preserveNikud?: boolean;
+      clickableFootnotes?: boolean;
+    }
+  ) {
+    return this.invokeCmd<{
+      outputPath: string;
+      chaptersCount: number;
+      footnotesCount: number;
+      bytesWritten: number;
+    }>('tok_export_epub3', { docJson, outputPath, options });
+  }
 }

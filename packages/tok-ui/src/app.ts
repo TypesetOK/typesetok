@@ -5245,6 +5245,33 @@ export class TypesetOkApp {
       case 'visual-diff':
         this.visualDiffModal.show();
         break;
+      case 'export-epub3': {
+        void (async () => {
+          if (!this.hostBridge?.exportEpub3 || !this.hostBridge?.showSaveDialog) {
+            this.showToast('ייצוא EPUB3 זמין במצב שולחן עבודה', 'error');
+            return;
+          }
+          const savePath = await this.hostBridge.showSaveDialog({
+            defaultPath: `${this.documentTitle || 'book'}.epub`,
+            filters: [{ name: 'EPUB3 Ebook', extensions: ['epub'] }],
+          });
+          if (!savePath) return;
+          try {
+            const docJson = documentStateToDocumentRoot(this.documentState);
+            const res = await this.hostBridge.exportEpub3(docJson, savePath, {
+              title: this.documentTitle,
+              preserveNikud: true,
+              clickableFootnotes: true,
+            });
+            this.showToast(
+              `יוצא EPUB3 בהצלחה (${res.chaptersCount} מדורים, ${res.footnotesCount} הערות לחיצות)`
+            );
+          } catch (err) {
+            this.showToast(`שגיאה בייצוא EPUB3: ${String(err)}`, 'error');
+          }
+        })();
+        break;
+      }
       case 'normalize-hebrew': {
         const activeKey = this.activeFlowId || 'gemara';
         if (this.storyEditor && this.activeFlowId) {

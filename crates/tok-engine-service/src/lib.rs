@@ -8,6 +8,7 @@
 pub mod doc_translate;
 pub mod document;
 pub mod docx_import;
+pub mod epub_export;
 pub mod error;
 pub mod export;
 pub mod index_service;

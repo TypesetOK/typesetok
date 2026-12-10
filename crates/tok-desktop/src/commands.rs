@@ -1854,3 +1854,22 @@ pub async fn tok_visual_diff_documents(
     .await
     .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn tok_export_epub3(
+    state: State<'_, AppState>,
+    mut doc_json: Value,
+    output_path: String,
+    options: Option<tok_engine_service::epub_export::EpubExportOptions>,
+) -> Result<tok_engine_service::epub_export::EpubExportSummary, String> {
+    let resolved = authorize_write_path(&state, &output_path)?;
+    let root: tok_core::model::DocumentRoot =
+        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
+    let opts = options.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        tok_engine_service::epub_export::export_document_to_epub3(&root, &resolved, &opts)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

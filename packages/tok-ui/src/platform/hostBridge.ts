@@ -400,6 +400,24 @@ export interface TokHostMethods {
     baselineDocJson: unknown,
     currentDocJson: unknown
   ) => Promise<VisualDiffReportPayload>;
+
+  // Standards-compliant EPUB3 RTL Export
+  exportEpub3?: (
+    docJson: unknown,
+    outputPath: string,
+    options?: {
+      title?: string;
+      author?: string;
+      language?: string;
+      preserveNikud?: boolean;
+      clickableFootnotes?: boolean;
+    }
+  ) => Promise<{
+    outputPath: string;
+    chaptersCount: number;
+    footnotesCount: number;
+    bytesWritten: number;
+  }>;
 }
 
 export interface VisualDiffItemPayload {

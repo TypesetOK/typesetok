@@ -49,6 +49,7 @@ const MENU_ITEMS: MenuItem[] = [
   { labelKey: 'menuRecalcGematria', action: 'recalculate-gematria' },
   { type: 'separator' },
   { labelKey: 'menuExportPdf', shortcut: 'Ctrl+E', action: 'export-pdf' },
+  { labelKey: 'menuExportEpub3', action: 'export-epub3' },
   { type: 'separator' },
   { labelKey: 'sidebarSettings', shortcut: 'Ctrl+,', action: 'open-settings' },
   { labelKey: 'menuWhatsNew', action: 'open-whats-new' },
