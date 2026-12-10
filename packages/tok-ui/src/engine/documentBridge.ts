@@ -1308,7 +1308,9 @@ export function documentStateToDocumentRoot(
   state: MultiFlowDocumentState,
   options?: { author?: string }
 ): DocumentRootJson {
-  const isProse = state.templateType === 'prose';
+  const isProse = state.templateType === 'prose' || state.templateType === 'blank';
+  const isBulletin = state.templateType === 'bulletin';
+  const isMikraot = state.templateType === 'mikraot';
   const defaultStyles = createDefaultParagraphStyles();
   const definedStyleIds = new Set(defaultStyles.map((s) => s.id));
 
@@ -1329,9 +1331,12 @@ export function documentStateToDocumentRoot(
     if (isProse && flowKey !== 'gemara' && flowKey !== 'main' && !(isApparatusFlow && paras.length > 0)) {
       continue;
     }
-    // An empty commentary flow still claims a column in the footnote_band layout,
-    // which squeezes the main text to a third of the frame.
+    // An empty commentary flow still claims a column in the footnote_band or bulletin layout,
+    // which squeezes the main text.
     if (state.templateType === 'notes' && (flowKey === 'rashi' || flowKey === 'tosafot') && paras.length === 0) {
+      continue;
+    }
+    if (isBulletin && flowKey === 'tosafot' && paras.length === 0) {
       continue;
     }
     let flowId = flowKey;
@@ -1343,10 +1348,19 @@ export function documentStateToDocumentRoot(
       flowType = 'Main';
     } else if (flowKey === 'rashi') {
       flowId = 'rashi';
-      flowType = 'CommentA';
+      if (isBulletin) {
+        flowType = 'Main';
+        placementRole = 'column';
+      } else {
+        flowType = 'CommentA';
+      }
     } else if (flowKey === 'tosafot') {
       flowId = 'tosafot';
       flowType = 'CommentB';
+    } else if (flowKey === 'notes' && isMikraot) {
+      flowId = 'notes';
+      flowType = 'CommentB';
+      placementRole = 'outer_margin';
     } else if (flowKey === 'notes' || isApparatusFlow) {
       flowId = flowKey;
       flowType = 'Footnote';
@@ -1587,8 +1601,10 @@ export function documentStateToDocumentRoot(
   let layoutKind: string | undefined;
   if (state.templateType === 'gemara') {
     layoutKind = 'tzurat_hadaf';
-  } else if (state.templateType === 'mikraot') {
+  } else if (isMikraot) {
     layoutKind = nonFootnoteFlowsCount >= 4 || linkedFlows.size >= 4 ? 'parallel_columns' : 'tzurat_hadaf';
+  } else if (isBulletin) {
+    layoutKind = 'parallel';
   } else if (state.templateType === 'notes') {
     layoutKind = 'footnote_band';
   } else if (linkedFlows.size >= 3) {

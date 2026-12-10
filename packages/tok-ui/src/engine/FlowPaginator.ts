@@ -535,15 +535,17 @@ export class FlowPaginator {
     minPages = 1,
     isExplicitFallback = false
   ): PageDescriptor[] {
-    const isTalmud = doc.templateType === 'gemara' || doc.templateType === 'mikraot';
-    const isProse = doc.templateType === 'prose';
+    const isProse = doc.templateType === 'prose' || doc.templateType === 'blank';
     const isNotes = doc.templateType === 'notes';
+    const isBulletin = doc.templateType === 'bulletin';
 
     let pages: PageDescriptor[];
     if (isProse) {
       pages = this.paginateProse(doc, minPages);
     } else if (isNotes) {
       pages = this.paginateWithFootnotes(doc, minPages);
+    } else if (isBulletin) {
+      pages = this.paginateBulletin(doc, minPages);
     } else {
       // Default: Full Talmudic Multi-flow layout (Gemara + Rashi + Tosafot + Notes)
       pages = this.paginateTalmud(doc, minPages);
@@ -564,6 +566,61 @@ export class FlowPaginator {
         (p as any).isSimulatedFallback = true;
         p.htmlContent = `${banner}\n${p.htmlContent}`;
       }
+    }
+
+    return pages;
+  }
+
+  /**
+   * Paginates a two-column bulletin layout (main article + secondary column) with a bottom notices band.
+   */
+  private static paginateBulletin(doc: MultiFlowDocumentState, minPages: number): PageDescriptor[] {
+    const mainParas = doc.flows.gemara || [];
+    const secondaryParas = doc.flows.rashi || [];
+    const notesParas = doc.flows.notes || [];
+
+    const mainChunks = partitionParagraphs(mainParas, CAPACITY.gemaraWordsPerPage);
+    const secondaryChunks = partitionParagraphs(secondaryParas, CAPACITY.rashiWordsPerPage);
+    const notesChunks = partitionParagraphs(notesParas, CAPACITY.notesWordsPerPage);
+
+    const totalPages = Math.max(minPages, mainChunks.length, secondaryChunks.length, notesChunks.length, 1);
+    const { widthPt, heightPt } = getDocDimensionsPt(doc);
+    const pages: PageDescriptor[] = [];
+
+    for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
+      const pMain = mainChunks[pageIdx] || [];
+      const pSec = secondaryChunks[pageIdx] || [];
+      const pNotes = notesChunks[pageIdx] || [];
+
+      const mainHtml = pMain.map((p) => renderParagraphHtml(p, { fontSize: '11.5pt', lineHeight: '1.55', textAlign: 'justify', grepRules: doc.grepRules, flowId: 'gemara' })).join('');
+      const secHtml = pSec.map((p) => renderParagraphHtml(p, { fontSize: '10.5pt', lineHeight: '1.5', textAlign: 'justify', grepRules: doc.grepRules, flowId: 'rashi' })).join('');
+      const notesHtml = pNotes.map((p) => renderParagraphHtml(p, { fontSize: '9.5pt', lineHeight: '1.42', textAlign: 'justify', grepRules: doc.grepRules, flowId: 'notes' })).join('');
+
+      const html = `
+        <div class="tok-bulletin-page" style="display: flex; flex-direction: column; height: 100%; gap: 10px; direction: rtl;">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; flex: 1; min-height: 0;">
+            <div class="tok-interactive-frame tok-frame-gemara" data-frame-id="frame-gemara-${pageIdx}" data-flow-id="gemara" style="overflow: hidden;">
+              <div class="tok-frame-text" style="font-size: 11.5pt; line-height: 1.55; text-align: justify;">${mainHtml}</div>
+            </div>
+            <div class="tok-interactive-frame tok-frame-comm" data-frame-id="frame-rashi-${pageIdx}" data-flow-id="rashi" style="overflow: hidden; border-inline-start: 1px solid var(--tok-border-subtle, #d1d5db); padding-inline-start: 12px;">
+              <div class="tok-frame-text" style="font-size: 10.5pt; line-height: 1.5; text-align: justify;">${secHtml}</div>
+            </div>
+          </div>
+          ${pNotes.length > 0 ? `
+            <div class="tok-interactive-frame tok-frame-notes-box" data-frame-id="frame-notes-${pageIdx}" data-flow-id="notes" style="flex: none; border-top: 1px solid var(--tok-border-subtle, #9ca3af); padding-top: 8px;">
+              <div class="tok-frame-text tok-frame-notes" style="font-size: 9.5pt; line-height: 1.42; text-align: justify;">${notesHtml}</div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+
+      pages.push({
+        pageIndex: pageIdx,
+        gematriaNumber: toHebrewGematria(pageIdx + 1),
+        widthPt,
+        heightPt,
+        htmlContent: html
+      });
     }
 
     return pages;

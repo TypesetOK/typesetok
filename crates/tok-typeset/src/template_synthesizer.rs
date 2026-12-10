@@ -131,7 +131,27 @@ impl TemplateSynthesizer {
         explicit_proportions: Option<&[f32]>,
         flow_ids: &[FlowId],
     ) -> Result<(), TemplateConstraintError> {
-        let count = column_count.max(1);
+        let non_footnote_flow_ids: Vec<FlowId> = flow_ids
+            .iter()
+            .filter(|id| {
+                !section.flows.iter().any(|f| {
+                    f.id == **id
+                        && (f.flow_type == FlowType::Footnote
+                            || f.placement_role.as_deref() == Some("bottom_band"))
+                })
+            })
+            .cloned()
+            .collect();
+        let active_flow_ids: &[FlowId] = if non_footnote_flow_ids.is_empty() {
+            flow_ids
+        } else {
+            &non_footnote_flow_ids
+        };
+        let count = if !non_footnote_flow_ids.is_empty() && non_footnote_flow_ids.len() < flow_ids.len() {
+            non_footnote_flow_ids.len()
+        } else {
+            column_count.max(1)
+        };
         let mut raw_props = Vec::with_capacity(count);
 
         // Determine base proportions
@@ -164,7 +184,7 @@ impl TemplateSynthesizer {
 
         let mut specs = Vec::with_capacity(count);
         for (i, &ratio) in normalized.iter().enumerate() {
-            let flow_id = flow_ids
+            let flow_id = active_flow_ids
                 .get(i)
                 .cloned()
                 .or_else(|| section.flows.get(i).map(|f| f.id.clone()))
