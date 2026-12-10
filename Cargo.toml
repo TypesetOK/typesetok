@@ -28,6 +28,7 @@ rayon = "1.10"
 thiserror = "1.0"
 log = "0.4"
 regex = "1.13"
+quick-xml = "0.42"
 
 # Typography, Layout & Geometry
 rustybuzz = "0.18"

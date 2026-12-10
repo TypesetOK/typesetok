@@ -5,10 +5,10 @@ use std::time::Instant;
 use tok_core::model::{DocumentModel, DocumentRoot};
 use tok_engine_service::{
     build_font_manager, create_sample_hebrew_document, evaluate_preflight, format_hex,
-    inspect_font_file, inspect_package, load_document_input, load_package_or_doc,
-    recommend_layout_from_file, render_html_string, render_pdf_bytes, run_builtin_plugins,
-    save_package, sync_heading_numbers, write_atomic, PdfRenderRequest, PreflightRequest,
-    WorkspaceSession,
+    import_docx_file, inspect_font_file, inspect_package, load_document_input, load_package_or_doc,
+    manifest_for_root, recommend_layout_from_file, render_html_string, render_pdf_bytes,
+    run_builtin_plugins, save_package, sync_heading_numbers, write_atomic, DocxImportOptions,
+    PdfRenderRequest, PreflightRequest, WorkspaceSession,
 };
 use tok_ipc::protocol::{WorkerRequest, WorkerResponse};
 use tok_pdf::color::IccProfileId;
@@ -35,6 +35,7 @@ COMMANDS:
     diagnose-recompute <INPUT>      Run 3-position invalidation & cache diagnostic report
     save-package <INPUT> <OUTPUT>   Save document JSON into an atomic .tok package
     open-package <INPUT> <OUTPUT>   Open and extract a .tok package into document JSON
+    import-docx <IN.docx> <OUT>     Import a .docx file into .tok package or .json + report
     run-plugins <INPUT> <OUTPUT>    Run built-in pre-typeset plugins on document JSON
     benchmark-typeset [--pages N]   Run 1,000-page stress test and cascade latency benchmark
     verify-determinism              Verify bit-for-bit layout & PDF output determinism
@@ -841,6 +842,24 @@ fn handle_worker() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn handle_import_docx(input: &str, output: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let out = import_docx_file(input, &DocxImportOptions::default())?;
+    if output.to_ascii_lowercase().ends_with(".tok") {
+        let mut pkg = TokPackage::new();
+        let mut manifest = manifest_for_root(&out.document);
+        pkg.assets = out.assets;
+        manifest.embedded_assets = pkg.assets.keys().cloned().collect();
+        pkg.manifest = manifest.clone();
+        let model = DocumentModel::new(out.document.clone());
+        save_package(&model, manifest, Path::new(output), Some(&pkg), None)?;
+    } else {
+        let json = serde_json::to_string_pretty(&out.document)?;
+        write_atomic(Path::new(output), json.as_bytes())?;
+    }
+    println!("{}", serde_json::to_string_pretty(&out.report)?);
+    Ok(())
+}
+
 fn main() {
     if let Err(e) = run() {
         eprintln!("Error: {}", e);
@@ -912,6 +931,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 std::process::exit(1);
             }
             handle_open_package(&args[2], &args[3])?;
+        }
+        "import-docx" => {
+            if args.len() < 4 {
+                eprintln!("Usage: tok-cli import-docx <INPUT.docx> <OUTPUT.json | OUTPUT.tok>");
+                std::process::exit(1);
+            }
+            handle_import_docx(&args[2], &args[3])?;
         }
         "run-plugins" => {
             if args.len() < 4 {

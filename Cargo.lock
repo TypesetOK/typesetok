@@ -4629,6 +4629,7 @@ name = "tok-core"
 version = "0.52.4"
 dependencies = [
  "log",
+ "rayon",
  "regex",
  "ropey",
  "serde",
@@ -4645,6 +4646,7 @@ dependencies = [
  "ed25519-dalek",
  "flate2",
  "futures-util",
+ "rayon",
  "regex",
  "reqwest",
  "serde",
@@ -4670,8 +4672,12 @@ dependencies = [
 name = "tok-engine-service"
 version = "0.52.4"
 dependencies = [
+ "flate2",
+ "quick-xml",
+ "rayon",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 1.0.69",
  "tok-core",
  "tok-layout-analyzer",
@@ -4679,6 +4685,7 @@ dependencies = [
  "tok-plugin-host",
  "tok-storage",
  "tok-typeset",
+ "zip",
 ]
 
 [[package]]

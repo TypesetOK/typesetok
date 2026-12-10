@@ -23,6 +23,10 @@ pub use document::{
     load_package_or_doc, manifest_for_root, parse_document_json, run_builtin_plugins, save_package,
     sync_heading_numbers, PackageInspectionSummary,
 };
+pub use docx_import::{
+    import_docx_bytes, import_docx_file, import_docx_package, DocxImportError, DocxImportOptions,
+    DocxImportOutput, ImportReport, ImportWarning, WarningSeverity,
+};
 pub use error::EngineServiceError;
 pub use export::{
     evaluate_preflight, render_html_string, render_pdf_bytes, PdfRenderRequest, PreflightRequest,

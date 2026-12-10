@@ -181,6 +181,34 @@ export interface TokHostMethods {
     text?: string;
   }>;
   decompressRaw: (dataBase64: string) => Promise<string>;
+  importDocxFile?: (
+    filePath: string,
+    options?: {
+      title?: string;
+      footnoteNumbering?: 'hebrew' | 'numeric';
+      applyPageSettings?: boolean;
+      preserveTrackedInsertions?: boolean;
+    }
+  ) => Promise<{
+    document: unknown;
+    assetPaths: string[];
+    assetsBase64: Record<string, string>;
+    report: {
+      paragraphCount: number;
+      tableCount: number;
+      footnoteCount: number;
+      endnoteCount: number;
+      imageCount: number;
+      sectionCount: number;
+      linkCount: number;
+      styleCount: number;
+      wordCount: number;
+      detectedLanguage: 'he' | 'en' | 'mixed';
+      detectedDirection: 'rtl' | 'ltr';
+      referencedFonts: string[];
+      warnings: Array<{ code: string; severity: 'info' | 'warning'; message: string; location?: string }>;
+    };
+  }>;
   closeWindow: () => Promise<void>;
   minimizeWindow: () => Promise<void>;
   maximizeWindow: () => Promise<{ success: boolean; isMaximized: boolean }>;

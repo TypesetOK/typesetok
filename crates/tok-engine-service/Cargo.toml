@@ -22,6 +22,7 @@ thiserror = { workspace = true }
 zip = { workspace = true }
 rayon = { workspace = true }
 flate2 = "1.1"
+quick-xml = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

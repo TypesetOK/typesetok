@@ -1,4 +1,5 @@
 import { getHostBridge } from '../platform/hostBridge.js';
+import { documentRootToImportResult, type DocumentRootJson } from '../engine/documentBridge.js';
 import type { BatchFileInput } from '../engine/textImporter';
 import type { BatchQueuedFile } from '../engine/batchFileOrder';
 
@@ -15,6 +16,21 @@ function base64ToBytes(data: string): Uint8Array {
  */
 export async function readQueuedImportFile(item: BatchQueuedFile): Promise<BatchFileInput> {
   const host = getHostBridge();
+  const isDocxPath = Boolean(item.filePath && /\.docx$/i.test(item.filePath));
+  if (item.filePath && isDocxPath && host.has('importDocxFile')) {
+    const imported = await host.importDocxFile!(item.filePath);
+    const preimported = documentRootToImportResult(imported.document as DocumentRootJson, imported.report);
+    return {
+      fileName: item.fileName,
+      relativePath: item.relativePath,
+      content: '',
+      options: {
+        fileName: item.fileName,
+        format: 'docx',
+        preimportedResult: preimported,
+      },
+    };
+  }
   if (item.filePath && host.has('readImportFile')) {
     const fileInfo = await host.readImportFile(item.filePath);
     const fileName = fileInfo.fileName || item.fileName;
