@@ -3,6 +3,8 @@
 //! Converts `.docx` archives or raw OOXML parts into a native [`DocumentRoot`]
 //! with extracted binary assets and structured [`ImportReport`] diagnostics.
 
+pub mod archive;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use thiserror::Error;
