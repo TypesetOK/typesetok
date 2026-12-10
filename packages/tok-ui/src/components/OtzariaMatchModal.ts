@@ -41,7 +41,7 @@ export function showOtzariaMatchModal(
       style: 'display:flex;align-items:center;justify-content:space-between;gap:12px;',
     });
     const titleEl = el('h3', undefined, { style: 'margin:0;font-size:16px;' }, t('otzariaMatchModalTitle'));
-    const closeBtn = button(t('close'), {
+    const closeBtn = button(t('aboutClose'), {
       className: 'tok-btn tok-btn-ghost',
       onClick: () => finish(null),
     });
@@ -105,7 +105,7 @@ export function showOtzariaMatchModal(
 
     // Manual / pasted canonical deep-link input (e.g., copied from Otzaria's "Copy link")
     const manualWrap = el('div', undefined, {
-      style: 'display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--tok-border);padding-top:12px;',
+      style: 'display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--tok-border-subtle);padding-top:12px;',
     });
     manualWrap.appendChild(
       el('label', 'tok-muted', { style: 'font-size:12px;' }, t('otzariaManualUriLabel'))
