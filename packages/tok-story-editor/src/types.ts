@@ -75,6 +75,32 @@ export interface OrnamentRefData {
   color?: string;
 }
 
+export interface TableCellData {
+  text: string;
+  spans?: TextSpan[];
+  alignment?: 'Justified' | 'JustifiedAll' | 'InvertedGoblet' | 'Right' | 'Left' | 'Center';
+}
+
+export interface TableRowData {
+  cells: TableCellData[];
+  isHeader?: boolean;
+}
+
+export interface TableCellMergeData {
+  row: number;
+  col: number;
+  rowSpan: number;
+  colSpan: number;
+}
+
+export interface TableBlockData {
+  rows: TableRowData[];
+  colWidths?: number[];
+  rules?: 'All' | 'RowsOnly' | 'None';
+  merges?: TableCellMergeData[];
+  repeatHeader?: boolean;
+}
+
 export interface StoryParagraph {
   id: string;
   styleId: string;
@@ -82,6 +108,7 @@ export interface StoryParagraph {
   spans?: TextSpan[];
   patch?: ParagraphStylePatch;
   image?: ImageAttachmentData;
+  table?: TableBlockData;
   ornament?: OrnamentRefData;
   pageBreakBefore?: boolean;
   isBlankPage?: boolean;
