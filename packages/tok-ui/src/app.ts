@@ -622,7 +622,8 @@ export class TypesetOkApp {
       onFrameChange: (geometry) => {
         this.canvas?.applyFrameGeometry(geometry);
         this.setDirty(true);
-        if (geometry.flowId || geometry.widthMm || geometry.heightMm) {
+        if (geometry.columns && this.documentState.settings && this.documentState.settings.columns !== geometry.columns) {
+          this.documentState.settings.columns = geometry.columns;
           this.scheduleRepaginate();
         }
       },
@@ -1871,7 +1872,10 @@ export class TypesetOkApp {
   }
 
   private applySuggestedSectionConfig(config?: SuggestedSectionConfig): void {
-    if (!config || !this.documentState.settings) return;
+    if (!config) return;
+    if (!this.documentState.settings) {
+      this.documentState.settings = { ...this.inspector.getDocumentSettings() };
+    }
     if (typeof config.columnCount === 'number') {
       this.documentState.settings.columns = config.columnCount;
     }
@@ -1879,6 +1883,8 @@ export class TypesetOkApp {
       this.documentState.settings.columnGapMm = Number(((config.columnGutterPt * 25.4) / 72).toFixed(2));
     }
     this.documentState.settings.drawColumnRule = config.drawColumnRule;
+    this.inspector.setDocumentSettings(this.documentState.settings);
+    this.repaginateAndSync(true);
   }
 
   public async analyzeFileLayoutForImport(filePath: string) {
@@ -2218,16 +2224,46 @@ export class TypesetOkApp {
       this.communityStoreModalInstance = new CommunityStoreModal({
         onApplyTemplate: (item) => {
           const p = item.payload;
-          this.documentState.settings = {
-            ...this.documentState.settings,
-            pageWidthMm: Number(p.pageWidthMm ?? this.documentState.settings?.pageWidthMm ?? 170),
-            pageHeightMm: Number(p.pageHeightMm ?? this.documentState.settings?.pageHeightMm ?? 240),
-            marginTopMm: Number(p.marginTopMm ?? this.documentState.settings?.marginTopMm ?? 22),
-            marginBottomMm: Number(p.marginBottomMm ?? this.documentState.settings?.marginBottomMm ?? 22),
-            marginInsideMm: Number(p.marginInsideMm ?? this.documentState.settings?.marginInsideMm ?? 24),
-            marginOutsideMm: Number(p.marginOutsideMm ?? this.documentState.settings?.marginOutsideMm ?? 18),
-          } as typeof this.documentState.settings;
+          const base = this.documentState.settings || { ...this.inspector.getDocumentSettings() };
+          const nextSettings = {
+            ...base,
+            pageWidthMm: Number(p.pageWidthMm ?? base.pageWidthMm ?? 170),
+            pageHeightMm: Number(p.pageHeightMm ?? base.pageHeightMm ?? 240),
+            marginTopMm: Number(p.marginTopMm ?? base.marginTopMm ?? 22),
+            marginBottomMm: Number(p.marginBottomMm ?? base.marginBottomMm ?? 22),
+            marginInsideMm: Number(p.marginInsideMm ?? base.marginInsideMm ?? 24),
+            marginOutsideMm: Number(p.marginOutsideMm ?? base.marginOutsideMm ?? 18),
+            columns: p.columns !== undefined ? Number(p.columns) : base.columns,
+          };
+          this.documentState.settings = nextSettings;
+          this.inspector.setDocumentSettings(nextSettings);
+          this.canvas?.setMargins({
+            marginTopMm: nextSettings.marginTopMm,
+            marginBottomMm: nextSettings.marginBottomMm,
+            marginInsideMm: nextSettings.marginInsideMm,
+            marginOutsideMm: nextSettings.marginOutsideMm,
+          });
+          const fontSizePt = p.fontSizePt !== undefined ? Number(p.fontSizePt) : undefined;
+          const lineHeightPt = p.lineHeightPt !== undefined ? Number(p.lineHeightPt) : undefined;
+          if (fontSizePt || lineHeightPt) {
+            this.inspector.setTypographySettings({
+              ...(fontSizePt ? { fontSizePt } : {}),
+              ...(lineHeightPt ? { lineHeightPt } : {}),
+            });
+            const activeParas = this.documentState.flows[this.activeFlowId || 'gemara'] || [];
+            for (const para of activeParas) {
+              para.patch = {
+                ...(para.patch || {}),
+                ...(fontSizePt ? { fontSizePt } : {}),
+                ...(lineHeightPt ? { lineHeightPt } : {}),
+              };
+            }
+            if (this.storyEditor) {
+              this.storyEditor.loadStory(activeParas, false);
+            }
+          }
           this.setDirty(true);
+          this.repaginateAndSync(true);
           this.showToast(`הוחלה תבנית "${item.title}"`);
         },
         onApplyGrepRecipe: (item) => {
