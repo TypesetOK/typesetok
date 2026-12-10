@@ -29,36 +29,36 @@ pub fn parse_table<R: BufRead>(
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
-                    b"tblPr" => in_tbl_pr = true,
-                    b"tblBorders" if in_tbl_pr => in_tbl_borders = true,
-                    b"bidiVisual" if in_tbl_pr => {
+                    "tblPr" => in_tbl_pr = true,
+                    "tblBorders" if in_tbl_pr => in_tbl_borders = true,
+                    "bidiVisual" if in_tbl_pr => {
                         table.bidi_visual = Some(parse_bool_val(reader, e));
                     }
-                    b"tr" => {
+                    "tr" => {
                         let row = parse_row(reader, rels, warnings)?;
                         if !row.cells.is_empty() {
                             table.rows.push(row);
                         }
                     }
-                    b"Fallback" => skip_element(reader, b"Fallback")?,
+                    "Fallback" => skip_element(reader, "Fallback")?,
                     _ => {}
                 }
             }
             Ok(Event::Empty(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
-                    b"bidiVisual" if in_tbl_pr => {
+                    "bidiVisual" if in_tbl_pr => {
                         table.bidi_visual = Some(parse_bool_val(reader, e));
                     }
-                    b"gridCol" => {
-                        if let Some(w) = attr_val(reader, e, b"w").and_then(|s| s.parse::<f32>().ok()) {
+                    "gridCol" => {
+                        if let Some(w) = attr_val(reader, e, "w").and_then(|s| s.parse::<f32>().ok()) {
                             table.grid_cols_pt.push(((w / 20.0 * 10.0).round() / 10.0).max(18.0));
                         }
                     }
-                    b"top" | b"bottom" | b"left" | b"right" | b"insideH" | b"insideV"
+                    "top" | "bottom" | "left" | "right" | "insideH" | "insideV"
                         if in_tbl_borders =>
                     {
-                        if attr_val(reader, e, b"val").as_deref() == Some("none") {
+                        if attr_val(reader, e, "val").as_deref() == Some("none") {
                             table.has_borders = false;
                         }
                     }
@@ -66,9 +66,9 @@ pub fn parse_table<R: BufRead>(
                 }
             }
             Ok(Event::End(ref e)) => match e.local_name().as_ref() {
-                b"tblBorders" => in_tbl_borders = false,
-                b"tblPr" => in_tbl_pr = false,
-                b"tbl" => break,
+                "tblBorders" => in_tbl_borders = false,
+                "tblPr" => in_tbl_pr = false,
+                "tbl" => break,
                 _ => {}
             },
             Ok(Event::Eof) => break,
@@ -100,26 +100,26 @@ fn parse_row<R: BufRead>(
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
-                    b"trPr" => in_tr_pr = true,
-                    b"tblHeader" if in_tr_pr => {
+                    "trPr" => in_tr_pr = true,
+                    "tblHeader" if in_tr_pr => {
                         row.is_header = parse_bool_val(reader, e);
                     }
-                    b"tc" => {
+                    "tc" => {
                         let cell = parse_cell(reader, rels, warnings)?;
                         row.cells.push(cell);
                     }
-                    b"Fallback" => skip_element(reader, b"Fallback")?,
+                    "Fallback" => skip_element(reader, "Fallback")?,
                     _ => {}
                 }
             }
             Ok(Event::Empty(ref e)) => {
-                if in_tr_pr && e.local_name().as_ref() == b"tblHeader" {
+                if in_tr_pr && e.local_name().as_ref() == "tblHeader" {
                     row.is_header = parse_bool_val(reader, e);
                 }
             }
             Ok(Event::End(ref e)) => match e.local_name().as_ref() {
-                b"trPr" => in_tr_pr = false,
-                b"tr" => break,
+                "trPr" => in_tr_pr = false,
+                "tr" => break,
                 _ => {}
             },
             Ok(Event::Eof) => break,
@@ -154,16 +154,16 @@ fn parse_cell<R: BufRead>(
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
-                    b"tcPr" => in_tc_pr = true,
-                    b"vMerge" if in_tc_pr => {
+                    "tcPr" => in_tc_pr = true,
+                    "vMerge" if in_tc_pr => {
                         cell.v_merge = Some(
-                            match attr_val(reader, e, b"val").as_deref() {
+                            match attr_val(reader, e, "val").as_deref() {
                                 Some("restart") => IrVMerge::Restart,
                                 _ => IrVMerge::Continue,
                             },
                         );
                     }
-                    b"p" => {
+                    "p" => {
                         let p = parse_paragraph(reader, rels, warnings)?;
                         if let Some(al) = p.props.alignment {
                             if cell.alignment.is_none() {
@@ -172,42 +172,42 @@ fn parse_cell<R: BufRead>(
                         }
                         cell.blocks.push(IrBlock::Paragraph(p));
                     }
-                    b"tbl" => {
+                    "tbl" => {
                         let nested = parse_table(reader, rels, warnings)?;
                         cell.blocks.push(IrBlock::Table(nested));
                     }
-                    b"Fallback" => skip_element(reader, b"Fallback")?,
+                    "Fallback" => skip_element(reader, "Fallback")?,
                     _ => {}
                 }
             }
             Ok(Event::Empty(ref e)) => {
                 if in_tc_pr {
                     match e.local_name().as_ref() {
-                        b"tcW" => {
+                        "tcW" => {
                             if let Some(w) =
-                                attr_val(reader, e, b"w").and_then(|s| s.parse::<f32>().ok())
+                                attr_val(reader, e, "w").and_then(|s| s.parse::<f32>().ok())
                             {
                                 cell.width_pt =
                                     Some(((w / 20.0 * 10.0).round() / 10.0).max(18.0));
                             }
                         }
-                        b"gridSpan" => {
+                        "gridSpan" => {
                             if let Some(v) =
-                                attr_val(reader, e, b"val").and_then(|s| s.parse::<usize>().ok())
+                                attr_val(reader, e, "val").and_then(|s| s.parse::<usize>().ok())
                             {
                                 cell.col_span = v.max(1);
                             }
                         }
-                        b"vMerge" => {
+                        "vMerge" => {
                             cell.v_merge = Some(
-                                match attr_val(reader, e, b"val").as_deref() {
+                                match attr_val(reader, e, "val").as_deref() {
                                     Some("restart") => IrVMerge::Restart,
                                     _ => IrVMerge::Continue,
                                 },
                             );
                         }
-                        b"jc" => {
-                            if let Some(v) = attr_val(reader, e, b"val") {
+                        "jc" => {
+                            if let Some(v) = attr_val(reader, e, "val") {
                                 cell.alignment = parse_alignment_str(&v);
                             }
                         }
@@ -216,8 +216,8 @@ fn parse_cell<R: BufRead>(
                 }
             }
             Ok(Event::End(ref e)) => match e.local_name().as_ref() {
-                b"tcPr" => in_tc_pr = false,
-                b"tc" => break,
+                "tcPr" => in_tc_pr = false,
+                "tc" => break,
                 _ => {}
             },
             Ok(Event::Eof) => break,

@@ -13,13 +13,14 @@ use super::settings::DocxSettings;
 use super::styles::{map_style_id_to_tok, merge_para_props, merge_run_props, StyleKind, StyleSheet};
 use super::{DocxImportError, DocxImportOptions, DocxImportOutput, ImportReport, ImportWarning};
 use std::collections::{BTreeSet, HashMap};
+use tok_core::anchor::TextAnchor;
 use tok_core::header::{HeaderExtractionRule, HeaderFolioPosition, RunningHeaderConfig};
 use tok_core::id::{FractionalIndex, NodeId};
 use tok_core::model::{
-    DocumentRoot, Flow, FlowId, FlowType, ParagraphNode, SectionNode, TableBlock, TableCell,
+    DocumentRoot, Flow, FlowId, FlowType, ParagraphNode, TableBlock, TableCell,
     TableCellMerge, TableRow, TableRules,
 };
-use tok_core::multi_flow_anchor::{MultiFlowAnchor, MultiFlowAnchorMap};
+use tok_core::multi_flow_anchor::{AnchorDefinition, CommentaryLink, MultiFlowAnchorMap};
 use tok_core::numbering::{GematriaPunctuation, NumberingFormatter, NumberingScheme};
 use tok_core::overrides::{LayoutLockOverrides, PageBreakMode};
 use tok_core::spans::TextSpan;
@@ -446,10 +447,21 @@ pub(crate) fn map_ir_paragraph(
             node = node.with_overrides(ov);
         }
         for (fn_id, label) in pending_note_anchors {
-            anchors.add_anchor(
-                MultiFlowAnchor::new(primary_flow_id.clone(), node.id, FlowId::new("notes"), fn_id)
-                    .with_label(label),
+            let anchor_id = format!("anc_{}_{}", node.id, fn_id);
+            anchors.register_anchor(
+                AnchorDefinition::new(
+                    anchor_id.clone(),
+                    primary_flow_id.clone(),
+                    node.id,
+                    TextAnchor::start_of(node.id),
+                )
+                .with_label(label),
             );
+            anchors.link_commentary(CommentaryLink::new(
+                FlowId::new("notes"),
+                fn_id,
+                anchor_id,
+            ));
         }
         if let Some(first_img) = pending_images.first().cloned() {
             if trimmed.is_empty() {
@@ -868,7 +880,6 @@ pub fn map_ir_to_document(
         warnings,
     };
 
-    let _ = SectionNode::new;
     Ok(DocxImportOutput {
         document: doc,
         assets: extracted_assets,

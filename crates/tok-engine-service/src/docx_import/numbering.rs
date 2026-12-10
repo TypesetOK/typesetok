@@ -58,19 +58,14 @@ pub fn parse_numbering_xml(xml: &str) -> Result<NumberingRegistry, DocxImportErr
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
-                let is_empty = matches!(
-                    reader.read_event_into(&mut Vec::new()),
-                    Ok(Event::Eof)
-                );
-                let _ = is_empty;
                 let local = e.local_name();
                 match local.as_ref() {
-                    b"abstractNum" => {
-                        current_abs_id = attr_val(&reader, e, b"abstractNumId");
+                    "abstractNum" => {
+                        current_abs_id = attr_val(&reader, e, "abstractNumId");
                         current_abs_levels.clear();
                     }
-                    b"lvl" if current_abs_id.is_some() => {
-                        let ilvl = attr_val(&reader, e, b"ilvl")
+                    "lvl" if current_abs_id.is_some() => {
+                        let ilvl = attr_val(&reader, e, "ilvl")
                             .and_then(|s| s.parse::<usize>().ok())
                             .unwrap_or(0);
                         current_lvl = Some(NumberingLevel {
@@ -79,57 +74,57 @@ pub fn parse_numbering_xml(xml: &str) -> Result<NumberingRegistry, DocxImportErr
                             ..Default::default()
                         });
                     }
-                    b"start" if current_lvl.is_some() => {
+                    "start" if current_lvl.is_some() => {
                         if let Some(ref mut lvl) = current_lvl {
-                            if let Some(v) = attr_val(&reader, e, b"val").and_then(|s| s.parse().ok()) {
+                            if let Some(v) = attr_val(&reader, e, "val").and_then(|s| s.parse().ok()) {
                                 lvl.start = v;
                             }
                         }
                     }
-                    b"numFmt" if current_lvl.is_some() => {
+                    "numFmt" if current_lvl.is_some() => {
                         if let Some(ref mut lvl) = current_lvl {
-                            if let Some(v) = attr_val(&reader, e, b"val") {
+                            if let Some(v) = attr_val(&reader, e, "val") {
                                 lvl.num_fmt = v;
                             }
                         }
                     }
-                    b"lvlText" if current_lvl.is_some() => {
+                    "lvlText" if current_lvl.is_some() => {
                         if let Some(ref mut lvl) = current_lvl {
-                            if let Some(v) = attr_val(&reader, e, b"val") {
+                            if let Some(v) = attr_val(&reader, e, "val") {
                                 lvl.lvl_text = v;
                             }
                         }
                     }
-                    b"ind" if current_lvl.is_some() => {
+                    "ind" if current_lvl.is_some() => {
                         if let Some(ref mut lvl) = current_lvl {
-                            if let Some(v) = attr_val(&reader, e, b"start")
-                                .or_else(|| attr_val(&reader, e, b"left"))
+                            if let Some(v) = attr_val(&reader, e, "start")
+                                .or_else(|| attr_val(&reader, e, "left"))
                                 .and_then(|s| s.parse::<f32>().ok())
                             {
                                 lvl.indent_pt = Some((v / 20.0 * 10.0).round() / 10.0);
                             }
                         }
                     }
-                    b"num" => {
-                        current_num_id = attr_val(&reader, e, b"numId");
+                    "num" => {
+                        current_num_id = attr_val(&reader, e, "numId");
                         current_num_inst = Some(NumInstance::default());
                     }
-                    b"abstractNumId" if current_num_inst.is_some() => {
+                    "abstractNumId" if current_num_inst.is_some() => {
                         if let Some(ref mut inst) = current_num_inst {
-                            if let Some(v) = attr_val(&reader, e, b"val") {
+                            if let Some(v) = attr_val(&reader, e, "val") {
                                 inst.abstract_num_id = v;
                             }
                         }
                     }
-                    b"lvlOverride" if current_num_inst.is_some() => {
-                        current_override_ilvl = attr_val(&reader, e, b"ilvl")
+                    "lvlOverride" if current_num_inst.is_some() => {
+                        current_override_ilvl = attr_val(&reader, e, "ilvl")
                             .and_then(|s| s.parse::<usize>().ok());
                     }
-                    b"startOverride" if current_num_inst.is_some() => {
+                    "startOverride" if current_num_inst.is_some() => {
                         if let (Some(ref mut inst), Some(ilvl)) =
                             (&mut current_num_inst, current_override_ilvl)
                         {
-                            if let Some(v) = attr_val(&reader, e, b"val").and_then(|s| s.parse().ok()) {
+                            if let Some(v) = attr_val(&reader, e, "val").and_then(|s| s.parse().ok()) {
                                 inst.level_overrides.insert(ilvl, v);
                             }
                         }
@@ -138,21 +133,21 @@ pub fn parse_numbering_xml(xml: &str) -> Result<NumberingRegistry, DocxImportErr
                 }
             }
             Ok(Event::End(ref e)) => match e.local_name().as_ref() {
-                b"lvl" => {
+                "lvl" => {
                     if let Some(lvl) = current_lvl.take() {
                         current_abs_levels.insert(lvl.ilvl, lvl);
                     }
                 }
-                b"abstractNum" => {
+                "abstractNum" => {
                     if let Some(id) = current_abs_id.take() {
                         reg.abstract_nums
                             .insert(id, std::mem::take(&mut current_abs_levels));
                     }
                 }
-                b"lvlOverride" => {
+                "lvlOverride" => {
                     current_override_ilvl = None;
                 }
-                b"num" => {
+                "num" => {
                     if let (Some(id), Some(inst)) = (current_num_id.take(), current_num_inst.take()) {
                         reg.num_instances.insert(id, inst);
                     }

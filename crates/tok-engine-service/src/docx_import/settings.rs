@@ -25,14 +25,14 @@ pub fn parse_settings_xml(xml: &str, out: &mut DocxSettings) -> Result<(), DocxI
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
-                    b"bidi" => {
+                    "bidi" => {
                         out.rtl_document = Some(parse_bool_val(&reader, e));
                     }
-                    b"evenAndOddHeaders" => {
+                    "evenAndOddHeaders" => {
                         out.even_and_odd_headers = parse_bool_val(&reader, e);
                     }
-                    b"themeFontLang" => {
-                        if let Some(bidi) = attr_val(&reader, e, b"bidi") {
+                    "themeFontLang" => {
+                        if let Some(bidi) = attr_val(&reader, e, "bidi") {
                             out.theme_font_bidi = Some(bidi);
                         }
                     }
@@ -58,33 +58,34 @@ pub fn parse_core_props_xml(xml: &str, out: &mut DocxSettings) -> Result<(), Doc
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut buf = Vec::new();
-    let mut current_tag: Option<Vec<u8>> = None;
+    let mut current_tag: Option<String> = None;
     let mut text_buf = String::new();
 
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) => {
-                let local = e.local_name().as_ref().to_vec();
-                if local == b"title" || local == b"creator" {
-                    current_tag = Some(local);
+                let local = e.local_name();
+                let local_str = local.as_ref();
+                if local_str == "title" || local_str == "creator" {
+                    current_tag = Some(local_str.to_string());
                     text_buf.clear();
                 }
             }
             Ok(Event::Text(ref e)) => {
                 if current_tag.is_some() {
-                    if let Ok(t) = e.unescape() {
-                        text_buf.push_str(&t);
-                    }
+                    let raw: &str = e.as_ref();
+                    let t = quick_xml::escape::unescape(raw).unwrap_or(std::borrow::Cow::Borrowed(raw));
+                    text_buf.push_str(&t);
                 }
             }
             Ok(Event::End(ref e)) => {
                 if let Some(ref tag) = current_tag {
-                    if e.local_name().as_ref() == tag.as_slice() {
+                    if e.local_name().as_ref() == tag.as_str() {
                         let trimmed = text_buf.trim().to_string();
                         if !trimmed.is_empty() {
-                            if tag == b"title" {
+                            if tag == "title" {
                                 out.title = Some(trimmed);
-                            } else if tag == b"creator" {
+                            } else if tag == "creator" {
                                 out.author = Some(trimmed);
                             }
                         }

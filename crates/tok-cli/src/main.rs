@@ -849,10 +849,18 @@ fn handle_import_docx(
     let out = import_docx_file(input, &DocxImportOptions::default())?;
     if output.to_ascii_lowercase().ends_with(".tok") {
         let mut pkg = TokPackage::new();
-        pkg.manifest = manifest_for_root(&out.document);
+        let mut manifest = manifest_for_root(&out.document);
         pkg.assets = out.assets;
-        pkg.manifest.embedded_assets = pkg.assets.keys().cloned().collect();
-        pkg.save(output, &out.document)?;
+        manifest.embedded_assets = pkg.assets.keys().cloned().collect();
+        pkg.manifest = manifest.clone();
+        let model = DocumentModel::new(out.document.clone());
+        save_package(
+            &model,
+            manifest,
+            Path::new(output),
+            Some(&pkg),
+            None,
+        )?;
     } else {
         let json = serde_json::to_string_pretty(&out.document)?;
         write_atomic(Path::new(output), json.as_bytes())?;

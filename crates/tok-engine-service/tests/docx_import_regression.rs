@@ -7,6 +7,7 @@ use docx_fixtures::{
     fixture_hebrew_rtl_docx, fixture_styles_inheritance_docx, fixture_table_merges_docx,
 };
 use tok_core::model::FlowType;
+use tok_core::normalizer::HebrewNormalizer;
 use tok_core::overrides::PageBreakMode;
 use tok_core::styles::Progression;
 use tok_engine_service::{import_docx_bytes, DocxImportError, DocxImportOptions};
@@ -24,7 +25,9 @@ fn imports_hebrew_niqqud_rtl_and_mixed_bidi_runs() {
 
     let main_flow = out.document.sections[0].main_flow().unwrap();
     assert_eq!(main_flow.paragraphs[0].style_id, "heading-1");
-    assert!(main_flow.paragraphs[0].text.contains("פֶּרֶק"));
+    assert!(main_flow.paragraphs[0]
+        .text
+        .contains(&HebrewNormalizer::normalize("פֶּרֶק")));
     assert!(main_flow.paragraphs[1].text.contains("(Genesis 1:1)"));
     assert!(!main_flow.paragraphs[1].spans.is_empty());
 }

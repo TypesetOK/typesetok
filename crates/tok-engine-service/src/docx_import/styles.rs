@@ -166,10 +166,10 @@ pub fn merge_run_props(base: &mut IrRunProps, over: &IrRunProps) {
     }
 }
 
-pub fn attr_val<R: BufRead>(reader: &Reader<R>, e: &BytesStart<'_>, target: &[u8]) -> Option<String> {
+pub fn attr_val<R: BufRead>(_reader: &Reader<R>, e: &BytesStart<'_>, target: &str) -> Option<String> {
     for attr in e.attributes().flatten() {
         if attr.key.local_name().as_ref() == target {
-            if let Ok(v) = attr.decode_and_unescape_value(reader.decoder()) {
+            if let Ok(v) = attr.normalized_value(Default::default()) {
                 return Some(v.into_owned());
             }
         }
@@ -178,7 +178,7 @@ pub fn attr_val<R: BufRead>(reader: &Reader<R>, e: &BytesStart<'_>, target: &[u8
 }
 
 pub fn parse_bool_val<R: BufRead>(reader: &Reader<R>, e: &BytesStart<'_>) -> bool {
-    match attr_val(reader, e, b"val") {
+    match attr_val(reader, e, "val") {
         Some(v) => {
             let low = v.to_ascii_lowercase();
             !(low == "0" || low == "false" || low == "off" || low == "none")
@@ -215,8 +215,8 @@ pub fn parse_ppr_into<R: BufRead>(
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
-                    b"numPr" => in_num_pr = true,
-                    b"rPr" => {
+                    "numPr" => in_num_pr = true,
+                    "rPr" => {
                         let mut dummy = IrRunProps::default();
                         parse_rpr_into(reader, &mut dummy)?;
                     }
@@ -229,9 +229,9 @@ pub fn parse_ppr_into<R: BufRead>(
             }
             Ok(Event::End(ref e)) => {
                 let local = e.local_name();
-                if local.as_ref() == b"numPr" {
+                if local.as_ref() == "numPr" {
                     in_num_pr = false;
-                } else if local.as_ref() == b"pPr" {
+                } else if local.as_ref() == "pPr" {
                     break;
                 }
             }
@@ -252,69 +252,69 @@ pub fn parse_ppr_into<R: BufRead>(
 fn handle_ppr_element<R: BufRead>(
     reader: &Reader<R>,
     e: &BytesStart<'_>,
-    local: &[u8],
+    local: &str,
     in_num_pr: bool,
     props: &mut IrParaProps,
 ) {
     match local {
-        b"pStyle" => {
-            if let Some(v) = attr_val(reader, e, b"val") {
+        "pStyle" => {
+            if let Some(v) = attr_val(reader, e, "val") {
                 props.style_id = Some(v);
             }
         }
-        b"jc" => {
-            if let Some(v) = attr_val(reader, e, b"val") {
+        "jc" => {
+            if let Some(v) = attr_val(reader, e, "val") {
                 props.alignment = parse_alignment_str(&v);
             }
         }
-        b"bidi" => {
+        "bidi" => {
             props.bidi = Some(parse_bool_val(reader, e));
         }
-        b"keepNext" => {
+        "keepNext" => {
             props.keep_next = Some(parse_bool_val(reader, e));
         }
-        b"keepLines" => {
+        "keepLines" => {
             props.keep_lines = Some(parse_bool_val(reader, e));
         }
-        b"pageBreakBefore" => {
+        "pageBreakBefore" => {
             props.page_break_before = Some(parse_bool_val(reader, e));
         }
-        b"outlineLvl" => {
-            if let Some(v) = attr_val(reader, e, b"val").and_then(|s| s.parse::<u8>().ok()) {
+        "outlineLvl" => {
+            if let Some(v) = attr_val(reader, e, "val").and_then(|s| s.parse::<u8>().ok()) {
                 props.outline_lvl = Some(v);
             }
         }
-        b"ind" => {
-            if let Some(v) = attr_val(reader, e, b"start")
-                .or_else(|| attr_val(reader, e, b"left"))
+        "ind" => {
+            if let Some(v) = attr_val(reader, e, "start")
+                .or_else(|| attr_val(reader, e, "left"))
                 .and_then(|s| parse_twips_f32(&s))
             {
                 props.indent_start_pt = Some(v);
             }
-            if let Some(v) = attr_val(reader, e, b"end")
-                .or_else(|| attr_val(reader, e, b"right"))
+            if let Some(v) = attr_val(reader, e, "end")
+                .or_else(|| attr_val(reader, e, "right"))
                 .and_then(|s| parse_twips_f32(&s))
             {
                 props.indent_end_pt = Some(v);
             }
-            if let Some(v) = attr_val(reader, e, b"firstLine").and_then(|s| parse_twips_f32(&s)) {
+            if let Some(v) = attr_val(reader, e, "firstLine").and_then(|s| parse_twips_f32(&s)) {
                 props.first_line_indent_pt = Some(v);
             }
-            if let Some(v) = attr_val(reader, e, b"hanging").and_then(|s| parse_twips_f32(&s)) {
+            if let Some(v) = attr_val(reader, e, "hanging").and_then(|s| parse_twips_f32(&s)) {
                 props.hanging_indent_pt = Some(v);
             }
         }
-        b"spacing" => {
-            if let Some(v) = attr_val(reader, e, b"before").and_then(|s| parse_twips_f32(&s)) {
+        "spacing" => {
+            if let Some(v) = attr_val(reader, e, "before").and_then(|s| parse_twips_f32(&s)) {
                 props.space_before_pt = Some(v);
             }
-            if let Some(v) = attr_val(reader, e, b"after").and_then(|s| parse_twips_f32(&s)) {
+            if let Some(v) = attr_val(reader, e, "after").and_then(|s| parse_twips_f32(&s)) {
                 props.space_after_pt = Some(v);
             }
-            if let Some(v) = attr_val(reader, e, b"line").and_then(|s| s.parse::<f32>().ok()) {
+            if let Some(v) = attr_val(reader, e, "line").and_then(|s| s.parse::<f32>().ok()) {
                 props.line_val = Some(v);
             }
-            if let Some(rule) = attr_val(reader, e, b"lineRule") {
+            if let Some(rule) = attr_val(reader, e, "lineRule") {
                 props.line_rule = Some(match rule.to_ascii_lowercase().as_str() {
                     "exact" => IrLineRule::Exact,
                     "atleast" => IrLineRule::AtLeast,
@@ -322,13 +322,13 @@ fn handle_ppr_element<R: BufRead>(
                 });
             }
         }
-        b"numId" if in_num_pr => {
-            if let Some(v) = attr_val(reader, e, b"val") {
+        "numId" if in_num_pr => {
+            if let Some(v) = attr_val(reader, e, "val") {
                 props.num_id = Some(v);
             }
         }
-        b"ilvl" if in_num_pr => {
-            if let Some(v) = attr_val(reader, e, b"val").and_then(|s| s.parse::<usize>().ok()) {
+        "ilvl" if in_num_pr => {
+            if let Some(v) = attr_val(reader, e, "val").and_then(|s| s.parse::<usize>().ok()) {
                 props.ilvl = Some(v);
             }
         }
@@ -347,56 +347,56 @@ pub fn parse_rpr_into<R: BufRead>(
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
-                    b"rStyle" => {
-                        if let Some(v) = attr_val(reader, e, b"val") {
+                    "rStyle" => {
+                        if let Some(v) = attr_val(reader, e, "val") {
                             props.style_id = Some(v);
                         }
                     }
-                    b"rFonts" => {
-                        if let Some(v) = attr_val(reader, e, b"cs") {
+                    "rFonts" => {
+                        if let Some(v) = attr_val(reader, e, "cs") {
                             props.font_cs = Some(v);
                         }
-                        if let Some(v) = attr_val(reader, e, b"ascii") {
+                        if let Some(v) = attr_val(reader, e, "ascii") {
                             props.font_ascii = Some(v);
                         }
-                        if let Some(v) = attr_val(reader, e, b"hAnsi") {
+                        if let Some(v) = attr_val(reader, e, "hAnsi") {
                             props.font_h_ansi = Some(v);
                         }
                     }
-                    b"b" | b"bCs" => {
+                    "b" | "bCs" => {
                         props.bold = Some(parse_bool_val(reader, e));
                     }
-                    b"i" | b"iCs" => {
+                    "i" | "iCs" => {
                         props.italic = Some(parse_bool_val(reader, e));
                     }
-                    b"u" => {
+                    "u" => {
                         props.underline = Some(parse_bool_val(reader, e));
                     }
-                    b"strike" | b"dstrike" => {
+                    "strike" | "dstrike" => {
                         props.strike = Some(parse_bool_val(reader, e));
                     }
-                    b"rtl" => {
+                    "rtl" => {
                         props.rtl = Some(parse_bool_val(reader, e));
                     }
-                    b"sz" => {
-                        if let Some(v) = attr_val(reader, e, b"val").and_then(|s| s.parse::<f32>().ok()) {
+                    "sz" => {
+                        if let Some(v) = attr_val(reader, e, "val").and_then(|s| s.parse::<f32>().ok()) {
                             props.font_size_pt = Some((v / 2.0 * 10.0).round() / 10.0);
                         }
                     }
-                    b"szCs" => {
-                        if let Some(v) = attr_val(reader, e, b"val").and_then(|s| s.parse::<f32>().ok()) {
+                    "szCs" => {
+                        if let Some(v) = attr_val(reader, e, "val").and_then(|s| s.parse::<f32>().ok()) {
                             props.font_size_cs_pt = Some((v / 2.0 * 10.0).round() / 10.0);
                         }
                     }
-                    b"color" => {
-                        if let Some(v) = attr_val(reader, e, b"val") {
+                    "color" => {
+                        if let Some(v) = attr_val(reader, e, "val") {
                             if !v.eq_ignore_ascii_case("auto") && v.len() == 6 {
                                 props.color_hex = Some(format!("#{v}"));
                             }
                         }
                     }
-                    b"vertAlign" => {
-                        if let Some(v) = attr_val(reader, e, b"val") {
+                    "vertAlign" => {
+                        if let Some(v) = attr_val(reader, e, "val") {
                             props.vert_align = Some(match v.to_ascii_lowercase().as_str() {
                                 "superscript" => IrVertAlign::Superscript,
                                 "subscript" => IrVertAlign::Subscript,
@@ -404,15 +404,15 @@ pub fn parse_rpr_into<R: BufRead>(
                             });
                         }
                     }
-                    b"spacing" => {
-                        if let Some(v) = attr_val(reader, e, b"val").and_then(|s| parse_twips_f32(&s)) {
+                    "spacing" => {
+                        if let Some(v) = attr_val(reader, e, "val").and_then(|s| parse_twips_f32(&s)) {
                             props.tracking_pt = Some(v);
                         }
                     }
                     _ => {}
                 }
             }
-            Ok(Event::End(ref e)) if e.local_name().as_ref() == b"rPr" => break,
+            Ok(Event::End(ref e)) if e.local_name().as_ref() == "rPr" => break,
             Ok(Event::Eof) => break,
             Err(e) => {
                 return Err(DocxImportError::XmlParse {
@@ -443,16 +443,16 @@ pub fn parse_styles_xml(xml: &str) -> Result<StyleSheet, DocxImportError> {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
-                    b"docDefaults" => in_doc_defaults = true,
-                    b"pPr" if in_doc_defaults => {
+                    "docDefaults" => in_doc_defaults = true,
+                    "pPr" if in_doc_defaults => {
                         parse_ppr_into(&mut reader, &mut sheet.default_p_props)?;
                     }
-                    b"rPr" if in_doc_defaults => {
+                    "rPr" if in_doc_defaults => {
                         parse_rpr_into(&mut reader, &mut sheet.default_r_props)?;
                     }
-                    b"style" => {
-                        let id = attr_val(&reader, e, b"styleId").unwrap_or_default();
-                        let kind = match attr_val(&reader, e, b"type")
+                    "style" => {
+                        let id = attr_val(&reader, e, "styleId").unwrap_or_default();
+                        let kind = match attr_val(&reader, e, "type")
                             .unwrap_or_default()
                             .to_ascii_lowercase()
                             .as_str()
@@ -462,7 +462,7 @@ pub fn parse_styles_xml(xml: &str) -> Result<StyleSheet, DocxImportError> {
                             "numbering" => StyleKind::Numbering,
                             _ => StyleKind::Paragraph,
                         };
-                        let is_default = attr_val(&reader, e, b"default")
+                        let is_default = attr_val(&reader, e, "default")
                             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
                             .unwrap_or(false);
                         if !id.is_empty() {
@@ -478,12 +478,12 @@ pub fn parse_styles_xml(xml: &str) -> Result<StyleSheet, DocxImportError> {
                             });
                         }
                     }
-                    b"pPr" if current_style.is_some() => {
+                    "pPr" if current_style.is_some() => {
                         if let Some(ref mut st) = current_style {
                             parse_ppr_into(&mut reader, &mut st.p_props)?;
                         }
                     }
-                    b"rPr" if current_style.is_some() => {
+                    "rPr" if current_style.is_some() => {
                         if let Some(ref mut st) = current_style {
                             parse_rpr_into(&mut reader, &mut st.r_props)?;
                         }
@@ -496,8 +496,8 @@ pub fn parse_styles_xml(xml: &str) -> Result<StyleSheet, DocxImportError> {
                 handle_style_meta(&reader, e, local.as_ref(), &mut current_style);
             }
             Ok(Event::End(ref e)) => match e.local_name().as_ref() {
-                b"docDefaults" => in_doc_defaults = false,
-                b"style" => {
+                "docDefaults" => in_doc_defaults = false,
+                "style" => {
                     if let Some(st) = current_style.take() {
                         if st.is_default && st.kind == StyleKind::Paragraph {
                             sheet.default_paragraph_style_id = Some(st.id.clone());
@@ -533,25 +533,25 @@ pub fn parse_styles_xml(xml: &str) -> Result<StyleSheet, DocxImportError> {
 fn handle_style_meta<R: BufRead>(
     reader: &Reader<R>,
     e: &BytesStart<'_>,
-    local: &[u8],
+    local: &str,
     current_style: &mut Option<DocxStyle>,
 ) {
     let Some(ref mut st) = current_style else {
         return;
     };
     match local {
-        b"name" => {
-            if let Some(v) = attr_val(reader, e, b"val") {
+        "name" => {
+            if let Some(v) = attr_val(reader, e, "val") {
                 st.name = v;
             }
         }
-        b"basedOn" => {
-            if let Some(v) = attr_val(reader, e, b"val") {
+        "basedOn" => {
+            if let Some(v) = attr_val(reader, e, "val") {
                 st.based_on = Some(v);
             }
         }
-        b"next" => {
-            if let Some(v) = attr_val(reader, e, b"val") {
+        "next" => {
+            if let Some(v) = attr_val(reader, e, "val") {
                 st.next_style = Some(v);
             }
         }

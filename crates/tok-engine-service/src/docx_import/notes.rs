@@ -20,7 +20,7 @@ pub fn parse_notes_xml(
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut buf = Vec::new();
-    let tag_name: &[u8] = if is_endnote { b"endnote" } else { b"footnote" };
+    let tag_name = if is_endnote { "endnote" } else { "footnote" };
     let part_name = if is_endnote {
         "word/endnotes.xml"
     } else {
@@ -35,10 +35,10 @@ pub fn parse_notes_xml(
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 if local.as_ref() == tag_name {
-                    let note_type = attr_val(&reader, e, b"type")
+                    let note_type = attr_val(&reader, e, "type")
                         .unwrap_or_default()
                         .to_ascii_lowercase();
-                    let id = attr_val(&reader, e, b"id").unwrap_or_default();
+                    let id = attr_val(&reader, e, "id").unwrap_or_default();
                     let id_num = id.trim().parse::<i64>().unwrap_or(1);
 
                     if note_type.contains("separator")
@@ -51,7 +51,7 @@ pub fn parse_notes_xml(
                         current_id = Some(id.trim().to_string());
                         current_paras.clear();
                     }
-                } else if local.as_ref() == b"p" && current_id.is_some() {
+                } else if local.as_ref() == "p" && current_id.is_some() {
                     let para = parse_paragraph(&mut reader, rels, warnings)?;
                     current_paras.push(para);
                 }

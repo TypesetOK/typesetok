@@ -60,7 +60,7 @@ struct ComplexFieldState {
 /// Skips all events until the matching closing tag of `target_local`.
 pub fn skip_element<R: BufRead>(
     reader: &mut Reader<R>,
-    target_local: &[u8],
+    target_local: &str,
 ) -> Result<(), DocxImportError> {
     let mut buf = Vec::new();
     let mut depth = 1usize;
@@ -76,7 +76,7 @@ pub fn skip_element<R: BufRead>(
             Ok(Event::Eof) => break,
             Err(e) => {
                 return Err(DocxImportError::XmlParse {
-                    part: String::from_utf8_lossy(target_local).into_owned(),
+                    part: target_local.to_string(),
                     message: e.to_string(),
                 });
             }
@@ -103,12 +103,12 @@ pub fn parse_paragraph<R: BufRead>(
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
-                    b"pPr" => {
+                    "pPr" => {
                         parse_ppr_into(reader, &mut para.props)?;
                     }
-                    b"hyperlink" => {
-                        let anchor = attr_val(reader, e, b"anchor");
-                        let rid = attr_val(reader, e, b"id");
+                    "hyperlink" => {
+                        let anchor = attr_val(reader, e, "anchor");
+                        let rid = attr_val(reader, e, "id");
                         let link = if let Some(a) = anchor {
                             Some(IrLinkTarget::InternalAnchor(a))
                         } else if let Some(id) = rid {
@@ -122,21 +122,21 @@ pub fn parse_paragraph<R: BufRead>(
                         };
                         hyperlink_stack.push(link);
                     }
-                    b"fldSimple" => {
-                        let instr = attr_val(reader, e, b"instr").unwrap_or_default();
+                    "fldSimple" => {
+                        let instr = attr_val(reader, e, "instr").unwrap_or_default();
                         hyperlink_stack.push(parse_field_instruction(&instr));
                     }
-                    b"del" => {
-                        skip_element(reader, b"del")?;
+                    "del" => {
+                        skip_element(reader, "del")?;
                         warnings.push(ImportWarning::info(
                             "DOCX_TRACKED_DELETION_SKIPPED",
                             "Skipped tracked deletion (<w:del>) during import",
                         ));
                     }
-                    b"Fallback" => {
-                        skip_element(reader, b"Fallback")?;
+                    "Fallback" => {
+                        skip_element(reader, "Fallback")?;
                     }
-                    b"r" => {
+                    "r" => {
                         let current_link = hyperlink_stack
                             .last()
                             .and_then(|l| l.clone())
@@ -154,17 +154,17 @@ pub fn parse_paragraph<R: BufRead>(
             }
             Ok(Event::Empty(ref e)) => {
                 let local = e.local_name();
-                if local.as_ref() == b"br" {
-                    if attr_val(reader, e, b"type").as_deref() == Some("page") {
+                if local.as_ref() == "br" {
+                    if attr_val(reader, e, "type").as_deref() == Some("page") {
                         para.inlines.push(IrInline::PageBreak);
                     }
                 }
             }
             Ok(Event::End(ref e)) => match e.local_name().as_ref() {
-                b"hyperlink" | b"fldSimple" => {
+                "hyperlink" | "fldSimple" => {
                     hyperlink_stack.pop();
                 }
-                b"p" => break,
+                "p" => break,
                 _ => {}
             },
             Ok(Event::Eof) => break,
@@ -200,10 +200,10 @@ fn parse_run<R: BufRead>(
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
-                    b"rPr" => parse_rpr_into(reader, &mut props)?,
-                    b"t" => in_text = true,
-                    b"instrText" => in_instr = true,
-                    b"drawing" => {
+                    "rPr" => parse_rpr_into(reader, &mut props)?,
+                    "t" => in_text = true,
+                    "instrText" => in_instr = true,
+                    "drawing" => {
                         if let Some((img, txbx_inlines)) = parse_drawing_inline(reader, warnings)? {
                             flush_text(&mut text_buf, &props, &link, out);
                             if let Some(image) = img {
@@ -220,18 +220,18 @@ fn parse_run<R: BufRead>(
                 handle_run_empty(reader, e, local.as_ref(), field_state, &mut text_buf, &props, &link, out);
             }
             Ok(Event::Text(ref e)) => {
-                if let Ok(t) = e.unescape() {
-                    if in_text && !field_state.collecting_instr {
-                        text_buf.push_str(&t);
-                    } else if in_instr && field_state.collecting_instr {
-                        field_state.instr_buf.push_str(&t);
-                    }
+                let raw: &str = e.as_ref();
+                let t = quick_xml::escape::unescape(raw).unwrap_or(std::borrow::Cow::Borrowed(raw));
+                if in_text && !field_state.collecting_instr {
+                    text_buf.push_str(&t);
+                } else if in_instr && field_state.collecting_instr {
+                    field_state.instr_buf.push_str(&t);
                 }
             }
             Ok(Event::End(ref e)) => match e.local_name().as_ref() {
-                b"t" => in_text = false,
-                b"instrText" => in_instr = false,
-                b"r" => break,
+                "t" => in_text = false,
+                "instrText" => in_instr = false,
+                "r" => break,
                 _ => {}
             },
             Ok(Event::Eof) => break,
@@ -254,7 +254,7 @@ fn parse_run<R: BufRead>(
 fn handle_run_empty<R: BufRead>(
     reader: &Reader<R>,
     e: &BytesStart<'_>,
-    local: &[u8],
+    local: &str,
     field_state: &mut ComplexFieldState,
     text_buf: &mut String,
     props: &IrRunProps,
@@ -262,19 +262,19 @@ fn handle_run_empty<R: BufRead>(
     out: &mut Vec<IrInline>,
 ) {
     match local {
-        b"tab" => text_buf.push('\t'),
-        b"br" | b"cr" => {
-            if attr_val(reader, e, b"type").as_deref() == Some("page") {
+        "tab" => text_buf.push('\t'),
+        "br" | "cr" => {
+            if attr_val(reader, e, "type").as_deref() == Some("page") {
                 flush_text(text_buf, props, link, out);
                 out.push(IrInline::PageBreak);
             } else {
                 text_buf.push('\u{2028}');
             }
         }
-        b"noBreakHyphen" => text_buf.push('\u{2011}'),
-        b"softHyphen" => text_buf.push('\u{00AD}'),
-        b"fldChar" => {
-            if let Some(ft) = attr_val(reader, e, b"fldCharType") {
+        "noBreakHyphen" => text_buf.push('\u{2011}'),
+        "softHyphen" => text_buf.push('\u{00AD}'),
+        "fldChar" => {
+            if let Some(ft) = attr_val(reader, e, "fldCharType") {
                 match ft.as_str() {
                     "begin" => {
                         field_state.collecting_instr = true;
@@ -294,8 +294,8 @@ fn handle_run_empty<R: BufRead>(
                 }
             }
         }
-        b"footnoteReference" => {
-            if let Some(id) = attr_val(reader, e, b"id") {
+        "footnoteReference" => {
+            if let Some(id) = attr_val(reader, e, "id") {
                 flush_text(text_buf, props, link, out);
                 out.push(IrInline::NoteRef {
                     note_id: id,
@@ -303,8 +303,8 @@ fn handle_run_empty<R: BufRead>(
                 });
             }
         }
-        b"endnoteReference" => {
-            if let Some(id) = attr_val(reader, e, b"id") {
+        "endnoteReference" => {
+            if let Some(id) = attr_val(reader, e, "id") {
                 flush_text(text_buf, props, link, out);
                 out.push(IrInline::NoteRef {
                     note_id: id,
@@ -350,13 +350,13 @@ fn parse_drawing_inline<R: BufRead>(
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
-                    b"anchor" => is_floating = true,
-                    b"Fallback" => skip_element(reader, b"Fallback")?,
-                    b"txbxContent" => {
+                    "anchor" => is_floating = true,
+                    "Fallback" => skip_element(reader, "Fallback")?,
+                    "txbxContent" => {
                         let mut tb_buf = Vec::new();
                         loop {
                             match reader.read_event_into(&mut tb_buf) {
-                                Ok(Event::Start(ref pe)) if pe.local_name().as_ref() == b"p" => {
+                                Ok(Event::Start(ref pe)) if pe.local_name().as_ref() == "p" => {
                                     let p = parse_paragraph(reader, &empty_rels, warnings)?;
                                     if !txbx_inlines.is_empty() && !p.inlines.is_empty() {
                                         txbx_inlines.push(IrInline::Text {
@@ -367,7 +367,7 @@ fn parse_drawing_inline<R: BufRead>(
                                     }
                                     txbx_inlines.extend(p.inlines);
                                 }
-                                Ok(Event::End(ref pe)) if pe.local_name().as_ref() == b"txbxContent" => break,
+                                Ok(Event::End(ref pe)) if pe.local_name().as_ref() == "txbxContent" => break,
                                 Ok(Event::Eof) => break,
                                 Err(err) => {
                                     return Err(DocxImportError::XmlParse {
@@ -386,23 +386,23 @@ fn parse_drawing_inline<R: BufRead>(
                             ));
                         }
                     }
-                    b"extent" => {
-                        if let Some(cx) = attr_val(reader, e, b"cx").and_then(|s| s.parse::<f32>().ok()) {
+                    "extent" => {
+                        if let Some(cx) = attr_val(reader, e, "cx").and_then(|s| s.parse::<f32>().ok()) {
                             width_pt = Some((cx / 12700.0 * 10.0).round() / 10.0);
                         }
-                        if let Some(cy) = attr_val(reader, e, b"cy").and_then(|s| s.parse::<f32>().ok()) {
+                        if let Some(cy) = attr_val(reader, e, "cy").and_then(|s| s.parse::<f32>().ok()) {
                             height_pt = Some((cy / 12700.0 * 10.0).round() / 10.0);
                         }
                     }
-                    b"docPr" => {
-                        if let Some(d) = attr_val(reader, e, b"descr").or_else(|| attr_val(reader, e, b"title")) {
+                    "docPr" => {
+                        if let Some(d) = attr_val(reader, e, "descr").or_else(|| attr_val(reader, e, "title")) {
                             if !d.trim().is_empty() {
                                 alt_text = Some(d);
                             }
                         }
                     }
-                    b"blip" => {
-                        if let Some(r) = attr_val(reader, e, b"embed").or_else(|| attr_val(reader, e, b"link")) {
+                    "blip" => {
+                        if let Some(r) = attr_val(reader, e, "embed").or_else(|| attr_val(reader, e, "link")) {
                             rel_id = Some(r);
                         }
                     }
@@ -412,30 +412,30 @@ fn parse_drawing_inline<R: BufRead>(
             Ok(Event::Empty(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
-                    b"extent" => {
-                        if let Some(cx) = attr_val(reader, e, b"cx").and_then(|s| s.parse::<f32>().ok()) {
+                    "extent" => {
+                        if let Some(cx) = attr_val(reader, e, "cx").and_then(|s| s.parse::<f32>().ok()) {
                             width_pt = Some((cx / 12700.0 * 10.0).round() / 10.0);
                         }
-                        if let Some(cy) = attr_val(reader, e, b"cy").and_then(|s| s.parse::<f32>().ok()) {
+                        if let Some(cy) = attr_val(reader, e, "cy").and_then(|s| s.parse::<f32>().ok()) {
                             height_pt = Some((cy / 12700.0 * 10.0).round() / 10.0);
                         }
                     }
-                    b"docPr" => {
-                        if let Some(d) = attr_val(reader, e, b"descr").or_else(|| attr_val(reader, e, b"title")) {
+                    "docPr" => {
+                        if let Some(d) = attr_val(reader, e, "descr").or_else(|| attr_val(reader, e, "title")) {
                             if !d.trim().is_empty() {
                                 alt_text = Some(d);
                             }
                         }
                     }
-                    b"blip" => {
-                        if let Some(r) = attr_val(reader, e, b"embed").or_else(|| attr_val(reader, e, b"link")) {
+                    "blip" => {
+                        if let Some(r) = attr_val(reader, e, "embed").or_else(|| attr_val(reader, e, "link")) {
                             rel_id = Some(r);
                         }
                     }
                     _ => {}
                 }
             }
-            Ok(Event::End(ref e)) if e.local_name().as_ref() == b"drawing" => break,
+            Ok(Event::End(ref e)) if e.local_name().as_ref() == "drawing" => break,
             Ok(Event::Eof) => break,
             Err(e) => {
                 return Err(DocxImportError::XmlParse {
@@ -477,26 +477,26 @@ pub fn parse_document_body(
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
-                b"p" => {
+                "p" => {
                     let para = parse_paragraph(&mut reader, rels, warnings)?;
                     blocks.push(IrBlock::Paragraph(para));
                 }
-                b"tbl" => {
+                "tbl" => {
                     let tbl = super::tables::parse_table(&mut reader, rels, warnings)?;
                     blocks.push(IrBlock::Table(tbl));
                 }
-                b"sectPr" => {
+                "sectPr" => {
                     final_sect_pr = Some(super::sections::parse_sect_pr(&mut reader)?);
                 }
-                b"del" => {
-                    skip_element(&mut reader, b"del")?;
+                "del" => {
+                    skip_element(&mut reader, "del")?;
                     warnings.push(ImportWarning::info(
                         "DOCX_TRACKED_DELETION_SKIPPED",
                         "Skipped tracked deletion (<w:del>) during import",
                     ));
                 }
-                b"Fallback" => {
-                    skip_element(&mut reader, b"Fallback")?;
+                "Fallback" => {
+                    skip_element(&mut reader, "Fallback")?;
                 }
                 _ => {}
             },

@@ -111,7 +111,7 @@ pub fn parse_rels_xml(xml: &str) -> Result<HashMap<String, RelTarget>, DocxImpor
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
                 let local = e.local_name();
-                if local.as_ref() == b"Relationship" {
+                if local.as_ref() == "Relationship" {
                     let mut id = String::new();
                     let mut rel_type = String::new();
                     let mut target = String::new();
@@ -120,14 +120,14 @@ pub fn parse_rels_xml(xml: &str) -> Result<HashMap<String, RelTarget>, DocxImpor
                     for attr in e.attributes().flatten() {
                         let key = attr.key.local_name();
                         let val = attr
-                            .decode_and_unescape_value(reader.decoder())
-                            .unwrap_or_default()
-                            .into_owned();
+                            .normalized_value(Default::default())
+                            .map(|v| v.into_owned())
+                            .unwrap_or_default();
                         match key.as_ref() {
-                            b"Id" => id = val,
-                            b"Type" => rel_type = val,
-                            b"Target" => target = val,
-                            b"TargetMode" => is_external = val.eq_ignore_ascii_case("External"),
+                            "Id" => id = val,
+                            "Type" => rel_type = val,
+                            "Target" => target = val,
+                            "TargetMode" => is_external = val.eq_ignore_ascii_case("External"),
                             _ => {}
                         }
                     }
@@ -202,7 +202,10 @@ pub fn read_docx_bytes(bytes: &[u8]) -> Result<DocxPackage, DocxImportError> {
         let mut entry = archive
             .by_index(idx)
             .map_err(|e| DocxImportError::Zip(e.to_string()))?;
-        let name = entry.name().to_string();
+        let name = entry
+            .name()
+            .map_err(|e| DocxImportError::Zip(e.to_string()))?
+            .into_owned();
         if entry.is_dir() || !is_safe_zip_name(&name) {
             continue;
         }
