@@ -17,14 +17,10 @@ pub mod tables;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
 use thiserror::Error;
-use tok_core::id::FractionalIndex;
-use tok_core::model::{
-    DocumentRoot, Flow, FlowId, FlowType, ParagraphNode, TableBlock, TableCell, TableRow,
-    TableRules,
-};
-use tok_core::spans::TextSpan;
-use tok_core::styles::CharacterFormat;
+use tok_core::model::DocumentRoot;
 
 /// Errors produced during DOCX archive reading or OOXML parsing.
 #[derive(Debug, Error)]
@@ -183,64 +179,110 @@ pub fn clean_document_title(raw: &str) -> String {
     }
 }
 
+/// Imports a `.docx` byte buffer through the full OOXML pipeline.
+pub fn import_docx_bytes(
+    bytes: &[u8],
+    file_name_hint: Option<&str>,
+    options: &DocxImportOptions,
+) -> Result<DocxImportOutput, DocxImportError> {
+    let pkg = archive::read_docx_bytes(bytes)?;
+    import_docx_package(&pkg, file_name_hint, options)
+}
+
+/// Imports a `.docx` file from disk through the full OOXML pipeline.
+pub fn import_docx_file(
+    path: impl AsRef<Path>,
+    options: &DocxImportOptions,
+) -> Result<DocxImportOutput, DocxImportError> {
+    let p = path.as_ref();
+    let bytes = fs::read(p)?;
+    let hint = p.file_name().and_then(|s| s.to_str());
+    import_docx_bytes(&bytes, hint, options)
+}
+
+/// Runs the IR, style, numbering, note, and mapping stages on an extracted [`archive::DocxPackage`].
+pub fn import_docx_package(
+    pkg: &archive::DocxPackage,
+    file_name_hint: Option<&str>,
+    options: &DocxImportOptions,
+) -> Result<DocxImportOutput, DocxImportError> {
+    let mut warnings = Vec::new();
+    let sheet = match pkg.styles_xml.as_deref() {
+        Some(xml) => styles::parse_styles_xml(xml)?,
+        None => styles::StyleSheet::default(),
+    };
+    let numbering_reg = match pkg.numbering_xml.as_deref() {
+        Some(xml) => numbering::parse_numbering_xml(xml)?,
+        None => numbering::NumberingRegistry::default(),
+    };
+
+    let mut doc_settings = settings::DocxSettings::default();
+    if let Some(ref sxml) = pkg.settings_xml {
+        settings::parse_settings_xml(sxml, &mut doc_settings)?;
+    }
+    if let Some(ref cxml) = pkg.core_props_xml {
+        settings::parse_core_props_xml(cxml, &mut doc_settings)?;
+    }
+
+    let empty_rels = HashMap::new();
+    let doc_rels = pkg
+        .relationships
+        .get("word/document.xml")
+        .unwrap_or(&empty_rels);
+    let (blocks, final_sect_pr) =
+        document::parse_document_body(&pkg.document_xml, doc_rels, &mut warnings)?;
+
+    let fn_rels = pkg
+        .relationships
+        .get("word/footnotes.xml")
+        .unwrap_or(&empty_rels);
+    let footnotes = match pkg.footnotes_xml.as_deref() {
+        Some(xml) => notes::parse_notes_xml(xml, false, fn_rels, &mut warnings)?,
+        None => HashMap::new(),
+    };
+
+    let en_rels = pkg
+        .relationships
+        .get("word/endnotes.xml")
+        .unwrap_or(&empty_rels);
+    let endnotes = match pkg.endnotes_xml.as_deref() {
+        Some(xml) => notes::parse_notes_xml(xml, true, en_rels, &mut warnings)?,
+        None => HashMap::new(),
+    };
+
+    let ir_doc = ir::IrDocument {
+        blocks,
+        final_sect_pr,
+        footnotes,
+        endnotes,
+    };
+
+    let title = clean_document_title(file_name_hint.unwrap_or(""));
+    mapper::map_ir_to_document(
+        &ir_doc,
+        pkg,
+        &sheet,
+        &numbering_reg,
+        &doc_settings,
+        &title,
+        options,
+        warnings,
+    )
+}
+
 /// Legacy compatibility entry point for raw XML parts.
 pub fn import_docx_to_document(input: &DocxImportInput) -> DocumentRoot {
-    let mut doc = DocumentRoot::new(&input.title);
-    let mut main_paras = Vec::new();
-    let mut idx_counter = 1usize;
-
-    let mut rest = input.document_xml.as_str();
-    while let Some(p_pos) = rest.find("<w:p") {
-        let after_p = &rest[p_pos..];
-        let Some(p_end) = after_p.find("</w:p>") else {
-            break;
-        };
-        let p_xml = &after_p[..p_end + 6];
-        rest = &after_p[p_end + 6..];
-
-        let mut text = String::new();
-        let mut t_scan = p_xml;
-        while let Some(t_pos) = t_scan.find("<w:t") {
-            let after_t = &t_scan[t_pos..];
-            let Some(gt) = after_t.find('>') else {
-                break;
-            };
-            let body = &after_t[gt + 1..];
-            let Some(close_t) = body.find("</w:t>") else {
-                break;
-            };
-            text.push_str(&body[..close_t]);
-            t_scan = &body[close_t + 6..];
-        }
-
-        if !text.trim().is_empty() {
-            let p = ParagraphNode::new(
-                FractionalIndex::new(format!("{idx_counter:06}")),
-                "default-body",
-                &text,
-            );
-            main_paras.push(p);
-            idx_counter += 1;
-        }
+    let pkg = archive::DocxPackage {
+        document_xml: input.document_xml.clone(),
+        footnotes_xml: input.footnotes_xml.clone(),
+        ..Default::default()
+    };
+    let opts = DocxImportOptions {
+        title: Some(input.title.clone()),
+        ..Default::default()
+    };
+    match import_docx_package(&pkg, Some(&input.title), &opts) {
+        Ok(out) => out.document,
+        Err(_) => DocumentRoot::new(&input.title),
     }
-
-    if let Some(flow) = doc.sections[0].main_flow_mut() {
-        flow.paragraphs = main_paras;
-    }
-    let _ = (
-        &TableBlock::default,
-        &TableRow {
-            cells: Vec::new(),
-            is_header: false,
-        },
-        &TableCell {
-            text: String::new(),
-            spans: Vec::new(),
-            alignment: None,
-        },
-        &TableRules::All,
-        &TextSpan::new(0, 0, CharacterFormat::default()),
-        &Flow::new(FlowId::main(), FlowType::Main),
-    );
-    doc
 }
