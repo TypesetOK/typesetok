@@ -47,6 +47,7 @@ AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 AppMutex=TypesetOK_Desktop_App_Mutex
+UsePreviousTasks=yes
 
 ; Destination Directory selection enabled
 DefaultDirName={autopf}\{#MyAppName}
@@ -84,9 +85,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 ; Hebrew translations
 hebrew.LaunchProgram=הפעל את TypesetOK כעת
-hebrew.ShortcutsGroup=קיצורי דרך וסרגל המשימות
+hebrew.ShortcutsGroup=קיצורי דרך
 hebrew.CreateDesktopIcon=צור קיצור דרך בשולחן העבודה
-hebrew.CreateTaskbarIcon=צור קיצור דרך בתפריט התחל והצמד לסרגל המשימות
+hebrew.CreateStartMenuIcon=צור קיצור דרך בתפריט התחל
 hebrew.ProjectsDirTitle=בחירת תיקיית פרויקטים
 hebrew.ProjectsDirSubtitle=בחר את התיקייה שבה ייפתחו ויישמרו כל פרויקטי העימוד שלך כברירת מחדל.
 hebrew.ProjectsDirPrompt=תיקיית פרויקטים של TypesetOK:
@@ -95,9 +96,9 @@ hebrew.InstallingWebView2=מתקין רכיב Microsoft Edge WebView2 Runtime (�
 
 ; English translations
 english.LaunchProgram=Launch TypesetOK now
-english.ShortcutsGroup=Shortcuts and Taskbar
+english.ShortcutsGroup=Shortcuts
 english.CreateDesktopIcon=Create a desktop shortcut
-english.CreateTaskbarIcon=Create Start Menu and Taskbar shortcut
+english.CreateStartMenuIcon=Create a Start Menu shortcut
 english.ProjectsDirTitle=Select Projects Directory
 english.ProjectsDirSubtitle=Choose the directory where all your typesetting projects will be saved and opened by default.
 english.ProjectsDirPrompt=TypesetOK Projects Directory:
@@ -105,8 +106,8 @@ english.WebView2MissingMessage=Microsoft Edge WebView2 Runtime is not installed 
 english.InstallingWebView2=Installing Microsoft Edge WebView2 Runtime (offline)...
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:ShortcutsGroup}"; Flags: unchecked
-Name: "taskbaricon"; Description: "{cm:CreateTaskbarIcon}"; GroupDescription: "{cm:ShortcutsGroup}"
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:ShortcutsGroup}"
+Name: "startmenuicon"; Description: "{cm:CreateStartMenuIcon}"; GroupDescription: "{cm:ShortcutsGroup}"
 
 [Files]
 ; Core application files (always installed)
@@ -133,10 +134,8 @@ Root: HKA; Subkey: "Software\Classes\TypesetOK.Document\DefaultIcon"; ValueType:
 Root: HKA; Subkey: "Software\Classes\TypesetOK.Document\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\resources\icon.ico"; Tasks: taskbaricon
-Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\resources\icon.ico"; Tasks: taskbaricon
-Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\resources\icon.ico"; Check: DesktopIconCheck
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\resources\icon.ico"; Tasks: startmenuicon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\resources\icon.ico"; Tasks: desktopicon
 
 [Run]
 #if OfflineWebView2 == "1"
@@ -195,14 +194,6 @@ begin
     Result := True;
 end;
 
-function DesktopIconCheck: Boolean;
-begin
-  if IsUpgradeInstall then
-    Result := FileExists(ExpandConstant('{autodesktop}\{#MyAppName}.lnk')) or FileExists(ExpandConstant('{userdesktop}\{#MyAppName}.lnk'))
-  else
-    Result := WizardIsTaskSelected('desktopicon');
-end;
-
 function ShouldSkipPage(PageID: Integer): Boolean;
 var
   ExistingProjectsDir: string;
@@ -210,11 +201,8 @@ begin
   Result := False;
   if IsUpgradeInstall then
   begin
-    // In upgrade mode: skip shortcut selection (relies on user choice from initial install)
-    if PageID = wpSelectTasks then
-      Result := True
     // Skip projects directory selection if already configured in registry
-    else if (ProjectsDirPage <> nil) and (PageID = ProjectsDirPage.ID) then
+    if (ProjectsDirPage <> nil) and (PageID = ProjectsDirPage.ID) then
     begin
       if RegQueryStringValue(HKEY_CURRENT_USER, 'Software\TypesetOK', 'ProjectsDir', ExistingProjectsDir) and (ExistingProjectsDir <> '') then
         Result := True;
