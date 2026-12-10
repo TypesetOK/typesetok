@@ -139,7 +139,7 @@ $g.DrawString("WINDOWS 64-BIT EDITION", $fontBadge, $brushInkBlue, 164, 533, $sf
 $badgeBg.Dispose(); $badgePen.Dispose()
 
 # Footer
-$g.DrawString("TypesetOK Publishing System  v0.9", $fontSmall, $brushInkMuted, 164, 595, $sfCenter)
+$g.DrawString("TypesetOK Publishing System", $fontSmall, $brushInkMuted, 164, 595, $sfCenter)
 
 # Save BMP (24bpp RGB) and PNG
 $outBmp = Join-Path (Get-Location) "assets\installer-sidebar.bmp"
