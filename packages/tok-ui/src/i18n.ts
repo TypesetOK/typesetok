@@ -566,6 +566,7 @@ export const strings: Translations = {
   menuMasterPages: { he: 'עמודי אב (Master Pages)...', en: 'Master Pages...' },
   menuImageProperties: { he: 'תמונות ועטיפת טקסט...', en: 'Advanced Image & Text Wrap...' },
   menuTableEditor: { he: 'עורך טבלאות RTL...', en: 'RTL Table Editor...' },
+  menuVisualDiff: { he: 'השוואת גרסאות ויזואלית...', en: 'Visual Diff Comparison...' },
   cmdNakdanTitle: { he: 'נקדן אוטומטי לעברית ולשון הקודש', en: 'Hebrew & Lashon HaKodesh Nakdan' },
   cmdNakdanSub: { he: 'ניקוד טקסט אופליין מבוסס מילון ודקדוק (ללא AI)', en: 'Rule & lexicon-based offline Hebrew vocalization (No AI)' },
   nakdanTitle: { he: 'נקדן אוטומטי (ללא AI)', en: 'Auto-Nakdan (Offline, Non-AI)' },

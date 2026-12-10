@@ -1838,3 +1838,19 @@ pub async fn tok_otzaria_verify_document(
     };
     Ok(crate::otzaria::verify_document_citations(&root, bridge_url.as_deref()).await)
 }
+
+#[tauri::command]
+pub async fn tok_visual_diff_documents(
+    mut baseline_doc_json: Value,
+    mut current_doc_json: Value,
+) -> Result<tok_engine_service::visual_diff::VisualDiffReport, String> {
+    let base: tok_core::model::DocumentRoot =
+        serde_json::from_value(baseline_doc_json.take()).map_err(|e| e.to_string())?;
+    let cur: tok_core::model::DocumentRoot =
+        serde_json::from_value(current_doc_json.take()).map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        tok_engine_service::visual_diff::compare_documents_visual_diff(&base, &cur)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}

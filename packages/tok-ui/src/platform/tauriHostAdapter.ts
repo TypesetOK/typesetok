@@ -722,4 +722,11 @@ export class TauriHostAdapter implements TokHostBridge {
       { docJson }
     );
   }
+
+  public visualDiffDocuments(baselineDocJson: unknown, currentDocJson: unknown) {
+    return this.invokeCmd<import('./hostBridge.js').VisualDiffReportPayload>(
+      'tok_visual_diff_documents',
+      { baselineDocJson, currentDocJson }
+    );
+  }
 }

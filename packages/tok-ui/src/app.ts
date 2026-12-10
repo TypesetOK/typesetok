@@ -41,6 +41,7 @@ import { OtzariaVerifyModal } from './components/OtzariaVerifyModal';
 import { MasterPagesModal } from './components/MasterPagesModal';
 import { ImagePropertiesModal } from './components/ImagePropertiesModal';
 import { TableEditorModal } from './components/TableEditorModal';
+import { VisualDiffModal } from './components/VisualDiffModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
 import { StoryEditor, StoryParagraph, StorySelection, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
@@ -209,6 +210,7 @@ export class TypesetOkApp {
   private masterPagesModalInstance?: MasterPagesModal;
   private imagePropertiesModalInstance?: ImagePropertiesModal;
   private tableEditorModalInstance?: TableEditorModal;
+  private visualDiffModalInstance?: VisualDiffModal;
   private missingFontsModalInstance?: MissingFontsModal;
   private pendingImportResult: { result: ImportResult; filePath?: string } | null = null;
   private isChangingActiveDocumentTemplate = false;
@@ -2152,6 +2154,18 @@ export class TypesetOkApp {
       this.root.appendChild(this.tableEditorModalInstance.element);
     }
     return this.tableEditorModalInstance;
+  }
+
+  private get visualDiffModal(): VisualDiffModal {
+    if (!this.visualDiffModalInstance) {
+      this.visualDiffModalInstance = new VisualDiffModal({
+        getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
+        getHostBridge: () => this.hostBridge,
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error' ? 'error' : 'info'),
+      });
+      this.root.appendChild(this.visualDiffModalInstance.element);
+    }
+    return this.visualDiffModalInstance;
   }
 
   private get missingFontsModal(): MissingFontsModal {
@@ -5226,6 +5240,10 @@ export class TypesetOkApp {
       case 'open-table-editor':
       case 'table-editor':
         this.tableEditorModal.show();
+        break;
+      case 'open-visual-diff':
+      case 'visual-diff':
+        this.visualDiffModal.show();
         break;
       case 'normalize-hebrew': {
         const activeKey = this.activeFlowId || 'gemara';

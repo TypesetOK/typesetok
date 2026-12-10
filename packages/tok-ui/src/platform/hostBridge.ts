@@ -394,6 +394,34 @@ export interface TokHostMethods {
 
   // Otzaria Batch Citation Verification
   otzariaVerifyDocument?: (docJson: unknown) => Promise<OtzariaVerifyReportPayload>;
+
+  // Visual Diff between Drafts
+  visualDiffDocuments?: (
+    baselineDocJson: unknown,
+    currentDocJson: unknown
+  ) => Promise<VisualDiffReportPayload>;
+}
+
+export interface VisualDiffItemPayload {
+  pageNumber: number;
+  pageGematria: string;
+  status: 'unchanged' | 'modified' | 'shifted' | 'added' | 'removed';
+  textSimilarity: number;
+  layoutShiftPt: number;
+  summary: string;
+  addedLines: string[];
+  removedLines: string[];
+}
+
+export interface VisualDiffReportPayload {
+  baselinePages: number;
+  currentPages: number;
+  unchangedCount: number;
+  modifiedCount: number;
+  shiftedCount: number;
+  addedCount: number;
+  removedCount: number;
+  items: VisualDiffItemPayload[];
 }
 
 export interface OtzariaVerifyItemPayload {
