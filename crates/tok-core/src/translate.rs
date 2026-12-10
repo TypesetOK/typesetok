@@ -1,4 +1,4 @@
-﻿//! Offline, deterministic, span-preserving translation engine for huge documents.
+//! Offline, deterministic, span-preserving translation engine for huge documents.
 //!
 //! Supports Hebrew <-> English and Aramaic -> Hebrew/English with:
 //! - Embedded phrase & vocabulary lexicon (`translation_lexicon.tsv`)
@@ -210,21 +210,21 @@ pub fn detect_language(text: &str) -> TranslationLanguage {
     }
     let clean = strip_nikud(text);
     const ARAMAIC_MARKERS: &[&str] = &[
-        "׳×׳ ׳• ׳¨׳‘׳ ׳",
-        "׳׳׳™ ׳˜׳¢׳׳",
-        "׳׳ ׳ ׳”׳ ׳™ ׳׳™׳׳™",
-        "׳×׳ ׳©׳׳¢",
-        "׳׳™׳‘׳¢׳™׳ ׳׳”׳•",
-        "׳§׳׳׳¨",
-        "׳‘׳¢׳׳׳",
-        "׳׳™׳׳×׳",
-        "׳“׳›׳×׳™׳‘",
-        "׳׳™׳©׳ ׳",
-        "׳”׳›׳",
-        "׳”׳×׳",
-        "׳׳™׳×׳׳¨",
-        "׳₪׳©׳™׳˜׳",
-        "׳×׳™׳§׳•",
+        "תנו רבנן",
+        "מאי טעמא",
+        "מנא הני מילי",
+        "תא שמע",
+        "איבעיא להו",
+        "קאמר",
+        "בעלמא",
+        "מילתא",
+        "דכתיב",
+        "לישנא",
+        "הכא",
+        "התם",
+        "איתמר",
+        "פשיטא",
+        "תיקו",
     ];
     let marker_hits = ARAMAIC_MARKERS
         .iter()
@@ -241,20 +241,29 @@ fn is_sacred_name(token: &str) -> bool {
     let clean = strip_nikud(token);
     matches!(
         clean.as_str(),
-        "׳”'" | "׳”׳³" | "׳™-׳”-׳•-׳”" | "׳™׳”׳•׳”" | "׳׳׳”׳™׳" | "׳׳׳•׳”׳™׳" | "׳׳׳§׳™׳" | "׳׳“׳ ׳™" | "׳©׳“׳™" | "׳¦׳‘׳׳•׳×"
+        "ה'" | "ה׳"
+            | "י-ה-ו-ה"
+            | "יהוה"
+            | "אלהים"
+            | "אלוהים"
+            | "אלקים"
+            | "אדני"
+            | "שדי"
+            | "צבאות"
     )
 }
 
 fn is_number_or_citation(token: &str) -> bool {
-    if token.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | ':' | '-' | '/')) {
+    if token
+        .chars()
+        .all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | ':' | '-' | '/'))
+    {
         return token.chars().any(|c| c.is_ascii_digit());
     }
-    // Hebrew gematria / acronym with geresh or gershayim (e.g. ׳₪"׳‘, ׳“׳£ ׳‘')
-    let has_geresh = token.contains('\'') || token.contains('׳³') || token.contains('"') || token.contains('׳´');
-    if has_geresh && token.chars().filter(|c| is_hebrew_char(*c)).count() <= 4 {
-        return true;
-    }
-    false
+    // Hebrew gematria / acronym with geresh or gershayim (e.g. פ"ב, דף ב')
+    let has_geresh =
+        token.contains('\'') || token.contains('׳') || token.contains('"') || token.contains('״');
+    has_geresh && token.chars().filter(|c| is_hebrew_char(*c)).count() <= 4
 }
 
 #[derive(Debug, Clone)]
@@ -288,11 +297,12 @@ fn tokenize(text: &str) -> Vec<Token> {
                 if is_word_char(c) {
                     end = i + c.len_utf8();
                     chars.next();
-                } else if matches!(c, '\'' | '׳³' | '"' | '׳´' | '-' | '\u{2013}') {
+                } else if matches!(c, '\'' | '׳' | '"' | '״' | '-' | '\u{2013}') {
                     // Keep internal apostrophe/gershayim/hyphen inside a word if followed by word char
                     let next_slice = &text[i + c.len_utf8()..];
                     if let Some(next_c) = next_slice.chars().next() {
-                        if is_word_char(next_c) || (matches!(c, '\'' | '׳³') && is_hebrew_char(ch)) {
+                        if is_word_char(next_c) || (matches!(c, '\'' | '׳') && is_hebrew_char(ch))
+                        {
                             end = i + c.len_utf8();
                             chars.next();
                             continue;
@@ -327,14 +337,14 @@ fn is_word_char(c: char) -> bool {
 
 fn hebrew_prefix_label(p: char, is_aramaic: bool) -> Option<&'static str> {
     match p {
-        '׳•' => Some("and"),
-        '׳”' => Some("the"),
-        '׳‘' => Some("in"),
-        '׳›' => Some("like"),
-        '׳' => Some("to"),
-        '׳' => Some("from"),
-        '׳©' => Some("that"),
-        '׳“' if is_aramaic => Some("of"),
+        'ו' => Some("and"),
+        'ה' => Some("the"),
+        'ב' => Some("in"),
+        'כ' => Some("like"),
+        'ל' => Some("to"),
+        'מ' => Some("from"),
+        'ש' => Some("that"),
+        'ד' if is_aramaic => Some("of"),
         _ => None,
     }
 }
@@ -363,7 +373,7 @@ fn lookup_he_word_morph(
         return Some((entry.target.clone(), entry.pos, true));
     }
 
-    // Try stripping up to 2 Hebrew prefixes (e.g., ׳•׳”, ׳•׳‘, ׳•׳, ׳›׳©, ׳׳”, ׳©׳”, ׳“׳”)
+    // Try stripping up to 2 Hebrew prefixes (e.g., וה, וב, ול, כש, מה, שה, דה)
     let chars: Vec<char> = clean.chars().collect();
     for prefix_len in [1usize, 2usize] {
         if chars.len() > prefix_len + 1 {
@@ -398,13 +408,13 @@ fn lookup_he_word_morph(
 
     // Try stripping common Hebrew plural/possessive suffixes
     let suffixes: &[(&str, &str, &str)] = &[
-        ("׳™׳", "", "s"),
-        ("׳•׳×", "", "s"),
-        ("׳•", "his ", ""),
-        ("׳”", "her ", ""),
-        ("׳", "their ", ""),
-        ("׳ ׳•", "our ", ""),
-        ("׳™", "my ", ""),
+        ("ים", "", "s"),
+        ("ות", "", "s"),
+        ("ו", "his ", ""),
+        ("ה", "her ", ""),
+        ("ם", "their ", ""),
+        ("נו", "our ", ""),
+        ("י", "my ", ""),
     ];
     for &(suf, pre_en, post_en) in suffixes {
         if clean.ends_with(suf) && clean.chars().count() > suf.chars().count() + 1 {
@@ -655,7 +665,7 @@ pub fn translate_text(text: &str, opts: &TranslateOptions) -> (String, usize) {
                         words_translated += 1;
                     }
                     if target.is_empty() {
-                        // Omitted particle (e.g., Hebrew "׳׳×" or English "a"/"an")
+                        // Omitted particle (e.g., Hebrew "את" or English "a"/"an")
                         // Also drop trailing single space if present
                         if matches!(tokens.get(ti + 1), Some(Token::Space(sp)) if sp == " ") {
                             ti += 2;
@@ -668,7 +678,7 @@ pub fn translate_text(text: &str, opts: &TranslateOptions) -> (String, usize) {
                             target
                         };
                         let is_he_prefix = is_to_he
-                            && matches!(styled.as_str(), "׳”" | "׳•" | "׳‘" | "׳" | "׳" | "׳›" | "׳©");
+                            && matches!(styled.as_str(), "ה" | "ו" | "ב" | "ל" | "מ" | "כ" | "ש");
                         out_items.push(OutItem::TranslatedWord {
                             text: styled,
                             pos,
@@ -712,7 +722,7 @@ pub fn translate_text(text: &str, opts: &TranslateOptions) -> (String, usize) {
         }
     }
 
-    // Render output string, attaching Hebrew single-letter prefixes (`׳”`, `׳•`, `׳‘`, `׳`, `׳`, `׳›`, `׳©`)
+    // Render output string, attaching Hebrew single-letter prefixes (`ה`, `ו`, `ב`, `ל`, `מ`, `כ`, `ש`)
     // directly to the following word when translating into Hebrew.
     let mut result = String::with_capacity(text.len() + 16);
     let mut idx = 0usize;
@@ -872,7 +882,11 @@ pub fn translate_paragraph_with_spans(
 
         if let Some(sp) = maybe_span {
             if new_char_start < new_char_end {
-                out_spans.push(TextSpan::new(new_char_start, new_char_end, sp.format.clone()));
+                out_spans.push(TextSpan::new(
+                    new_char_start,
+                    new_char_end,
+                    sp.format.clone(),
+                ));
             }
         }
     }
@@ -913,13 +927,14 @@ pub fn translate_document_root(
                 }
             }
 
-            let results: Vec<(
+            type ParagraphTranslation = (
                 String,
                 Vec<TextSpan>,
                 Option<crate::model::TableBlock>,
                 Option<String>,
                 usize,
-            )> = flow
+            );
+            let results: Vec<ParagraphTranslation> = flow
                 .paragraphs
                 .par_iter()
                 .map(|p| {
@@ -957,7 +972,7 @@ pub fn translate_document_root(
 
             total_paragraphs += flow.paragraphs.len();
             for (p, (new_text, new_spans, new_table, new_caption, words)) in
-                flow.paragraphs.iter_mut().zip(results.into_iter())
+                flow.paragraphs.iter_mut().zip(results)
             {
                 p.text = new_text;
                 p.spans = new_spans;
@@ -994,7 +1009,7 @@ mod tests {
             target_lang: TranslationLanguage::En,
             ..Default::default()
         };
-        let (tr, words) = translate_text("׳”׳¡׳₪׳¨ ׳”׳’׳“׳•׳ ׳•׳”׳˜׳•׳‘", &opts);
+        let (tr, words) = translate_text("הספר הגדול והטוב", &opts);
         assert!(words >= 3);
         let lower = tr.to_lowercase();
         assert!(lower.contains("big") && lower.contains("book"), "got: {tr}");
@@ -1007,21 +1022,27 @@ mod tests {
             target_lang: TranslationLanguage::He,
             ..Default::default()
         };
-        let (tr_he, _) = translate_text("׳×׳ ׳• ׳¨׳‘׳ ׳ ׳׳׳™ ׳˜׳¢׳׳", &to_he);
-        assert!(tr_he.contains("׳©׳ ׳• ׳—׳›׳׳™׳ ׳•") && tr_he.contains("׳׳” ׳”׳˜׳¢׳"), "got: {tr_he}");
+        let (tr_he, _) = translate_text("תנו רבנן מאי טעמא", &to_he);
+        assert!(
+            tr_he.contains("שנו חכמינו") && tr_he.contains("מה הטעם"),
+            "got: {tr_he}"
+        );
 
         let to_en = TranslateOptions {
             source_lang: TranslationLanguage::Arc,
             target_lang: TranslationLanguage::En,
             ..Default::default()
         };
-        let (tr_en, _) = translate_text("׳×׳ ׳• ׳¨׳‘׳ ׳ ׳׳׳™ ׳˜׳¢׳׳", &to_en);
-        assert!(tr_en.contains("our Rabbis taught") && tr_en.contains("what is the reason"), "got: {tr_en}");
+        let (tr_en, _) = translate_text("תנו רבנן מאי טעמא", &to_en);
+        assert!(
+            tr_en.contains("our Rabbis taught") && tr_en.contains("what is the reason"),
+            "got: {tr_en}"
+        );
     }
 
     #[test]
     fn preserves_spans_when_translating_paragraph() {
-        let text = "׳¡׳₪׳¨ ׳—׳“׳© ׳•׳˜׳•׳‘";
+        let text = "ספר חדש וטוב";
         let spans = vec![TextSpan::new(
             0,
             3,
@@ -1049,7 +1070,7 @@ mod tests {
             target_lang: TranslationLanguage::En,
             ..Default::default()
         };
-        let inputs = vec!["׳©׳׳•׳".to_string(); 50];
+        let inputs = vec!["שלום".to_string(); 50];
         let (out, stats) = translate_batch_parallel(&inputs, &opts);
         assert_eq!(out.len(), 50);
         assert_eq!(stats.unique_segments, 1);
@@ -1062,12 +1083,12 @@ mod tests {
             source_lang: TranslationLanguage::He,
             target_lang: TranslationLanguage::En,
             glossary: vec![GlossaryEntry {
-                source: "׳‘׳™׳× ׳׳“׳¨׳©".to_string(),
+                source: "בית מדרש".to_string(),
                 target: "Beit Midrash".to_string(),
             }],
             ..Default::default()
         };
-        let (tr, _) = translate_text("׳‘׳™׳× ׳׳“׳¨׳©", &opts);
+        let (tr, _) = translate_text("בית מדרש", &opts);
         assert_eq!(tr, "Beit Midrash");
     }
 }

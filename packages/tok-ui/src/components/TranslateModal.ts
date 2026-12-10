@@ -55,7 +55,7 @@ export class TranslateModal {
 
   private selectedFilePath = '';
   private outputFilePath = '';
-  private scratchpadInput = '׳‘׳¨׳׳©׳™׳× ׳‘׳¨׳ ׳׳׳”׳™׳ ׳׳× ׳”׳©׳׳™׳ ׳•׳׳× ׳”׳׳¨׳¥.';
+  private scratchpadInput = 'בראשית ברא אלהים את השמים ואת הארץ.';
   private scratchpadOutput = '';
   private previews: PreviewEntry[] = [];
   private statusMessage = '';

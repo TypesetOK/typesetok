@@ -1,4 +1,4 @@
-﻿//! Format-preserving offline translation for huge Word (`.docx`) and PDF (`.pdf`) files.
+//! Format-preserving offline translation for huge Word (`.docx`) and PDF (`.pdf`) files.
 //!
 //! - **Word (`.docx`)**: Round-trip XML translation over `word/document.xml`, `footnotes.xml`,
 //!   `endnotes.xml`, `comments.xml`, and `header*.xml` / `footer*.xml`. All XML tags, styles,
@@ -18,9 +18,7 @@ use std::path::Path;
 use std::time::Instant;
 use tok_core::id::FractionalIndex;
 use tok_core::model::{DocumentRoot, ParagraphNode};
-use tok_core::{
-    detect_language, translate_batch_parallel, TranslateOptions, TranslationLanguage,
-};
+use tok_core::{detect_language, translate_batch_parallel, TranslateOptions, TranslationLanguage};
 use tok_layout_analyzer::pdf_vector::{extract_vector_pages, VectorPageData};
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
@@ -252,7 +250,9 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 /// Extracts vector pages from both uncompressed PDF streams and `FlateDecode` compressed streams.
-fn extract_pdf_pages_all_streams(pdf_bytes: &[u8]) -> Result<Vec<VectorPageData>, EngineServiceError> {
+fn extract_pdf_pages_all_streams(
+    pdf_bytes: &[u8],
+) -> Result<Vec<VectorPageData>, EngineServiceError> {
     if !pdf_bytes.starts_with(b"%PDF-") {
         return Err(EngineServiceError::Parse(
             "Input file is not a valid PDF (%PDF- header missing)".into(),
@@ -360,7 +360,8 @@ pub fn translate_pdf_file(
     let pages = extract_pdf_pages_all_streams(&pdf_bytes)?;
     if pages.is_empty() {
         return Err(EngineServiceError::Parse(
-            "No extractable vector text found in PDF (scanned/image-only PDFs require OCR first)".into(),
+            "No extractable vector text found in PDF (scanned/image-only PDFs require OCR first)"
+                .into(),
         ));
     }
 
@@ -392,7 +393,7 @@ pub fn translate_pdf_file(
     let mut doc_paras = Vec::with_capacity(translated.len());
     let mut prev_page = 0usize;
     for (idx, ((page_idx, _, is_heading), tr_text)) in
-        raw_paras.into_iter().zip(translated.into_iter()).enumerate()
+        raw_paras.into_iter().zip(translated).enumerate()
     {
         let style_id = if is_heading {
             "heading-1"
@@ -420,7 +421,8 @@ pub fn translate_pdf_file(
 
     let doc_json = serde_json::to_string(&doc)?;
     let mut session = WorkspaceSession::new();
-    let req = PdfRenderRequest::from_ui_options(Some("pdf"), None, Some(false), Some(false), Some(false));
+    let req =
+        PdfRenderRequest::from_ui_options(Some("pdf"), None, Some(false), Some(false), Some(false));
     session.render_pdf_from_json_or_path(
         Some(&doc_json),
         None,
@@ -460,7 +462,7 @@ mod tests {
         let in_path = dir.path().join("input.docx");
         let out_path = dir.path().join("output.docx");
 
-        let doc_xml = r#"<?xml version="1.0" encoding="UTF-8"?><w:document><w:body><w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>׳¡׳₪׳¨ ׳—׳“׳©</w:t></w:r></w:p></w:body></w:document>"#;
+        let doc_xml = r#"<?xml version="1.0" encoding="UTF-8"?><w:document><w:body><w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>ספר חדש</w:t></w:r></w:p></w:body></w:document>"#;
         {
             let f = File::create(&in_path).unwrap();
             let mut zw = ZipWriter::new(f);
