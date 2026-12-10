@@ -1513,6 +1513,33 @@ pub fn tok_import_docx_enhanced(
 }
 
 #[tauri::command]
+pub async fn tok_import_docx_file(
+    state: State<'_, AppState>,
+    file_path: String,
+    options: Option<tok_engine_service::DocxImportOptions>,
+) -> Result<Value, String> {
+    let resolved = authorize_read_path(&state, &file_path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let opts = options.unwrap_or_default();
+        let out = tok_engine_service::import_docx_file(&resolved, &opts)
+            .map_err(|e| e.to_string())?;
+        let mut assets_b64 = serde_json::Map::new();
+        for (path, bytes) in &out.assets {
+            let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+            assets_b64.insert(path.clone(), Value::String(encoded));
+        }
+        Ok(json!({
+            "document": out.document,
+            "assetPaths": out.asset_paths,
+            "assetsBase64": assets_b64,
+            "report": out.report,
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub fn tok_proofread_sacred_text(
     doc_json: Value,
 ) -> Result<Vec<tok_engine_service::proof::SacredProofIssue>, String> {
