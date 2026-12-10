@@ -184,8 +184,7 @@ pub fn read_docx_bytes(bytes: &[u8]) -> Result<DocxPackage, DocxImportError> {
     }
 
     let cursor = Cursor::new(bytes);
-    let mut archive =
-        ZipArchive::new(cursor).map_err(|e| DocxImportError::Zip(e.to_string()))?;
+    let mut archive = ZipArchive::new(cursor).map_err(|e| DocxImportError::Zip(e.to_string()))?;
 
     if archive.len() > MAX_ENTRIES {
         return Err(DocxImportError::SizeLimitExceeded(format!(

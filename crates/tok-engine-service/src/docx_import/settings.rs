@@ -74,7 +74,8 @@ pub fn parse_core_props_xml(xml: &str, out: &mut DocxSettings) -> Result<(), Doc
             Ok(Event::Text(ref e)) => {
                 if current_tag.is_some() {
                     let raw: &str = e.as_ref();
-                    let t = quick_xml::escape::unescape(raw).unwrap_or(std::borrow::Cow::Borrowed(raw));
+                    let t =
+                        quick_xml::escape::unescape(raw).unwrap_or(std::borrow::Cow::Borrowed(raw));
                     text_buf.push_str(&t);
                 }
             }

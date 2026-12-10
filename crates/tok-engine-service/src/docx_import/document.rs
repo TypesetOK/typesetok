@@ -154,10 +154,9 @@ pub fn parse_paragraph<R: BufRead>(
             }
             Ok(Event::Empty(ref e)) => {
                 let local = e.local_name();
-                if local.as_ref() == "br" {
-                    if attr_val(reader, e, "type").as_deref() == Some("page") {
-                        para.inlines.push(IrInline::PageBreak);
-                    }
+                if local.as_ref() == "br" && attr_val(reader, e, "type").as_deref() == Some("page")
+                {
+                    para.inlines.push(IrInline::PageBreak);
                 }
             }
             Ok(Event::End(ref e)) => match e.local_name().as_ref() {
@@ -212,12 +211,30 @@ fn parse_run<R: BufRead>(
                             out.extend(txbx_inlines);
                         }
                     }
-                    _ => handle_run_empty(reader, e, local.as_ref(), field_state, &mut text_buf, &props, &link, out),
+                    _ => handle_run_empty(
+                        reader,
+                        e,
+                        local.as_ref(),
+                        field_state,
+                        &mut text_buf,
+                        &props,
+                        &link,
+                        out,
+                    ),
                 }
             }
             Ok(Event::Empty(ref e)) => {
                 let local = e.local_name();
-                handle_run_empty(reader, e, local.as_ref(), field_state, &mut text_buf, &props, &link, out);
+                handle_run_empty(
+                    reader,
+                    e,
+                    local.as_ref(),
+                    field_state,
+                    &mut text_buf,
+                    &props,
+                    &link,
+                    out,
+                );
             }
             Ok(Event::Text(ref e)) => {
                 let raw: &str = e.as_ref();
@@ -331,11 +348,13 @@ fn flush_text(
     }
 }
 
+type ParsedDrawing = (Option<IrImageRef>, Vec<IrInline>);
+
 /// Parses `<w:drawing>` until `</w:drawing>`, extracting `IrImageRef` and any `w:txbxContent` text.
 fn parse_drawing_inline<R: BufRead>(
     reader: &mut Reader<R>,
     warnings: &mut Vec<ImportWarning>,
-) -> Result<Option<(Option<IrImageRef>, Vec<IrInline>)>, DocxImportError> {
+) -> Result<Option<ParsedDrawing>, DocxImportError> {
     let mut buf = Vec::new();
     let mut rel_id: Option<String> = None;
     let mut width_pt: Option<f32> = None;
@@ -367,7 +386,11 @@ fn parse_drawing_inline<R: BufRead>(
                                     }
                                     txbx_inlines.extend(p.inlines);
                                 }
-                                Ok(Event::End(ref pe)) if pe.local_name().as_ref() == "txbxContent" => break,
+                                Ok(Event::End(ref pe))
+                                    if pe.local_name().as_ref() == "txbxContent" =>
+                                {
+                                    break
+                                }
                                 Ok(Event::Eof) => break,
                                 Err(err) => {
                                     return Err(DocxImportError::XmlParse {
@@ -387,22 +410,30 @@ fn parse_drawing_inline<R: BufRead>(
                         }
                     }
                     "extent" => {
-                        if let Some(cx) = attr_val(reader, e, "cx").and_then(|s| s.parse::<f32>().ok()) {
+                        if let Some(cx) =
+                            attr_val(reader, e, "cx").and_then(|s| s.parse::<f32>().ok())
+                        {
                             width_pt = Some((cx / 12700.0 * 10.0).round() / 10.0);
                         }
-                        if let Some(cy) = attr_val(reader, e, "cy").and_then(|s| s.parse::<f32>().ok()) {
+                        if let Some(cy) =
+                            attr_val(reader, e, "cy").and_then(|s| s.parse::<f32>().ok())
+                        {
                             height_pt = Some((cy / 12700.0 * 10.0).round() / 10.0);
                         }
                     }
                     "docPr" => {
-                        if let Some(d) = attr_val(reader, e, "descr").or_else(|| attr_val(reader, e, "title")) {
+                        if let Some(d) =
+                            attr_val(reader, e, "descr").or_else(|| attr_val(reader, e, "title"))
+                        {
                             if !d.trim().is_empty() {
                                 alt_text = Some(d);
                             }
                         }
                     }
                     "blip" => {
-                        if let Some(r) = attr_val(reader, e, "embed").or_else(|| attr_val(reader, e, "link")) {
+                        if let Some(r) =
+                            attr_val(reader, e, "embed").or_else(|| attr_val(reader, e, "link"))
+                        {
                             rel_id = Some(r);
                         }
                     }
@@ -413,22 +444,30 @@ fn parse_drawing_inline<R: BufRead>(
                 let local = e.local_name();
                 match local.as_ref() {
                     "extent" => {
-                        if let Some(cx) = attr_val(reader, e, "cx").and_then(|s| s.parse::<f32>().ok()) {
+                        if let Some(cx) =
+                            attr_val(reader, e, "cx").and_then(|s| s.parse::<f32>().ok())
+                        {
                             width_pt = Some((cx / 12700.0 * 10.0).round() / 10.0);
                         }
-                        if let Some(cy) = attr_val(reader, e, "cy").and_then(|s| s.parse::<f32>().ok()) {
+                        if let Some(cy) =
+                            attr_val(reader, e, "cy").and_then(|s| s.parse::<f32>().ok())
+                        {
                             height_pt = Some((cy / 12700.0 * 10.0).round() / 10.0);
                         }
                     }
                     "docPr" => {
-                        if let Some(d) = attr_val(reader, e, "descr").or_else(|| attr_val(reader, e, "title")) {
+                        if let Some(d) =
+                            attr_val(reader, e, "descr").or_else(|| attr_val(reader, e, "title"))
+                        {
                             if !d.trim().is_empty() {
                                 alt_text = Some(d);
                             }
                         }
                     }
                     "blip" => {
-                        if let Some(r) = attr_val(reader, e, "embed").or_else(|| attr_val(reader, e, "link")) {
+                        if let Some(r) =
+                            attr_val(reader, e, "embed").or_else(|| attr_val(reader, e, "link"))
+                        {
                             rel_id = Some(r);
                         }
                     }
@@ -479,7 +518,7 @@ pub fn parse_document_body(
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
                 "p" => {
                     let para = parse_paragraph(&mut reader, rels, warnings)?;
-                    blocks.push(IrBlock::Paragraph(para));
+                    blocks.push(IrBlock::Paragraph(Box::new(para)));
                 }
                 "tbl" => {
                     let tbl = super::tables::parse_table(&mut reader, rels, warnings)?;

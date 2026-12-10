@@ -42,7 +42,11 @@ fn resolves_doc_defaults_and_multi_level_based_on_styles() {
     assert_eq!(para.style_id, "TorahCitation");
     assert!(!para.style_patches.is_empty());
     assert_eq!(para.style_patches[0].indent_start_pt, Some(36.0));
-    assert!(out.report.referenced_fonts.iter().any(|f| f == "David Libre"));
+    assert!(out
+        .report
+        .referenced_fonts
+        .iter()
+        .any(|f| f == "David Libre"));
 }
 
 #[test]
@@ -71,8 +75,14 @@ fn imports_native_table_with_header_grid_span_and_v_merge() {
     assert!(tbl.rows[0].is_header);
     assert_eq!(tbl.rows.len(), 3);
     assert_eq!(tbl.col_widths.len(), 3);
-    assert!(tbl.merges.iter().any(|m| m.row == 0 && m.col == 0 && m.col_span == 2));
-    assert!(tbl.merges.iter().any(|m| m.row == 1 && m.col == 0 && m.row_span == 2));
+    assert!(tbl
+        .merges
+        .iter()
+        .any(|m| m.row == 0 && m.col == 0 && m.col_span == 2));
+    assert!(tbl
+        .merges
+        .iter()
+        .any(|m| m.row == 1 && m.col == 0 && m.row_span == 2));
 }
 
 #[test]
@@ -96,19 +106,27 @@ fn imports_footnotes_images_hyperlinks_sections_and_skips_deletions() {
         .iter()
         .find(|f| f.flow_type == FlowType::Footnote)
         .expect("footnote flow");
-    assert!(fn_flow.paragraphs[0].text.contains("תוכן הערת שוליים ראשונה"));
+    assert!(fn_flow.paragraphs[0]
+        .text
+        .contains("תוכן הערת שוליים ראשונה"));
     assert!(!out.document.sections[0].anchors.anchors.is_empty());
 
     assert_eq!(out.report.image_count, 1);
     assert!(out.assets.contains_key("images/sample.png"));
-    let img_para = main_paras.iter().find(|p| p.image.is_some()).expect("image paragraph");
+    let img_para = main_paras
+        .iter()
+        .find(|p| p.image.is_some())
+        .expect("image paragraph");
     let img = img_para.image.as_ref().unwrap();
     assert_eq!(img.intrinsic_width_px, 1);
     assert_eq!(img.intrinsic_height_px, 1);
     assert_eq!(img.width_pt, 72.0);
 
     assert_eq!(out.document.sections[0].column_count, Some(2));
-    assert_eq!(out.document.sections[0].page_break_mode, PageBreakMode::OddPage);
+    assert_eq!(
+        out.document.sections[0].page_break_mode,
+        PageBreakMode::OddPage
+    );
     assert!(out.document.sections[0].draw_column_rule);
 
     // Verify full compatibility with TypesettingEngine without panics
@@ -119,13 +137,21 @@ fn imports_footnotes_images_hyperlinks_sections_and_skips_deletions() {
 
 #[test]
 fn rejects_corrupt_zip_and_empty_document() {
-    let bad = import_docx_bytes(b"not a zip", Some("bad.docx"), &DocxImportOptions::default());
+    let bad = import_docx_bytes(
+        b"not a zip",
+        Some("bad.docx"),
+        &DocxImportOptions::default(),
+    );
     assert!(matches!(bad, Err(DocxImportError::Zip(_))));
 
     let empty_doc = build_docx_zip(&[(
         "word/document.xml",
         br#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p/></w:body></w:document>"#,
     )]);
-    let empty_res = import_docx_bytes(&empty_doc, Some("empty.docx"), &DocxImportOptions::default());
+    let empty_res = import_docx_bytes(
+        &empty_doc,
+        Some("empty.docx"),
+        &DocxImportOptions::default(),
+    );
     assert!(matches!(empty_res, Err(DocxImportError::EmptyDocument)));
 }

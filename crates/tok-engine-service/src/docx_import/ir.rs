@@ -177,7 +177,7 @@ pub struct IrSectionProps {
 /// Top-level or cell-level block in the IR.
 #[derive(Debug, Clone, PartialEq)]
 pub enum IrBlock {
-    Paragraph(IrParagraph),
+    Paragraph(Box<IrParagraph>),
     Table(IrTable),
 }
 

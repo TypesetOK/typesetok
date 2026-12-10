@@ -54,7 +54,11 @@ impl StyleSheet {
         out
     }
 
-    pub fn effective_r_props(&self, p_style_id: Option<&str>, r_style_id: Option<&str>) -> IrRunProps {
+    pub fn effective_r_props(
+        &self,
+        p_style_id: Option<&str>,
+        r_style_id: Option<&str>,
+    ) -> IrRunProps {
         let mut out = self.default_r_props.clone();
         let pid = p_style_id.or(self.default_paragraph_style_id.as_deref());
         if let Some(s) = pid.and_then(|id| self.styles.get(id)) {
@@ -166,7 +170,11 @@ pub fn merge_run_props(base: &mut IrRunProps, over: &IrRunProps) {
     }
 }
 
-pub fn attr_val<R: BufRead>(_reader: &Reader<R>, e: &BytesStart<'_>, target: &str) -> Option<String> {
+pub fn attr_val<R: BufRead>(
+    _reader: &Reader<R>,
+    e: &BytesStart<'_>,
+    target: &str,
+) -> Option<String> {
     for attr in e.attributes().flatten() {
         if attr.key.local_name().as_ref() == target {
             if let Ok(v) = attr.normalized_value(Default::default()) {
@@ -188,7 +196,10 @@ pub fn parse_bool_val<R: BufRead>(reader: &Reader<R>, e: &BytesStart<'_>) -> boo
 }
 
 fn parse_twips_f32(s: &str) -> Option<f32> {
-    s.trim().parse::<f32>().ok().map(|v| (v / 20.0 * 10.0).round() / 10.0)
+    s.trim()
+        .parse::<f32>()
+        .ok()
+        .map(|v| (v / 20.0 * 10.0).round() / 10.0)
 }
 
 pub fn parse_alignment_str(s: &str) -> Option<IrAlignment> {
@@ -379,12 +390,16 @@ pub fn parse_rpr_into<R: BufRead>(
                         props.rtl = Some(parse_bool_val(reader, e));
                     }
                     "sz" => {
-                        if let Some(v) = attr_val(reader, e, "val").and_then(|s| s.parse::<f32>().ok()) {
+                        if let Some(v) =
+                            attr_val(reader, e, "val").and_then(|s| s.parse::<f32>().ok())
+                        {
                             props.font_size_pt = Some((v / 2.0 * 10.0).round() / 10.0);
                         }
                     }
                     "szCs" => {
-                        if let Some(v) = attr_val(reader, e, "val").and_then(|s| s.parse::<f32>().ok()) {
+                        if let Some(v) =
+                            attr_val(reader, e, "val").and_then(|s| s.parse::<f32>().ok())
+                        {
                             props.font_size_cs_pt = Some((v / 2.0 * 10.0).round() / 10.0);
                         }
                     }
@@ -405,7 +420,9 @@ pub fn parse_rpr_into<R: BufRead>(
                         }
                     }
                     "spacing" => {
-                        if let Some(v) = attr_val(reader, e, "val").and_then(|s| parse_twips_f32(&s)) {
+                        if let Some(v) =
+                            attr_val(reader, e, "val").and_then(|s| parse_twips_f32(&s))
+                        {
                             props.tracking_pt = Some(v);
                         }
                     }
@@ -610,13 +627,15 @@ pub fn map_style_id_to_tok(style_id: &str, style_name: Option<&str>) -> String {
     {
         return "heading-2".to_string();
     }
-    if has("heading 3") || has("heading3") || nv == "3" || has("כותרת 3") || has("כותרת3") {
+    if has("heading 3") || has("heading3") || nv == "3" || has("כותרת 3") || has("כותרת3")
+    {
         return "heading-3".to_string();
     }
     if has("quote") || has("ציטוט") || has("blockquote") {
         return "blockquote".to_string();
     }
-    if has("footnote") || has("הערת שוליים") || has("endnote") || has("הערת סיום") {
+    if has("footnote") || has("הערת שוליים") || has("endnote") || has("הערת סיום")
+    {
         return "style-footnotes".to_string();
     }
     if has("list") || has("רשימה") {

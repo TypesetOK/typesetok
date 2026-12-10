@@ -160,10 +160,7 @@ pub struct DocxImportInput {
 
 /// Cleans a filename or raw title into a readable document title.
 pub fn clean_document_title(raw: &str) -> String {
-    let base = raw
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(raw);
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
     let stripped = base
         .strip_suffix(".docx")
         .or_else(|| base.strip_suffix(".DOCX"))

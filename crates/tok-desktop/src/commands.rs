@@ -1521,8 +1521,8 @@ pub async fn tok_import_docx_file(
     let resolved = authorize_read_path(&state, &file_path)?;
     tauri::async_runtime::spawn_blocking(move || {
         let opts = options.unwrap_or_default();
-        let out = tok_engine_service::import_docx_file(&resolved, &opts)
-            .map_err(|e| e.to_string())?;
+        let out =
+            tok_engine_service::import_docx_file(&resolved, &opts).map_err(|e| e.to_string())?;
         let mut assets_b64 = serde_json::Map::new();
         for (path, bytes) in &out.assets {
             let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);

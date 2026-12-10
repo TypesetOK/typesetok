@@ -51,16 +51,19 @@ pub fn parse_table<R: BufRead>(
                         table.bidi_visual = Some(parse_bool_val(reader, e));
                     }
                     "gridCol" => {
-                        if let Some(w) = attr_val(reader, e, "w").and_then(|s| s.parse::<f32>().ok()) {
-                            table.grid_cols_pt.push(((w / 20.0 * 10.0).round() / 10.0).max(18.0));
+                        if let Some(w) =
+                            attr_val(reader, e, "w").and_then(|s| s.parse::<f32>().ok())
+                        {
+                            table
+                                .grid_cols_pt
+                                .push(((w / 20.0 * 10.0).round() / 10.0).max(18.0));
                         }
                     }
                     "top" | "bottom" | "left" | "right" | "insideH" | "insideV"
-                        if in_tbl_borders =>
+                        if in_tbl_borders
+                            && attr_val(reader, e, "val").as_deref() == Some("none") =>
                     {
-                        if attr_val(reader, e, "val").as_deref() == Some("none") {
-                            table.has_borders = false;
-                        }
+                        table.has_borders = false;
                     }
                     _ => {}
                 }
@@ -156,12 +159,10 @@ fn parse_cell<R: BufRead>(
                 match local.as_ref() {
                     "tcPr" => in_tc_pr = true,
                     "vMerge" if in_tc_pr => {
-                        cell.v_merge = Some(
-                            match attr_val(reader, e, "val").as_deref() {
-                                Some("restart") => IrVMerge::Restart,
-                                _ => IrVMerge::Continue,
-                            },
-                        );
+                        cell.v_merge = Some(match attr_val(reader, e, "val").as_deref() {
+                            Some("restart") => IrVMerge::Restart,
+                            _ => IrVMerge::Continue,
+                        });
                     }
                     "p" => {
                         let p = parse_paragraph(reader, rels, warnings)?;
@@ -170,7 +171,7 @@ fn parse_cell<R: BufRead>(
                                 cell.alignment = Some(al);
                             }
                         }
-                        cell.blocks.push(IrBlock::Paragraph(p));
+                        cell.blocks.push(IrBlock::Paragraph(Box::new(p)));
                     }
                     "tbl" => {
                         let nested = parse_table(reader, rels, warnings)?;
@@ -187,8 +188,7 @@ fn parse_cell<R: BufRead>(
                             if let Some(w) =
                                 attr_val(reader, e, "w").and_then(|s| s.parse::<f32>().ok())
                             {
-                                cell.width_pt =
-                                    Some(((w / 20.0 * 10.0).round() / 10.0).max(18.0));
+                                cell.width_pt = Some(((w / 20.0 * 10.0).round() / 10.0).max(18.0));
                             }
                         }
                         "gridSpan" => {
@@ -199,12 +199,10 @@ fn parse_cell<R: BufRead>(
                             }
                         }
                         "vMerge" => {
-                            cell.v_merge = Some(
-                                match attr_val(reader, e, "val").as_deref() {
-                                    Some("restart") => IrVMerge::Restart,
-                                    _ => IrVMerge::Continue,
-                                },
-                            );
+                            cell.v_merge = Some(match attr_val(reader, e, "val").as_deref() {
+                                Some("restart") => IrVMerge::Restart,
+                                _ => IrVMerge::Continue,
+                            });
                         }
                         "jc" => {
                             if let Some(v) = attr_val(reader, e, "val") {

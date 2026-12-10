@@ -5,10 +5,10 @@ use std::time::Instant;
 use tok_core::model::{DocumentModel, DocumentRoot};
 use tok_engine_service::{
     build_font_manager, create_sample_hebrew_document, evaluate_preflight, format_hex,
-    import_docx_file, inspect_font_file, inspect_package, load_document_input,
-    load_package_or_doc, manifest_for_root, recommend_layout_from_file, render_html_string,
-    render_pdf_bytes, run_builtin_plugins, save_package, sync_heading_numbers, write_atomic,
-    DocxImportOptions, PdfRenderRequest, PreflightRequest, WorkspaceSession,
+    import_docx_file, inspect_font_file, inspect_package, load_document_input, load_package_or_doc,
+    manifest_for_root, recommend_layout_from_file, render_html_string, render_pdf_bytes,
+    run_builtin_plugins, save_package, sync_heading_numbers, write_atomic, DocxImportOptions,
+    PdfRenderRequest, PreflightRequest, WorkspaceSession,
 };
 use tok_ipc::protocol::{WorkerRequest, WorkerResponse};
 use tok_pdf::color::IccProfileId;
@@ -842,10 +842,7 @@ fn handle_worker() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn handle_import_docx(
-    input: &str,
-    output: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+fn handle_import_docx(input: &str, output: &str) -> Result<(), Box<dyn std::error::Error>> {
     let out = import_docx_file(input, &DocxImportOptions::default())?;
     if output.to_ascii_lowercase().ends_with(".tok") {
         let mut pkg = TokPackage::new();
@@ -854,13 +851,7 @@ fn handle_import_docx(
         manifest.embedded_assets = pkg.assets.keys().cloned().collect();
         pkg.manifest = manifest.clone();
         let model = DocumentModel::new(out.document.clone());
-        save_package(
-            &model,
-            manifest,
-            Path::new(output),
-            Some(&pkg),
-            None,
-        )?;
+        save_package(&model, manifest, Path::new(output), Some(&pkg), None)?;
     } else {
         let json = serde_json::to_string_pretty(&out.document)?;
         write_atomic(Path::new(output), json.as_bytes())?;

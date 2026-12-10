@@ -10,15 +10,17 @@ use super::ir::{
 use super::numbering::{NumberingRegistry, NumberingState};
 use super::sections::extract_header_footer_text;
 use super::settings::DocxSettings;
-use super::styles::{map_style_id_to_tok, merge_para_props, merge_run_props, StyleKind, StyleSheet};
+use super::styles::{
+    map_style_id_to_tok, merge_para_props, merge_run_props, StyleKind, StyleSheet,
+};
 use super::{DocxImportError, DocxImportOptions, DocxImportOutput, ImportReport, ImportWarning};
 use std::collections::{BTreeSet, HashMap};
 use tok_core::anchor::TextAnchor;
 use tok_core::header::{HeaderExtractionRule, HeaderFolioPosition, RunningHeaderConfig};
 use tok_core::id::{FractionalIndex, NodeId};
 use tok_core::model::{
-    DocumentRoot, Flow, FlowId, FlowType, ParagraphNode, TableBlock, TableCell,
-    TableCellMerge, TableRow, TableRules,
+    DocumentRoot, Flow, FlowId, FlowType, ParagraphNode, TableBlock, TableCell, TableCellMerge,
+    TableRow, TableRules,
 };
 use tok_core::multi_flow_anchor::{AnchorDefinition, CommentaryLink, MultiFlowAnchorMap};
 use tok_core::numbering::{GematriaPunctuation, NumberingFormatter, NumberingScheme};
@@ -162,7 +164,11 @@ fn build_style_patch(
         patch.alignment = Some(map_alignment(al, is_rtl));
     }
     if let Some(b) = props.bidi {
-        patch.direction = Some(if b { Progression::Rtl } else { Progression::Ltr });
+        patch.direction = Some(if b {
+            Progression::Rtl
+        } else {
+            Progression::Ltr
+        });
     }
     if let Some(v) = props.indent_start_pt {
         patch.indent_start_pt = Some(v);
@@ -211,7 +217,10 @@ pub(crate) fn contains_hebrew(text: &str) -> bool {
     text.chars().any(|c| ('\u{0590}'..='\u{05FF}').contains(&c))
 }
 
-pub(crate) fn detect_lang_and_dir(text: &str, settings_rtl: Option<bool>) -> (&'static str, &'static str) {
+pub(crate) fn detect_lang_and_dir(
+    text: &str,
+    settings_rtl: Option<bool>,
+) -> (&'static str, &'static str) {
     let mut heb = 0usize;
     let mut lat = 0usize;
     for ch in text.chars() {
@@ -296,7 +305,10 @@ pub(crate) fn map_ir_paragraph(
 
     let base_r = sheet.effective_r_props(eff_p.style_id.as_deref(), None);
     let para_is_rtl = eff_p.bidi.unwrap_or(true);
-    let base_font_sz = base_r.font_size_cs_pt.or(base_r.font_size_pt).unwrap_or(11.0);
+    let base_font_sz = base_r
+        .font_size_cs_pt
+        .or(base_r.font_size_pt)
+        .unwrap_or(11.0);
     let (patch, mut overrides) = build_style_patch(&eff_p, base_font_sz, para_is_rtl);
 
     let mut pending_note_anchors: Vec<(NodeId, String)> = Vec::new();
@@ -307,11 +319,16 @@ pub(crate) fn map_ir_paragraph(
                 has_page_break = true;
             }
             IrInline::Image(img_ref) => {
-                if let Some(att) = resolve_image_attachment(img_ref, pkg, extracted_assets, warnings) {
+                if let Some(att) =
+                    resolve_image_attachment(img_ref, pkg, extracted_assets, warnings)
+                {
                     pending_images.push(att);
                 }
             }
-            IrInline::NoteRef { note_id, is_endnote } => {
+            IrInline::NoteRef {
+                note_id,
+                is_endnote,
+            } => {
                 *footnote_seq += 1;
                 let seq = *footnote_seq;
                 let label = if options.footnote_numbering == "numeric" {
@@ -395,22 +412,20 @@ pub(crate) fn map_ir_paragraph(
                     emitted_footnotes.push(fn_node);
                 }
             }
-            IrInline::Text { text: rt, props: rp, link } => {
+            IrInline::Text {
+                text: rt,
+                props: rp,
+                link,
+            } => {
                 if rt.is_empty() {
                     continue;
                 }
-                let mut eff_r = sheet.effective_r_props(
-                    eff_p.style_id.as_deref(),
-                    rp.style_id.as_deref(),
-                );
+                let mut eff_r =
+                    sheet.effective_r_props(eff_p.style_id.as_deref(), rp.style_id.as_deref());
                 merge_run_props(&mut eff_r, rp);
                 let run_rtl = eff_r.rtl.unwrap_or_else(|| contains_hebrew(rt));
-                let fmt = map_run_props_to_char_format(
-                    &eff_r,
-                    run_rtl,
-                    link.as_ref(),
-                    referenced_fonts,
-                );
+                let fmt =
+                    map_run_props_to_char_format(&eff_r, run_rtl, link.as_ref(), referenced_fonts);
                 if link.is_some() {
                     *link_count += 1;
                 }
@@ -457,11 +472,7 @@ pub(crate) fn map_ir_paragraph(
                 )
                 .with_label(label),
             );
-            anchors.link_commentary(CommentaryLink::new(
-                FlowId::new("notes"),
-                fn_id,
-                anchor_id,
-            ));
+            anchors.link_commentary(CommentaryLink::new(FlowId::new("notes"), fn_id, anchor_id));
         }
         if let Some(first_img) = pending_images.first().cloned() {
             if trimmed.is_empty() {
@@ -551,7 +562,12 @@ fn map_ir_table(
                         let mut p_text = String::new();
                         let mut p_spans = Vec::new();
                         for inl in &p.inlines {
-                            if let IrInline::Text { text: rt, props: rp, link } = inl {
+                            if let IrInline::Text {
+                                text: rt,
+                                props: rp,
+                                link,
+                            } = inl
+                            {
                                 let mut eff_r = sheet.effective_r_props(
                                     p.props.style_id.as_deref(),
                                     rp.style_id.as_deref(),
@@ -617,7 +633,10 @@ fn map_ir_table(
 
     let col_widths = if !tbl.grid_cols_pt.is_empty() {
         let sum: f32 = tbl.grid_cols_pt.iter().sum::<f32>().max(1.0);
-        tbl.grid_cols_pt.iter().map(|w| (*w / sum * 1000.0).round() / 1000.0).collect()
+        tbl.grid_cols_pt
+            .iter()
+            .map(|w| (*w / sum * 1000.0).round() / 1000.0)
+            .collect()
     } else if max_cols > 0 {
         let eq = (1.0 / max_cols as f32 * 1000.0).round() / 1000.0;
         vec![eq; max_cols]
@@ -640,6 +659,7 @@ fn map_ir_table(
 }
 
 /// Converts [`IrDocument`] and package metadata into [`DocxImportOutput`].
+#[allow(clippy::too_many_arguments)]
 pub fn map_ir_to_document(
     ir_doc: &IrDocument,
     pkg: &DocxPackage,
@@ -728,9 +748,14 @@ pub fn map_ir_to_document(
                         name: st.name.clone(),
                         ..Default::default()
                     };
-                    if let Some(ref f) = st.r_props.font_cs.as_ref().or(st.r_props.font_ascii.as_ref()) {
-                        ps.font_family = (*f).clone();
-                        referenced_fonts.insert((*f).clone());
+                    if let Some(f) = st
+                        .r_props
+                        .font_cs
+                        .as_ref()
+                        .or(st.r_props.font_ascii.as_ref())
+                    {
+                        ps.font_family = f.clone();
+                        referenced_fonts.insert(f.clone());
                     }
                     if let Some(sz) = st.r_props.font_size_cs_pt.or(st.r_props.font_size_pt) {
                         ps.font_size_pt = sz;
@@ -741,19 +766,17 @@ pub fn map_ir_to_document(
                     doc.paragraph_styles.push(ps);
                 }
             }
-            StyleKind::Character => {
-                if !doc.character_styles.iter().any(|cs| cs.id == st.id) {
-                    let mut cs = CharacterStyle::new(st.id.clone(), st.name.clone());
-                    cs.font_family = st
-                        .r_props
-                        .font_cs
-                        .clone()
-                        .or_else(|| st.r_props.font_ascii.clone());
-                    cs.font_size_pt = st.r_props.font_size_cs_pt.or(st.r_props.font_size_pt);
-                    cs.bold = st.r_props.bold;
-                    cs.italic = st.r_props.italic;
-                    doc.character_styles.push(cs);
-                }
+            StyleKind::Character if !doc.character_styles.iter().any(|cs| cs.id == st.id) => {
+                let mut cs = CharacterStyle::new(st.id.clone(), st.name.clone());
+                cs.font_family = st
+                    .r_props
+                    .font_cs
+                    .clone()
+                    .or_else(|| st.r_props.font_ascii.clone());
+                cs.font_size_pt = st.r_props.font_size_cs_pt.or(st.r_props.font_size_pt);
+                cs.bold = st.r_props.bold;
+                cs.italic = st.r_props.italic;
+                doc.character_styles.push(cs);
             }
             _ => {}
         }
@@ -887,4 +910,3 @@ pub fn map_ir_to_document(
         report,
     })
 }
-

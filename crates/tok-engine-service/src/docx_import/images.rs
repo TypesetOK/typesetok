@@ -103,16 +103,13 @@ pub fn resolve_image_attachment(
     }
 
     let resolved_path = resolve_ooxml_target("word/document.xml", &rel.target);
-    let bytes = pkg
-        .media
-        .get(&resolved_path)
-        .or_else(|| {
-            let lower = resolved_path.to_ascii_lowercase();
-            pkg.media
-                .iter()
-                .find(|(k, _)| k.to_ascii_lowercase() == lower)
-                .map(|(_, v)| v)
-        })?;
+    let bytes = pkg.media.get(&resolved_path).or_else(|| {
+        let lower = resolved_path.to_ascii_lowercase();
+        pkg.media
+            .iter()
+            .find(|(k, _)| k.to_ascii_lowercase() == lower)
+            .map(|(_, v)| v)
+    })?;
 
     let ext = resolved_path
         .rsplit('.')
@@ -122,7 +119,9 @@ pub fn resolve_image_attachment(
     if matches!(ext.as_str(), "emf" | "wmf") {
         warnings.push(ImportWarning::warn(
             "DOCX_UNSUPPORTED_VECTOR_IMAGE",
-            format!("Vector image '{resolved_path}' ({ext}) is not natively supported in PDF export"),
+            format!(
+                "Vector image '{resolved_path}' ({ext}) is not natively supported in PDF export"
+            ),
         ));
     }
 
@@ -134,7 +133,9 @@ pub fn resolve_image_attachment(
         .or_insert_with(|| bytes.clone());
 
     let (px_w, px_h) = sniff_image_dimensions(bytes).unwrap_or((300, 200));
-    let width_pt = img.width_pt.unwrap_or((px_w as f32 * 0.75).clamp(24.0, 450.0));
+    let width_pt = img
+        .width_pt
+        .unwrap_or((px_w as f32 * 0.75).clamp(24.0, 450.0));
     let height_pt = img
         .height_pt
         .unwrap_or((px_h as f32 * 0.75).clamp(24.0, 650.0));

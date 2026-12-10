@@ -76,7 +76,9 @@ pub fn parse_numbering_xml(xml: &str) -> Result<NumberingRegistry, DocxImportErr
                     }
                     "start" if current_lvl.is_some() => {
                         if let Some(ref mut lvl) = current_lvl {
-                            if let Some(v) = attr_val(&reader, e, "val").and_then(|s| s.parse().ok()) {
+                            if let Some(v) =
+                                attr_val(&reader, e, "val").and_then(|s| s.parse().ok())
+                            {
                                 lvl.start = v;
                             }
                         }
@@ -117,14 +119,16 @@ pub fn parse_numbering_xml(xml: &str) -> Result<NumberingRegistry, DocxImportErr
                         }
                     }
                     "lvlOverride" if current_num_inst.is_some() => {
-                        current_override_ilvl = attr_val(&reader, e, "ilvl")
-                            .and_then(|s| s.parse::<usize>().ok());
+                        current_override_ilvl =
+                            attr_val(&reader, e, "ilvl").and_then(|s| s.parse::<usize>().ok());
                     }
                     "startOverride" if current_num_inst.is_some() => {
                         if let (Some(ref mut inst), Some(ilvl)) =
                             (&mut current_num_inst, current_override_ilvl)
                         {
-                            if let Some(v) = attr_val(&reader, e, "val").and_then(|s| s.parse().ok()) {
+                            if let Some(v) =
+                                attr_val(&reader, e, "val").and_then(|s| s.parse().ok())
+                            {
                                 inst.level_overrides.insert(ilvl, v);
                             }
                         }
@@ -148,7 +152,8 @@ pub fn parse_numbering_xml(xml: &str) -> Result<NumberingRegistry, DocxImportErr
                     current_override_ilvl = None;
                 }
                 "num" => {
-                    if let (Some(id), Some(inst)) = (current_num_id.take(), current_num_inst.take()) {
+                    if let (Some(id), Some(inst)) = (current_num_id.take(), current_num_inst.take())
+                    {
                         reg.num_instances.insert(id, inst);
                     }
                 }
@@ -184,9 +189,7 @@ impl NumberingState {
     ) -> (String, f32) {
         let ilvl = ilvl.min(9);
         let inst = registry.num_instances.get(num_id);
-        let abs_id = inst
-            .map(|i| i.abstract_num_id.as_str())
-            .unwrap_or(num_id);
+        let abs_id = inst.map(|i| i.abstract_num_id.as_str()).unwrap_or(num_id);
         let abs_levels = registry.abstract_nums.get(abs_id);
         let lvl_def = abs_levels.and_then(|m| m.get(&ilvl));
 
@@ -197,13 +200,13 @@ impl NumberingState {
         };
         let state = self.counters.entry(counter_key).or_insert([0; 10]);
 
-        for l in 0..ilvl {
-            if state[l] == 0 {
+        for (l, slot) in state.iter_mut().enumerate().take(ilvl) {
+            if *slot == 0 {
                 let start = inst
                     .and_then(|i| i.level_overrides.get(&l).copied())
                     .or_else(|| abs_levels.and_then(|m| m.get(&l)).map(|d| d.start))
                     .unwrap_or(1);
-                state[l] = start;
+                *slot = start;
             }
         }
 
@@ -217,8 +220,8 @@ impl NumberingState {
             state[ilvl] += 1;
         }
 
-        for l in (ilvl + 1)..state.len() {
-            state[l] = 0;
+        for slot in state.iter_mut().skip(ilvl + 1) {
+            *slot = 0;
         }
 
         let num_fmt = lvl_def.map(|d| d.num_fmt.as_str()).unwrap_or("decimal");
@@ -257,7 +260,10 @@ impl NumberingState {
 
         let trimmed = rendered.trim().to_string();
         if trimmed.is_empty() {
-            (format!("{}.", format_counter(state[ilvl], num_fmt)), indent_pt)
+            (
+                format!("{}.", format_counter(state[ilvl], num_fmt)),
+                indent_pt,
+            )
         } else {
             (trimmed, indent_pt)
         }

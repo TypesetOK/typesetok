@@ -15,7 +15,9 @@ fn twips_to_pt(s: &str) -> Option<f32> {
 }
 
 /// Parses `<w:sectPr>` until `</w:sectPr>`.
-pub fn parse_sect_pr<R: BufRead>(reader: &mut Reader<R>) -> Result<IrSectionProps, DocxImportError> {
+pub fn parse_sect_pr<R: BufRead>(
+    reader: &mut Reader<R>,
+) -> Result<IrSectionProps, DocxImportError> {
     let mut sp = IrSectionProps::default();
     let mut buf = Vec::new();
 
@@ -53,8 +55,7 @@ pub fn parse_sect_pr<R: BufRead>(reader: &mut Reader<R>) -> Result<IrSectionProp
                         sp.column_space_pt =
                             attr_val(reader, e, "space").and_then(|s| twips_to_pt(&s));
                         if let Some(sep) = attr_val(reader, e, "sep") {
-                            sp.column_sep =
-                                Some(sep == "1" || sep.eq_ignore_ascii_case("true"));
+                            sp.column_sep = Some(sep == "1" || sep.eq_ignore_ascii_case("true"));
                         }
                     }
                     "bidi" => {
