@@ -3231,6 +3231,14 @@ export class TypesetOkApp {
         action: () => this.openNakdanModal()
       },
       {
+        id: 'cmd-translate',
+        icon: 'sparkle',
+        category: t('cmdCatTypography'),
+        title: t('cmdTranslateTitle'),
+        subtitle: t('cmdTranslateSub'),
+        action: () => this.openTranslateModal()
+      },
+      {
         id: 'cmd-norm-niqqud',
         icon: 'sparkle',
         category: t('cmdCatTypography'),
@@ -4782,6 +4790,10 @@ export class TypesetOkApp {
       case 'open-nakdan':
       case 'nakdan':
         this.openNakdanModal();
+        break;
+      case 'open-translate':
+      case 'translate':
+        this.openTranslateModal();
         break;
       case 'normalize-hebrew': {
         const activeKey = this.activeFlowId || 'gemara';
