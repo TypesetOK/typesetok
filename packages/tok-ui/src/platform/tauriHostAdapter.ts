@@ -705,4 +705,14 @@ export class TauriHostAdapter implements TokHostBridge {
       report: import('./hostBridge.js').IndexAppendixReportPayload;
     }>('tok_insert_index_appendix', { docJson, config });
   }
+
+  public proofreadSacredText(
+    docJson: unknown,
+    options?: import('./hostBridge.js').ProofreadOptionsPayload
+  ) {
+    return this.invokeCmd<import('./hostBridge.js').SacredProofIssuePayload[]>(
+      'tok_proofread_sacred_text',
+      { docJson, options }
+    );
+  }
 }

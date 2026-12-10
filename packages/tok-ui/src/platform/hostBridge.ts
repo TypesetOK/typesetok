@@ -385,6 +385,31 @@ export interface TokHostMethods {
     docJson: unknown,
     config: IndexAppendixConfigPayload
   ) => Promise<{ document: unknown; report: IndexAppendixReportPayload }>;
+
+  // Unified Torah Proofreading & Spellcheck
+  proofreadSacredText?: (
+    docJson: unknown,
+    options?: ProofreadOptionsPayload
+  ) => Promise<SacredProofIssuePayload[]>;
+}
+
+export interface ProofreadOptionsPayload {
+  check_divine_names?: boolean;
+  check_double_spaces?: boolean;
+  check_unbalanced_parens?: boolean;
+  check_unbalanced_quotes?: boolean;
+  check_space_before_punct?: boolean;
+  check_continuity?: boolean;
+  check_spellcheck?: boolean;
+  personal_dictionary?: string[];
+}
+
+export interface SacredProofIssuePayload {
+  paragraph_id: string;
+  kind: string;
+  message: string;
+  snippet: string;
+  char_offset: number;
 }
 
 export interface IndexAppendixConfigPayload {

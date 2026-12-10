@@ -1589,10 +1589,12 @@ pub async fn tok_import_docx_file(
 #[tauri::command]
 pub fn tok_proofread_sacred_text(
     doc_json: Value,
+    options: Option<tok_engine_service::proof::ProofreadOptions>,
 ) -> Result<Vec<tok_engine_service::proof::SacredProofIssue>, String> {
     let root: tok_core::model::DocumentRoot =
         serde_json::from_value(doc_json).map_err(|e| e.to_string())?;
-    Ok(tok_engine_service::proof::proofread_sacred_text(&root))
+    let opts = options.unwrap_or_default();
+    Ok(tok_engine_service::proof::proofread_sacred_text_with_options(&root, &opts))
 }
 
 #[tauri::command]
