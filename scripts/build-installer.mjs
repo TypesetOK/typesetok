@@ -18,9 +18,22 @@ console.log('====================================================');
 console.log(' TypesetOK Modern Windows Installer Builder (Tauri v2)');
 console.log('====================================================');
 
-// 1. Build desktop bundle
-if (rebuildBundle || !fs.existsSync(bundleDir)) {
-  console.log('[BUILD-INSTALLER] Building desktop bundle...');
+// 1. Build desktop bundle (or rebuild if binary is newer than existing bundle)
+const bundledExe = path.join(bundleDir, 'TypesetOK.exe');
+const sourceBinaryCandidates = [
+  process.env.TOK_DESKTOP_PATH,
+  ...(process.env.CARGO_TARGET_DIR ? [path.join(process.env.CARGO_TARGET_DIR, 'release/tok-desktop.exe')] : []),
+  ...(process.env.LOCALAPPDATA ? [path.join(process.env.LOCALAPPDATA, 'tok_target/release/tok-desktop.exe')] : []),
+  path.join(rootDir, 'target/release/tok-desktop.exe'),
+].filter(Boolean);
+const latestSourceBinary = sourceBinaryCandidates.find((p) => fs.existsSync(p));
+const bundleIsStale =
+  fs.existsSync(bundledExe) &&
+  latestSourceBinary &&
+  fs.statSync(latestSourceBinary).mtimeMs > fs.statSync(bundledExe).mtimeMs;
+
+if (rebuildBundle || !fs.existsSync(bundledExe) || bundleIsStale) {
+  console.log(`[BUILD-INSTALLER] Building desktop bundle${bundleIsStale ? ' (binary updated)' : ''}...`);
   execSync('node scripts/build-desktop-bundle.mjs --tauri', {
     cwd: rootDir,
     stdio: 'inherit'
