@@ -6,6 +6,147 @@ import { ChangelogEntry } from './types';
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    "version": "0.57.6",
+    "releaseDate": "2026-12-10",
+    "importance": "major",
+    "title": {
+      "he": "מנוע ייבוא DOCX מקומי, אינטגרציית אוצריא, תרגום אופליין, עמודי אב, טבלאות ותמונות מתקדמות, EPUB3, OCR והשוואת גרסאות (0.57.6)",
+      "en": "Native Rust DOCX Importer, Otzaria Integration, Offline Translation, Master Pages, Advanced Tables & Images, EPUB3, OCR & Visual Diff (0.57.6)"
+    },
+    "summary": {
+      "he": "גרסה ראשית המרחיבה את יכולות העיבוד, העימוד והייצוא של המערכת: מנוע ייבוא DOCX ילידי ב-Rust, אינטגרציה מלאה עם אוצריא לאימות וקישור מראי מקומות, מנוע תרגום אופליין (עברית, ארמית ואנגלית) משמר עיצוב ל-DOCX ו-PDF, עמודי אב וכותרות רצות דינמיות, עריכת טבלאות ותמונות מתקדמת, תוכן עניינים ומפתח תורני אוטומטיים, ייצוא EPUB3 RTL, זיהוי טקסט אופליין (OCR), השוואת טיוטות ויזואלית, זירת תבניות ותוספים קהילתית ושיפורי ממשק ומתקין.",
+      "en": "Major release expanding document processing, typesetting, and export: native Rust DOCX importer, full Otzaria integration for citation linking and batch verification, layout-preserving offline Hebrew/Aramaic/English translation for documents, DOCX, and PDF, Master Pages with inheritance and dynamic running headers, advanced table spans and image wrapping, automatic TOC and Torah index appendix, RTL EPUB3 export, offline Hebrew/Aramaic OCR, page-by-page Visual Diff, community templates/GREP/plugins marketplace, and UI/installer refinements."
+    },
+    "changes": [
+      {
+        "category": "features",
+        "text": {
+          "he": "מנוע ייבוא DOCX ילידי ב-Rust (`tok-engine-service`, `tok-cli`, `tok-desktop`) המבוסס על `quick-xml` וממפה סגנונות, מספור גימטריה עברי, טבלאות (`gridSpan`, `vMerge`, `bidiVisual`), הערות שוליים וסיום, תמונות, מקטעים, כותרות, שינויים עוקבים ותיבות טקסט עם דו\"ח אבחון `ImportReport`",
+          "en": "Native Rust DOCX importer (`tok-engine-service`, `tok-cli`, `tok-desktop`) using streaming `quick-xml` to map styles, Hebrew Gematria numbering, native tables (`gridSpan`, `vMerge`, `bidiVisual`), footnotes/endnotes, images, sections, headers/footers, tracked changes, and text boxes with `ImportReport` diagnostics"
+        }
+      },
+      {
+        "category": "features",
+        "text": {
+          "he": "אינטגרציית אוצריא מלאה — זיהוי מראי מקומות תורניים, חלונית `OtzariaService` לבחירת התאמות, קישור קבוע במודל המסמך (`CharacterFormat`), זיהוי התקנת אוצריא ופתיחה בקישור עמוק, תפריט הקשר ואימות אצווה עם דו\"ח מקורות שגויים",
+          "en": "Full Otzaria integration — Hebrew/Torah reference detection engine, `OtzariaService` match modal, persistent `CharacterFormat` link metadata, desktop installation detection and deep-link launcher, context menu/status bar UI, and batch citation verification report"
+        }
+      },
+      {
+        "category": "features",
+        "text": {
+          "he": "מנוע תרגום אופליין ב-`tok-core` וב-`tok-engine-service` (עברית, ארמית ואנגלית) עם ניתוח מורפולוגי, מילונים מובנים, עיבוד מקבילי ב-`rayon`, שמירת `TextSpan`, ותרגום קבצי DOCX ו-PDF תוך שמירת XML ופריסה דרך `TranslateModal`",
+          "en": "Offline translation engine in `tok-core` and `tok-engine-service` (Hebrew, Aramaic, English) with morphology, embedded lexicons, `rayon` parallel batching, `TextSpan` preservation, and layout-preserving DOCX/PDF translation via `TranslateModal`"
+        }
+      },
+      {
+        "category": "features",
+        "text": {
+          "he": "עמודי אב (`Master Pages`) עם ירושה ושילוב במנוע העימוד, כותרות רצות דינמיות לפי טווחי סמנים וצדדי עמוד (Recto/Verso), תוכן עניינים אוטומטי ומפתח תורני אוטומטי (מקורות, אישים ונושאים)",
+          "en": "Master Pages model with inheritance and engine integration, dynamic running headers with marker ranges and recto/verso resolution, automatic TOC modal and engine wiring, and automatic Torah index appendix (sources, persons, topics)"
+        }
+      },
+      {
+        "category": "features",
+        "text": {
+          "he": "הרחבת טבלאות ותמונות — מיזוג תאים, כותרות טבלה חוזרות ועורך טבלאות RTL; חיתוך, סיבוב, מסגרת, מרווח וגלישת טקסט סביב תמונות; ייצוא EPUB3 RTL תקני עם ניקוד והערות לחיצות; OCR אופליין לעברית/ארמית ב-`tok-layout-analyzer`; השוואת טיוטות ויזואלית (Visual Diff); וזירת תבניות, מתכוני GREP ותוספים קהילתיים",
+          "en": "Advanced tables (cell merge spans, repeating header rows, RTL editor UI) and images (crop, rotation, border, standoff, text wrapping); standards-compliant RTL EPUB3 export with nikud and clickable footnotes; offline Hebrew/Aramaic OCR in `tok-layout-analyzer`; page-by-page Visual Diff; and community templates, GREP recipes, and plugins marketplace modal"
+        }
+      },
+      {
+        "category": "typography",
+        "text": {
+          "he": "אות פתיח / מילת פתיח בכל פסקה עם חלון מיושר בטורים מרובים, מרכוז שורה אחרונה, מניעת מתיחת שורה לפני מעבר שורה ידני, טעינת קובצי `.otf` מתיקיות הגופנים במערכת וסנכרון תצוגת עמוד RTL עם המנוע",
+          "en": "Opening word / drop cap per paragraph with multi-column window alignment, center-last-line engine wiring, no stretching before manual line breaks, system `.otf` font loading, and RTL page view sync with engine layout"
+        }
+      },
+      {
+        "category": "improvements",
+        "text": {
+          "he": "שדרוג סביבת העבודה והממשק — פס כותרת ייעודי לחלון עם אייקון ופקדי חלון, מסך פתיחה עם מדף ספרים ואשף אימות, מפקח דו-מצבי שלב-אחר-שלב, סיור מודרך (`GuidedTour`), סרגל במה צף ובורר יחידות, לוח הגהה מאוחד (Rust/JS) עם מילון ארמי/ר\"ת, חלונית עדכון קומפקטית עם התקנה והפעלה מחדש ישירות, ועדכון רישיון `TOK-NCCL v1.4`",
+          "en": "Workspace and UI refinements — studio window title bar with controls, welcome start shelf and validated New Book wizard, dual-mode step-by-step inspector, first-run `GuidedTour`, floating stage bar and unit switcher, unified Rust/JS Torah proofreading panel, compact update popup with direct install and relaunch, and `TOK-NCCL v1.4` labor-only commercial clarification"
+        }
+      },
+      {
+        "category": "fixes",
+        "text": {
+          "he": "תיקוני עימוד, תבניות ומתקין — מיפוי מדויק של תבניות עלון, ריק ומקראות גדולות, עימוד מחדש בתבניות קהילה ושמירת עריכת מסגרות, שמירת תיקיית פרויקטים ושפה בשדרוג המתקין, הפעלת קיצורי דרך כברירת מחדל וסנכרון קיצורי NSIS",
+          "en": "Layout, template, and installer fixes — accurate bulletin/blank/Mikraot template mapping, repagination on community templates while preserving frame edits, preserving projects directory and language across installer upgrades, default desktop/start-menu shortcuts, and NSIS shortcut/bundle rebuild fixes"
+        }
+      }
+    ],
+    "highlights": [
+      {
+        "id": "rust-docx-otzaria",
+        "icon": "book",
+        "title": {
+          "he": "מייבא DOCX ילידי ב-Rust ואינטגרציית אוצריא מלאה",
+          "en": "Native Rust DOCX Importer & Full Otzaria Integration"
+        },
+        "description": {
+          "he": "מנתח OOXML זורם ב-Rust (טבלאות, הערות, תמונות ומספור עברי) וזיהוי, קישור ואימות אצווה של מראי מקומות מול אוצריא.",
+          "en": "Streaming Rust OOXML parser (tables, footnotes, images, Hebrew numbering) alongside Otzaria reference detection, deep-linking, and batch citation verification."
+        },
+        "badge": {
+          "he": "DOCX ואוצריא",
+          "en": "DOCX & Otzaria"
+        }
+      },
+      {
+        "id": "offline-translation",
+        "icon": "zap",
+        "title": {
+          "he": "מנוע תרגום אופליין לעברית, ארמית ואנגלית המשמר עיצוב ופריסה",
+          "en": "Layout-Preserving Offline Hebrew, Aramaic & English Translation"
+        },
+        "description": {
+          "he": "תרגום מקומי מקבילי עם מילוני תורני/דפוס ומורפולוגיה, שמירת TextSpan, ותרגום ישיר של קבצי DOCX ו-PDF דרך TranslateModal.",
+          "en": "Parallel local translation with morphology, sacred/citation guards, TextSpan preservation, and round-trip DOCX/PDF file translation in TranslateModal."
+        },
+        "badge": {
+          "he": "תרגום אופליין",
+          "en": "Offline Translation"
+        }
+      },
+      {
+        "id": "advanced-layout-export",
+        "icon": "layout",
+        "title": {
+          "he": "עמודי אב, כותרות רצות דינמיות, טבלאות ותמונות, EPUB3, OCR והשוואת טיוטות",
+          "en": "Master Pages, Running Headers, Tables & Images, EPUB3, OCR & Visual Diff"
+        },
+        "description": {
+          "he": "ירושת עמודי אב, מיזוג תאים וחזרת כותרות בטבלאות, חיתוך וגלישת טקסט סביב תמונות, ייצוא EPUB3 RTL, OCR אופליין והשוואת עמודים ויזואלית.",
+          "en": "Master Page inheritance, merged table cells and repeating headers, image crop/wrap, RTL EPUB3 export, offline OCR, and page-by-page Visual Diff."
+        },
+        "badge": {
+          "he": "עימוד וייצוא",
+          "en": "Layout & Export"
+        }
+      },
+      {
+        "id": "ui-proof-community",
+        "icon": "shield",
+        "title": {
+          "he": "אשף מודרך, חלון בדיקת דפוס והגהה מאוחדת, תבניות קהילה ושיפורי מתקין",
+          "en": "Guided Inspector, Unified Proofreading, Community Marketplace & Installer"
+        },
+        "description": {
+          "he": "מפקח דו-מצבי, סיור מודרך (GuidedTour), מפתח תורני ותוכן עניינים אוטומטיים, הגהה תורנית מאוחדת, זירת תבניות/GREP ועדכון אוטומטי משופר.",
+          "en": "Dual-mode inspector, GuidedTour, automatic TOC and Torah index, unified Rust/JS proofreading, community marketplace modal, and direct updater/installer improvements."
+        },
+        "badge": {
+          "he": "ממשק והגהה",
+          "en": "UI & Proofreading"
+        }
+      }
+    ],
+    "badge": {
+      "he": "ייבוא DOCX ב-Rust, אינטגרציית אוצריא, תרגום אופליין והרחבת כלי העימוד",
+      "en": "Rust DOCX Importer, Otzaria Integration, Offline Translation & Layout Suite"
+    }
+  },
+  {
     "version": "0.52.4",
     "releaseDate": "2026-12-04",
     "importance": "major",

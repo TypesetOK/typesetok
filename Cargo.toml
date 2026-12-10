@@ -14,7 +14,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.52.4"
+version = "0.57.6"
 edition = "2021"
 authors = ["TypesetOK Core Team"]
 license-file = "LICENSE.md"

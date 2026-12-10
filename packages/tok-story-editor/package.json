@@ -1,6 +1,6 @@
 {
   "name": "tok-story-editor",
-  "version": "0.52.4",
+  "version": "0.57.6",
   "license": "SEE LICENSE IN LICENSE.md",
   "type": "module",
   "main": "dist/index.js",
