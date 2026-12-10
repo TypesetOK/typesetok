@@ -4,7 +4,7 @@
 
 ---
 
-## 🎯 עקרונות חוויית המשתמש (UX Principles)
+## עקרונות חוויית המשתמש (UX Principles)
 
 1. **עדכונים גדולים (Major Releases):**
    - קופץ חלון פופ-אפ ייעודי (`MajorUpdateModal`) באופן אוטומטי בעליית התוכנה בפעם הראשונה לאחר העדכון.
@@ -22,7 +22,7 @@
 
 ---
 
-## 🏛️ מבנה הקוד והארכיטקטורה
+## מבנה הקוד והארכיטקטורה
 
 המערכת בנויה ממודולים מופרדים ונקיים תחת `packages/tok-ui/src/`:
 
@@ -34,7 +34,7 @@ packages/tok-ui/src/
 │   ├── updatesManager.ts     # שירות סטייט מרכזי: semver comparison, localStorage, unread tracking
 │   ├── updatePills.ts        # רכיבי UI קטנים: תגיות קטגוריה ובאדג'י גרסה
 │   ├── ChangelogEntryCard.ts # כרטיס גרסה מפורט עבור רשימת העדכונים
-│   └── UpdatesBellButton.ts  # כפתור פעמון סרגל עליון עם אינדיקטור unread חי
+│   └── UpdatesBellButton.ts  # כפתור פעמון עדכונים עם אינדיקטור unread חי
 ├── components/
 │   ├── UpdatesDrawer.ts      # חלונית צד (Side Drawer) לעיון מלא, סינון צ'יפים וחיפוש
 │   └── MajorUpdateModal.ts   # פופ-אפ מודאלי להכרזה על שחרור גרסה ראשית
@@ -42,17 +42,17 @@ packages/tok-ui/src/
 
 ---
 
-## 🚀 מחזור חיים בעליית התוכנה (Startup Lifecycle)
+## מחזור חיים בעליית התוכנה (Startup Lifecycle)
 
 בעת פתיחת התוכנה (`TypesetOkApp.init`):
 1. נקראת גרסת התוכנה הנוכחית (`getAppVersion`).
 2. `UpdatesStateManager` משווה את הגרסה הנוכחית מול `lastSeenMajorVersion` ו-`lastSeenVersion` השמורים ב-`localStorage`:
    - **אם הגרסה היא `major`** וטרם הוצגה ולא נדחתה: נקראת `openMajorUpdate(version)` ומוצג הפופ-אפ.
-   - **אם הגרסה היא `minor` / `patch`**: הפופ-אפ **לא** קופץ; כפתור הפעמון בסרגל העליון מדליק אינדיקטור עדכון ומזמין את המשתמש לעיין בחלונית בשעות הפנאי.
+   - **אם הגרסה היא `minor` / `patch`**: הפופ-אפ **לא** קופץ; כפתור הפעמון מדליק אינדיקטור עדכון ומזמין את המשתמש לעיין בחלונית בשעות הפנאי.
 
 ---
 
-## 📝 כיצד להוסיף גרסה חדשה (Adding a New Release)
+## כיצד להוסיף גרסה חדשה (Adding a New Release)
 
 `CHANGELOG.md` בשורש הפרויקט הוא מקור האמת היחיד. הקובץ `packages/tok-ui/src/updates/changelogData.ts` נוצר אוטומטית ממנו — **אין לערוך אותו ידנית**.
 
@@ -65,9 +65,9 @@ packages/tok-ui/src/
 
 ---
 
-## 🔍 פקודות בדיקה (Automated Tests)
+## פקודות בדיקה (Automated Tests)
 
-המערכת מגובה ב-13 בדיקות יחידה ואינטגרציה ב-`test/whats_new_system.test.mjs`, הפועלות כחלק מסוויטת הבדיקות הרשמית של הפרויקט (`npm test`):
+המערכת מגובה ב-17 בדיקות יחידה ואינטגרציה ב-`test/whats_new_system.test.mjs`, הפועלות כחלק מסוויטת הבדיקות הרשמית של הפרויקט (`npm test`):
 - שלמות מאגר הגרסאות ושדות חובה דו-לשוניים.
 - דטרמיניסטיות השוואת Semver.
 - לוגיקת החלטה בין פופ-אפ (Major) לחלונית (Minor).

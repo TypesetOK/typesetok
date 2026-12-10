@@ -1,4 +1,4 @@
-# 🔌 TypesetOK (TOK) - Official Plugin API Reference & Developer Guide
+# TypesetOK (TOK) - Official Plugin API Reference & Developer Guide
 ### מדריך ומפרט ה-API הרשמי לפיתוח תוספים והרחבות למערכת TypesetOK
 
 ברוכים הבאים למערכת ההרחבות והתוספים של **TypesetOK (TOK)**.
@@ -6,7 +6,7 @@
 
 ---
 
-## 📑 תוכן העניינים
+## תוכן העניינים
 1. [ארכיטקטורת התוספים וביצועים](#1-ארכיטקטורת-התוספים-וביצועים)
 2. [מבנה תוסף וקובץ `plugin.json`](#2-מבנה-תוסף-וקובץ-pluginjson)
 3. [מערכת ההרשאות ואבטחה (Permissions & Sandbox)](#3-מערכת-ההרשאות-ואבטחה-permissions--sandbox)
@@ -87,7 +87,7 @@ my-hebrew-plugin/
 | `network:fetch` | גישה לרשת החיצונית | פניות HTTP/HTTPS (חסום לחלוטין כברירת מחדל ובמצב סייפר) |
 
 ### שכבות ההגנה בארגז החול:
-1. **הצללת IPC (`window.tokIpc`):** לתוספים אין כל גישה לגשר ה-IPC של המעטפת או לתהליך הראשי של Electron.
+1. **הצללת IPC (`window.__TAURI_INTERNALS__`):** לתוספים אין כל גישה לגשר ה-IPC של Tauri או לתהליך הראשי של Rust (`tok-desktop`).
 2. **הסגר רשת (Network Quarantine):** ברירת המחדל היא עבודה מנותקת רשת (Offline-First). קריאות `fetch`, `XMLHttpRequest` ו-`WebSocket` חסומות אוטומטית.
 3. **הגנת גלישת נתיבים (Path Traversal Guard):** התוכנה מוודאת שכל קובץ ריצה נמצא אך ורק בתוך תיקיית התוסף עצמה ומונעת קישורי `../` או Symlinks זדוניים.
 4. **גבול בידוד קריסות (Error Boundary):** שגיאה או קריסה בתוסף נתפסת בארגז החול, מציגה הודעה ברורה למשתמש ואינה מפילה את תוכנת העימוד.
