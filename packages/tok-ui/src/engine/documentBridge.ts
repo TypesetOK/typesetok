@@ -15,6 +15,7 @@ import {
   CharacterFormat,
   ParagraphStylePatch,
   StoryParagraph,
+  TableBlockData,
   TextSpan
 } from 'tok-story-editor';
 import {
@@ -843,6 +844,32 @@ export interface ParagraphOverridesJson {
   keep_lines_together?: boolean;
 }
 
+export interface TableCellJson {
+  text: string;
+  spans?: TextSpanJson[];
+  alignment?: string;
+}
+
+export interface TableRowJson {
+  cells: TableCellJson[];
+  is_header?: boolean;
+}
+
+export interface TableCellMergeJson {
+  row: number;
+  col: number;
+  row_span: number;
+  col_span: number;
+}
+
+export interface TableBlockJson {
+  rows: TableRowJson[];
+  col_widths?: number[];
+  rules?: 'All' | 'RowsOnly' | 'None';
+  merges?: TableCellMergeJson[];
+  repeat_header?: boolean;
+}
+
 export interface ParagraphNodeJson {
   id: string;
   index: string;
@@ -855,6 +882,7 @@ export interface ParagraphNodeJson {
   numbering_scheme?: NumberingSchemeJson;
   number_label?: string;
   image?: ImageAttachmentJson;
+  table?: TableBlockJson;
   ornament?: OrnamentRefJson;
 }
 
@@ -1372,6 +1400,29 @@ export function documentStateToDocumentRoot(
             }
           : {}),
         ...(imageJson ? { image: imageJson } : {}),
+        ...(p.table ? {
+          table: {
+            rows: p.table.rows.map((r) => ({
+              cells: r.cells.map((c) => ({
+                text: c.text,
+                ...(c.spans && c.spans.length > 0 ? { spans: c.spans.map(spanToSpanJson) } : {}),
+                ...(c.alignment ? { alignment: c.alignment } : {}),
+              })),
+              ...(r.isHeader ? { is_header: true } : {}),
+            })),
+            ...(p.table.colWidths ? { col_widths: p.table.colWidths } : {}),
+            ...(p.table.rules ? { rules: p.table.rules } : {}),
+            ...(p.table.merges ? {
+              merges: p.table.merges.map((m) => ({
+                row: m.row,
+                col: m.col,
+                row_span: m.rowSpan,
+                col_span: m.colSpan,
+              })),
+            } : {}),
+            ...(p.table.repeatHeader ? { repeat_header: true } : {}),
+          }
+        } : {}),
         ...(ornamentJson ? { ornament: ornamentJson } : {}),
       };
     });
@@ -1611,6 +1662,30 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
       const isPageBreak = Boolean(p.overrides?.force_page_break_before);
       const isBlankPage = isPageBreak && (!p.text || p.text.trim() === '');
 
+      const table: TableBlockData | undefined = p.table
+        ? {
+            rows: p.table.rows.map((r) => ({
+              cells: r.cells.map((c) => ({
+                text: c.text,
+                ...(c.spans && c.spans.length > 0 ? { spans: c.spans.map(spanJsonToSpan) } : {}),
+                ...(c.alignment ? { alignment: c.alignment as ParagraphStylePatch['alignment'] } : {}),
+              })),
+              ...(r.is_header ? { isHeader: true } : {}),
+            })),
+            ...(p.table.col_widths ? { colWidths: p.table.col_widths } : {}),
+            ...(p.table.rules ? { rules: p.table.rules } : {}),
+            ...(p.table.merges ? {
+              merges: p.table.merges.map((m) => ({
+                row: m.row,
+                col: m.col,
+                rowSpan: m.row_span,
+                colSpan: m.col_span,
+              })),
+            } : {}),
+            ...(p.table.repeat_header ? { repeatHeader: true } : {}),
+          }
+        : undefined;
+
       return {
         id: p.id,
         styleId: p.style_id,
@@ -1620,6 +1695,7 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
         ...(isPageBreak ? { pageBreakBefore: true } : {}),
         ...(isBlankPage ? { isBlankPage: true } : {}),
         ...(image ? { image } : {}),
+        ...(table ? { table } : {}),
         ...(ornament ? { ornament } : {}),
       };
     });
@@ -1789,5 +1865,65 @@ export function importResultToDocumentRoot(
     }
   }
   return root;
+}
+
+/**
+ * Converts a Rust `DocumentRoot` (e.g. from `tok_import_docx_file`) into an `ImportResult`
+ * while preserving native tables, footnotes, anchors, images, and diagnostic warnings.
+ */
+export function documentRootToImportResult(
+  root: DocumentRootJson,
+  report?: {
+    paragraphCount?: number;
+    tableCount?: number;
+    footnoteCount?: number;
+    endnoteCount?: number;
+    imageCount?: number;
+    sectionCount?: number;
+    linkCount?: number;
+    styleCount?: number;
+    wordCount?: number;
+    detectedLanguage?: 'he' | 'en' | 'mixed';
+    detectedDirection?: 'rtl' | 'ltr';
+    referencedFonts?: string[];
+    warnings?: Array<{ code: string; severity: 'info' | 'warning'; message: string; location?: string }>;
+  }
+): ImportResult {
+  const state = documentRootToDocumentState(root);
+  const paragraphs = state.flows.gemara || [];
+  const footnotes = state.flows.notes && state.flows.notes.length > 0 ? state.flows.notes : undefined;
+  const allText = [...paragraphs, ...(footnotes || [])].map((p) => p.text).join(' ');
+  const wordCount = report?.wordCount ?? (allText.match(/\S+/g) || []).length;
+  const detectedDirection =
+    report?.detectedDirection ??
+    (root.metadata?.progression === 'Ltr' ? 'ltr' : 'rtl');
+  const detectedLanguage =
+    report?.detectedLanguage ??
+    (root.metadata?.primary_language === 'en'
+      ? 'en'
+      : root.metadata?.primary_language === 'mixed'
+      ? 'mixed'
+      : 'he');
+
+  return {
+    title: state.title || 'מסמך מיובא',
+    paragraphs,
+    footnotes,
+    multiFlowAnchors: state.multiFlowAnchors,
+    format: 'docx',
+    detectedLanguage,
+    detectedDirection,
+    wordCount,
+    paragraphCount: paragraphs.length,
+    referencedFonts: report?.referencedFonts,
+    metadata: {
+      tableCount: report?.tableCount ?? paragraphs.filter((p) => Boolean(p.table)).length,
+      footnoteCount: footnotes?.length ?? 0,
+      imageCount: report?.imageCount ?? paragraphs.filter((p) => Boolean(p.image)).length,
+      styleCount: report?.styleCount ?? (root.paragraph_styles?.length || 0),
+      linkCount: report?.linkCount ?? 0,
+      warnings: report?.warnings ?? [],
+    },
+  };
 }
 
