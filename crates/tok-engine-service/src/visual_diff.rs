@@ -65,8 +65,10 @@ pub fn compare_documents_visual_diff(
     baseline_doc: &DocumentRoot,
     current_doc: &DocumentRoot,
 ) -> VisualDiffReport {
-    let base_engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(baseline_doc));
-    let cur_engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(current_doc));
+    let base_engine =
+        TypesettingEngine::new(TypesettingEngineConfig::from_document_root(baseline_doc));
+    let cur_engine =
+        TypesettingEngine::new(TypesettingEngineConfig::from_document_root(current_doc));
     let base_pages = base_engine.typeset_document(baseline_doc);
     let cur_pages = cur_engine.typeset_document(current_doc);
 
@@ -155,7 +157,11 @@ pub fn compare_documents_visual_diff(
                         added_lines: Vec::new(),
                         removed_lines: Vec::new(),
                     });
-                } else if !cur_sig.is_empty() && base_sig_to_page.get(&cur_sig).is_some_and(|&old_idx| old_idx != idx) {
+                } else if !cur_sig.is_empty()
+                    && base_sig_to_page
+                        .get(&cur_sig)
+                        .is_some_and(|&old_idx| old_idx != idx)
+                {
                     shifted_count += 1;
                     let old_idx = base_sig_to_page[&cur_sig];
                     items.push(PageVisualDiffItem {

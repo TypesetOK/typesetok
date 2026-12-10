@@ -1945,7 +1945,8 @@ impl TypesettingEngine {
                     }
                 }
                 if let Some(first_line) = frame.lines.first() {
-                    if let (Some(pid), Some(row)) = (first_line.paragraph_id, &first_line.table_row) {
+                    if let (Some(pid), Some(row)) = (first_line.paragraph_id, &first_line.table_row)
+                    {
                         if !row.is_header {
                             if let Some(hdr) = table_headers.get(&pid) {
                                 let hdr_h = hdr.height;
@@ -1973,7 +1974,10 @@ impl TypesettingEngine {
                 continue;
             }
             for img in &page.images {
-                if matches!(img.wrap_mode, ImageWrapMode::Inline | ImageWrapMode::TopAndBottom) {
+                if matches!(
+                    img.wrap_mode,
+                    ImageWrapMode::Inline | ImageWrapMode::TopAndBottom
+                ) {
                     continue;
                 }
                 let pad = img.standoff_pt.max(0.0);
@@ -2081,14 +2085,16 @@ impl TypesettingEngine {
                     _ => default,
                 }
             };
-            let parse_folio = |key: &str, default: HeaderFolioPosition| {
-                match rh.get(key).and_then(|v| v.as_str()).unwrap_or("") {
-                    "OuterMargin" => HeaderFolioPosition::OuterMargin,
-                    "InnerSpine" => HeaderFolioPosition::InnerSpine,
-                    "Centered" => HeaderFolioPosition::Centered,
-                    "Omit" => HeaderFolioPosition::Omit,
-                    _ => default,
-                }
+            let parse_folio = |key: &str, default: HeaderFolioPosition| match rh
+                .get(key)
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+            {
+                "OuterMargin" => HeaderFolioPosition::OuterMargin,
+                "InnerSpine" => HeaderFolioPosition::InnerSpine,
+                "Centered" => HeaderFolioPosition::Centered,
+                "Omit" => HeaderFolioPosition::Omit,
+                _ => default,
             };
             cfg.recto_rule = parse_rule("rectoRule", "rectoStatic", cfg.recto_rule);
             cfg.verso_rule = parse_rule("versoRule", "versoStatic", cfg.verso_rule);
@@ -2208,8 +2214,14 @@ impl TypesettingEngine {
                 cfg.verso_folio
             };
 
-            let first_marker = page_markers.first().cloned().or_else(|| active_marker.clone());
-            let last_marker = page_markers.last().cloned().or_else(|| active_marker.clone());
+            let first_marker = page_markers
+                .first()
+                .cloned()
+                .or_else(|| active_marker.clone());
+            let last_marker = page_markers
+                .last()
+                .cloned()
+                .or_else(|| active_marker.clone());
 
             let text = match rule {
                 HeaderExtractionRule::Static(s) => s.clone(),

@@ -679,8 +679,10 @@ pub async fn verify_document_citations(
                 }
                 for cit in extract_torah_citations(&para.text) {
                     let canonical_label = format_citation_label(&cit);
-                    let fallback_uri =
-                        format!("otzaria://open/detection?q={}", url_encode_query(&cit.raw_match));
+                    let fallback_uri = format!(
+                        "otzaria://open/detection?q={}",
+                        url_encode_query(&cit.raw_match)
+                    );
 
                     // Structural bounds validation
                     let mut structural_err: Option<String> = None;

@@ -6,7 +6,9 @@ use tok_core::model::{DocumentRoot, Flow, FlowId, FlowType, ParagraphNode, Secti
 use tok_core::styles::{ColumnSpanMode, ParagraphStyle, Progression, StylePatch, TextAlignment};
 use tok_typeset::engine::{TypesettingEngine, TypesettingEngineConfig};
 use tok_typeset::geometry::PageLayoutBox;
-use tok_typeset::toc::{DynamicPageRefResolver, TocConfig, TocEntry, TocLayoutEngine, TocLayoutMode};
+use tok_typeset::toc::{
+    DynamicPageRefResolver, TocConfig, TocEntry, TocLayoutEngine, TocLayoutMode,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TocPreviewResponse {

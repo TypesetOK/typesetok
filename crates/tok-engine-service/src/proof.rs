@@ -173,7 +173,12 @@ pub fn proofread_sacred_text_with_options(
     let dict_set: std::collections::HashSet<String> = builtin_aramaic_and_rashei_teivot()
         .iter()
         .map(|s| (*s).to_string())
-        .chain(options.personal_dictionary.iter().map(|s| s.trim().to_string()))
+        .chain(
+            options
+                .personal_dictionary
+                .iter()
+                .map(|s| s.trim().to_string()),
+        )
         .collect();
 
     let mut last_seq_by_prefix: std::collections::HashMap<&'static str, u16> =
@@ -280,7 +285,9 @@ pub fn proofread_sacred_text_with_options(
                     for prefix in seq_prefixes {
                         if let Some(rest) = trimmed.strip_prefix(prefix) {
                             let num_tok = rest.split_whitespace().next().unwrap_or("");
-                            if let Some(val) = tok_core::torah_index::parse_hebrew_or_arabic_num(num_tok) {
+                            if let Some(val) =
+                                tok_core::torah_index::parse_hebrew_or_arabic_num(num_tok)
+                            {
                                 if let Some(&prev_val) = last_seq_by_prefix.get(prefix) {
                                     if val <= prev_val || val > prev_val + 1 {
                                         issues.push(SacredProofIssue {
@@ -325,7 +332,9 @@ pub fn proofread_sacred_text_with_options(
                         if clean.is_empty() || dict_set.contains(&clean) {
                             continue;
                         }
-                        let has_heb = clean.chars().any(|c| ('\u{05D0}'..='\u{05EA}').contains(&c));
+                        let has_heb = clean
+                            .chars()
+                            .any(|c| ('\u{05D0}'..='\u{05EA}').contains(&c));
                         let has_lat = clean.chars().any(|c| c.is_ascii_alphabetic());
                         if has_heb && has_lat {
                             issues.push(SacredProofIssue {

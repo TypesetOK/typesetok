@@ -1484,7 +1484,8 @@ pub fn tok_insert_toc_section(
 ) -> Result<Value, String> {
     let mut root: tok_core::model::DocumentRoot =
         serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
-    let entries = tok_engine_service::toc_service::insert_toc_section(&mut root, &config, insert_index);
+    let entries =
+        tok_engine_service::toc_service::insert_toc_section(&mut root, &config, insert_index);
     let document = serde_json::to_value(root).map_err(|e| e.to_string())?;
     Ok(serde_json::json!({ "document": document, "entries": entries }))
 }

@@ -365,11 +365,17 @@ pub fn format_citation_label(c: &TorahCitation) -> String {
             None => format!("מסכת {} דף {}", c.book_or_tractate, c.chapter_or_daf),
         },
         TorahCorpusKind::Rambam => match &c.verse_or_amud {
-            Some(h) => format!("רמב\"ם {} פרק {} הלכה {}", c.book_or_tractate, c.chapter_or_daf, h),
+            Some(h) => format!(
+                "רמב\"ם {} פרק {} הלכה {}",
+                c.book_or_tractate, c.chapter_or_daf, h
+            ),
             None => format!("רמב\"ם {} פרק {}", c.book_or_tractate, c.chapter_or_daf),
         },
         TorahCorpusKind::ShulchanAruch => match &c.verse_or_amud {
-            Some(s) => format!("{} סימן {} סעיף {}", c.book_or_tractate, c.chapter_or_daf, s),
+            Some(s) => format!(
+                "{} סימן {} סעיף {}",
+                c.book_or_tractate, c.chapter_or_daf, s
+            ),
             None => format!("{} סימן {}", c.book_or_tractate, c.chapter_or_daf),
         },
     }
@@ -424,7 +430,10 @@ pub fn build_person_index<'a>(
     extra_names: &[String],
 ) -> Vec<NamedIndexEntry> {
     let mut map: BTreeMap<String, NamedIndexEntry> = BTreeMap::new();
-    let mut candidates: Vec<String> = default_torah_persons().iter().map(|s| (*s).to_string()).collect();
+    let mut candidates: Vec<String> = default_torah_persons()
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
     for name in extra_names {
         let trimmed = name.trim();
         if !trimmed.is_empty() && !candidates.iter().any(|c| c == trimmed) {
@@ -435,11 +444,13 @@ pub fn build_person_index<'a>(
     for (page_num, gematria, text) in pages {
         for person in &candidates {
             if text.contains(person.as_str()) {
-                let entry = map.entry(person.clone()).or_insert_with(|| NamedIndexEntry {
-                    term: person.clone(),
-                    category: "אישים".to_string(),
-                    pages: Vec::new(),
-                });
+                let entry = map
+                    .entry(person.clone())
+                    .or_insert_with(|| NamedIndexEntry {
+                        term: person.clone(),
+                        category: "אישים".to_string(),
+                        pages: Vec::new(),
+                    });
                 if !entry.pages.iter().any(|(p, _)| *p == page_num) {
                     entry.pages.push((page_num, gematria.to_string()));
                 }

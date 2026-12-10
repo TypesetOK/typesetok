@@ -121,11 +121,11 @@ pub fn resolve_master_page(masters: &[MasterPage], id: &str) -> Option<MasterPag
         resolved.column_gap_pt = child.column_gap_pt.or(resolved.column_gap_pt);
         resolved.suppress_running_header =
             child.suppress_running_header || resolved.suppress_running_header;
-        resolved.suppress_page_number =
-            child.suppress_page_number || resolved.suppress_page_number;
+        resolved.suppress_page_number = child.suppress_page_number || resolved.suppress_page_number;
         resolved.running_header = child.running_header.or(resolved.running_header);
-        resolved.background_ornament_id =
-            child.background_ornament_id.or(resolved.background_ornament_id);
+        resolved.background_ornament_id = child
+            .background_ornament_id
+            .or(resolved.background_ornament_id);
     }
 
     Some(resolved)
