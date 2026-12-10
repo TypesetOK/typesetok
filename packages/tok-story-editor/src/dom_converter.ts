@@ -251,6 +251,14 @@ export function renderParagraphDom(p: StoryParagraph): HTMLParagraphElement {
       if (fmt.color) {
         spanEl.style.color = fmt.color;
       }
+      if (fmt.linkUrl) {
+        spanEl.dataset.linkUrl = fmt.linkUrl;
+        spanEl.classList.add('tok-otzaria-link');
+        spanEl.title = fmt.linkMeta?.matchedRef || fmt.linkMeta?.bookTitle || fmt.linkUrl;
+      }
+      if (fmt.linkMeta) {
+        spanEl.dataset.linkMeta = JSON.stringify(fmt.linkMeta);
+      }
       spanEl.textContent = sliceText;
       frag.appendChild(spanEl);
     } else {
@@ -322,6 +330,16 @@ export function parseParagraphDom(pEl: HTMLElement): StoryParagraph {
       }
       if (el.style.color) {
         childFmt.color = el.style.color;
+      }
+      if (el.dataset.linkUrl) {
+        childFmt.linkUrl = el.dataset.linkUrl;
+      }
+      if (el.dataset.linkMeta) {
+        try {
+          childFmt.linkMeta = JSON.parse(el.dataset.linkMeta);
+        } catch {
+          // ignore malformed linkMeta attribute
+        }
       }
 
       for (let i = 0; i < el.childNodes.length; i++) {

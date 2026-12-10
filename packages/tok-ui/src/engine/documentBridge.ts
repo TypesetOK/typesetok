@@ -217,6 +217,17 @@ export interface StylePatchJson {
   center_last_line?: boolean;
 }
 
+export interface ReferenceLinkMetaJson {
+  provider: string;
+  book_id?: number | null;
+  book_title?: string;
+  source_type?: string;
+  index?: number | null;
+  pdf_page?: number | null;
+  matched_ref?: string;
+  original_text?: string;
+}
+
 export interface CharacterFormatJson {
   character_style_id?: string;
   font_family?: string;
@@ -228,6 +239,7 @@ export interface CharacterFormatJson {
   tracking_em?: number;
   color?: ColorJson;
   link_url?: string;
+  link_meta?: ReferenceLinkMetaJson;
 }
 
 export type FootnoteApparatusConfigJson = FootnoteApparatusConfigData;
@@ -974,6 +986,18 @@ export function spanToSpanJson(span: TextSpan): TextSpanJson {
     if (colorJson) fmtJson.color = colorJson;
   }
   if (fmt.linkUrl != null) fmtJson.link_url = fmt.linkUrl;
+  if (fmt.linkMeta != null) {
+    fmtJson.link_meta = {
+      provider: fmt.linkMeta.provider,
+      ...(fmt.linkMeta.bookId != null ? { book_id: fmt.linkMeta.bookId } : {}),
+      ...(fmt.linkMeta.bookTitle != null ? { book_title: fmt.linkMeta.bookTitle } : {}),
+      ...(fmt.linkMeta.sourceType != null ? { source_type: fmt.linkMeta.sourceType } : {}),
+      ...(fmt.linkMeta.index != null ? { index: fmt.linkMeta.index } : {}),
+      ...(fmt.linkMeta.pdfPage != null ? { pdf_page: fmt.linkMeta.pdfPage } : {}),
+      ...(fmt.linkMeta.matchedRef != null ? { matched_ref: fmt.linkMeta.matchedRef } : {}),
+      ...(fmt.linkMeta.originalText != null ? { original_text: fmt.linkMeta.originalText } : {}),
+    };
+  }
   return {
     start: span.start,
     end: span.end,
@@ -993,6 +1017,18 @@ export function spanJsonToSpan(json: TextSpanJson): TextSpan {
   if (fmt.underline != null) format.underline = fmt.underline;
   if (fmt.tracking_em != null) format.trackingEm = fmt.tracking_em;
   if (fmt.link_url != null) format.linkUrl = fmt.link_url;
+  if (fmt.link_meta != null) {
+    format.linkMeta = {
+      provider: fmt.link_meta.provider,
+      ...(fmt.link_meta.book_id !== undefined ? { bookId: fmt.link_meta.book_id } : {}),
+      ...(fmt.link_meta.book_title != null ? { bookTitle: fmt.link_meta.book_title } : {}),
+      ...(fmt.link_meta.source_type != null ? { sourceType: fmt.link_meta.source_type } : {}),
+      ...(fmt.link_meta.index !== undefined ? { index: fmt.link_meta.index } : {}),
+      ...(fmt.link_meta.pdf_page !== undefined ? { pdfPage: fmt.link_meta.pdf_page } : {}),
+      ...(fmt.link_meta.matched_ref != null ? { matchedRef: fmt.link_meta.matched_ref } : {}),
+      ...(fmt.link_meta.original_text != null ? { originalText: fmt.link_meta.original_text } : {}),
+    };
+  }
   const cssColor = colorJsonToCss(fmt.color);
   if (cssColor) format.color = cssColor;
   return {

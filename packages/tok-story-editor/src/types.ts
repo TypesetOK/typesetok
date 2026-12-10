@@ -5,6 +5,17 @@
  * patches, and lossless range operations.
  */
 
+export interface ReferenceLinkMeta {
+  provider: string;
+  bookId?: number | null;
+  bookTitle?: string;
+  sourceType?: string;
+  index?: number | null;
+  pdfPage?: number | null;
+  matchedRef?: string;
+  originalText?: string;
+}
+
 export interface CharacterFormat {
   characterStyleId?: string;
   fontFamily?: string;
@@ -16,6 +27,7 @@ export interface CharacterFormat {
   trackingEm?: number;
   color?: string;
   linkUrl?: string;
+  linkMeta?: ReferenceLinkMeta;
 }
 
 export interface TextSpan {
@@ -139,7 +151,23 @@ export function isFormatEmpty(fmt?: CharacterFormat | null): boolean {
     !fmt.underline &&
     fmt.trackingEm === undefined &&
     !fmt.color &&
-    !fmt.linkUrl
+    !fmt.linkUrl &&
+    !fmt.linkMeta
+  );
+}
+
+function areLinkMetasEqual(a?: ReferenceLinkMeta, b?: ReferenceLinkMeta): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return (
+    a.provider === b.provider &&
+    (a.bookId ?? null) === (b.bookId ?? null) &&
+    a.bookTitle === b.bookTitle &&
+    a.sourceType === b.sourceType &&
+    (a.index ?? null) === (b.index ?? null) &&
+    (a.pdfPage ?? null) === (b.pdfPage ?? null) &&
+    a.matchedRef === b.matchedRef &&
+    a.originalText === b.originalText
   );
 }
 
@@ -153,11 +181,12 @@ export function areFormatsEqual(a?: CharacterFormat | null, b?: CharacterFormat 
     a.fontSizePt === b.fontSizePt &&
     a.fontScale === b.fontScale &&
     a.fontWeight === b.fontWeight &&
-    Boolean(a.italic) === Boolean(a.italic) &&
+    Boolean(a.italic) === Boolean(b.italic) &&
     Boolean(a.underline) === Boolean(b.underline) &&
     a.trackingEm === b.trackingEm &&
     a.color === b.color &&
-    a.linkUrl === b.linkUrl
+    a.linkUrl === b.linkUrl &&
+    areLinkMetasEqual(a.linkMeta, b.linkMeta)
   );
 }
 
