@@ -4,6 +4,7 @@ pub mod error;
 pub mod header;
 pub mod hebrew;
 pub mod id;
+pub mod master_page;
 pub mod model;
 pub mod multi_flow_anchor;
 pub mod normalizer;

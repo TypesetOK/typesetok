@@ -281,6 +281,9 @@ pub struct PageLayoutBox {
     /// Resolved dynamic running header for this page (recto/verso + marker range).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub running_header: Option<RunningHeaderBox>,
+    /// ID of the Master Page applied to this page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub master_page_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -314,6 +317,7 @@ impl PageLayoutBox {
             ornaments: Vec::new(),
             page_number_style: None,
             running_header: None,
+            master_page_id: None,
         }
     }
 
@@ -335,6 +339,7 @@ impl PageLayoutBox {
             ornaments: Vec::new(),
             page_number_style: None,
             running_header: None,
+            master_page_id: None,
         }
     }
 }

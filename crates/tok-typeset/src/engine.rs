@@ -2068,8 +2068,24 @@ impl TypesettingEngine {
             }
 
             let cfg = Self::running_header_config_from_doc(doc, page_sec_idx);
-            let suppressed =
-                page.is_blank || (cfg.suppress_on_first_page_of_section && is_first_of_section);
+            let master_resolved = page_sec_idx
+                .and_then(|i| doc.sections.get(i))
+                .and_then(|sec| {
+                    page.master_page_id = Some(sec.master_page_id.clone());
+                    tok_core::master_page::resolve_master_page(&doc.master_pages, &sec.master_page_id)
+                });
+            let master_suppress_header = master_resolved
+                .as_ref()
+                .is_some_and(|m| m.suppress_running_header);
+            let master_suppress_folio = master_resolved
+                .as_ref()
+                .is_some_and(|m| m.suppress_page_number);
+            let suppressed = page.is_blank
+                || master_suppress_header
+                || (cfg.suppress_on_first_page_of_section && is_first_of_section);
+            if master_suppress_folio {
+                page.page_number_style = None;
+            }
             let rule = if is_recto {
                 &cfg.recto_rule
             } else {

@@ -38,6 +38,7 @@ import { TranslateModal, TranslateParagraphUpdate } from './components/Translate
 import { TocModal } from './components/TocModal';
 import { TorahIndexModal } from './components/TorahIndexModal';
 import { OtzariaVerifyModal } from './components/OtzariaVerifyModal';
+import { MasterPagesModal } from './components/MasterPagesModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
 import { StoryEditor, StoryParagraph, StorySelection, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
@@ -203,6 +204,7 @@ export class TypesetOkApp {
   private tocModalInstance?: TocModal;
   private torahIndexModalInstance?: TorahIndexModal;
   private otzariaVerifyModalInstance?: OtzariaVerifyModal;
+  private masterPagesModalInstance?: MasterPagesModal;
   private missingFontsModalInstance?: MissingFontsModal;
   private pendingImportResult: { result: ImportResult; filePath?: string } | null = null;
   private isChangingActiveDocumentTemplate = false;
@@ -1980,6 +1982,46 @@ export class TypesetOkApp {
       this.root.appendChild(this.otzariaVerifyModalInstance.element);
     }
     return this.otzariaVerifyModalInstance;
+  }
+
+  private get masterPagesModal(): MasterPagesModal {
+    if (!this.masterPagesModalInstance) {
+      this.masterPagesModalInstance = new MasterPagesModal({
+        getDocumentJson: () => documentStateToDocumentRoot(this.documentState) as unknown as {
+          master_pages?: Array<{
+            id: string;
+            name: string;
+            based_on?: string | null;
+            margin_top_mm?: number | null;
+            columns?: number | null;
+            suppress_running_header: boolean;
+            suppress_page_number: boolean;
+          }>;
+          sections?: Array<{ id: string; title: string; master_page_id?: string }>;
+        },
+        onApplyMasterPages: (masterPages, assignments) => {
+          const root = documentStateToDocumentRoot(this.documentState) as unknown as Record<string, unknown> & {
+            master_pages?: unknown[];
+            sections?: Array<{ master_page_id?: string }>;
+          };
+          root.master_pages = masterPages;
+          if (Array.isArray(root.sections)) {
+            root.sections.forEach((sec, idx) => {
+              if (assignments[idx]) sec.master_page_id = assignments[idx];
+            });
+          }
+          void this.loadDocumentRoot(
+            root as unknown as Parameters<typeof documentRootToDocumentState>[0],
+            this.currentFilePath || '',
+            this.documentTitle
+          );
+          this.setDirty(true);
+        },
+        onNotify: (msg) => this.showToast(msg),
+      });
+      this.root.appendChild(this.masterPagesModalInstance.element);
+    }
+    return this.masterPagesModalInstance;
   }
 
   private get missingFontsModal(): MissingFontsModal {
@@ -5042,6 +5084,10 @@ export class TypesetOkApp {
       case 'open-otzaria-verify':
       case 'otzaria-verify':
         this.otzariaVerifyModal.show();
+        break;
+      case 'open-master-pages':
+      case 'master-pages':
+        this.masterPagesModal.show();
         break;
       case 'normalize-hebrew': {
         const activeKey = this.activeFlowId || 'gemara';

@@ -639,6 +639,8 @@ pub struct DocumentRoot {
     pub dependency_tracker: Option<crate::dependency::DocumentDependencyTracker>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub multi_flow_anchors: Option<crate::multi_flow_anchor::MultiFlowAnchorMap>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub master_pages: Vec<crate::master_page::MasterPage>,
 }
 
 impl DocumentRoot {
@@ -660,6 +662,7 @@ impl DocumentRoot {
             grep_rules: Vec::new(),
             dependency_tracker: None,
             multi_flow_anchors: None,
+            master_pages: crate::master_page::default_master_pages(),
         };
 
         // Add a default first section

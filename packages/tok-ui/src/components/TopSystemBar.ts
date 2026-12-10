@@ -40,6 +40,7 @@ const MENU_ITEMS: MenuItem[] = [
   { labelKey: 'menuToc', action: 'open-toc' },
   { labelKey: 'menuTorahIndex', action: 'open-torah-index' },
   { labelKey: 'menuOtzariaVerify', action: 'open-otzaria-verify' },
+  { labelKey: 'menuMasterPages', action: 'open-master-pages' },
   { labelKey: 'menuNormalizeNiqqud', action: 'normalize-hebrew' },
   { labelKey: 'menuShieldDivineNames', action: 'shield-divine-names' },
   { labelKey: 'menuRecalcGematria', action: 'recalculate-gematria' },
