@@ -98,36 +98,36 @@ export class ImagePropertiesModal {
 
       if (this.images.length > 1) {
         body.appendChild(
-          selectField({
-            label: 'בחר תמונה',
-            value: String(this.selectedIdx),
-            options: this.images.map((img, i) => ({
+          selectField(
+            'בחר תמונה',
+            this.images.map((img, i) => ({
               value: String(i),
               label: `${i + 1}. ${img.assetPath}`,
             })),
-            onChange: (v) => {
+            String(this.selectedIdx),
+            (v) => {
               this.selectedIdx = Number(v) || 0;
               this.render();
-            },
-          })
+            }
+          )
         );
       }
 
       body.appendChild(
-        selectField({
-          label: 'עטיפת טקסט (Text Wrap)',
-          value: s.wrapMode,
-          options: [
+        selectField(
+          'עטיפת טקסט (Text Wrap)',
+          [
             { value: 'Inline', label: 'בשורה (ללא עטיפה)' },
             { value: 'WrapAround', label: 'זרימת טקסט סביב התמונה' },
             { value: 'WrapLeft', label: 'הצמד לימין וזרימה משמאל' },
             { value: 'WrapRight', label: 'הצמד לשמאל וזרימה מימין' },
             { value: 'TopAndBottom', label: 'טקסט מעל ומתחת בלבד' },
           ],
-          onChange: (v) => {
+          s.wrapMode,
+          (v) => {
             s.wrapMode = v as ImageWrapSettings['wrapMode'];
-          },
-        })
+          }
+        )
       );
 
       const grid1 = el('div', undefined, {
@@ -186,11 +186,11 @@ export class ImagePropertiesModal {
       style:
         'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
     });
-    footer.appendChild(button('ביטול', { variant: 'secondary', onClick: () => this.hide() }));
+    footer.appendChild(button('ביטול', { className: 'tok-btn', onClick: () => this.hide() }));
     if (this.images.length > 0) {
       footer.appendChild(
         button('החל על התמונה', {
-          variant: 'primary',
+          className: 'tok-btn tok-btn-primary',
           onClick: () => {
             const cur = this.images[this.selectedIdx];
             if (cur) {
@@ -205,6 +205,6 @@ export class ImagePropertiesModal {
     dialog.appendChild(footer);
 
     this.element.appendChild(dialog);
-    this.modal.restoreFocus(focusKey);
+    this.modal.afterRender(focusKey);
   }
 }

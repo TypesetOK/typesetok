@@ -125,7 +125,7 @@ export class TorahIndexModal {
   private renderItems(items: FormattedIndexItemPayload[]): HTMLElement {
     const list = el('div', undefined, {
       style:
-        'border:1px solid var(--tok-border-subtle);border-radius:8px;padding:10px 12px;max-height:220px;overflow:auto;background:var(--tok-surface-subtle);',
+        'border:1px solid var(--tok-border-subtle);border-radius:8px;padding:10px 12px;max-height:220px;overflow:auto;background:var(--tok-bg-surface-2);',
     });
     if (!items.length) {
       list.appendChild(
@@ -148,7 +148,7 @@ export class TorahIndexModal {
             undefined,
             {
               style:
-                'font-weight:700;font-size:12px;color:var(--tok-accent);margin:6px 0 3px 0;border-bottom:1px solid var(--tok-border-subtle);padding-bottom:2px;',
+                'font-weight:700;font-size:12px;color:var(--tok-accent-primary);margin:6px 0 3px 0;border-bottom:1px solid var(--tok-border-subtle);padding-bottom:2px;',
             },
             lastGroup
           )
@@ -286,8 +286,8 @@ export class TorahIndexModal {
     bar.appendChild(tabs);
     bar.appendChild(
       button(this.isLoading ? 'סורק...' : 'סרוק ספר', {
-        variant: 'secondary',
-        disabled: this.isLoading,
+        className: 'tok-btn',
+        attrs: { disabled: this.isLoading },
         onClick: () => void this.refreshReport(),
       })
     );
@@ -313,17 +313,17 @@ export class TorahIndexModal {
       style:
         'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
     });
-    footer.appendChild(button('ביטול', { variant: 'secondary', onClick: () => this.hide() }));
+    footer.appendChild(button('ביטול', { className: 'tok-btn', onClick: () => this.hide() }));
     footer.appendChild(
       button('הפק נספח מפתחות לסוף הספר', {
-        variant: 'primary',
-        disabled: this.isLoading,
+        className: 'tok-btn tok-btn-primary',
+        attrs: { disabled: this.isLoading },
         onClick: () => void this.applyAppendix(),
       })
     );
     dialog.appendChild(footer);
 
     this.element.appendChild(dialog);
-    this.modal.restoreFocus(focusKey);
+    this.modal.afterRender(focusKey);
   }
 }

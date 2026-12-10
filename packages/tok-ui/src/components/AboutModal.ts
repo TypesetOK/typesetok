@@ -147,28 +147,29 @@ export class AboutModal {
     dev.appendChild(devText);
     body.appendChild(dev);
 
-    // 3. Other contributors (smaller)
+    // 3. Other contributors (subtle embedded links, no avatars)
     const people = CONTRIBUTORS.filter((c) => safeProfileUrl(c.url));
     if (people.length > 0) {
-      const thanks = el('div', undefined, { style: 'align-self:stretch;display:flex;flex-direction:column;gap:10px;padding:2px 4px;text-align:start;' });
+      const thanks = el('div', undefined, { style: 'align-self:stretch;display:flex;flex-direction:column;gap:6px;padding:2px 4px;text-align:start;' });
       thanks.appendChild(el('span', undefined, { style: 'font-size:13px;font-weight:700;color:var(--tok-text-primary);' }, t('aboutThanksTitle')));
-      thanks.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-muted);margin-top:-6px;' }, t('aboutThanksSub')));
-      const grid = el('div', undefined, { style: 'display:flex;flex-wrap:wrap;gap:8px;' });
+      thanks.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-muted);' }, t('aboutThanksSub')));
+      const list = el('div', undefined, { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:2px;' });
       for (const c of people) {
         const url = safeProfileUrl(c.url)!;
         const displayName = (i18n.getLanguage() === 'en' && c.nameEn) ? c.nameEn : (c.name || c.login);
-        const chip = el('button', 'tok-btn tok-btn-sm', {
-          type: 'button',
+        const link = el('a', undefined, {
+          href: url,
           title: `${displayName} (@${c.login})`,
           'data-focus-key': `contrib-${c.login}`,
-          style: 'height:36px;padding:0 12px 0 6px;gap:8px;border-radius:18px;'
+          style: 'font-size:13px;color:var(--tok-text-secondary);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--tok-border-strong, rgba(128,128,128,0.4));cursor:pointer;'
+        }, displayName);
+        link.addEventListener('click', (e) => {
+          e.preventDefault();
+          openExternalUrl(url);
         });
-        chip.appendChild(avatarEl(c, 24));
-        chip.appendChild(el('span', undefined, { style: 'font-size:12px;' }, displayName));
-        chip.addEventListener('click', () => openExternalUrl(url));
-        grid.appendChild(chip);
+        list.appendChild(link);
       }
-      thanks.appendChild(grid);
+      thanks.appendChild(list);
       body.appendChild(thanks);
     }
 

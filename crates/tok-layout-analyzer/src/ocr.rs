@@ -106,18 +106,18 @@ pub fn recognize_scanned_file(
         .unwrap_or("")
         .to_ascii_lowercase();
 
-    let input = if ext == "pdf" {
-        AnalysisInput::PdfFile(path.to_path_buf())
-    } else {
-        AnalysisInput::ImageFile(path.to_path_buf())
-    };
+    let input = AnalysisInput::FilePath(path.to_path_buf());
 
-    let analysis = analyze_document_pages(&input, &AnalysisOptions::default())?;
+    let opts = AnalysisOptions {
+        include_page_profiles: true,
+        ..AnalysisOptions::default()
+    };
+    let analysis = analyze_document_pages(input, &opts)?;
     let mut pages_out = Vec::new();
     let mut total_chars = 0usize;
     let mut overall_engine = "tok-layout-analyzer".to_string();
 
-    for (idx, rec) in analysis.recommendations.iter().enumerate() {
+    for (idx, page_profile) in analysis.page_profiles.iter().enumerate() {
         let mut warnings = Vec::new();
         let mut regions_out = Vec::new();
         let mut page_text = String::new();
@@ -144,23 +144,23 @@ pub fn recognize_scanned_file(
             );
         }
 
-        let detected_regions = &rec.page_profile.regions;
+        let detected_regions = &page_profile.regions;
         if !page_text.is_empty() && !detected_regions.is_empty() {
             regions_out.push(OcrRegionResult {
-                region_class: detected_regions[0].class,
+                region_class: detected_regions[0].region_class,
                 bbox: detected_regions[0].bbox,
                 text: page_text.clone(),
                 confidence: 0.88,
-                script_mode: rec.page_profile.typography.script_mode,
+                script_mode: page_profile.typography.script_mode,
             });
         } else {
             for reg in detected_regions {
                 regions_out.push(OcrRegionResult {
-                    region_class: reg.class,
+                    region_class: reg.region_class,
                     bbox: reg.bbox,
                     text: String::new(),
                     confidence: reg.confidence,
-                    script_mode: rec.page_profile.typography.script_mode,
+                    script_mode: page_profile.typography.script_mode,
                 });
             }
         }

@@ -1946,7 +1946,7 @@ export class TypesetOkApp {
     if (!this.tocModalInstance) {
       this.tocModalInstance = new TocModal({
         getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
-        getHostBridge: () => this.hostBridge,
+        getHostBridge: () => getHostBridge(),
         onApplyDocument: (updatedDoc) => {
           void this.loadDocumentRoot(
             updatedDoc as Parameters<typeof documentRootToDocumentState>[0],
@@ -1955,7 +1955,7 @@ export class TypesetOkApp {
           );
           this.setDirty(true);
         },
-        onNotify: (msg, kind) => this.showToast(msg, kind === 'error' ? 'error' : 'info'),
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
       });
       this.root.appendChild(this.tocModalInstance.element);
     }
@@ -1966,7 +1966,7 @@ export class TypesetOkApp {
     if (!this.torahIndexModalInstance) {
       this.torahIndexModalInstance = new TorahIndexModal({
         getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
-        getHostBridge: () => this.hostBridge,
+        getHostBridge: () => getHostBridge(),
         onApplyDocument: (updatedDoc) => {
           void this.loadDocumentRoot(
             updatedDoc as Parameters<typeof documentRootToDocumentState>[0],
@@ -1975,7 +1975,7 @@ export class TypesetOkApp {
           );
           this.setDirty(true);
         },
-        onNotify: (msg, kind) => this.showToast(msg, kind === 'error' ? 'error' : 'info'),
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
       });
       this.root.appendChild(this.torahIndexModalInstance.element);
     }
@@ -1986,8 +1986,8 @@ export class TypesetOkApp {
     if (!this.otzariaVerifyModalInstance) {
       this.otzariaVerifyModalInstance = new OtzariaVerifyModal({
         getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
-        getHostBridge: () => this.hostBridge,
-        onNotify: (msg, kind) => this.showToast(msg, kind === 'error' ? 'error' : 'info'),
+        getHostBridge: () => getHostBridge(),
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
       });
       this.root.appendChild(this.otzariaVerifyModalInstance.element);
     }
@@ -2164,8 +2164,8 @@ export class TypesetOkApp {
     if (!this.visualDiffModalInstance) {
       this.visualDiffModalInstance = new VisualDiffModal({
         getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
-        getHostBridge: () => this.hostBridge,
-        onNotify: (msg, kind) => this.showToast(msg, kind === 'error' ? 'error' : 'info'),
+        getHostBridge: () => getHostBridge(),
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
       });
       this.root.appendChild(this.visualDiffModalInstance.element);
     }
@@ -2175,7 +2175,7 @@ export class TypesetOkApp {
   private get ocrImportModal(): OcrImportModal {
     if (!this.ocrImportModalInstance) {
       this.ocrImportModalInstance = new OcrImportModal({
-        getHostBridge: () => this.hostBridge,
+        getHostBridge: () => getHostBridge(),
         onInsertRecognizedText: (paragraphs) => {
           const activeKey = this.activeFlowId || Object.keys(this.documentState.flows || {})[0] || 'gemara';
           const flowParas = this.documentState.flows[activeKey] || [];
@@ -2189,7 +2189,7 @@ export class TypesetOkApp {
           this.documentState.flows[activeKey] = flowParas;
           this.setDirty(true);
         },
-        onNotify: (msg, kind) => this.showToast(msg, kind === 'error' ? 'error' : 'info'),
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
       });
       this.root.appendChild(this.ocrImportModalInstance.element);
     }
@@ -2227,7 +2227,7 @@ export class TypesetOkApp {
         onInstallPlugin: (item) => {
           this.showToast(`התוסף "${item.title}" הותקן וזמין בסביבת העבודה`);
         },
-        onNotify: (msg, kind) => this.showToast(msg, kind === 'error' ? 'error' : 'info'),
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
       });
       this.root.appendChild(this.communityStoreModalInstance.element);
     }
@@ -5321,18 +5321,19 @@ export class TypesetOkApp {
         break;
       case 'export-epub3': {
         void (async () => {
-          if (!this.hostBridge?.exportEpub3 || !this.hostBridge?.showSaveDialog) {
-            this.showToast('ייצוא EPUB3 זמין במצב שולחן עבודה', 'error');
+          const host = getHostBridge();
+          if (!host?.exportEpub3 || !host?.showSaveDialog) {
+            this.showToast('ייצוא EPUB3 זמין במצב שולחן עבודה', true);
             return;
           }
-          const savePath = await this.hostBridge.showSaveDialog({
+          const savePath = await host.showSaveDialog({
             defaultPath: `${this.documentTitle || 'book'}.epub`,
             filters: [{ name: 'EPUB3 Ebook', extensions: ['epub'] }],
           });
           if (!savePath) return;
           try {
             const docJson = documentStateToDocumentRoot(this.documentState);
-            const res = await this.hostBridge.exportEpub3(docJson, savePath, {
+            const res = await host.exportEpub3(docJson, savePath, {
               title: this.documentTitle,
               preserveNikud: true,
               clickableFootnotes: true,
@@ -5341,7 +5342,7 @@ export class TypesetOkApp {
               `יוצא EPUB3 בהצלחה (${res.chaptersCount} מדורים, ${res.footnotesCount} הערות לחיצות)`
             );
           } catch (err) {
-            this.showToast(`שגיאה בייצוא EPUB3: ${String(err)}`, 'error');
+            this.showToast(`שגיאה בייצוא EPUB3: ${String(err)}`, true);
           }
         })();
         break;

@@ -149,7 +149,7 @@ export class CommunityStoreModal {
         const isInstalled = installed.has(item.id);
         const card = el('div', undefined, {
           style:
-            'border:1px solid var(--tok-border-subtle);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;background:var(--tok-surface-subtle);',
+            'border:1px solid var(--tok-border-subtle);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;background:var(--tok-bg-surface-2);',
         });
         const cardHead = el('div', undefined, {
           style: 'display:flex;justify-content:space-between;align-items:flex-start;gap:8px;',
@@ -187,7 +187,7 @@ export class CommunityStoreModal {
                 : 'התקן תוסף';
         meta.appendChild(
           button(actionLabel, {
-            variant: isInstalled ? 'secondary' : 'primary',
+            className: isInstalled ? 'tok-btn' : 'tok-btn tok-btn-primary',
             onClick: () => this.handleInstallOrApply(item),
           })
         );
@@ -203,10 +203,10 @@ export class CommunityStoreModal {
       style:
         'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
     });
-    footer.appendChild(button('סגור', { variant: 'primary', onClick: () => this.hide() }));
+    footer.appendChild(button('סגור', { className: 'tok-btn tok-btn-primary', onClick: () => this.hide() }));
     dialog.appendChild(footer);
 
     this.element.appendChild(dialog);
-    this.modal.restoreFocus(focusKey);
+    this.modal.afterRender(focusKey);
   }
 }

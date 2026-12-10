@@ -157,8 +157,8 @@ export class MasterPagesModal {
         {
           type: 'button',
           style: `text-align:start;justify-content:space-between;padding:8px 10px;border-radius:6px;border:1px solid ${
-            idx === this.selectedIdx ? 'var(--tok-accent)' : 'var(--tok-border-subtle)'
-          };background:${idx === this.selectedIdx ? 'var(--tok-surface-subtle)' : 'transparent'};`,
+            idx === this.selectedIdx ? 'var(--tok-accent-primary)' : 'var(--tok-border-subtle)'
+          };background:${idx === this.selectedIdx ? 'var(--tok-bg-surface-2)' : 'transparent'};`,
         },
         mp.name
       );
@@ -170,7 +170,7 @@ export class MasterPagesModal {
     });
     listCol.appendChild(
       button('+ עמוד אב חדש', {
-        variant: 'secondary',
+        className: 'tok-btn',
         onClick: () => this.addMasterPage(),
       })
     );
@@ -196,14 +196,14 @@ export class MasterPagesModal {
           .map((m) => ({ value: m.id, label: m.name })),
       ];
       editCol.appendChild(
-        selectField({
-          label: 'מבוסס על (ירושה)',
-          value: cur.based_on || '',
-          options: basedOnOptions,
-          onChange: (v) => {
+        selectField(
+          'מבוסס על (ירושה)',
+          basedOnOptions,
+          cur.based_on || '',
+          (v) => {
             cur.based_on = v || null;
-          },
-        })
+          }
+        )
       );
 
       const numGrid = el('div', undefined, {
@@ -273,16 +273,16 @@ export class MasterPagesModal {
       style:
         'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
     });
-    footer.appendChild(button('ביטול', { variant: 'secondary', onClick: () => this.hide() }));
+    footer.appendChild(button('ביטול', { className: 'tok-btn', onClick: () => this.hide() }));
     footer.appendChild(
       button('החל עמודי אב', {
-        variant: 'primary',
+        className: 'tok-btn tok-btn-primary',
         onClick: () => this.applyChanges(),
       })
     );
     dialog.appendChild(footer);
 
     this.element.appendChild(dialog);
-    this.modal.restoreFocus(focusKey);
+    this.modal.afterRender(focusKey);
   }
 }

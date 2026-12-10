@@ -156,34 +156,34 @@ export class TocModal {
       style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px;',
     });
 
-    const modeField = selectField({
-      label: 'אופן פריסה',
-      value: this.config.mode,
-      options: [
+    const modeField = selectField(
+      'אופן פריסה',
+      [
         { value: 'LineByLine', label: 'שורה-שורה עם מובילי נקודות' },
         { value: 'InlineRunIn', label: 'רציף (זורם לחיסכון בעמודים)' },
       ],
-      onChange: (v) => {
+      this.config.mode,
+      (v) => {
         this.config.mode = v as TocLayoutMode;
         this.render();
-      },
-    });
+      }
+    );
     grid.appendChild(modeField);
 
-    const levelField = selectField({
-      label: 'עומק כותרות מרבי',
-      value: String(this.config.max_level),
-      options: [
+    const levelField = selectField(
+      'עומק כותרות מרבי',
+      [
         { value: '1', label: 'רמה 1 (שערים/חלקים)' },
         { value: '2', label: 'עד רמה 2 (סימנים/פרקים)' },
         { value: '3', label: 'עד רמה 3 (סעיפים)' },
         { value: '4', label: 'עד רמה 4' },
       ],
-      onChange: (v) => {
+      String(this.config.max_level),
+      (v) => {
         this.config.max_level = Number(v) || 3;
         void this.refreshPreview();
-      },
-    });
+      }
+    );
     grid.appendChild(levelField);
     body.appendChild(grid);
 
@@ -192,35 +192,35 @@ export class TocModal {
     });
 
     if (this.config.mode === 'LineByLine') {
-      const dotField = selectField({
-        label: 'תו מוביל',
-        value: this.config.dot_leader_char,
-        options: [
+      const dotField = selectField(
+        'תו מוביל',
+        [
           { value: '.', label: 'נקודות (...)' },
           { value: '-', label: 'מקווקו (---)' },
           { value: ' ', label: 'ללא מוביל' },
         ],
-        onChange: (v) => {
+        this.config.dot_leader_char,
+        (v) => {
           this.config.dot_leader_char = v || '.';
           this.render();
-        },
-      });
+        }
+      );
       grid2.appendChild(dotField);
     } else {
-      const sepField = selectField({
-        label: 'מפריד רציף',
-        value: this.config.inline_separator,
-        options: [
+      const sepField = selectField(
+        'מפריד רציף',
+        [
           { value: ' ◆ ', label: 'מעוין (◆)' },
           { value: ' ❖ ', label: 'עיטור (❖)' },
           { value: ' • ', label: 'נקודה (•)' },
           { value: ' | ', label: 'קו מפריד (|)' },
         ],
-        onChange: (v) => {
+        this.config.inline_separator,
+        (v) => {
           this.config.inline_separator = v;
           this.render();
-        },
-      });
+        }
+      );
       grid2.appendChild(sepField);
     }
 
@@ -268,8 +268,8 @@ export class TocModal {
     );
     previewHeader.appendChild(
       button(this.isLoading ? 'מחשב...' : 'רענן תצוגה מקדימה', {
-        variant: 'secondary',
-        disabled: this.isLoading,
+        className: 'tok-btn',
+        attrs: { disabled: this.isLoading },
         onClick: () => void this.refreshPreview(),
       })
     );
@@ -277,7 +277,7 @@ export class TocModal {
 
     const previewBox = el('div', undefined, {
       style:
-        'border:1px solid var(--tok-border-subtle);border-radius:8px;padding:12px;max-height:220px;overflow:auto;background:var(--tok-surface-subtle);font-family:var(--tok-font-serif,serif);font-size:13px;',
+        'border:1px solid var(--tok-border-subtle);border-radius:8px;padding:12px;max-height:220px;overflow:auto;background:var(--tok-bg-surface-2);font-family:var(--tok-font-serif,serif);font-size:13px;',
     });
 
     if (this.entries.length === 0) {
@@ -329,17 +329,17 @@ export class TocModal {
       style:
         'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
     });
-    footer.appendChild(button('ביטול', { variant: 'secondary', onClick: () => this.hide() }));
+    footer.appendChild(button('ביטול', { className: 'tok-btn', onClick: () => this.hide() }));
     footer.appendChild(
       button('הפק והוסף לספר', {
-        variant: 'primary',
-        disabled: this.isLoading || this.entries.length === 0,
+        className: 'tok-btn tok-btn-primary',
+        attrs: { disabled: this.isLoading || this.entries.length === 0 },
         onClick: () => void this.applyToDocument(),
       })
     );
     dialog.appendChild(footer);
 
     this.element.appendChild(dialog);
-    this.modal.restoreFocus(focusKey);
+    this.modal.afterRender(focusKey);
   }
 }

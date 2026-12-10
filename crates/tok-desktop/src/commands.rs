@@ -1862,7 +1862,7 @@ pub async fn tok_export_epub3(
     output_path: String,
     options: Option<tok_engine_service::epub_export::EpubExportOptions>,
 ) -> Result<tok_engine_service::epub_export::EpubExportSummary, String> {
-    let resolved = authorize_write_path(&state, &output_path)?;
+    let resolved = authorize_read_path(&state, &output_path)?;
     let root: tok_core::model::DocumentRoot =
         serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
     let opts = options.unwrap_or_default();

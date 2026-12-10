@@ -166,25 +166,25 @@ export class TableEditorModal {
     });
 
     const leftBtns = el('div', undefined, { style: 'display:flex;gap:6px;flex-wrap:wrap;' });
-    leftBtns.appendChild(button('+ שורה', { variant: 'secondary', onClick: () => this.addRow() }));
-    leftBtns.appendChild(button('+ עמודה', { variant: 'secondary', onClick: () => this.addColumn() }));
-    leftBtns.appendChild(button('מזג תאים נבחרים', { variant: 'secondary', onClick: () => this.mergeSelected() }));
-    leftBtns.appendChild(button('פצל מיזוגים', { variant: 'secondary', onClick: () => this.unmergeAll() }));
+    leftBtns.appendChild(button('+ שורה', { className: 'tok-btn', onClick: () => this.addRow() }));
+    leftBtns.appendChild(button('+ עמודה', { className: 'tok-btn', onClick: () => this.addColumn() }));
+    leftBtns.appendChild(button('מזג תאים נבחרים', { className: 'tok-btn', onClick: () => this.mergeSelected() }));
+    leftBtns.appendChild(button('פצל מיזוגים', { className: 'tok-btn', onClick: () => this.unmergeAll() }));
     topControls.appendChild(leftBtns);
 
     topControls.appendChild(
-      selectField({
-        label: 'קווי טבלה',
-        value: this.table.rules || 'All',
-        options: [
+      selectField(
+        'קווי טבלה',
+        [
           { value: 'All', label: 'כל הגבולות' },
           { value: 'RowsOnly', label: 'קווי שורות בלבד' },
           { value: 'None', label: 'ללא גבולות' },
         ],
-        onChange: (v) => {
+        this.table.rules || 'All',
+        (v) => {
           this.table.rules = v as TableBlockData['rules'];
-        },
-      })
+        }
+      )
     );
     body.appendChild(topControls);
 
@@ -199,7 +199,7 @@ export class TableEditorModal {
 
     const tableEl = el('table', undefined, {
       dir: 'rtl',
-      style: 'width:100%;border-collapse:collapse;background:var(--tok-surface-subtle);',
+      style: 'width:100%;border-collapse:collapse;background:var(--tok-bg-surface-2);',
     });
 
     const merges = this.table.merges || [];
@@ -268,10 +268,10 @@ export class TableEditorModal {
       style:
         'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
     });
-    footer.appendChild(button('ביטול', { variant: 'secondary', onClick: () => this.hide() }));
+    footer.appendChild(button('ביטול', { className: 'tok-btn', onClick: () => this.hide() }));
     footer.appendChild(
       button(this.targetParagraphId ? 'עדכן טבלה' : 'הוסף טבלה לספר', {
-        variant: 'primary',
+        className: 'tok-btn tok-btn-primary',
         onClick: () => {
           this.callbacks.onSaveTable(this.targetParagraphId, this.table);
           this.callbacks.onNotify?.('הטבלה נשמרה בהצלחה');
@@ -282,6 +282,6 @@ export class TableEditorModal {
     dialog.appendChild(footer);
 
     this.element.appendChild(dialog);
-    this.modal.restoreFocus(focusKey);
+    this.modal.afterRender(focusKey);
   }
 }

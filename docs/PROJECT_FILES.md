@@ -13,11 +13,11 @@
 | [`.cargo/config.toml`](../.cargo/config.toml) | תצורת Cargo המקומית: הגדרת `rust-lld` ל-`x86_64-pc-windows-gnu` ותיקיית היעד `target-dir` |
 | [`.gitignore`](../.gitignore) | רשימת קבצים ותיקיות להתעלמות ב-Git (`node_modules`, `target`, `dist`, וכו') |
 | [`audit.toml`](../audit.toml) | תצורת `cargo-audit` לסריקת פגיעויות אבטחה בתלויות Rust |
-| [`Cargo.toml`](../Cargo.toml) | מניפסט סביבת העבודה של Rust (9 חבילות workspace ותלויות משותפות) |
+| [`Cargo.toml`](../Cargo.toml) | מניפסט סביבת העבודה של Rust (10 חבילות workspace ותלויות משותפות) |
 | [`Cargo.lock`](../Cargo.lock) | נעילת גרסאות מדויקת של תלויות Rust |
-| [`package.json`](../package.json) | מניפסט Monorepo של Node/TypeScript, סקריפטי בנייה, בדיקות, אריזה והרצת Tauri/Electron |
+| [`package.json`](../package.json) | מניפסט Monorepo של Node/TypeScript, סקריפטי בנייה, בדיקות, אריזה והרצת Tauri |
 | [`package-lock.json`](../package-lock.json) | נעילת גרסאות מדויקת של תלויות npm |
-| [`tsconfig.json`](../tsconfig.json) | תצורת הידור TypeScript ראשית המקשרת בין 5 חבילות `packages/` |
+| [`tsconfig.json`](../tsconfig.json) | תצורת הידור TypeScript ראשית המקשרת בין 4 חבילות `packages/` |
 | [`README.md`](../README.md) | התיעוד הראשי של הפרויקט (באנגלית) |
 | [`README.he.md`](../README.he.md) | התיעוד הראשי של הפרויקט (בעברית) |
 | [`CHANGELOG.md`](../CHANGELOG.md) | יומן השינויים הרשמי של הגרסאות (מקור האמת שממנו נוצר `changelogData.ts`) |
@@ -58,8 +58,8 @@
 ### `scripts/`
 | קובץ | תפקיד |
 | :--- | :--- |
-| [`scripts/bundle-ui.mjs`](../scripts/bundle-ui.mjs) | אריזת ממשק ה-UI (`tok-ui`) באמצעות `esbuild` עבור Electron ו-Tauri (`--tauri`) |
-| [`scripts/build-desktop-bundle.mjs`](../scripts/build-desktop-bundle.mjs) | בניית חבילת ההפצה השולחנית (Tauri או Electron) ב-`dist/` |
+| [`scripts/bundle-ui.mjs`](../scripts/bundle-ui.mjs) | אריזת ממשק ה-UI (`tok-ui`) באמצעות `esbuild` עבור Tauri (`dist-tauri`) |
+| [`scripts/build-desktop-bundle.mjs`](../scripts/build-desktop-bundle.mjs) | בניית חבילת ההפצה השולחנית של Tauri ב-`dist/` |
 | [`scripts/build-installer.mjs`](../scripts/build-installer.mjs) | בניית קובץ ההתקנה (`Setup.exe`) באמצעות NSIS/Inno Setup |
 | [`scripts/installer.iss`](../scripts/installer.iss) | סקריפט מתקין Inno Setup ל-Windows |
 | [`scripts/HebrewNoNiqqud.isl`](../scripts/HebrewNoNiqqud.isl) | קובץ תרגום לעברית (ללא ניקוד) עבור מתקין Inno Setup |
@@ -67,10 +67,10 @@
 | [`scripts/installer.nsi`](../scripts/installer.nsi) | סקריפט מתקין NSIS דו-לשוני ל-Windows |
 | [`scripts/generate-installer-assets.ps1`](../scripts/generate-installer-assets.ps1) | יצירת תמונות הרקע והכותרת למתקין Windows |
 | [`scripts/build-engine-fonts.py`](../scripts/build-engine-fonts.py) | עיבוד והטמעת נכסי גופנים עבור מנוע ה-Rust |
+| [`scripts/audit-release-changes.mjs`](../scripts/audit-release-changes.mjs) | אימות כיסוי שינויים ב-`CHANGELOG.md` לפני שחרור גרסה |
 | [`scripts/sync-changelog.mjs`](../scripts/sync-changelog.mjs) | המרת `CHANGELOG.md` אוטומטית לקובץ TypeScript `changelogData.ts` |
 | [`scripts/generate-release-notes.mjs`](../scripts/generate-release-notes.mjs) | הפקת הערות שחרור מעוצבות מ-`CHANGELOG.md` עבור GitHub Releases |
 | [`scripts/build-commits-history.mjs`](../scripts/build-commits-history.mjs) | הפקת היסטוריית קומיטים מובנית לממשק/תיעוד |
-| [`scripts/update-contributors.mjs`](../scripts/update-contributors.mjs) | יצירת `contributors.generated.ts` מרשימת התורמים ב-Git |
 | [`scripts/measure-startup.mjs`](../scripts/measure-startup.mjs) | מדידת זמני עלייה (Startup Tracing) של האפליקציה |
 | [`scripts/benchmark-multi-flow-pagination.mjs`](../scripts/benchmark-multi-flow-pagination.mjs) | הרצת בנצ'מרק לעימוד רב-תזרימי |
 | [`scripts/verify-anchor-fixtures.mjs`](../scripts/verify-anchor-fixtures.mjs) | אימות תקינות קובצי ה-fixtures של עוגנים רב-תזרימיים |
@@ -103,6 +103,7 @@
 | [`crates/tok-core/src/overrides.rs`](../crates/tok-core/src/overrides.rs) | נעילות פריסה ידניות (`ManualLayoutLock`) ואילוצי שבירת עמוד |
 | [`crates/tok-core/src/dependency.rs`](../crates/tok-core/src/dependency.rs) | מעקב תלויות דו-כיווני (`ContentDependencyTracker`) בין פסקאות לעמודים |
 | [`crates/tok-core/src/transaction.rs`](../crates/tok-core/src/transaction.rs) | פעולות אטומיות (`AtomicOperation`, `CompoundTransaction`) ומחסנית Undo/Redo |
+| [`crates/tok-core/src/translate.rs`](../crates/tok-core/src/translate.rs) | מנוע תרגום אופליין דטרמיניסטי משמר-טווחים (עברית/אנגלית/ארמית) |
 | [`crates/tok-core/src/ui_state.rs`](../crates/tok-core/src/ui_state.rs) | מצב UI המתועד במודל המסמך |
 | [`crates/tok-core/src/error.rs`](../crates/tok-core/src/error.rs) | טיפוסי השגיאות של `tok-core` |
 
@@ -155,7 +156,9 @@
 | [`crates/tok-pdf/src/lib.rs`](../crates/tok-pdf/src/lib.rs) | נקודת הכניסה של `tok-pdf` |
 | [`crates/tok-pdf/src/pdf_engine.rs`](../crates/tok-pdf/src/pdf_engine.rs) | מחולל ה-PDF הראשי (`PdfPrePressEngine`) לתקני `PDF/X-1a:2001` ו-`PDF/X-4` |
 | [`crates/tok-pdf/src/boxes.rs`](../crates/tok-pdf/src/boxes.rs) | חישוב `MediaBox`, `CropBox`, `BleedBox`, `TrimBox` וסימני חיתוך/רישום |
+| [`crates/tok-pdf/src/cmm.rs`](../crates/tok-pdf/src/cmm.rs) | מודול ניהול צבע (CMM), המרות מרחבי צבע, Delta-E והגהה רכה (`SoftProofer`) |
 | [`crates/tok-pdf/src/color.rs`](../crates/tok-pdf/src/color.rs) | ניהול צבע `DeviceCMYK`, צבעי ספוט `Separation` ופרופילי `OutputIntent` |
+| [`crates/tok-pdf/src/icc.rs`](../crates/tok-pdf/src/icc.rs) | פענוח וייצוג פרופילי צבע ICC |
 | [`crates/tok-pdf/src/font_subsetter.rs`](../crates/tok-pdf/src/font_subsetter.rs) | גזירת תת-קבוצות גופנים (Font Subsetting) להקטנת קובץ ה-PDF |
 | [`crates/tok-pdf/src/tounicode.rs`](../crates/tok-pdf/src/tounicode.rs) | יצירת טבלאות `/ToUnicode` CMap לחיפוש והעתקת טקסט עברי מנוקד |
 | [`crates/tok-pdf/src/image_xobject.rs`](../crates/tok-pdf/src/image_xobject.rs) | פענוח PNG/JPEG/TIFF (כולל `/SMask` ל-PDF/X-4) וקידוד ל-PDF Image XObject |
@@ -167,9 +170,10 @@
 | [`crates/tok-pdf/tests/e2e_pipeline_trace_test.rs`](../crates/tok-pdf/tests/e2e_pipeline_trace_test.rs) | בדיקת E2E למעקב אחר צינור הפקת ה-PDF |
 | [`crates/tok-pdf/tests/tiff_printshop_compat.rs`](../crates/tok-pdf/tests/tiff_printshop_compat.rs) | בדיקות תאימות בתי דפוס למפענח ה-TIFF וייצוא PDF/X |
 
-### `crates/tok-storage/`, `tok-plugin-host/`, `tok-engine-service/`, `tok-ipc/`, `tok-cli/`, `tok-desktop/`
+### `crates/tok-layout-analyzer/`, `tok-storage/`, `tok-plugin-host/`, `tok-engine-service/`, `tok-ipc/`, `tok-cli/`, `tok-desktop/`
 | קובץ / תיקייה | תפקיד |
 | :--- | :--- |
+| [`crates/tok-layout-analyzer/src/lib.rs`](../crates/tok-layout-analyzer/src/lib.rs) | מנוע ניתוח פריסת עמוד מ-PDF וסריקות (XY-Cut, סיווג גופנים, זיהוי L-Shape וסינתזת תבניות) |
 | [`crates/tok-storage/src/lib.rs`](../crates/tok-storage/src/lib.rs) | ייצוא מודולי האחסון |
 | [`crates/tok-storage/src/package.rs`](../crates/tok-storage/src/package.rs) | קריאה וכתיבה אטומית של חבילות `.tok` (ZIP + Deflate + הגנת Zip-Bomb) |
 | [`crates/tok-storage/src/workspace.rs`](../crates/tok-storage/src/workspace.rs) | סביבת עבודה ACID חסינת קריסות מעל `redb` |
@@ -180,7 +184,13 @@
 | [`crates/tok-plugin-host/src/lib.rs`](../crates/tok-plugin-host/src/lib.rs) | מנוע הרצת תוספי ליבה עם הרשאות, בידוד panic, ותוספי `divine-shield` ו-`hebrew-grep-acronym` |
 | [`crates/tok-engine-service/src/lib.rs`](../crates/tok-engine-service/src/lib.rs) | נקודת הכניסה של שכבת השירות המאוחדת |
 | [`crates/tok-engine-service/src/document.rs`](../crates/tok-engine-service/src/document.rs) | טעינה, יצירה ובדיקת גופנים ומסמכים |
+| [`crates/tok-engine-service/src/docx_import.rs`](../crates/tok-engine-service/src/docx_import.rs) | ייבוא מסמכי Word (`.docx`) תוך שימור סגנונות והערות |
+| [`crates/tok-engine-service/src/doc_translate.rs`](../crates/tok-engine-service/src/doc_translate.rs) | תרגום מסמכים ו-DOCX/PDF אופליין תוך שימור מבנה |
 | [`crates/tok-engine-service/src/export.rs`](../crates/tok-engine-service/src/export.rs) | ייצוא PDF/HTML, הרצת Preflight ותוספים מובנים |
+| [`crates/tok-engine-service/src/layout_analysis.rs`](../crates/tok-engine-service/src/layout_analysis.rs) | גשר שירות להפקת המלצות פריסה מקבצים |
+| [`crates/tok-engine-service/src/ornaments_lib.rs`](../crates/tok-engine-service/src/ornaments_lib.rs) | ספריית עיטורים וקטוריים מובנית |
+| [`crates/tok-engine-service/src/proof.rs`](../crates/tok-engine-service/src/proof.rs) | שירות הגהה ובדיקת טקסט עברי |
+| [`crates/tok-engine-service/src/sacred_pages.rs`](../crates/tok-engine-service/src/sacred_pages.rs) | שליפת דפי קודש ומבני טקסט מובנים |
 | [`crates/tok-engine-service/src/session.rs`](../crates/tok-engine-service/src/session.rs) | ניהול סשן עימוד מתמיד (`WorkspaceSession`) עם מטמון |
 | [`crates/tok-engine-service/src/io.rs`](../crates/tok-engine-service/src/io.rs) ו-[`error.rs`](../crates/tok-engine-service/src/error.rs) | פעולות קלט/פלט אטומיות וטיפוסי שגיאות שירות |
 | [`crates/tok-ipc/src/lib.rs`](../crates/tok-ipc/src/lib.rs) ו-[`protocol.rs`](../crates/tok-ipc/src/protocol.rs) | הגדרות פרוטוקול `TOKB` ו-`WorkerRequest`/`WorkerResponse` |
@@ -204,12 +214,12 @@
 | [`packages/tok-ui/src/index.html`](../packages/tok-ui/src/index.html), [`index.ts`](../packages/tok-ui/src/index.ts) ו-[`renderer.ts`](../packages/tok-ui/src/renderer.ts) | נקודת הכניסה וייצוא המודולים ל-WebView/Renderer |
 | [`packages/tok-ui/src/app.ts`](../packages/tok-ui/src/app.ts) | מחלקת היישום הראשית `TypesetOkApp` וניהול זרימת העבודה |
 | [`packages/tok-ui/src/ui.ts`](../packages/tok-ui/src/ui.ts), [`theme.ts`](../packages/tok-ui/src/theme.ts), [`i18n.ts`](../packages/tok-ui/src/i18n.ts), [`icons.ts`](../packages/tok-ui/src/icons.ts), [`fonts.ts`](../packages/tok-ui/src/fonts.ts), [`gematria.ts`](../packages/tok-ui/src/gematria.ts), [`types.ts`](../packages/tok-ui/src/types.ts), [`appInfo.ts`](../packages/tok-ui/src/appInfo.ts), [`textStats.ts`](../packages/tok-ui/src/textStats.ts), [`contributors.generated.ts`](../packages/tok-ui/src/contributors.generated.ts) | עיצוב, תרגומים דו-לשוניים (`he`/`en`), אייקונים, גימטריה, סטטיסטיקות וטיפוסים |
-| `packages/tok-ui/src/components/*.ts` | רכיבי UI: `SpreadCanvas.ts`, `ContextualInspector.ts`, `ActionHud.ts`, `CommandPalette.ts`, `TopSystemBar.ts`, `StatusBar.ts`, `StructureBar.ts`, `SettingsModal.ts`, `ExportDialog.ts`, `PdfPreviewModal.ts`, `PreflightModal.ts`, `WelcomeModal.ts`, `ImportTemplateModal.ts`, `CustomFlowModal.ts`, `MissingFontsModal.ts`, `TextCleanupModal.ts`, `TextStatsModal.ts`, `UserGuideModal.ts`, `AboutModal.ts`, `ConfirmDialog.ts`, `ModalController.ts`, `UpdatesDrawer.ts`, `MajorUpdateModal.ts`, `baselineGuides.ts` |
-| `packages/tok-ui/src/engine/*.ts` | גשרי עימוד ותוכן: `typesetBridge.ts`, `documentBridge.ts`, `FlowPaginator.ts`, `lineFit.ts`, `lineRuns.ts`, `textCleanup.ts`, `textImporter.ts`, `tagImporter.ts` |
+| `packages/tok-ui/src/components/*.ts` | רכיבי UI: `SpreadCanvas.ts`, `ContextualInspector.ts`, `ActionHud.ts`, `CommandPalette.ts`, `TopSystemBar.ts`, `StatusBar.ts`, `StructureBar.ts`, `SettingsModal.ts`, `ExportDialog.ts`, `PdfPreviewModal.ts`, `PreflightModal.ts`, `WelcomeModal.ts`, `NewBookWizardModal.ts`, `GuidedTour.ts`, `ImportTemplateModal.ts`, `BatchImportModal.ts`, `CustomFlowModal.ts`, `MissingFontsModal.ts`, `NakdanModal.ts`, `OrnamentsPickerModal.ts`, `SacredPagesModal.ts`, `StyleEditorModal.ts`, `TextCleanupModal.ts`, `TextStatsModal.ts`, `TranslateModal.ts`, `UserGuideModal.ts`, `AboutModal.ts`, `ConfirmDialog.ts`, `ModalController.ts`, `UpdatesDrawer.ts`, `MajorUpdateModal.ts`, `baselineGuides.ts` |
+| `packages/tok-ui/src/engine/*.ts` | גשרי עימוד ותוכן: `typesetBridge.ts`, `documentBridge.ts`, `FlowPaginator.ts`, `lineFit.ts`, `lineRuns.ts`, `textCleanup.ts`, `textImporter.ts`, `tagImporter.ts`, `batchFileOrder.ts` |
 | `packages/tok-ui/src/platform/*.ts` | הפשטת פלטפורמה: `hostBridge.ts`, `tauriHostAdapter.ts`, `hostSettings.ts` |
 | `packages/tok-ui/src/plugins/*.ts` | מערכת התוספים בצד ה-UI: `PluginEngine.ts`, `plugin-types.ts`, `hebrew-utils.ts` |
 | `packages/tok-ui/src/updates/*.ts` | מערכת "מה חדש": `changelogData.ts`, `updatesManager.ts`, `ChangelogEntryCard.ts`, `UpdatesBellButton.ts`, `updatePills.ts`, `types.ts` |
-| `packages/tok-ui/src/services/recentProjectsStore.ts`, `services/customTemplatesStore.ts` ו-`utils/frameAlignment.ts` | ניהול פרויקטים אחרונים, תבניות מותאמות אישית ויישור מסגרות |
+| `packages/tok-ui/src/services/*.ts` ו-`utils/frameAlignment.ts` | ניהול פרויקטים אחרונים (`recentProjectsStore.ts`), תבניות מותאמות אישית (`customTemplatesStore.ts`), קריאת קבצי ייבוא (`importFileReader.ts`), גשר ניתוח פריסה (`layoutAnalyzerBridge.ts`) ויישור מסגרות |
 
 ### `packages/tok-story-editor/`, `tok-viewer/`, `tok-canvas/`
 | קובץ | תפקיד |
@@ -229,8 +239,6 @@
 
 ### `docs/`
 - [`docs/PROJECT_FILES.md`](./PROJECT_FILES.md): אינדקס זה.
+- [`docs/LAYOUT_ANALYZER.md`](./LAYOUT_ANALYZER.md): סקירת מנוע ניתוח הפריסה וזיהוי התבניות (`tok-layout-analyzer`).
 - [`docs/PLUGINS_API.md`](./PLUGINS_API.md): מפרט פיתוח תוספים ומודל ההרשאות.
 - [`docs/WHATS_NEW_SYSTEM.md`](./WHATS_NEW_SYSTEM.md): תיעוד מערכת העדכונים ויומן השינויים.
-- [`docs/STAGE_9_CORE_ENGINE_VALIDATION.md`](./STAGE_9_CORE_ENGINE_VALIDATION.md) ו-[`docs/STAGE_10_DOCUMENT_INFRASTRUCTURE_AND_INCREMENTAL_TYPESETTING.md`](./STAGE_10_DOCUMENT_INFRASTRUCTURE_AND_INCREMENTAL_TYPESETTING.md): דוחות אימות שלבים 9 ו-10.
-- `docs/architecture/`: מפרטי ארכיטקטורה ממוקדים (`ANCHOR_SERIALIZATION_FORMAT.md`, `INVARIANT_1_COMMENTARY_LEAD_CONTROL.md`, `LIVING_TZURAT_HADAF.md`, `SHARED_COLUMN_HEIGHT_BALANCING.md`, `SYNCHRONIZED_PAGINATION_CASCADING.md`).
-- `docs/research/`: מסמכי מחקר (`DIBUR_HAMATCHIL_EXTRACTION_RULES.md`, `DTP_Modern_UX_UI_Research.md`, `MIKRAOT_GEDOLOT_LAYOUT_PATTERNS.md`, `TALMUDIC_PAGINATION_ALGORITHMS.md`, `tauri-v2-migration-report.md`).

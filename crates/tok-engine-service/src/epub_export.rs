@@ -177,7 +177,7 @@ th, td {{ border: 1px solid #999; padding: 6px 8px; }}
     for (sec_idx, sec) in doc.sections.iter().enumerate() {
         let filename = format!("sec_{}.xhtml", sec_idx + 1);
         let item_id = format!("sec_{}", sec_idx + 1);
-        let sec_title = escape_xml(&strip_nikud_if_needed(&sec.title, options.preserve_nikud));
+        let sec_title = escape_xml(&strip_nikud_if_needed(&sec.name, options.preserve_nikud));
 
         manifest_items.push_str(&format!(
             "    <item id=\"{item_id}\" href=\"{filename}\" media-type=\"application/xhtml+xml\"/>\n"
@@ -194,7 +194,7 @@ th, td {{ border: 1px solid #999; padding: 6px 8px; }}
         let fn_paras: Vec<String> = sec
             .flows
             .iter()
-            .filter(|f| f.flow_type == FlowType::Footnote || f.id.as_str().contains("footnote"))
+            .filter(|f| f.flow_type == FlowType::Footnote || f.id.0.as_str().contains("footnote"))
             .flat_map(|f| f.paragraphs.iter().map(|p| p.text.clone()))
             .filter(|t| !t.trim().is_empty())
             .collect();
@@ -225,17 +225,21 @@ th, td {{ border: 1px solid #999; padding: 6px 8px; }}
                 }
 
                 let mut rendered = escape_xml(&raw);
-                if options.clickable_footnotes && !para.footnote_refs.is_empty() {
-                    for fn_ref in &para.footnote_refs {
+                if options.clickable_footnotes && !para.inline_notes.is_empty() {
+                    for (note_idx, note) in para.inline_notes.iter().enumerate() {
                         total_footnotes += 1;
                         let n = total_footnotes;
                         rendered.push_str(&format!(
                             " <a epub:type=\"noteref\" id=\"ref-{n}\" href=\"#fn-{n}\" class=\"noteref\">[{n}]</a>"
                         ));
-                        let fn_text = fn_paras
-                            .get(fn_ref.sequence.saturating_sub(1))
-                            .cloned()
-                            .unwrap_or_else(|| format!("הערה {n}"));
+                        let fn_text = if !note.text.trim().is_empty() {
+                            note.text.clone()
+                        } else {
+                            fn_paras
+                                .get(note_idx)
+                                .cloned()
+                                .unwrap_or_else(|| format!("הערה {n}"))
+                        };
                         let fn_esc =
                             escape_xml(&strip_nikud_if_needed(&fn_text, options.preserve_nikud));
                         footnote_asides.push_str(&format!(

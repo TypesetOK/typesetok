@@ -301,7 +301,7 @@ pub fn insert_index_appendix(
             flow.add_paragraph(ParagraphNode::new(
                 next_idx(),
                 "index-entry",
-                format!("{} — עמ' {}", item.label, item.pages_display),
+                &format!("{} — עמ' {}", item.label, item.pages_display),
             ));
         }
     }
@@ -316,7 +316,7 @@ pub fn insert_index_appendix(
             flow.add_paragraph(ParagraphNode::new(
                 next_idx(),
                 "index-entry",
-                format!("{} — עמ' {}", item.label, item.pages_display),
+                &format!("{} — עמ' {}", item.label, item.pages_display),
             ));
         }
     }
@@ -331,7 +331,7 @@ pub fn insert_index_appendix(
             flow.add_paragraph(ParagraphNode::new(
                 next_idx(),
                 "index-entry",
-                format!("{} — עמ' {}", item.label, item.pages_display),
+                &format!("{} — עמ' {}", item.label, item.pages_display),
             ));
         }
     }
@@ -342,7 +342,7 @@ pub fn insert_index_appendix(
     if let Some(existing_idx) = doc
         .sections
         .iter()
-        .position(|s| s.title == config.appendix_title || s.title == "מפתחות")
+        .position(|s| s.name == config.appendix_title || s.name == "מפתחות")
     {
         doc.sections[existing_idx] = section;
     } else {

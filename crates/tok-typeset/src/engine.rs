@@ -2125,7 +2125,7 @@ impl TypesettingEngine {
                 for para in &flow.paragraphs {
                     para_meta.insert(
                         para.id,
-                        (sec_idx, sec.title.clone(), para.heading_level.clone()),
+                        (sec_idx, sec.name.clone(), para.heading_level.clone()),
                     );
                 }
             }
@@ -2181,8 +2181,9 @@ impl TypesettingEngine {
             let master_resolved = page_sec_idx
                 .and_then(|i| doc.sections.get(i))
                 .and_then(|sec| {
-                    page.master_page_id = Some(sec.master_page_id.clone());
-                    tok_core::master_page::resolve_master_page(&doc.master_pages, &sec.master_page_id)
+                    let mp_id = sec.master_page_id.as_deref()?;
+                    page.master_page_id = Some(mp_id.to_string());
+                    tok_core::master_page::resolve_master_page(&doc.master_pages, mp_id)
                 });
             let master_suppress_header = master_resolved
                 .as_ref()

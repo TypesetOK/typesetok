@@ -2374,6 +2374,11 @@ mod tests {
             effective_dpi_x: 0.72,
             effective_dpi_y: 0.72,
             paragraph_id: None,
+            wrap_mode: tok_core::model::ImageWrapMode::default(),
+            standoff_pt: 0.0,
+            rotation_deg: 0.0,
+            crop: None,
+            border: None,
         });
         page.ornaments.push(PlacedOrnamentBox {
             ornament_id: "crown_torah".to_string(),

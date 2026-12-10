@@ -1578,6 +1578,11 @@ mod tests {
             effective_dpi_x: 72.0,
             effective_dpi_y: 72.0,
             paragraph_id: None,
+            wrap_mode: tok_core::model::ImageWrapMode::default(),
+            standoff_pt: 0.0,
+            rotation_deg: 0.0,
+            crop: None,
+            border: None,
         });
         let rep = PreflightEngine::evaluate(
             &doc,
@@ -1703,6 +1708,11 @@ mod tests {
             effective_dpi_x: 360.0,
             effective_dpi_y: 360.0,
             paragraph_id: None,
+            wrap_mode: tok_core::model::ImageWrapMode::default(),
+            standoff_pt: 0.0,
+            rotation_deg: 0.0,
+            crop: None,
+            border: None,
         });
         let opts = PdfExportOptions {
             bleed_pt: 0.0,

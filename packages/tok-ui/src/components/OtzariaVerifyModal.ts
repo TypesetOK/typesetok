@@ -130,8 +130,8 @@ export class OtzariaVerifyModal {
     topBar.appendChild(tabs);
     topBar.appendChild(
       button(this.isLoading ? 'בודק...' : 'סרוק מחדש', {
-        variant: 'secondary',
-        disabled: this.isLoading,
+        className: 'tok-btn',
+        attrs: { disabled: this.isLoading },
         onClick: () => void this.runVerification(),
       })
     );
@@ -149,7 +149,7 @@ export class OtzariaVerifyModal {
 
     const listEl = el('div', undefined, {
       style:
-        'border:1px solid var(--tok-border-subtle);border-radius:8px;padding:8px;max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:6px;background:var(--tok-surface-subtle);',
+        'border:1px solid var(--tok-border-subtle);border-radius:8px;padding:8px;max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:6px;background:var(--tok-bg-surface-2);',
     });
 
     if (!items.length) {
@@ -177,7 +177,7 @@ export class OtzariaVerifyModal {
               : 'תקין מבנית';
         const row = el('div', undefined, {
           style:
-            'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;border-radius:6px;background:var(--tok-bg-surface);border:1px solid var(--tok-border-subtle);cursor:pointer;',
+            'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;border-radius:6px;background:var(--tok-bg-surface-1);border:1px solid var(--tok-border-subtle);cursor:pointer;',
         });
         row.onclick = () => {
           this.selectedItem = item;
@@ -203,7 +203,7 @@ export class OtzariaVerifyModal {
           )
         );
         const linkBtn = button('פתח באוצריא', {
-          variant: 'secondary',
+          className: 'tok-btn',
           onClick: (e) => {
             e?.stopPropagation?.();
             void this.openInOtzaria(item.deepLink);
@@ -247,10 +247,10 @@ export class OtzariaVerifyModal {
       style:
         'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
     });
-    footer.appendChild(button('סגור', { variant: 'primary', onClick: () => this.hide() }));
+    footer.appendChild(button('סגור', { className: 'tok-btn tok-btn-primary', onClick: () => this.hide() }));
     dialog.appendChild(footer);
 
     this.element.appendChild(dialog);
-    this.modal.restoreFocus(focusKey);
+    this.modal.afterRender(focusKey);
   }
 }

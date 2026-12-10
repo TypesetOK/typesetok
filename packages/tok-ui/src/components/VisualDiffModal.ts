@@ -111,21 +111,21 @@ export class VisualDiffModal {
     const btns = el('div', undefined, { style: 'display:flex;gap:8px;' });
     btns.appendChild(
       button('קבע גרסה נוכחית כבסיס', {
-        variant: 'secondary',
+        className: 'tok-btn',
         onClick: () => this.saveBaseline(),
       })
     );
     btns.appendChild(
       button(this.isLoading ? 'משווה...' : 'השווה מול הבסיס', {
-        variant: 'primary',
-        disabled: this.isLoading,
+        className: 'tok-btn tok-btn-primary',
+        attrs: { disabled: this.isLoading },
         onClick: () => void this.runDiff(),
       })
     );
     toolbar.appendChild(btns);
 
     const filterBtn = button(this.showChangedOnly ? 'מציג שינויים בלבד' : 'מציג את כל העמודים', {
-      variant: 'secondary',
+      className: 'tok-btn',
       onClick: () => {
         this.showChangedOnly = !this.showChangedOnly;
         this.render();
@@ -142,7 +142,7 @@ export class VisualDiffModal {
 
     const listEl = el('div', undefined, {
       style:
-        'border:1px solid var(--tok-border-subtle);border-radius:8px;padding:10px;max-height:320px;overflow:auto;display:flex;flex-direction:column;gap:8px;background:var(--tok-surface-subtle);',
+        'border:1px solid var(--tok-border-subtle);border-radius:8px;padding:10px;max-height:320px;overflow:auto;display:flex;flex-direction:column;gap:8px;background:var(--tok-bg-surface-2);',
     });
 
     const items = (this.report?.items ?? []).filter(
@@ -185,7 +185,7 @@ export class VisualDiffModal {
         };
         const card = el('div', undefined, {
           style:
-            'padding:8px 12px;border-radius:6px;background:var(--tok-bg-surface);border:1px solid var(--tok-border-subtle);display:flex;flex-direction:column;gap:4px;',
+            'padding:8px 12px;border-radius:6px;background:var(--tok-bg-surface-1);border:1px solid var(--tok-border-subtle);display:flex;flex-direction:column;gap:4px;',
         });
         const rowTop = el('div', undefined, {
           style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;',
@@ -225,10 +225,10 @@ export class VisualDiffModal {
       style:
         'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
     });
-    footer.appendChild(button('סגור', { variant: 'primary', onClick: () => this.hide() }));
+    footer.appendChild(button('סגור', { className: 'tok-btn tok-btn-primary', onClick: () => this.hide() }));
     dialog.appendChild(footer);
 
     this.element.appendChild(dialog);
-    this.modal.restoreFocus(focusKey);
+    this.modal.afterRender(focusKey);
   }
 }

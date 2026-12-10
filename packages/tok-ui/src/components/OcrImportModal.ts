@@ -104,26 +104,26 @@ export class OcrImportModal {
     });
 
     body.appendChild(
-      selectField({
-        label: 'שפה וסוג כתב',
-        value: this.langMode,
-        options: [
+      selectField(
+        'שפה וסוג כתב',
+        [
           { value: 'hebrew_and_aramaic', label: 'עברית וארמית (תלמוד ומפרשים)' },
           { value: 'hebrew_only', label: 'עברית בלבד' },
           { value: 'hebrew_rashi_script', label: 'כתב רש"י / ספרי קודש' },
           { value: 'hebrew_and_english', label: 'עברית ואנגלית' },
         ],
-        onChange: (v) => {
+        this.langMode,
+        (v) => {
           this.langMode = v as typeof this.langMode;
-        },
-      })
+        }
+      )
     );
 
     const pickRow = el('div', undefined, { style: 'display:flex;gap:8px;align-items:center;' });
     pickRow.appendChild(
       button(this.isLoading ? 'מזהה טקסט...' : 'בחר תמונה / PDF סרוק להרצת OCR', {
-        variant: 'secondary',
-        disabled: this.isLoading,
+        className: 'tok-btn',
+        attrs: { disabled: this.isLoading },
         onClick: () => void this.pickAndRunOcr(),
       })
     );
@@ -162,11 +162,11 @@ export class OcrImportModal {
       style:
         'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
     });
-    footer.appendChild(button('ביטול', { variant: 'secondary', onClick: () => this.hide() }));
+    footer.appendChild(button('ביטול', { className: 'tok-btn', onClick: () => this.hide() }));
     footer.appendChild(
       button('הכנס טקסט לספר', {
-        variant: 'primary',
-        disabled: !this.editedText.trim(),
+        className: 'tok-btn tok-btn-primary',
+        attrs: { disabled: !this.editedText.trim() },
         onClick: () => {
           const paras = this.editedText
             .split(/\n{2,}|\r?\n/)
@@ -183,6 +183,6 @@ export class OcrImportModal {
     dialog.appendChild(footer);
 
     this.element.appendChild(dialog);
-    this.modal.restoreFocus(focusKey);
+    this.modal.afterRender(focusKey);
   }
 }

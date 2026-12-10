@@ -510,6 +510,12 @@ pub struct SectionNode {
     /// Optional sidenote / marginalia layout configuration for this section.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidenote_config: Option<crate::notes::SidenoteConfig>,
+    /// Optional per-section running header configuration override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running_header: Option<crate::header::RunningHeaderConfig>,
+    /// Optional master page ID assigned to this section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub master_page_id: Option<String>,
 }
 
 impl SectionNode {
@@ -531,6 +537,8 @@ impl SectionNode {
             column_distribution: crate::styles::ColumnDistributionMode::default(),
             draw_column_rule: false,
             sidenote_config: None,
+            running_header: None,
+            master_page_id: None,
         }
     }
 

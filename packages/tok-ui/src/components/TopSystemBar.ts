@@ -143,7 +143,7 @@ export class TopSystemBar {
 
   public setViewMode(mode: ViewMode): void {
     this.currentMode = mode;
-    this.element.querySelectorAll<HTMLButtonElement>('.tok-seg-btn').forEach((b) => {
+    this.element.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => {
       const on = b.dataset.view === mode;
       b.setAttribute('aria-pressed', String(on));
     });

@@ -646,12 +646,12 @@ export class ContextualInspector {
         { value: 'Static', label: 'טקסט קבוע' },
       ];
       container.appendChild(
-        selectField({
-          label: 'כותרת עמוד ימני (Recto)',
-          value: rh.rectoRule,
-          options: ruleOptions,
-          onChange: (v) => updateRh({ rectoRule: v as NonNullable<DocumentSettings['runningHeader']>['rectoRule'] }),
-        })
+        selectField(
+          'כותרת עמוד ימני (Recto)',
+          ruleOptions,
+          rh.rectoRule,
+          (v) => updateRh({ rectoRule: v as NonNullable<DocumentSettings['runningHeader']>['rectoRule'] })
+        )
       );
       if (rh.rectoRule === 'Static') {
         const inp = el('input', 'tok-input', {
@@ -664,12 +664,12 @@ export class ContextualInspector {
       }
 
       container.appendChild(
-        selectField({
-          label: 'כותרת עמוד שמאלי (Verso)',
-          value: rh.versoRule,
-          options: ruleOptions,
-          onChange: (v) => updateRh({ versoRule: v as NonNullable<DocumentSettings['runningHeader']>['versoRule'] }),
-        })
+        selectField(
+          'כותרת עמוד שמאלי (Verso)',
+          ruleOptions,
+          rh.versoRule,
+          (v) => updateRh({ versoRule: v as NonNullable<DocumentSettings['runningHeader']>['versoRule'] })
+        )
       );
       if (rh.versoRule === 'Static') {
         const inp = el('input', 'tok-input', {

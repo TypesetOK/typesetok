@@ -154,7 +154,7 @@ pub fn insert_toc_section(
     if let Some(existing_idx) = doc
         .sections
         .iter()
-        .position(|s| s.title == config.title || s.title == "תוכן העניינים")
+        .position(|s| s.name == config.title || s.name == "תוכן העניינים")
     {
         doc.sections[existing_idx] = section;
     } else {
