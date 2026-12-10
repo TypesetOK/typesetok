@@ -217,6 +217,81 @@ export interface TokHostMethods {
   }>;
   stripNikud?: (text: string) => Promise<string>;
   vocalizeWordCandidates?: (word: string) => Promise<string[]>;
+
+  // Offline Document & File Translation Engine
+  translateText?: (
+    text: string,
+    options?: {
+      sourceLang?: 'auto' | 'he' | 'en' | 'arc';
+      targetLang?: 'he' | 'en';
+      preserveSacredNames?: boolean;
+      preserveNumbersAndCitations?: boolean;
+      glossary?: Array<{ source: string; target: string }>;
+    }
+  ) => Promise<{
+    text: string;
+    wordsTranslated: number;
+    detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
+  }>;
+  translateParagraphs?: (
+    paragraphs: Array<{ text: string; spans?: unknown[] }>,
+    options?: {
+      sourceLang?: 'auto' | 'he' | 'en' | 'arc';
+      targetLang?: 'he' | 'en';
+      preserveSacredNames?: boolean;
+      preserveNumbersAndCitations?: boolean;
+      glossary?: Array<{ source: string; target: string }>;
+    }
+  ) => Promise<{
+    paragraphs: Array<{ text: string; spans: unknown[]; wordsTranslated: number }>;
+    totalWordsTranslated: number;
+    detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
+    elapsedMs: number;
+  }>;
+  translateDocxFile?: (
+    inputPath: string,
+    outputPath: string,
+    options?: {
+      sourceLang?: 'auto' | 'he' | 'en' | 'arc';
+      targetLang?: 'he' | 'en';
+      preserveSacredNames?: boolean;
+      preserveNumbersAndCitations?: boolean;
+      glossary?: Array<{ source: string; target: string }>;
+    }
+  ) => Promise<{
+    inputPath: string;
+    outputPath: string;
+    format: string;
+    paragraphsProcessed: number;
+    uniqueSegments: number;
+    cacheHits: number;
+    wordsTranslated: number;
+    pagesCount: number;
+    elapsedMs: number;
+    detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
+  }>;
+  translatePdfFile?: (
+    inputPath: string,
+    outputPath: string,
+    options?: {
+      sourceLang?: 'auto' | 'he' | 'en' | 'arc';
+      targetLang?: 'he' | 'en';
+      preserveSacredNames?: boolean;
+      preserveNumbersAndCitations?: boolean;
+      glossary?: Array<{ source: string; target: string }>;
+    }
+  ) => Promise<{
+    inputPath: string;
+    outputPath: string;
+    format: string;
+    paragraphsProcessed: number;
+    uniqueSegments: number;
+    cacheHits: number;
+    wordsTranslated: number;
+    pagesCount: number;
+    elapsedMs: number;
+    detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
+  }>;
 }
 
 export interface TokHostBridge extends TokHostMethods {

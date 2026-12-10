@@ -1,0 +1,852 @@
+﻿# TypesetOK Offline Translation Lexicon
+# Format: pair\tsource\ttarget\tpos
+# Pairs: bi (he<->en), he-en, en-he, arc-he, arc-en
+# POS: n (noun), v (verb), adj (adjective), adv (adverb), prep (preposition), conj (conjunction), pron (pronoun), phr (phrase), num (number)
+
+# === Phrases & Collocations (Hebrew <-> English) ===
+bi	בעזרת השם	with God's help	phr
+bi	בסייעתא דשמיא	with Heaven's help	phr
+bi	ברוך השם	thank God	phr
+bi	הקדוש ברוך הוא	the Holy One, blessed be He	phr
+bi	ריבונו של עולם	Master of the Universe	phr
+bi	לשון הקודש	the Holy Tongue	phr
+bi	ספר תורה	Torah scroll	n
+bi	בית כנסת	synagogue	n
+bi	בית מדרש	study hall	n
+bi	בית מקדש	Holy Temple	n
+bi	שולחן ערוך	Shulchan Aruch	n
+bi	תורה שבעל פה	Oral Torah	n
+bi	תורה שבכתב	Written Torah	n
+bi	עולם הבא	the World to Come	n
+bi	עולם הזה	this world	n
+bi	יום טוב	holiday	n
+bi	ראש השנה	Rosh Hashanah	n
+bi	יום כיפור	Yom Kippur	n
+bi	שבת שלום	Shabbat Shalom	phr
+bi	מזל טוב	congratulations	phr
+bi	תודה רבה	thank you very much	phr
+bi	בוקר טוב	good morning	phr
+bi	ערב טוב	good evening	phr
+bi	לילה טוב	good night	phr
+bi	שנה טובה	happy new year	phr
+bi	שלום עליכם	peace be upon you	phr
+bi	על פי	according to	prep
+bi	בהתאם ל	in accordance with	prep
+bi	על מנת	in order to	phr
+bi	לפיכך	therefore	adv
+bi	מכל מקום	nevertheless	adv
+bi	אף על פי	even though	conj
+bi	בכל זאת	still	adv
+bi	למרות זאת	despite this	adv
+bi	כמו כן	as well as	adv
+bi	בנוסף לכך	in addition	adv
+bi	לדוגמה	for example	adv
+bi	למשל	for instance	adv
+bi	כלומר	that is to say	adv
+bi	זאת אומרת	meaning	phr
+bi	באופן כללי	in general	adv
+bi	כתוצאה מ	as a result of	prep
+bi	על ידי	by means of	prep
+bi	ללא ספק	without a doubt	adv
+bi	בדרך כלל	usually	adv
+bi	מדי יום	every day	adv
+bi	יתרה מזו	moreover	adv
+bi	דבר אחר	another interpretation	phr
+bi	קל וחומר	all the more so	phr
+bi	לאו דווקא	not necessarily	adv
+bi	לכתחילה	a priori	adv
+bi	בדיעבד	after the fact	adv
+bi	עמוד שער	title page	n
+bi	תוכן עניינים	table of contents	n
+bi	הערת שוליים	footnote	n
+bi	הערות שוליים	footnotes	n
+bi	כותרת ראשית	main heading	n
+bi	כותרת משנה	subtitle	n
+bi	כותרת עליונה	running header	n
+bi	כותרת תחתונה	running footer	n
+bi	מפתח עניינים	index	n
+bi	רווח בין שורות	line spacing	n
+bi	ראש תיבות	acronym	n
+bi	פסק דין	verdict	n
+bi	בית משפט	court	n
+bi	בני אדם	human beings	n
+bi	בן אדם	person	n
+bi	ארץ ישראל	Land of Israel	n
+bi	עם ישראל	People of Israel	n
+bi	מדינת ישראל	State of Israel	n
+bi	שפת אם	mother tongue	n
+bi	נקודת מבט	point of view	n
+bi	שיתוף פעולה	cooperation	n
+bi	אורח חיים	way of life	n
+bi	פעם אחת	once	adv
+bi	כמה פעמים	several times	adv
+bi	כל הזמן	all the time	adv
+bi	עד כה	so far	adv
+bi	לאחרונה	recently	adv
+bi	בקרוב	soon	adv
+
+# === Aramaic -> Hebrew & English ===
+arc-he	תנו רבנן	שנו חכמינו	phr
+arc-en	תנו רבנן	our Rabbis taught	phr
+arc-he	אמר רבי	אמר רבי	phr
+arc-en	אמר רבי	Rabbi said	phr
+arc-he	אמר רב	אמר רב	phr
+arc-en	אמר רב	Rav said	phr
+arc-he	מאי טעמא	מה הטעם	phr
+arc-en	מאי טעמא	what is the reason	phr
+arc-he	מנא הני מילי	מניין הדברים הללו	phr
+arc-en	מנא הני מילי	from where are these words derived	phr
+arc-he	תא שמע	בוא ושמע	phr
+arc-en	תא שמע	come and hear	phr
+arc-he	איבעיא להו	נשאלה להם שאלה	phr
+arc-en	איבעיא להו	they asked a question	phr
+arc-he	פשיטא	פשוט הוא	adv
+arc-en	פשיטא	it is obvious	phr
+arc-he	תיקו	תעמוד השאלה	phr
+arc-en	תיקו	let it stand unresolved	phr
+arc-he	איתמר	נאמר	v
+arc-en	איתמר	it was stated	phr
+arc-he	גופא	לגוף הדבר	phr
+arc-en	גופא	returning to the main text	phr
+arc-he	הכי נמי	כך גם	adv
+arc-en	הכי נמי	so too	phr
+arc-he	לא קשיא	אין קושי	phr
+arc-en	לא קשיא	there is no difficulty	phr
+arc-he	שפיר קאמר	יפה הוא אומר	phr
+arc-en	שפיר קאמר	he speaks well	phr
+arc-he	בעלמא	בעולם	adv
+arc-en	בעלמא	in general	adv
+arc-he	דבר	דבר	n
+arc-he	מילתא	דבר	n
+arc-en	מילתא	matter	n
+arc-he	מילי	דברים	n
+arc-en	מילי	words	n
+arc-he	גברא	אדם	n
+arc-en	גברא	man	n
+arc-he	איתתא	אישה	n
+arc-en	איתתא	woman	n
+arc-he	ביתא	בית	n
+arc-en	ביתא	house	n
+arc-he	שמייא	שמיים	n
+arc-en	שמייא	heaven	n
+arc-he	ארעא	ארץ	n
+arc-en	ארעא	earth	n
+arc-he	מייא	מים	n
+arc-en	מייא	water	n
+arc-he	נורא	אש	n
+arc-en	נורא	fire	n
+arc-he	יומא	יום	n
+arc-en	יומא	day	n
+arc-he	ליליא	לילה	n
+arc-en	ליליא	night	n
+arc-he	שנתא	שנה	n
+arc-en	שנתא	year	n
+arc-he	מלכא	מלך	n
+arc-en	מלכא	king	n
+arc-he	אבא	אב	n
+arc-en	אבא	father	n
+arc-he	אימא	אם	n
+arc-en	אימא	mother	n
+arc-he	ברא	בן	n
+arc-en	ברא	son	n
+arc-he	ברתא	בת	n
+arc-en	ברתא	daughter	n
+arc-he	אחא	אח	n
+arc-en	אחא	brother	n
+arc-he	קמא	ראשון	adj
+arc-en	קמא	first	adj
+arc-he	בתרא	אחרון	adj
+arc-en	בתרא	last	adj
+arc-he	מציעא	אמצעי	adj
+arc-en	מציעא	middle	adj
+arc-he	רבה	גדול	adj
+arc-en	רבה	great	adj
+arc-he	זוטא	קטן	adj
+arc-en	זוטא	small	adj
+arc-he	חדא	אחת	num
+arc-en	חדא	one	num
+arc-he	תרי	שניים	num
+arc-en	תרי	two	num
+arc-he	תלתא	שלושה	num
+arc-en	תלתא	three	num
+arc-he	ארבעה	ארבעה	num
+arc-en	חמשה	חמישה	num
+arc-he	לאו	לא	adv
+arc-en	לאו	no	adv
+arc-he	אין	כן	adv
+arc-en	אין	yes	adv
+arc-he	הכא	כאן	adv
+arc-en	הכא	here	adv
+arc-he	התם	שם	adv
+arc-en	התם	there	adv
+arc-he	מאי	מה	pron
+arc-en	מאי	what	pron
+arc-he	מאן	מי	pron
+arc-en	מאן	who	pron
+arc-he	היכי	איך	adv
+arc-en	היכי	how	adv
+arc-he	אימת	מתי	adv
+arc-en	אימת	when	adv
+arc-he	אמאי	מדוע	adv
+arc-en	אמאי	why	adv
+arc-he	קאמר	אומר	v
+arc-en	קאמר	says	v
+arc-he	תני	שונה	v
+arc-en	תני	teaches	v
+arc-he	בעי	מבקש	v
+arc-en	בעי	asks	v
+arc-he	ידע	יודע	v
+arc-en	ידע	knows	v
+arc-he	סבר	סובר	v
+arc-en	סבר	holds	v
+arc-he	שמע	שומע	v
+arc-en	שמע	hears	v
+arc-he	חזא	רואה	v
+arc-en	חזא	sees	v
+arc-he	אזל	הולך	v
+arc-en	אזל	goes	v
+arc-he	אתא	בא	v
+arc-en	אתא	comes	v
+arc-he	יהב	נתן	v
+arc-en	יהב	gave	v
+arc-he	שקל	לקח	v
+arc-en	שקל	took	v
+arc-he	כתוב	כתוב	adj
+arc-he	כתיב	כתוב	v
+arc-en	כתיב	it is written	phr
+arc-he	דכתיב	שכתוב	conj
+arc-en	דכתיב	as it is written	phr
+arc-he	שנאמר	שנאמר	conj
+arc-en	שנאמר	as it is said	phr
+
+# === Core Pronouns, Prepositions, Conjunctions ===
+bi	אני	I	pron
+bi	אתה	you	pron
+bi	את	you	pron
+bi	הוא	he	pron
+bi	היא	she	pron
+bi	אנחנו	we	pron
+bi	אתם	you	pron
+bi	אתן	you	pron
+bi	הם	they	pron
+bi	הן	they	pron
+bi	זה	this	pron
+bi	זאת	this	pron
+bi	אלה	these	pron
+bi	אלו	those	pron
+bi	מי	who	pron
+bi	מה	what	pron
+bi	איזה	which	pron
+bi	של	of	prep
+bi	את	the	prep
+he-en	את	_	prep
+bi	עם	with	prep
+bi	בלי	without	prep
+bi	ללא	without	prep
+bi	על	on	prep
+bi	תחת	under	prep
+bi	מתחת	beneath	prep
+bi	מעל	above	prep
+bi	בין	between	prep
+bi	אצל	near	prep
+bi	ליד	next to	prep
+bi	מול	opposite	prep
+bi	לפני	before	prep
+bi	אחרי	after	prep
+bi	לאחר	after	prep
+bi	בתוך	inside	prep
+bi	מחוץ	outside	prep
+bi	סביב	around	prep
+bi	דרך	through	prep
+bi	כנגד	against	prep
+bi	נגד	against	prep
+bi	בעד	for	prep
+bi	למען	for the sake of	prep
+bi	בגלל	because of	prep
+bi	מפני	because	conj
+bi	כי	because	conj
+bi	אבל	but	conj
+bi	אך	however	conj
+bi	אולם	however	conj
+bi	או	or	conj
+bi	אם	if	conj
+bi	אילו	if	conj
+bi	גם	also	adv
+bi	אף	even	adv
+bi	רק	only	adv
+bi	בלבד	only	adv
+bi	עוד	still	adv
+bi	כבר	already	adv
+bi	עכשיו	now	adv
+bi	עתה	now	adv
+bi	אז	then	adv
+bi	שם	there	adv
+bi	כאן	here	adv
+bi	פה	here	adv
+bi	תמיד	always	adv
+bi	לעולם	never	adv
+bi	לפעמים	sometimes	adv
+bi	מאוד	very	adv
+bi	הרבה	many	adv
+bi	מעט	few	adv
+bi	יותר	more	adv
+bi	פחות	less	adv
+bi	הכי	most	adv
+bi	כך	so	adv
+bi	כן	yes	adv
+bi	לא	not	adv
+bi	אין	there is no	v
+bi	יש	there is	v
+bi	כל	all	adj
+bi	אחד	one	num
+bi	אחת	one	num
+bi	שניים	two	num
+bi	שתיים	two	num
+bi	שני	two	num
+bi	שתי	two	num
+bi	שלושה	three	num
+bi	שלוש	three	num
+bi	ארבעה	four	num
+bi	ארבע	four	num
+bi	חמישה	five	num
+bi	חמש	five	num
+bi	שישה	six	num
+bi	שש	six	num
+bi	שבעה	seven	num
+bi	שבע	seven	num
+bi	שמונה	eight	num
+bi	תשעה	nine	num
+bi	עשרה	ten	num
+bi	עשר	ten	num
+bi	מאה	hundred	num
+bi	אלף	thousand	num
+bi	ראשון	first	adj
+bi	ראשונה	first	adj
+bi	שני	second	adj
+bi	שלישי	third	adj
+bi	רביעי	fourth	adj
+bi	חמישי	fifth	adj
+bi	אחרון	last	adj
+bi	אחרונה	last	adj
+
+# === DTP, Book, Religious & Academic Nouns ===
+bi	ספר	book	n
+bi	ספרים	books	n
+bi	עמוד	page	n
+bi	עמודים	pages	n
+bi	דף	folio	n
+bi	דפים	folios	n
+bi	פרק	chapter	n
+bi	פרקים	chapters	n
+bi	פסוק	verse	n
+bi	פסוקים	verses	n
+bi	פסקה	paragraph	n
+bi	פסקאות	paragraphs	n
+bi	שורה	line	n
+bi	שורות	lines	n
+bi	מילה	word	n
+bi	מילים	words	n
+bi	אות	letter	n
+bi	אותיות	letters	n
+bi	כותרת	heading	n
+bi	כותרות	headings	n
+bi	הערה	note	n
+bi	הערות	notes	n
+bi	טקסט	text	n
+bi	מסמך	document	n
+bi	מסמכים	documents	n
+bi	קובץ	file	n
+bi	קבצים	files	n
+bi	תוכנה	software	n
+bi	תרגום	translation	n
+bi	שפה	language	n
+bi	שפות	languages	n
+bi	עברית	Hebrew	n
+bi	אנגלית	English	n
+bi	ארמית	Aramaic	n
+bi	עיצוב	design	n
+bi	עימוד	typesetting	n
+bi	גופן	font	n
+bi	גופנים	fonts	n
+bi	סגנון	style	n
+bi	סגנונות	styles	n
+bi	טבלה	table	n
+bi	טבלאות	tables	n
+bi	תמונה	image	n
+bi	תמונות	images	n
+bi	איור	illustration	n
+bi	תרשים	diagram	n
+bi	רשימה	list	n
+bi	מפתח	key	n
+bi	מבוא	introduction	n
+bi	הקדמה	preface	n
+bi	סיום	conclusion	n
+bi	נספח	appendix	n
+bi	ביבליוגרפיה	bibliography	n
+bi	מקור	source	n
+bi	מקורות	sources	n
+bi	פירוש	commentary	n
+bi	פירושים	commentaries	n
+bi	הלכה	law	n
+bi	הלכות	laws	n
+bi	משנה	Mishnah	n
+bi	גמרא	Gemara	n
+bi	תלמוד	Talmud	n
+bi	תורה	Torah	n
+bi	נביא	prophet	n
+bi	נביאים	prophets	n
+bi	כתובים	Writings	n
+bi	מדרש	Midrash	n
+bi	קבלה	Kabbalah	n
+bi	זוהר	Zohar	n
+bi	מצווה	commandment	n
+bi	מצוות	commandments	n
+bi	ברכה	blessing	n
+bi	ברכות	blessings	n
+bi	תפילה	prayer	n
+bi	תפילות	prayers	n
+bi	שבת	Sabbath	n
+bi	חג	festival	n
+bi	מועד	appointed time	n
+bi	אמונה	faith	n
+bi	חכמה	wisdom	n
+bi	בינה	understanding	n
+bi	דעת	knowledge	n
+bi	צדק	justice	n
+bi	משפט	judgment	n
+bi	אמת	truth	n
+bi	שלום	peace	n
+bi	חסד	kindness	n
+bi	רחמים	mercy	n
+bi	אהבה	love	n
+bi	יראה	reverence	n
+bi	כבוד	honor	n
+bi	נשמה	soul	n
+bi	רוח	spirit	n
+bi	לב	heart	n
+bi	מוח	mind	n
+bi	ראש	head	n
+bi	עין	eye	n
+bi	עיניים	eyes	n
+bi	אוזן	ear	n
+bi	פה	mouth	n
+bi	יד	hand	n
+bi	ידיים	hands	n
+bi	רגל	foot	n
+bi	רגליים	feet	n
+bi	גוף	body	n
+bi	חיים	life	n
+bi	מוות	death	n
+bi	אדם	person	n
+bi	אנשים	people	n
+bi	איש	man	n
+bi	אישה	woman	n
+bi	ילד	child	n
+bi	ילדים	children	n
+bi	אב	father	n
+bi	אם	mother	n
+bi	בן	son	n
+bi	בת	daughter	n
+bi	אח	brother	n
+bi	אחות	sister	n
+bi	משפחה	family	n
+bi	חבר	friend	n
+bi	חברים	friends	n
+bi	מלך	king	n
+bi	מלכים	kings	n
+bi	רב	rabbi	n
+bi	חכם	sage	n
+bi	חכמים	sages	n
+bi	תלמיד	student	n
+bi	תלמידים	students	n
+bi	מורה	teacher	n
+bi	מורים	teachers	n
+bi	שופט	judge	n
+bi	עולם	world	n
+bi	שמיים	heaven	n
+bi	ארץ	land	n
+bi	אדמה	earth	n
+bi	מים	water	n
+bi	אש	fire	n
+bi	אוויר	air	n
+bi	אור	light	n
+bi	חושך	darkness	n
+bi	שמש	sun	n
+bi	ירח	moon	n
+bi	כוכב	star	n
+bi	כוכבים	stars	n
+bi	עץ	tree	n
+bi	עצים	trees	n
+bi	פרי	fruit	n
+bi	פרח	flower	n
+bi	הר	mountain	n
+bi	הרים	mountains	n
+bi	ים	sea	n
+bi	נהר	river	n
+bi	מדבר	desert	n
+bi	שדה	field	n
+bi	עיר	city	n
+bi	ערים	cities	n
+bi	כפר	village	n
+bi	מדינה	country	n
+bi	בית	house	n
+bi	בתים	houses	n
+bi	חדר	room	n
+bi	חדרים	rooms	n
+bi	דלת	door	n
+bi	חלון	window	n
+bi	שולחן	table	n
+bi	כיסא	chair	n
+bi	מיטה	bed	n
+bi	דרך	way	n
+bi	דרכים	ways	n
+bi	יום	day	n
+bi	ימים	days	n
+bi	לילה	night	n
+bi	לילות	nights	n
+bi	בוקר	morning	n
+bi	צהריים	noon	n
+bi	ערב	evening	n
+bi	שבוע	week	n
+bi	חודש	month	n
+bi	שנה	year	n
+bi	שנים	years	n
+bi	זמן	time	n
+bi	שעה	hour	n
+bi	שעות	hours	n
+bi	דקה	minute	n
+bi	רגע	moment	n
+bi	עבר	past	n
+bi	הווה	present	n
+bi	עתיד	future	n
+bi	דבר	thing	n
+bi	דברים	things	n
+bi	מקום	place	n
+bi	מקומות	places	n
+bi	שם	name	n
+bi	שמות	names	n
+bi	סיבה	reason	n
+bi	תוצאה	result	n
+bi	מטרה	goal	n
+bi	שאלה	question	n
+bi	שאלות	questions	n
+bi	תשובה	answer	n
+bi	תשובות	answers	n
+bi	בעיה	problem	n
+bi	פתרון	solution	n
+bi	רעיון	idea	n
+bi	מחשבה	thought	n
+bi	עבודה	work	n
+bi	מעשה	deed	n
+bi	מעשים	deeds	n
+bi	דרך	path	n
+bi	חוק	rule	n
+bi	חוקים	rules	n
+bi	כלל	principle	n
+bi	כללים	principles	n
+bi	פרט	detail	n
+bi	פרטים	details	n
+bi	חלק	part	n
+bi	חלקים	parts	n
+bi	סוג	type	n
+bi	סוגים	types	n
+bi	צורה	form	n
+bi	מידה	measure	n
+bi	כמות	quantity	n
+bi	איכות	quality	n
+bi	ערך	value	n
+bi	מספר	number	n
+bi	שינוי	change	n
+bi	התחלה	beginning	n
+bi	אמצע	middle	n
+bi	סוף	end	n
+bi	כוח	power	n
+bi	מערכת	system	n
+bi	תוכנית	program	n
+bi	נתונים	data	n
+bi	מידע	information	n
+bi	שימוש	use	n
+bi	תהליך	process	n
+bi	מצב	state	n
+bi	תנאי	condition	n
+bi	אפשרות	possibility	n
+bi	הבדל	difference	n
+bi	דמיון	similarity	n
+bi	קשר	connection	n
+bi	יחס	relation	n
+bi	הסבר	explanation	n
+bi	תיאור	description	n
+bi	סיפור	story	n
+bi	מאמר	article	n
+bi	מחקר	research	n
+bi	לימוד	study	n
+bi	חינוך	education	n
+bi	תרבות	culture	n
+bi	היסטוריה	history	n
+bi	חברה	society	n
+bi	קהילה	community	n
+bi	ממשלה	government	n
+bi	כלכלה	economy	n
+bi	כסף	money	n
+bi	זהב	gold	n
+bi	לחם	bread	n
+bi	יין	wine	n
+bi	שמן	oil	n
+bi	מזון	food	n
+bi	אמת	truth	n
+bi	שקר	falsehood	n
+
+# === Common Adjectives ===
+bi	גדול	big	adj
+bi	גדולה	big	adj
+bi	גדולים	big	adj
+bi	קטן	small	adj
+bi	קטנה	small	adj
+bi	קטנים	small	adj
+bi	טוב	good	adj
+bi	טובה	good	adj
+bi	טובים	good	adj
+bi	רע	bad	adj
+bi	רעה	bad	adj
+bi	חדש	new	adj
+bi	חדשה	new	adj
+bi	חדשים	new	adj
+bi	ישן	old	adj
+bi	ישנה	old	adj
+bi	עתיק	ancient	adj
+bi	ארוך	long	adj
+bi	ארוכה	long	adj
+bi	קצר	short	adj
+bi	קצרה	short	adj
+bi	גבוה	high	adj
+bi	גבוהה	high	adj
+bi	נמוך	low	adj
+bi	רחב	wide	adj
+bi	צר	narrow	adj
+bi	חזק	strong	adj
+bi	חלש	weak	adj
+bi	מהיר	fast	adj
+bi	איטי	slow	adj
+bi	קל	easy	adj
+bi	קלה	easy	adj
+bi	קשה	difficult	adj
+bi	חשוב	important	adj
+bi	חשובה	important	adj
+bi	עיקרי	main	adj
+bi	ראשי	primary	adj
+bi	מיוחד	special	adj
+bi	כללי	general	adj
+bi	פרטי	private	adj
+bi	ציבורי	public	adj
+bi	אמיתי	true	adj
+bi	נכון	correct	adj
+bi	מדויק	accurate	adj
+bi	ברור	clear	adj
+bi	פשוט	simple	adj
+bi	מורכב	complex	adj
+bi	שלם	complete	adj
+bi	מלא	full	adj
+bi	ריק	empty	adj
+bi	נקי	clean	adj
+bi	יפה	beautiful	adj
+bi	חכם	wise	adj
+bi	קדוש	holy	adj
+bi	טהור	pure	adj
+bi	שמח	happy	adj
+bi	עצוב	sad	adj
+bi	חי	living	adj
+bi	פתוח	open	adj
+bi	סגור	closed	adj
+bi	קרוב	near	adj
+bi	רחוק	far	adj
+bi	אפשר	possible	adj
+bi	אפשרי	possible	adj
+bi	בלתי	not	adv
+bi	דרוש	required	adj
+bi	זמין	available	adj
+bi	נוסף	additional	adj
+bi	אחר	other	adj
+bi	שונה	different	adj
+bi	דומה	similar	adj
+bi	זהה	identical	adj
+
+# === Common Verbs (Past / Present / Infinitive) ===
+bi	אמר	said	v
+bi	אומר	says	v
+bi	לומר	to say	v
+bi	דיבר	spoke	v
+bi	מדבר	speaks	v
+bi	לדבר	to speak	v
+bi	כתב	wrote	v
+bi	כותב	writes	v
+bi	לכתוב	to write	v
+bi	קרא	read	v
+bi	קורא	reads	v
+bi	לקרוא	to read	v
+bi	למד	learned	v
+bi	לומד	learns	v
+bi	ללמוד	to learn	v
+bi	לימד	taught	v
+bi	מלמד	teaches	v
+bi	ללמד	to teach	v
+bi	עשה	did	v
+bi	עושה	does	v
+bi	לעשות	to do	v
+bi	היה	was	v
+bi	היתה	was	v
+bi	היו	were	v
+bi	יהיה	will be	v
+bi	להיות	to be	v
+bi	בא	came	v
+bi	לבוא	to come	v
+bi	הלך	went	v
+bi	הולך	goes	v
+bi	ללכת	to go	v
+bi	נתן	gave	v
+bi	נותן	gives	v
+bi	לתת	to give	v
+bi	לקח	took	v
+bi	לוקח	takes	v
+bi	לקחת	to take	v
+bi	ראה	saw	v
+bi	רואה	sees	v
+bi	לראות	to see	v
+bi	שמע	heard	v
+bi	שומע	hears	v
+bi	לשמוע	to hear	v
+bi	ידע	knew	v
+bi	יודע	knows	v
+bi	לדעת	to know	v
+bi	חשב	thought	v
+bi	חושב	thinks	v
+bi	לחשוב	to think	v
+bi	הבין	understood	v
+bi	מבין	understands	v
+bi	להבין	to understand	v
+bi	רצה	wanted	v
+bi	רוצה	wants	v
+bi	לרצות	to want	v
+bi	יכול	can	v
+bi	יכולה	can	v
+bi	צריך	must	v
+bi	צריכה	must	v
+bi	מצא	found	v
+bi	מוצא	finds	v
+bi	למצוא	to find	v
+bi	ביקש	requested	v
+bi	מבקש	requests	v
+bi	לבקש	to request	v
+bi	שמר	kept	v
+bi	שומר	keeps	v
+bi	לשמור	to keep	v
+bi	פתח	opened	v
+bi	פותח	opens	v
+bi	לפתוח	to open	v
+bi	סגר	closed	v
+bi	סוגר	closes	v
+bi	לסגור	to close	v
+bi	התחיל	started	v
+bi	מתחיל	starts	v
+bi	להתחיל	to start	v
+bi	סיים	finished	v
+bi	מסיים	finishes	v
+bi	לסיים	to finish	v
+bi	המשיך	continued	v
+bi	ממשיך	continues	v
+bi	להמשיך	to continue	v
+bi	יצר	created	v
+bi	יוצר	creates	v
+bi	ליצור	to create	v
+bi	בנה	built	v
+bi	בונה	builds	v
+bi	לבנות	to build	v
+bi	עבד	worked	v
+bi	עובד	works	v
+bi	לעבוד	to work	v
+bi	חי	lived	v
+bi	לחיות	to live	v
+bi	ישב	sat	v
+bi	יושב	sits	v
+bi	לשבת	to sit	v
+bi	עמד	stood	v
+bi	עומד	stands	v
+bi	לעמוד	to stand	v
+bi	הביא	brought	v
+bi	מביא	brings	v
+bi	להביא	to bring	v
+bi	שלח	sent	v
+bi	שולח	sends	v
+bi	לשלוח	to send	v
+bi	קיבל	received	v
+bi	מקבל	receives	v
+bi	לקבל	to receive	v
+bi	הראה	showed	v
+bi	מראה	shows	v
+bi	להראות	to show	v
+bi	הסביר	explained	v
+bi	מסביר	explains	v
+bi	להסביר	to explain	v
+bi	תרגם	translated	v
+bi	מתרגם	translates	v
+bi	לתרגם	to translate	v
+bi	ערך	edited	v
+bi	עורך	edits	v
+bi	לערוך	to edit	v
+bi	בדק	checked	v
+bi	בודק	checks	v
+bi	לבדוק	to check	v
+bi	שילב	combined	v
+bi	הוסיף	added	v
+bi	מוסיף	adds	v
+bi	להוסיף	to add	v
+bi	הסיר	removed	v
+bi	מסיר	removes	v
+bi	להסיר	to remove	v
+bi	שינה	changed	v
+bi	משנה	changes	v
+bi	לשנות	to change	v
+bi	השתמש	used	v
+bi	משתמש	uses	v
+bi	להשתמש	to use	v
+bi	יצא	exited	v
+bi	יוצא	exits	v
+bi	נכנס	entered	v
+bi	נמצא	is located	v
+bi	נכתב	was written	v
+bi	נאמר	was said	v
+bi	נקרא	is called	v
+bi	נחשב	is considered	v
+bi	מופיע	appears	v
+bi	מכיל	contains	v
+bi	כולל	includes	v
+bi	מאפשר	allows	v
+bi	מספק	provides	v
+bi	דורש	requires	v
+bi	תומך	supports	v
+bi	מבצע	performs	v
+bi	מתאר	describes	v
+bi	מציג	displays	v
+bi	מייצר	generates	v
+bi	שומר	saves	v
+bi	טוען	loads	v
+bi	מייצא	exports	v
+bi	מייבא	imports	v
+
+# === Directional English -> Hebrew helpers ===
+en-he	the	ה	prep
+en-he	and	ו	conj
+en-he	in	ב	prep
+en-he	to	ל	prep
+en-he	for	ל	prep
+en-he	from	מ	prep
+en-he	that	ש	conj
+en-he	is	הוא	v
+en-he	are	הם	v
+en-he	was	היה	v
+en-he	were	היו	v
+en-he	be	להיות	v
+en-he	have	יש	v
+en-he	has	יש	v
+en-he	had	היה	v
+en-he	an	_	prep
+en-he	a	_	prep

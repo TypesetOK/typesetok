@@ -17,6 +17,7 @@ tauri-plugin-single-instance = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
 regex = { workspace = true }
+rayon = { workspace = true }
 tok-core = { workspace = true }
 tok-engine-service = { workspace = true }
 tok-pdf = { workspace = true }

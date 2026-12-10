@@ -1539,3 +1539,135 @@ pub fn tok_strip_nikud(text: String) -> String {
 pub fn tok_vocalize_word_candidates(word: String) -> Vec<String> {
     tok_core::hebrew::vocalize_word_candidates(&word)
 }
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslateTextResult {
+    pub text: String,
+    pub words_translated: usize,
+    pub detected_source_lang: tok_core::TranslationLanguage,
+}
+
+#[tauri::command]
+pub fn tok_translate_text(
+    text: String,
+    options: Option<tok_core::TranslateOptions>,
+) -> TranslateTextResult {
+    let opts = options.unwrap_or_default();
+    let detected = tok_core::detect_language(&text);
+    let (translated, words_translated) = tok_core::translate_text(&text, &opts);
+    TranslateTextResult {
+        text: translated,
+        words_translated,
+        detected_source_lang: detected,
+    }
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslateParagraphInput {
+    pub text: String,
+    #[serde(default)]
+    pub spans: Vec<tok_core::TextSpan>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslateParagraphOutput {
+    pub text: String,
+    pub spans: Vec<tok_core::TextSpan>,
+    pub words_translated: usize,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslateParagraphsResult {
+    pub paragraphs: Vec<TranslateParagraphOutput>,
+    pub total_words_translated: usize,
+    pub detected_source_lang: tok_core::TranslationLanguage,
+    pub elapsed_ms: u64,
+}
+
+#[tauri::command]
+pub async fn tok_translate_paragraphs(
+    paragraphs: Vec<TranslateParagraphInput>,
+    options: Option<tok_core::TranslateOptions>,
+) -> Result<TranslateParagraphsResult, String> {
+    let opts = options.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        use rayon::prelude::*;
+        let start = std::time::Instant::now();
+        let detected = paragraphs
+            .iter()
+            .find(|p| !p.text.trim().is_empty())
+            .map(|p| tok_core::detect_language(&p.text))
+            .unwrap_or(tok_core::TranslationLanguage::He);
+        let mut resolved_opts = opts;
+        if resolved_opts.source_lang == tok_core::TranslationLanguage::Auto {
+            resolved_opts.source_lang = detected;
+        }
+        let out: Vec<TranslateParagraphOutput> = paragraphs
+            .par_iter()
+            .map(|p| {
+                let (text, spans, words_translated) =
+                    tok_core::translate_paragraph_with_spans(&p.text, &p.spans, &resolved_opts);
+                TranslateParagraphOutput {
+                    text,
+                    spans,
+                    words_translated,
+                }
+            })
+            .collect();
+        let total_words_translated: usize = out.iter().map(|p| p.words_translated).sum();
+        TranslateParagraphsResult {
+            paragraphs: out,
+            total_words_translated,
+            detected_source_lang: detected,
+            elapsed_ms: start.elapsed().as_millis() as u64,
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn tok_translate_docx_file(
+    state: State<'_, AppState>,
+    input_path: String,
+    output_path: String,
+    options: Option<tok_core::TranslateOptions>,
+) -> Result<tok_engine_service::doc_translate::FileTranslateReport, String> {
+    let in_path = authorize_read_path(&state, &input_path)?;
+    let out_path = authorize_read_path(&state, &output_path)?;
+    let opts = options.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        tok_engine_service::doc_translate::translate_docx_file(&in_path, &out_path, &opts)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn tok_translate_pdf_file(
+    state: State<'_, AppState>,
+    input_path: String,
+    output_path: String,
+    options: Option<tok_core::TranslateOptions>,
+) -> Result<tok_engine_service::doc_translate::FileTranslateReport, String> {
+    let in_path = authorize_read_path(&state, &input_path)?;
+    let out_path = authorize_read_path(&state, &output_path)?;
+    let opts = options.unwrap_or_default();
+    let fonts_dir = optional_fonts_dir(&state.fonts_dir);
+    tauri::async_runtime::spawn_blocking(move || {
+        tok_engine_service::doc_translate::translate_pdf_file(
+            &in_path,
+            &out_path,
+            &opts,
+            fonts_dir.as_deref(),
+        )
+        .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

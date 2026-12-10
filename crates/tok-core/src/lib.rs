@@ -17,6 +17,7 @@ pub mod styles;
 pub mod tanakh;
 pub mod torah_index;
 pub mod transaction;
+pub mod translate;
 pub mod ui_state;
 
 pub use anchor::{AnchorBias, SemanticRange, TextAnchor};
@@ -61,3 +62,8 @@ pub use torah_index::{
     TorahCitation, TorahCorpusKind,
 };
 pub use transaction::{AtomicOperation, CompoundTransaction, TransactionStack};
+pub use translate::{
+    detect_language, translate_batch_parallel, translate_document_root,
+    translate_paragraph_with_spans, translate_text, GlossaryEntry, TranslateOptions,
+    TranslateStats, TranslationLanguage,
+};
