@@ -42,6 +42,7 @@ const MENU_ITEMS: MenuItem[] = [
   { labelKey: 'menuOtzariaVerify', action: 'open-otzaria-verify' },
   { labelKey: 'menuMasterPages', action: 'open-master-pages' },
   { labelKey: 'menuImageProperties', action: 'open-image-properties' },
+  { labelKey: 'menuTableEditor', action: 'open-table-editor' },
   { labelKey: 'menuNormalizeNiqqud', action: 'normalize-hebrew' },
   { labelKey: 'menuShieldDivineNames', action: 'shield-divine-names' },
   { labelKey: 'menuRecalcGematria', action: 'recalculate-gematria' },

@@ -40,6 +40,7 @@ import { TorahIndexModal } from './components/TorahIndexModal';
 import { OtzariaVerifyModal } from './components/OtzariaVerifyModal';
 import { MasterPagesModal } from './components/MasterPagesModal';
 import { ImagePropertiesModal } from './components/ImagePropertiesModal';
+import { TableEditorModal } from './components/TableEditorModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
 import { StoryEditor, StoryParagraph, StorySelection, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
@@ -207,6 +208,7 @@ export class TypesetOkApp {
   private otzariaVerifyModalInstance?: OtzariaVerifyModal;
   private masterPagesModalInstance?: MasterPagesModal;
   private imagePropertiesModalInstance?: ImagePropertiesModal;
+  private tableEditorModalInstance?: TableEditorModal;
   private missingFontsModalInstance?: MissingFontsModal;
   private pendingImportResult: { result: ImportResult; filePath?: string } | null = null;
   private isChangingActiveDocumentTemplate = false;
@@ -2096,6 +2098,60 @@ export class TypesetOkApp {
       this.root.appendChild(this.imagePropertiesModalInstance.element);
     }
     return this.imagePropertiesModalInstance;
+  }
+
+  private get tableEditorModal(): TableEditorModal {
+    if (!this.tableEditorModalInstance) {
+      this.tableEditorModalInstance = new TableEditorModal({
+        getTables: () => {
+          const out: Array<{
+            paragraphId: string;
+            label: string;
+            table: import('./components/TableEditorModal').TableBlockData;
+          }> = [];
+          for (const flowId of Object.keys(this.documentState.flows || {})) {
+            for (const p of this.documentState.flows[flowId] || []) {
+              const pAny = p as unknown as {
+                table?: import('./components/TableEditorModal').TableBlockData;
+              };
+              if (pAny.table) {
+                out.push({
+                  paragraphId: p.id,
+                  label: `טבלה (${pAny.table.rows?.length ?? 0} שורות)`,
+                  table: pAny.table,
+                });
+              }
+            }
+          }
+          return out;
+        },
+        onSaveTable: (paragraphId, table) => {
+          const activeKey = this.activeFlowId || Object.keys(this.documentState.flows || {})[0] || 'gemara';
+          const paras = this.documentState.flows[activeKey] || [];
+          if (paragraphId) {
+            for (const fId of Object.keys(this.documentState.flows || {})) {
+              for (const p of this.documentState.flows[fId] || []) {
+                if (p.id === paragraphId) {
+                  (p as unknown as { table?: unknown }).table = table;
+                }
+              }
+            }
+          } else {
+            paras.push({
+              id: crypto.randomUUID ? crypto.randomUUID() : `tbl-${Date.now()}`,
+              styleId: 'default',
+              text: '',
+              table,
+            } as unknown as (typeof paras)[number]);
+            this.documentState.flows[activeKey] = paras;
+          }
+          this.setDirty(true);
+        },
+        onNotify: (msg) => this.showToast(msg),
+      });
+      this.root.appendChild(this.tableEditorModalInstance.element);
+    }
+    return this.tableEditorModalInstance;
   }
 
   private get missingFontsModal(): MissingFontsModal {
@@ -5166,6 +5222,10 @@ export class TypesetOkApp {
       case 'open-image-properties':
       case 'image-properties':
         this.imagePropertiesModal.show();
+        break;
+      case 'open-table-editor':
+      case 'table-editor':
+        this.tableEditorModal.show();
         break;
       case 'normalize-hebrew': {
         const activeKey = this.activeFlowId || 'gemara';

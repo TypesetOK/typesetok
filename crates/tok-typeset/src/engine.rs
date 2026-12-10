@@ -702,9 +702,30 @@ impl TypesettingEngine {
                 if c_idx >= num_cols {
                     break;
                 }
-                let visual_col = if is_rtl { num_cols - 1 - c_idx } else { c_idx };
+                let covered_by_merge = table.merges.iter().any(|m| {
+                    r_idx >= m.row
+                        && r_idx < m.row + m.row_span.max(1)
+                        && c_idx >= m.col
+                        && c_idx < m.col + m.col_span.max(1)
+                        && !(r_idx == m.row && c_idx == m.col)
+                });
+                if covered_by_merge {
+                    continue;
+                }
+                let col_span = table
+                    .merges
+                    .iter()
+                    .find(|m| m.row == r_idx && m.col == c_idx)
+                    .map(|m| m.col_span.max(1))
+                    .unwrap_or(1)
+                    .min(num_cols - c_idx);
+                let cell_w: f32 = col_widths[c_idx..c_idx + col_span].iter().sum();
+                let visual_col = if is_rtl {
+                    num_cols - (c_idx + col_span)
+                } else {
+                    c_idx
+                };
                 let cell_x = col_xs[visual_col];
-                let cell_w = col_widths[c_idx];
                 let inner_w = (cell_w - 2.0 * pad_x).max(8.0);
 
                 let mut cell_para = ParagraphNode::new(
@@ -1905,8 +1926,43 @@ impl TypesettingEngine {
         Self::apply_page_numbering_settings(doc, &mut pages);
         Self::resolve_running_headers(doc, &mut pages);
         Self::apply_image_text_wrapping(&mut pages);
+        Self::repeat_table_headers_on_pages(&mut pages);
         crate::sidenotes::attach_sidenotes_to_pages(self, doc, &mut pages);
         pages
+    }
+
+    fn repeat_table_headers_on_pages(pages: &mut [PageLayoutBox]) {
+        use std::collections::HashMap;
+        let mut table_headers: HashMap<tok_core::id::NodeId, LineBox> = HashMap::new();
+
+        for page in pages.iter_mut() {
+            for frame in &mut page.frames {
+                for line in &frame.lines {
+                    if let (Some(pid), Some(row)) = (line.paragraph_id, &line.table_row) {
+                        if row.is_header {
+                            table_headers.entry(pid).or_insert_with(|| line.clone());
+                        }
+                    }
+                }
+                if let Some(first_line) = frame.lines.first() {
+                    if let (Some(pid), Some(row)) = (first_line.paragraph_id, &first_line.table_row) {
+                        if !row.is_header {
+                            if let Some(hdr) = table_headers.get(&pid) {
+                                let hdr_h = hdr.height;
+                                let mut cloned = hdr.clone();
+                                cloned.baseline_y = hdr_h;
+                                cloned.line_index = 0;
+                                for existing in &mut frame.lines {
+                                    existing.baseline_y += hdr_h;
+                                    existing.line_index += 1;
+                                }
+                                frame.lines.insert(0, cloned);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fn apply_image_text_wrapping(pages: &mut [PageLayoutBox]) {
