@@ -3,10 +3,11 @@
 
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
+!include "LogicLib.nsh"
 
 ; build-installer.mjs passes /DVERSION=<package.json version>
 !ifndef VERSION
-  !define VERSION "0.35.0"
+  !define VERSION "0.52.4"
 !endif
 
 Name "TypesetOK"
@@ -56,14 +57,22 @@ Section "TypesetOK Application (Required)" SecApp
   File /r "..\dist\TypesetOK-v${VERSION}-windows-x64\*.*"
 
   ; Create shortcuts
-  CreateDirectory "$SMPROGRAMS\TypesetOK"
-  CreateShortcut "$SMPROGRAMS\TypesetOK\TypesetOK.lnk" "$INSTDIR\TypesetOK.exe"
-  CreateShortcut "$SMPROGRAMS\TypesetOK\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$DESKTOP\TypesetOK.lnk" "$INSTDIR\TypesetOK.exe"
+  CreateShortcut "$SMPROGRAMS\TypesetOK.lnk" "$INSTDIR\TypesetOK.exe" "" "$INSTDIR\resources\icon.ico" 0
+  CreateShortcut "$DESKTOP\TypesetOK.lnk" "$INSTDIR\TypesetOK.exe" "" "$INSTDIR\resources\icon.ico" 0
+
+  ; Persist installer language for TypesetOK runtime (state.rs reads Software\TypesetOK\Language)
+  ${If} $LANGUAGE == ${LANG_HEBREW}
+    WriteRegStr HKLM "Software\TypesetOK" "Language" "he"
+    WriteRegStr HKCU "Software\TypesetOK" "Language" "he"
+  ${Else}
+    WriteRegStr HKLM "Software\TypesetOK" "Language" "en"
+    WriteRegStr HKCU "Software\TypesetOK" "Language" "en"
+  ${EndIf}
 
   ; File Association (.tok)
   WriteRegStr HKCR ".tok" "" "TypesetOK.Document"
   WriteRegStr HKCR "TypesetOK.Document" "" "TypesetOK Document"
+  WriteRegStr HKCR "TypesetOK.Document\DefaultIcon" "" "$INSTDIR\resources\icon.ico,0"
   WriteRegStr HKCR "TypesetOK.Document\shell\open\command" "" '"$INSTDIR\TypesetOK.exe" "%1"'
 
   ; Write Uninstaller
@@ -78,6 +87,7 @@ SectionEnd
 Section "Uninstall"
   RMDir /r "$INSTDIR"
   Delete "$DESKTOP\TypesetOK.lnk"
+  Delete "$SMPROGRAMS\TypesetOK.lnk"
   RMDir /r "$SMPROGRAMS\TypesetOK"
   DeleteRegKey HKCR ".tok"
   DeleteRegKey HKCR "TypesetOK.Document"
