@@ -360,6 +360,10 @@ pub const SUPPORTED_CAPABILITIES: &[&str] = &[
     "vocalizeText",
     "stripNikud",
     "vocalizeWordCandidates",
+    "otzariaGetStatus",
+    "otzariaOpenLink",
+    "otzariaResolveRef",
+    "otzariaBrowsePortable",
 ];
 
 pub struct AppState {

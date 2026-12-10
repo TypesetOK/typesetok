@@ -4,6 +4,7 @@ mod assets;
 mod commands;
 mod fonts;
 mod logger;
+mod otzaria;
 mod plugins;
 mod state;
 mod updater;
@@ -307,6 +308,10 @@ fn main() {
             commands::tok_translate_paragraphs,
             commands::tok_translate_docx_file,
             commands::tok_translate_pdf_file,
+            commands::tok_otzaria_get_status,
+            commands::tok_otzaria_open_link,
+            commands::tok_otzaria_resolve_ref,
+            commands::tok_otzaria_browse_portable,
             commands::tok_send_command,
             commands::tok_report_startup_trace,
             commands::analyze_page_layout,
