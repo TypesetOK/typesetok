@@ -9,6 +9,7 @@ pub mod ir;
 pub mod numbering;
 pub mod settings;
 pub mod styles;
+pub mod tables;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

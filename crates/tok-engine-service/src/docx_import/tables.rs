@@ -1,0 +1,236 @@
+//! Streaming `quick-xml` parser for OOXML `<w:tbl>` elements.
+
+use super::archive::RelTarget;
+use super::document::{parse_paragraph, skip_element};
+use super::ir::{IrBlock, IrTable, IrTableCell, IrTableRow, IrVMerge};
+use super::styles::{attr_val, parse_alignment_str, parse_bool_val};
+use super::{DocxImportError, ImportWarning};
+use quick_xml::events::Event;
+use quick_xml::Reader;
+use std::collections::HashMap;
+use std::io::BufRead;
+
+/// Parses `<w:tbl>` until `</w:tbl>`.
+pub fn parse_table<R: BufRead>(
+    reader: &mut Reader<R>,
+    rels: &HashMap<String, RelTarget>,
+    warnings: &mut Vec<ImportWarning>,
+) -> Result<IrTable, DocxImportError> {
+    let mut table = IrTable {
+        has_borders: true,
+        ..Default::default()
+    };
+    let mut buf = Vec::new();
+    let mut in_tbl_pr = false;
+    let mut in_tbl_borders = false;
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) => {
+                let local = e.local_name();
+                match local.as_ref() {
+                    b"tblPr" => in_tbl_pr = true,
+                    b"tblBorders" if in_tbl_pr => in_tbl_borders = true,
+                    b"bidiVisual" if in_tbl_pr => {
+                        table.bidi_visual = Some(parse_bool_val(reader, e));
+                    }
+                    b"tr" => {
+                        let row = parse_row(reader, rels, warnings)?;
+                        if !row.cells.is_empty() {
+                            table.rows.push(row);
+                        }
+                    }
+                    b"Fallback" => skip_element(reader, b"Fallback")?,
+                    _ => {}
+                }
+            }
+            Ok(Event::Empty(ref e)) => {
+                let local = e.local_name();
+                match local.as_ref() {
+                    b"bidiVisual" if in_tbl_pr => {
+                        table.bidi_visual = Some(parse_bool_val(reader, e));
+                    }
+                    b"gridCol" => {
+                        if let Some(w) = attr_val(reader, e, b"w").and_then(|s| s.parse::<f32>().ok()) {
+                            table.grid_cols_pt.push(((w / 20.0 * 10.0).round() / 10.0).max(18.0));
+                        }
+                    }
+                    b"top" | b"bottom" | b"left" | b"right" | b"insideH" | b"insideV"
+                        if in_tbl_borders =>
+                    {
+                        if attr_val(reader, e, b"val").as_deref() == Some("none") {
+                            table.has_borders = false;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::End(ref e)) => match e.local_name().as_ref() {
+                b"tblBorders" => in_tbl_borders = false,
+                b"tblPr" => in_tbl_pr = false,
+                b"tbl" => break,
+                _ => {}
+            },
+            Ok(Event::Eof) => break,
+            Err(e) => {
+                return Err(DocxImportError::XmlParse {
+                    part: "w:tbl".to_string(),
+                    message: e.to_string(),
+                });
+            }
+            _ => {}
+        }
+        buf.clear();
+    }
+
+    Ok(table)
+}
+
+fn parse_row<R: BufRead>(
+    reader: &mut Reader<R>,
+    rels: &HashMap<String, RelTarget>,
+    warnings: &mut Vec<ImportWarning>,
+) -> Result<IrTableRow, DocxImportError> {
+    let mut row = IrTableRow::default();
+    let mut buf = Vec::new();
+    let mut in_tr_pr = false;
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) => {
+                let local = e.local_name();
+                match local.as_ref() {
+                    b"trPr" => in_tr_pr = true,
+                    b"tblHeader" if in_tr_pr => {
+                        row.is_header = parse_bool_val(reader, e);
+                    }
+                    b"tc" => {
+                        let cell = parse_cell(reader, rels, warnings)?;
+                        row.cells.push(cell);
+                    }
+                    b"Fallback" => skip_element(reader, b"Fallback")?,
+                    _ => {}
+                }
+            }
+            Ok(Event::Empty(ref e)) => {
+                if in_tr_pr && e.local_name().as_ref() == b"tblHeader" {
+                    row.is_header = parse_bool_val(reader, e);
+                }
+            }
+            Ok(Event::End(ref e)) => match e.local_name().as_ref() {
+                b"trPr" => in_tr_pr = false,
+                b"tr" => break,
+                _ => {}
+            },
+            Ok(Event::Eof) => break,
+            Err(e) => {
+                return Err(DocxImportError::XmlParse {
+                    part: "w:tr".to_string(),
+                    message: e.to_string(),
+                });
+            }
+            _ => {}
+        }
+        buf.clear();
+    }
+
+    Ok(row)
+}
+
+fn parse_cell<R: BufRead>(
+    reader: &mut Reader<R>,
+    rels: &HashMap<String, RelTarget>,
+    warnings: &mut Vec<ImportWarning>,
+) -> Result<IrTableCell, DocxImportError> {
+    let mut cell = IrTableCell {
+        col_span: 1,
+        ..Default::default()
+    };
+    let mut buf = Vec::new();
+    let mut in_tc_pr = false;
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) => {
+                let local = e.local_name();
+                match local.as_ref() {
+                    b"tcPr" => in_tc_pr = true,
+                    b"vMerge" if in_tc_pr => {
+                        cell.v_merge = Some(
+                            match attr_val(reader, e, b"val").as_deref() {
+                                Some("restart") => IrVMerge::Restart,
+                                _ => IrVMerge::Continue,
+                            },
+                        );
+                    }
+                    b"p" => {
+                        let p = parse_paragraph(reader, rels, warnings)?;
+                        if let Some(al) = p.props.alignment {
+                            if cell.alignment.is_none() {
+                                cell.alignment = Some(al);
+                            }
+                        }
+                        cell.blocks.push(IrBlock::Paragraph(p));
+                    }
+                    b"tbl" => {
+                        let nested = parse_table(reader, rels, warnings)?;
+                        cell.blocks.push(IrBlock::Table(nested));
+                    }
+                    b"Fallback" => skip_element(reader, b"Fallback")?,
+                    _ => {}
+                }
+            }
+            Ok(Event::Empty(ref e)) => {
+                if in_tc_pr {
+                    match e.local_name().as_ref() {
+                        b"tcW" => {
+                            if let Some(w) =
+                                attr_val(reader, e, b"w").and_then(|s| s.parse::<f32>().ok())
+                            {
+                                cell.width_pt =
+                                    Some(((w / 20.0 * 10.0).round() / 10.0).max(18.0));
+                            }
+                        }
+                        b"gridSpan" => {
+                            if let Some(v) =
+                                attr_val(reader, e, b"val").and_then(|s| s.parse::<usize>().ok())
+                            {
+                                cell.col_span = v.max(1);
+                            }
+                        }
+                        b"vMerge" => {
+                            cell.v_merge = Some(
+                                match attr_val(reader, e, b"val").as_deref() {
+                                    Some("restart") => IrVMerge::Restart,
+                                    _ => IrVMerge::Continue,
+                                },
+                            );
+                        }
+                        b"jc" => {
+                            if let Some(v) = attr_val(reader, e, b"val") {
+                                cell.alignment = parse_alignment_str(&v);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Ok(Event::End(ref e)) => match e.local_name().as_ref() {
+                b"tcPr" => in_tc_pr = false,
+                b"tc" => break,
+                _ => {}
+            },
+            Ok(Event::Eof) => break,
+            Err(e) => {
+                return Err(DocxImportError::XmlParse {
+                    part: "w:tc".to_string(),
+                    message: e.to_string(),
+                });
+            }
+            _ => {}
+        }
+        buf.clear();
+    }
+
+    Ok(cell)
+}

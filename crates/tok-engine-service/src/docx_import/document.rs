@@ -481,6 +481,10 @@ pub fn parse_document_body(
                     let para = parse_paragraph(&mut reader, rels, warnings)?;
                     blocks.push(IrBlock::Paragraph(para));
                 }
+                b"tbl" => {
+                    let tbl = super::tables::parse_table(&mut reader, rels, warnings)?;
+                    blocks.push(IrBlock::Table(tbl));
+                }
                 b"del" => {
                     skip_element(&mut reader, b"del")?;
                     warnings.push(ImportWarning::info(
