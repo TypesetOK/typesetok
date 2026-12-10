@@ -115,9 +115,9 @@ See [`CHANGELOG.md`](./CHANGELOG.md) for release history and recent updates.
 
 ## License
 
-TypesetOK is distributed under the **TypesetOK Non-Commercial Copyleft License v1.3 (`TOK-NCCL v1.3`)**—a source-available, non-commercial license.
+TypesetOK is distributed under the **TypesetOK Non-Commercial Copyleft License v1.4 (`TOK-NCCL v1.4`)**—a source-available, non-commercial license.
 
-- **Permitted:** Personal, academic, research, educational, and non-profit community use; typesetting and distribution **at cost**; and individuals typesetting a self-authored book for sale.
-- **Restricted:** Commercial publishers, professional typesetters, print shops, and distributing standalone forks require prior written permission or a commercial license.
+- **Permitted:** Personal, academic, research, educational, and non-profit community use; typesetting and distribution **at cost**; individuals typesetting a self-authored book for sale; and **individual professional typesetters** using the software as a desktop tool and charging clients strictly for their own working time and labor (without charging for or marketing the software itself).
+- **Restricted:** Selling, bundling, or marketing the software itself; SaaS/cloud hosting; commercial publishers, print shops, and multi-seat agencies; and distributing standalone forks require prior written permission or a commercial license.
 
 For the full legal text, see [`LICENSE.md`](./LICENSE.md). For third-party library and font notices, see [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md).
