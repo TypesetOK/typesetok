@@ -57,6 +57,32 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ImageWrapMode {
+    #[default]
+    Inline,
+    WrapAround,
+    WrapLeft,
+    WrapRight,
+    TopAndBottom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct ImageCropRect {
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageBorderStyle {
+    pub width_pt: f32,
+    pub color: String,
+    #[serde(default)]
+    pub radius_pt: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImageAttachment {
     /// Relative path inside `.tok` package, e.g. `images/fig1.png`.
@@ -73,6 +99,16 @@ pub struct ImageAttachment {
     pub page_fill: ImagePageFill,
     #[serde(default, skip_serializing_if = "is_false")]
     pub stretch: bool,
+    #[serde(default)]
+    pub wrap_mode: ImageWrapMode,
+    #[serde(default)]
+    pub standoff_pt: f32,
+    #[serde(default)]
+    pub rotation_deg: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<ImageCropRect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<ImageBorderStyle>,
 }
 
 fn is_default_page_fill(v: &ImagePageFill) -> bool {

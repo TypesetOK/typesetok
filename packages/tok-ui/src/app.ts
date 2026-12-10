@@ -39,6 +39,7 @@ import { TocModal } from './components/TocModal';
 import { TorahIndexModal } from './components/TorahIndexModal';
 import { OtzariaVerifyModal } from './components/OtzariaVerifyModal';
 import { MasterPagesModal } from './components/MasterPagesModal';
+import { ImagePropertiesModal } from './components/ImagePropertiesModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
 import { StoryEditor, StoryParagraph, StorySelection, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
@@ -205,6 +206,7 @@ export class TypesetOkApp {
   private torahIndexModalInstance?: TorahIndexModal;
   private otzariaVerifyModalInstance?: OtzariaVerifyModal;
   private masterPagesModalInstance?: MasterPagesModal;
+  private imagePropertiesModalInstance?: ImagePropertiesModal;
   private missingFontsModalInstance?: MissingFontsModal;
   private pendingImportResult: { result: ImportResult; filePath?: string } | null = null;
   private isChangingActiveDocumentTemplate = false;
@@ -2022,6 +2024,78 @@ export class TypesetOkApp {
       this.root.appendChild(this.masterPagesModalInstance.element);
     }
     return this.masterPagesModalInstance;
+  }
+
+  private get imagePropertiesModal(): ImagePropertiesModal {
+    if (!this.imagePropertiesModalInstance) {
+      this.imagePropertiesModalInstance = new ImagePropertiesModal({
+        getImagesList: () => {
+          const list: Array<{
+            paragraphId: string;
+            assetPath: string;
+            settings: import('./components/ImagePropertiesModal').ImageWrapSettings;
+          }> = [];
+          for (const flowId of Object.keys(this.documentState.flows || {})) {
+            for (const p of this.documentState.flows[flowId] || []) {
+              const img = (p as unknown as { image?: Record<string, unknown> }).image;
+              if (img) {
+                const crop = (img.crop as Record<string, number> | undefined) || {};
+                const border = (img.border as Record<string, unknown> | undefined) || {};
+                list.push({
+                  paragraphId: p.id,
+                  assetPath: String(img.asset_path || img.assetPath || 'image'),
+                  settings: {
+                    wrapMode: (img.wrap_mode as 'Inline') || 'Inline',
+                    standoffPt: Number(img.standoff_pt ?? 8),
+                    rotationDeg: Number(img.rotation_deg ?? 0),
+                    cropTop: Math.round((crop.top ?? 0) * 100),
+                    cropRight: Math.round((crop.right ?? 0) * 100),
+                    cropBottom: Math.round((crop.bottom ?? 0) * 100),
+                    cropLeft: Math.round((crop.left ?? 0) * 100),
+                    borderWidthPt: Number(border.width_pt ?? 0),
+                    borderColor: String(border.color || '#1e293b'),
+                    borderRadiusPt: Number(border.radius_pt ?? 0),
+                  },
+                });
+              }
+            }
+          }
+          return list;
+        },
+        onApplyImageSettings: (paragraphId, settings) => {
+          for (const flowId of Object.keys(this.documentState.flows || {})) {
+            for (const p of this.documentState.flows[flowId] || []) {
+              if (p.id === paragraphId) {
+                const pAny = p as unknown as { image?: Record<string, unknown> };
+                if (pAny.image) {
+                  pAny.image.wrap_mode = settings.wrapMode;
+                  pAny.image.standoff_pt = settings.standoffPt;
+                  pAny.image.rotation_deg = settings.rotationDeg;
+                  pAny.image.crop = {
+                    top: settings.cropTop / 100,
+                    right: settings.cropRight / 100,
+                    bottom: settings.cropBottom / 100,
+                    left: settings.cropLeft / 100,
+                  };
+                  pAny.image.border =
+                    settings.borderWidthPt > 0
+                      ? {
+                          width_pt: settings.borderWidthPt,
+                          color: settings.borderColor,
+                          radius_pt: settings.borderRadiusPt,
+                        }
+                      : undefined;
+                }
+              }
+            }
+          }
+          this.setDirty(true);
+        },
+        onNotify: (msg) => this.showToast(msg),
+      });
+      this.root.appendChild(this.imagePropertiesModalInstance.element);
+    }
+    return this.imagePropertiesModalInstance;
   }
 
   private get missingFontsModal(): MissingFontsModal {
@@ -5088,6 +5162,10 @@ export class TypesetOkApp {
       case 'open-master-pages':
       case 'master-pages':
         this.masterPagesModal.show();
+        break;
+      case 'open-image-properties':
+      case 'image-properties':
+        this.imagePropertiesModal.show();
         break;
       case 'normalize-hebrew': {
         const activeKey = this.activeFlowId || 'gemara';

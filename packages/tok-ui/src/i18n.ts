@@ -564,6 +564,7 @@ export const strings: Translations = {
   menuTorahIndex: { he: 'מפתחות אוטומטיים (מקורות/אישים/עניינים)...', en: 'Automatic Indexes (Sources/Persons/Topics)...' },
   menuOtzariaVerify: { he: 'אימות מראי מקומות באוצריא...', en: 'Verify Citations with Otzaria...' },
   menuMasterPages: { he: 'עמודי אב (Master Pages)...', en: 'Master Pages...' },
+  menuImageProperties: { he: 'תמונות ועטיפת טקסט...', en: 'Advanced Image & Text Wrap...' },
   cmdNakdanTitle: { he: 'נקדן אוטומטי לעברית ולשון הקודש', en: 'Hebrew & Lashon HaKodesh Nakdan' },
   cmdNakdanSub: { he: 'ניקוד טקסט אופליין מבוסס מילון ודקדוק (ללא AI)', en: 'Rule & lexicon-based offline Hebrew vocalization (No AI)' },
   nakdanTitle: { he: 'נקדן אוטומטי (ללא AI)', en: 'Auto-Nakdan (Offline, Non-AI)' },

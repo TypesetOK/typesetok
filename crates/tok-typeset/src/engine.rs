@@ -853,6 +853,11 @@ impl TypesettingEngine {
                     effective_dpi_x: dpi_x,
                     effective_dpi_y: dpi_y,
                     paragraph_id: Some(paragraph.id),
+                    wrap_mode: img.wrap_mode,
+                    standoff_pt: img.standoff_pt,
+                    rotation_deg: img.rotation_deg,
+                    crop: img.crop,
+                    border: img.border.clone(),
                 }),
                 ..Default::default()
             });
@@ -1899,8 +1904,57 @@ impl TypesettingEngine {
         };
         Self::apply_page_numbering_settings(doc, &mut pages);
         Self::resolve_running_headers(doc, &mut pages);
+        Self::apply_image_text_wrapping(&mut pages);
         crate::sidenotes::attach_sidenotes_to_pages(self, doc, &mut pages);
         pages
+    }
+
+    fn apply_image_text_wrapping(pages: &mut [PageLayoutBox]) {
+        use tok_core::model::ImageWrapMode;
+
+        for page in pages.iter_mut() {
+            if page.images.is_empty() {
+                continue;
+            }
+            for img in &page.images {
+                if matches!(img.wrap_mode, ImageWrapMode::Inline | ImageWrapMode::TopAndBottom) {
+                    continue;
+                }
+                let pad = img.standoff_pt.max(0.0);
+                let img_top = img.rect.y - pad;
+                let img_bottom = img.rect.y + img.rect.height + pad;
+                let img_left = img.rect.x - pad;
+                let img_right = img.rect.x + img.rect.width + pad;
+
+                for frame in &mut page.frames {
+                    for line in &mut frame.lines {
+                        if line.inline_image.is_some() {
+                            continue;
+                        }
+                        let line_top = frame.rect.y + line.baseline_y - line.height;
+                        let line_bottom = frame.rect.y + line.baseline_y;
+                        if line_bottom <= img_top || line_top >= img_bottom {
+                            continue;
+                        }
+                        let frame_left = frame.rect.x;
+                        let frame_right = frame.rect.x + frame.rect.width;
+                        let wrap_on_left = match img.wrap_mode {
+                            ImageWrapMode::WrapLeft => true,
+                            ImageWrapMode::WrapRight => false,
+                            _ => (img_left - frame_left) < (frame_right - img_right),
+                        };
+                        if wrap_on_left {
+                            let shift = (img_right - frame_left).max(0.0);
+                            line.x_offset = line.x_offset.max(shift);
+                            line.width = (frame.rect.width - shift).max(20.0);
+                        } else {
+                            let avail = (img_left - frame_left).max(20.0);
+                            line.width = line.width.min(avail);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fn extract_marker_label(text: &str, is_heading: bool) -> Option<String> {
@@ -2570,6 +2624,11 @@ impl TypesettingEngine {
                                 0.0
                             },
                             paragraph_id: Some(para.id),
+                            wrap_mode: img.wrap_mode,
+                            standoff_pt: img.standoff_pt,
+                            rotation_deg: img.rotation_deg,
+                            crop: img.crop,
+                            border: img.border.clone(),
                         });
                     }
                 }

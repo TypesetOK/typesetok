@@ -226,6 +226,16 @@ pub struct PlacedImageBox {
     pub effective_dpi_y: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paragraph_id: Option<tok_core::id::NodeId>,
+    #[serde(default)]
+    pub wrap_mode: tok_core::model::ImageWrapMode,
+    #[serde(default)]
+    pub standoff_pt: f32,
+    #[serde(default)]
+    pub rotation_deg: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<tok_core::model::ImageCropRect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<tok_core::model::ImageBorderStyle>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
