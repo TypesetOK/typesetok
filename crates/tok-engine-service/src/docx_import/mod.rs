@@ -9,6 +9,7 @@ pub mod images;
 pub mod ir;
 pub mod notes;
 pub mod numbering;
+pub mod sections;
 pub mod settings;
 pub mod styles;
 pub mod tables;

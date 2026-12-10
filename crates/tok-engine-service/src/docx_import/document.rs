@@ -472,7 +472,7 @@ pub fn parse_document_body(
     reader.config_mut().trim_text(false);
     let mut buf = Vec::new();
     let mut blocks = Vec::new();
-    let final_sect_pr = None;
+    let mut final_sect_pr = None;
 
     loop {
         match reader.read_event_into(&mut buf) {
@@ -484,6 +484,9 @@ pub fn parse_document_body(
                 b"tbl" => {
                     let tbl = super::tables::parse_table(&mut reader, rels, warnings)?;
                     blocks.push(IrBlock::Table(tbl));
+                }
+                b"sectPr" => {
+                    final_sect_pr = Some(super::sections::parse_sect_pr(&mut reader)?);
                 }
                 b"del" => {
                     skip_element(&mut reader, b"del")?;
