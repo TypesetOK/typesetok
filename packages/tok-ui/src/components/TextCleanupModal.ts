@@ -317,18 +317,103 @@ export class TextCleanupModal {
     diburBox.appendChild(delimRow);
     optCol.appendChild(diburBox);
 
-    // 3b. Sacred-text Proofreading (הגהה מותאמת קודש: בדיקת שמות ה', איות כבוי כברירת מחדל)
+    // 3b. Unified Sacred-text Proofreading, Continuity & Personal Dictionary
     const sacredBox = el('div', 'tok-cleanup-section', {
       style: 'background:var(--tok-bg-surface-2, #1E293B);border:1px solid var(--tok-border-subtle);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;'
     });
-    const sacredResults = el('div', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);display:flex;flex-direction:column;gap:4px;' });
-    sacredBox.appendChild(switchRow('בדיקת איות כללית (כבוי כברירת מחדל בספרי קודש)', false, (checked) => {
+    const sacredResults = el('div', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);display:flex;flex-direction:column;gap:4px;max-height:140px;overflow:auto;' });
+    let spellcheckOn = document.documentElement.dataset.sacredSpellcheck === 'on';
+    let continuityOn = true;
+    const dictKey = 'tok.personalDictionary';
+    let personalDict = '';
+    try {
+      personalDict = localStorage.getItem(dictKey) || '';
+    } catch {
+      personalDict = '';
+    }
+
+    sacredBox.appendChild(switchRow('בדיקת איות עברי/ארמי/ר"ת (כבוי כברירת מחדל בספרי קודש)', spellcheckOn, (checked) => {
+      spellcheckOn = checked;
       document.documentElement.dataset.sacredSpellcheck = checked ? 'on' : 'off';
-    }, { description: 'מומלץ להשאיר כבוי כדי למנוע סימונים מיותרים על ארמית וראשי תיבות' }));
-    sacredBox.appendChild(button('סרוק שמות ה׳ והגהת קודש בטקסט', {
+    }, { description: 'משתמש במילון ארמי וראשי תיבות מובנה + מילון אישי' }));
+
+    sacredBox.appendChild(switchRow('בדיקת רציפות סימנים, פרקים וסעיפים', continuityOn, (checked) => {
+      continuityOn = checked;
+    }));
+
+    const dictRow = el('div', undefined, { style: 'display:flex;gap:6px;align-items:center;' });
+    const dictInput = el('input', 'tok-input', {
+      type: 'text',
+      value: personalDict,
+      placeholder: 'מילון אישי (מילים/ר"ת מופרד בפסיק)',
+      style: 'flex:1;font-size:12px;'
+    }) as HTMLInputElement;
+    dictInput.onchange = () => {
+      personalDict = dictInput.value;
+      try {
+        localStorage.setItem(dictKey, personalDict);
+      } catch {
+        // ignore storage errors
+      }
+    };
+    dictRow.appendChild(dictInput);
+    sacredBox.appendChild(dictRow);
+
+    sacredBox.appendChild(button('סרוק הגהת קודש, רציפות ואיות', {
       className: 'tok-btn tok-btn-secondary tok-btn-sm',
-      onClick: () => {
+      onClick: async () => {
         const paras = this.context?.getParagraphs('allFlows') ?? [];
+        const dictList = dictInput.value.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
+        sacredResults.innerHTML = '';
+
+        const bridge = (await import('../platform/hostBridge')).getHostBridge();
+        if (bridge?.proofreadSacredText && this.context) {
+          try {
+            const fakeDoc = {
+              metadata: { title: 'Document', progression: 'Rtl' },
+              sections: [{
+                id: '00000000-0000-0000-0000-000000000001',
+                title: 'Main',
+                master_page_id: 'default',
+                flows: [{
+                  id: 'main',
+                  flow_type: 'Main',
+                  paragraphs: paras.map((p, idx) => ({
+                    id: (p as { id?: string }).id || `00000000-0000-0000-0000-${String(idx + 1).padStart(12, '0')}`,
+                    fractional_index: String(idx + 1).padStart(4, '0'),
+                    style_id: 'default',
+                    text: (p as { text?: string }).text || '',
+                    spans: [],
+                    style_patches: [],
+                    is_empty: !((p as { text?: string }).text || '').trim(),
+                  })),
+                }],
+              }],
+            };
+            const issues = await bridge.proofreadSacredText(fakeDoc, {
+              check_divine_names: true,
+              check_double_spaces: true,
+              check_unbalanced_parens: true,
+              check_unbalanced_quotes: true,
+              check_space_before_punct: true,
+              check_continuity: continuityOn,
+              check_spellcheck: spellcheckOn,
+              personal_dictionary: dictList,
+            });
+            if (!issues.length) {
+              sacredResults.appendChild(el('span', undefined, undefined, 'לא נמצאו בעיות הגהה או רציפות.'));
+            } else {
+              sacredResults.appendChild(el('strong', undefined, undefined, `נמצאו ${issues.length} ממצאים:`));
+              for (const iss of issues.slice(0, 30)) {
+                sacredResults.appendChild(el('div', undefined, undefined, `• [${iss.kind}] ${iss.message}`));
+              }
+            }
+            return;
+          } catch {
+            // fallback below
+          }
+        }
+
         const divineRe = /יהוה|אלוהים|אלהים|צבאות|שדי/;
         let divineCount = 0;
         let parenMismatch = 0;
@@ -339,7 +424,6 @@ export class TextCleanupModal {
           const c = (txt.match(/\)/g) || []).length;
           if (o !== c) parenMismatch++;
         }
-        sacredResults.innerHTML = '';
         sacredResults.appendChild(el('span', undefined, undefined,
           `נמצאו ${divineCount} פסקאות עם שמות קודש לבדיקה, ו-${parenMismatch} פסקאות עם סוגריים לא מאוזנים.`));
       }

@@ -20,6 +20,9 @@ pub enum EngineServiceError {
 
     #[error("Validation error: {0}")]
     Validation(String),
+
+    #[error("{0}")]
+    Other(String),
 }
 
 impl From<tok_storage::error::StorageError> for EngineServiceError {

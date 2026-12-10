@@ -8,14 +8,18 @@
 pub mod doc_translate;
 pub mod document;
 pub mod docx_import;
+pub mod epub_export;
 pub mod error;
 pub mod export;
+pub mod index_service;
 pub mod io;
 pub mod layout_analysis;
 pub mod ornaments_lib;
 pub mod proof;
 pub mod sacred_pages;
 pub mod session;
+pub mod toc_service;
+pub mod visual_diff;
 
 pub use document::{
     build_font_manager, collect_referenced_font_families, create_sample_hebrew_document,

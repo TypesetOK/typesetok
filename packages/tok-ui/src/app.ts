@@ -35,6 +35,15 @@ import { OrnamentsPickerModal } from './components/OrnamentsPickerModal';
 import { TextCleanupModal } from './components/TextCleanupModal';
 import { NakdanModal } from './components/NakdanModal';
 import { TranslateModal, TranslateParagraphUpdate } from './components/TranslateModal';
+import { TocModal } from './components/TocModal';
+import { TorahIndexModal } from './components/TorahIndexModal';
+import { OtzariaVerifyModal } from './components/OtzariaVerifyModal';
+import { MasterPagesModal } from './components/MasterPagesModal';
+import { ImagePropertiesModal } from './components/ImagePropertiesModal';
+import { TableEditorModal } from './components/TableEditorModal';
+import { VisualDiffModal } from './components/VisualDiffModal';
+import { OcrImportModal } from './components/OcrImportModal';
+import { CommunityStoreModal } from './components/CommunityStoreModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
 import { StoryEditor, StoryParagraph, StorySelection, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
@@ -197,6 +206,15 @@ export class TypesetOkApp {
   private textCleanupModalInstance?: TextCleanupModal;
   private nakdanModalInstance?: NakdanModal;
   private translateModalInstance?: TranslateModal;
+  private tocModalInstance?: TocModal;
+  private torahIndexModalInstance?: TorahIndexModal;
+  private otzariaVerifyModalInstance?: OtzariaVerifyModal;
+  private masterPagesModalInstance?: MasterPagesModal;
+  private imagePropertiesModalInstance?: ImagePropertiesModal;
+  private tableEditorModalInstance?: TableEditorModal;
+  private visualDiffModalInstance?: VisualDiffModal;
+  private ocrImportModalInstance?: OcrImportModal;
+  private communityStoreModalInstance?: CommunityStoreModal;
   private missingFontsModalInstance?: MissingFontsModal;
   private pendingImportResult: { result: ImportResult; filePath?: string } | null = null;
   private isChangingActiveDocumentTemplate = false;
@@ -1922,6 +1940,298 @@ export class TypesetOkApp {
       this.root.appendChild(this.translateModalInstance.element);
     }
     return this.translateModalInstance;
+  }
+
+  private get tocModal(): TocModal {
+    if (!this.tocModalInstance) {
+      this.tocModalInstance = new TocModal({
+        getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
+        getHostBridge: () => getHostBridge(),
+        onApplyDocument: (updatedDoc) => {
+          void this.loadDocumentRoot(
+            updatedDoc as Parameters<typeof documentRootToDocumentState>[0],
+            this.currentFilePath || '',
+            this.documentTitle
+          );
+          this.setDirty(true);
+        },
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
+      });
+      this.root.appendChild(this.tocModalInstance.element);
+    }
+    return this.tocModalInstance;
+  }
+
+  private get torahIndexModal(): TorahIndexModal {
+    if (!this.torahIndexModalInstance) {
+      this.torahIndexModalInstance = new TorahIndexModal({
+        getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
+        getHostBridge: () => getHostBridge(),
+        onApplyDocument: (updatedDoc) => {
+          void this.loadDocumentRoot(
+            updatedDoc as Parameters<typeof documentRootToDocumentState>[0],
+            this.currentFilePath || '',
+            this.documentTitle
+          );
+          this.setDirty(true);
+        },
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
+      });
+      this.root.appendChild(this.torahIndexModalInstance.element);
+    }
+    return this.torahIndexModalInstance;
+  }
+
+  private get otzariaVerifyModal(): OtzariaVerifyModal {
+    if (!this.otzariaVerifyModalInstance) {
+      this.otzariaVerifyModalInstance = new OtzariaVerifyModal({
+        getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
+        getHostBridge: () => getHostBridge(),
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
+      });
+      this.root.appendChild(this.otzariaVerifyModalInstance.element);
+    }
+    return this.otzariaVerifyModalInstance;
+  }
+
+  private get masterPagesModal(): MasterPagesModal {
+    if (!this.masterPagesModalInstance) {
+      this.masterPagesModalInstance = new MasterPagesModal({
+        getDocumentJson: () => documentStateToDocumentRoot(this.documentState) as unknown as {
+          master_pages?: Array<{
+            id: string;
+            name: string;
+            based_on?: string | null;
+            margin_top_mm?: number | null;
+            columns?: number | null;
+            suppress_running_header: boolean;
+            suppress_page_number: boolean;
+          }>;
+          sections?: Array<{ id: string; title: string; master_page_id?: string }>;
+        },
+        onApplyMasterPages: (masterPages, assignments) => {
+          const root = documentStateToDocumentRoot(this.documentState) as unknown as Record<string, unknown> & {
+            master_pages?: unknown[];
+            sections?: Array<{ master_page_id?: string }>;
+          };
+          root.master_pages = masterPages;
+          if (Array.isArray(root.sections)) {
+            root.sections.forEach((sec, idx) => {
+              if (assignments[idx]) sec.master_page_id = assignments[idx];
+            });
+          }
+          void this.loadDocumentRoot(
+            root as unknown as Parameters<typeof documentRootToDocumentState>[0],
+            this.currentFilePath || '',
+            this.documentTitle
+          );
+          this.setDirty(true);
+        },
+        onNotify: (msg) => this.showToast(msg),
+      });
+      this.root.appendChild(this.masterPagesModalInstance.element);
+    }
+    return this.masterPagesModalInstance;
+  }
+
+  private get imagePropertiesModal(): ImagePropertiesModal {
+    if (!this.imagePropertiesModalInstance) {
+      this.imagePropertiesModalInstance = new ImagePropertiesModal({
+        getImagesList: () => {
+          const list: Array<{
+            paragraphId: string;
+            assetPath: string;
+            settings: import('./components/ImagePropertiesModal').ImageWrapSettings;
+          }> = [];
+          for (const flowId of Object.keys(this.documentState.flows || {})) {
+            for (const p of this.documentState.flows[flowId] || []) {
+              const img = (p as unknown as { image?: Record<string, unknown> }).image;
+              if (img) {
+                const crop = (img.crop as Record<string, number> | undefined) || {};
+                const border = (img.border as Record<string, unknown> | undefined) || {};
+                list.push({
+                  paragraphId: p.id,
+                  assetPath: String(img.asset_path || img.assetPath || 'image'),
+                  settings: {
+                    wrapMode: (img.wrap_mode as 'Inline') || 'Inline',
+                    standoffPt: Number(img.standoff_pt ?? 8),
+                    rotationDeg: Number(img.rotation_deg ?? 0),
+                    cropTop: Math.round((crop.top ?? 0) * 100),
+                    cropRight: Math.round((crop.right ?? 0) * 100),
+                    cropBottom: Math.round((crop.bottom ?? 0) * 100),
+                    cropLeft: Math.round((crop.left ?? 0) * 100),
+                    borderWidthPt: Number(border.width_pt ?? 0),
+                    borderColor: String(border.color || '#1e293b'),
+                    borderRadiusPt: Number(border.radius_pt ?? 0),
+                  },
+                });
+              }
+            }
+          }
+          return list;
+        },
+        onApplyImageSettings: (paragraphId, settings) => {
+          for (const flowId of Object.keys(this.documentState.flows || {})) {
+            for (const p of this.documentState.flows[flowId] || []) {
+              if (p.id === paragraphId) {
+                const pAny = p as unknown as { image?: Record<string, unknown> };
+                if (pAny.image) {
+                  pAny.image.wrap_mode = settings.wrapMode;
+                  pAny.image.standoff_pt = settings.standoffPt;
+                  pAny.image.rotation_deg = settings.rotationDeg;
+                  pAny.image.crop = {
+                    top: settings.cropTop / 100,
+                    right: settings.cropRight / 100,
+                    bottom: settings.cropBottom / 100,
+                    left: settings.cropLeft / 100,
+                  };
+                  pAny.image.border =
+                    settings.borderWidthPt > 0
+                      ? {
+                          width_pt: settings.borderWidthPt,
+                          color: settings.borderColor,
+                          radius_pt: settings.borderRadiusPt,
+                        }
+                      : undefined;
+                }
+              }
+            }
+          }
+          this.setDirty(true);
+        },
+        onNotify: (msg) => this.showToast(msg),
+      });
+      this.root.appendChild(this.imagePropertiesModalInstance.element);
+    }
+    return this.imagePropertiesModalInstance;
+  }
+
+  private get tableEditorModal(): TableEditorModal {
+    if (!this.tableEditorModalInstance) {
+      this.tableEditorModalInstance = new TableEditorModal({
+        getTables: () => {
+          const out: Array<{
+            paragraphId: string;
+            label: string;
+            table: import('./components/TableEditorModal').TableBlockData;
+          }> = [];
+          for (const flowId of Object.keys(this.documentState.flows || {})) {
+            for (const p of this.documentState.flows[flowId] || []) {
+              const pAny = p as unknown as {
+                table?: import('./components/TableEditorModal').TableBlockData;
+              };
+              if (pAny.table) {
+                out.push({
+                  paragraphId: p.id,
+                  label: `טבלה (${pAny.table.rows?.length ?? 0} שורות)`,
+                  table: pAny.table,
+                });
+              }
+            }
+          }
+          return out;
+        },
+        onSaveTable: (paragraphId, table) => {
+          const activeKey = this.activeFlowId || Object.keys(this.documentState.flows || {})[0] || 'gemara';
+          const paras = this.documentState.flows[activeKey] || [];
+          if (paragraphId) {
+            for (const fId of Object.keys(this.documentState.flows || {})) {
+              for (const p of this.documentState.flows[fId] || []) {
+                if (p.id === paragraphId) {
+                  (p as unknown as { table?: unknown }).table = table;
+                }
+              }
+            }
+          } else {
+            paras.push({
+              id: crypto.randomUUID ? crypto.randomUUID() : `tbl-${Date.now()}`,
+              styleId: 'default',
+              text: '',
+              table,
+            } as unknown as (typeof paras)[number]);
+            this.documentState.flows[activeKey] = paras;
+          }
+          this.setDirty(true);
+        },
+        onNotify: (msg) => this.showToast(msg),
+      });
+      this.root.appendChild(this.tableEditorModalInstance.element);
+    }
+    return this.tableEditorModalInstance;
+  }
+
+  private get visualDiffModal(): VisualDiffModal {
+    if (!this.visualDiffModalInstance) {
+      this.visualDiffModalInstance = new VisualDiffModal({
+        getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
+        getHostBridge: () => getHostBridge(),
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
+      });
+      this.root.appendChild(this.visualDiffModalInstance.element);
+    }
+    return this.visualDiffModalInstance;
+  }
+
+  private get ocrImportModal(): OcrImportModal {
+    if (!this.ocrImportModalInstance) {
+      this.ocrImportModalInstance = new OcrImportModal({
+        getHostBridge: () => getHostBridge(),
+        onInsertRecognizedText: (paragraphs) => {
+          const activeKey = this.activeFlowId || Object.keys(this.documentState.flows || {})[0] || 'gemara';
+          const flowParas = this.documentState.flows[activeKey] || [];
+          for (const text of paragraphs) {
+            flowParas.push({
+              id: crypto.randomUUID ? crypto.randomUUID() : `ocr-${Date.now()}-${Math.random()}`,
+              styleId: 'default',
+              text,
+            } as unknown as (typeof flowParas)[number]);
+          }
+          this.documentState.flows[activeKey] = flowParas;
+          this.setDirty(true);
+        },
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
+      });
+      this.root.appendChild(this.ocrImportModalInstance.element);
+    }
+    return this.ocrImportModalInstance;
+  }
+
+  private get communityStoreModal(): CommunityStoreModal {
+    if (!this.communityStoreModalInstance) {
+      this.communityStoreModalInstance = new CommunityStoreModal({
+        onApplyTemplate: (item) => {
+          const p = item.payload;
+          this.documentState.settings = {
+            ...this.documentState.settings,
+            pageWidthMm: Number(p.pageWidthMm ?? this.documentState.settings?.pageWidthMm ?? 170),
+            pageHeightMm: Number(p.pageHeightMm ?? this.documentState.settings?.pageHeightMm ?? 240),
+            marginTopMm: Number(p.marginTopMm ?? this.documentState.settings?.marginTopMm ?? 22),
+            marginBottomMm: Number(p.marginBottomMm ?? this.documentState.settings?.marginBottomMm ?? 22),
+            marginInsideMm: Number(p.marginInsideMm ?? this.documentState.settings?.marginInsideMm ?? 24),
+            marginOutsideMm: Number(p.marginOutsideMm ?? this.documentState.settings?.marginOutsideMm ?? 18),
+          } as typeof this.documentState.settings;
+          this.setDirty(true);
+          this.showToast(`הוחלה תבנית "${item.title}"`);
+        },
+        onApplyGrepRecipe: (item) => {
+          const docAny = this.documentState as unknown as { grepRules?: unknown[] };
+          if (!Array.isArray(docAny.grepRules)) docAny.grepRules = [];
+          docAny.grepRules.push({
+            id: item.id,
+            name: item.title,
+            ...item.payload,
+          });
+          this.setDirty(true);
+          this.showToast(`נוסף מתכון GREP: "${item.title}"`);
+        },
+        onInstallPlugin: (item) => {
+          this.showToast(`התוסף "${item.title}" הותקן וזמין בסביבת העבודה`);
+        },
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
+      });
+      this.root.appendChild(this.communityStoreModalInstance.element);
+    }
+    return this.communityStoreModalInstance;
   }
 
   private get missingFontsModal(): MissingFontsModal {
@@ -4973,6 +5283,70 @@ export class TypesetOkApp {
       case 'translate':
         this.openTranslateModal();
         break;
+      case 'open-toc':
+      case 'toc':
+        this.tocModal.show();
+        break;
+      case 'open-torah-index':
+      case 'torah-index':
+        this.torahIndexModal.show();
+        break;
+      case 'open-otzaria-verify':
+      case 'otzaria-verify':
+        this.otzariaVerifyModal.show();
+        break;
+      case 'open-master-pages':
+      case 'master-pages':
+        this.masterPagesModal.show();
+        break;
+      case 'open-image-properties':
+      case 'image-properties':
+        this.imagePropertiesModal.show();
+        break;
+      case 'open-table-editor':
+      case 'table-editor':
+        this.tableEditorModal.show();
+        break;
+      case 'open-visual-diff':
+      case 'visual-diff':
+        this.visualDiffModal.show();
+        break;
+      case 'open-offline-ocr':
+      case 'offline-ocr':
+        this.ocrImportModal.show();
+        break;
+      case 'open-community-store':
+      case 'community-store':
+        this.communityStoreModal.show();
+        break;
+      case 'export-epub3': {
+        void (async () => {
+          const host = getHostBridge();
+          if (!host?.exportEpub3 || !host?.showSaveDialog) {
+            this.showToast('ייצוא EPUB3 זמין במצב שולחן עבודה', true);
+            return;
+          }
+          const savePath = await host.showSaveDialog({
+            defaultPath: `${this.documentTitle || 'book'}.epub`,
+            filters: [{ name: 'EPUB3 Ebook', extensions: ['epub'] }],
+          });
+          if (!savePath) return;
+          try {
+            const docJson = documentStateToDocumentRoot(this.documentState);
+            const res = await host.exportEpub3(docJson, savePath, {
+              title: this.documentTitle,
+              preserveNikud: true,
+              clickableFootnotes: true,
+            });
+            this.showToast(
+              `יוצא EPUB3 בהצלחה (${res.chaptersCount} מדורים, ${res.footnotesCount} הערות לחיצות)`
+            );
+          } catch (err) {
+            this.showToast(`שגיאה בייצוא EPUB3: ${String(err)}`, true);
+          }
+        })();
+        break;
+      }
       case 'normalize-hebrew': {
         const activeKey = this.activeFlowId || 'gemara';
         if (this.storyEditor && this.activeFlowId) {

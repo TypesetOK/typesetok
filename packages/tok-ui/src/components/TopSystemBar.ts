@@ -37,11 +37,21 @@ const MENU_ITEMS: MenuItem[] = [
   { labelKey: 'menuTextCleanup', shortcut: 'Ctrl+Shift+C', action: 'open-text-cleanup' },
   { labelKey: 'menuNakdan', action: 'open-nakdan' },
   { labelKey: 'menuTranslate', action: 'open-translate' },
+  { labelKey: 'menuToc', action: 'open-toc' },
+  { labelKey: 'menuTorahIndex', action: 'open-torah-index' },
+  { labelKey: 'menuOtzariaVerify', action: 'open-otzaria-verify' },
+  { labelKey: 'menuMasterPages', action: 'open-master-pages' },
+  { labelKey: 'menuImageProperties', action: 'open-image-properties' },
+  { labelKey: 'menuTableEditor', action: 'open-table-editor' },
+  { labelKey: 'menuVisualDiff', action: 'open-visual-diff' },
+  { labelKey: 'menuOfflineOcr', action: 'open-offline-ocr' },
+  { labelKey: 'menuCommunityStore', action: 'open-community-store' },
   { labelKey: 'menuNormalizeNiqqud', action: 'normalize-hebrew' },
   { labelKey: 'menuShieldDivineNames', action: 'shield-divine-names' },
   { labelKey: 'menuRecalcGematria', action: 'recalculate-gematria' },
   { type: 'separator' },
   { labelKey: 'menuExportPdf', shortcut: 'Ctrl+E', action: 'export-pdf' },
+  { labelKey: 'menuExportEpub3', action: 'export-epub3' },
   { type: 'separator' },
   { labelKey: 'sidebarSettings', shortcut: 'Ctrl+,', action: 'open-settings' },
   { labelKey: 'menuWhatsNew', action: 'open-whats-new' },
@@ -133,7 +143,7 @@ export class TopSystemBar {
 
   public setViewMode(mode: ViewMode): void {
     this.currentMode = mode;
-    this.element.querySelectorAll<HTMLButtonElement>('.tok-seg-btn').forEach((b) => {
+    this.element.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => {
       const on = b.dataset.view === mode;
       b.setAttribute('aria-pressed', String(on));
     });

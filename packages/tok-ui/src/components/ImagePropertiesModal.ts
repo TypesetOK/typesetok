@@ -1,0 +1,210 @@
+import { ModalController } from './ModalController';
+import { el, button, iconButton, selectField } from '../ui';
+
+export interface ImageWrapSettings {
+  wrapMode: 'Inline' | 'WrapAround' | 'WrapLeft' | 'WrapRight' | 'TopAndBottom';
+  standoffPt: number;
+  rotationDeg: number;
+  cropTop: number;
+  cropRight: number;
+  cropBottom: number;
+  cropLeft: number;
+  borderWidthPt: number;
+  borderColor: string;
+  borderRadiusPt: number;
+}
+
+export interface ImagePropertiesModalCallbacks {
+  getImagesList: () => Array<{
+    paragraphId: string;
+    assetPath: string;
+    settings: ImageWrapSettings;
+  }>;
+  onApplyImageSettings: (paragraphId: string, settings: ImageWrapSettings) => void;
+  onNotify?: (message: string) => void;
+}
+
+export class ImagePropertiesModal {
+  public element: HTMLElement;
+  private modal: ModalController;
+  private callbacks: ImagePropertiesModalCallbacks;
+  private isVisible = false;
+  private images: Array<{ paragraphId: string; assetPath: string; settings: ImageWrapSettings }> = [];
+  private selectedIdx = 0;
+
+  constructor(callbacks: ImagePropertiesModalCallbacks) {
+    this.callbacks = callbacks;
+    this.element = el('div', 'tok-overlay tok-image-props-overlay');
+    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
+  }
+
+  public show(): void {
+    this.images = this.callbacks.getImagesList();
+    this.selectedIdx = 0;
+    this.isVisible = true;
+    this.element.dir = 'rtl';
+    this.render();
+    this.element.classList.add('tok-open');
+    this.modal.opened();
+  }
+
+  public hide(): void {
+    if (!this.isVisible) return;
+    this.isVisible = false;
+    this.element.classList.remove('tok-open');
+    this.modal.closed();
+  }
+
+  private render(): void {
+    const focusKey = this.modal.captureFocus();
+    this.element.innerHTML = '';
+
+    const dialog = el('div', 'tok-dialog tok-modal-card', {
+      style: 'max-width:580px;width:92%;margin:auto;',
+    });
+
+    const head = el('div', 'tok-modal-header', {
+      style:
+        'display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--tok-border-subtle);',
+    });
+    head.appendChild(
+      el(
+        'h2',
+        undefined,
+        { 'data-modal-title': 'true', style: 'margin:0;font-size:17px;font-weight:700;' },
+        'תמונות מתקדמות ועטיפת טקסט'
+      )
+    );
+    head.appendChild(iconButton('close', 'סגור', () => this.hide(), { size: 16 }));
+    dialog.appendChild(head);
+
+    const body = el('div', 'tok-modal-form', {
+      dir: 'rtl',
+      style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;max-height:74vh;overflow:auto;',
+    });
+
+    if (this.images.length === 0) {
+      body.appendChild(
+        el(
+          'div',
+          undefined,
+          { style: 'color:var(--tok-text-muted);text-align:center;padding:24px 0;font-size:13px;' },
+          'לא נמצאו תמונות במסמך הנוכחי. הוסף תמונה למסמך כדי להגדיר חיתוך, סיבוב, מסגרת ועטיפת טקסט.'
+        )
+      );
+    } else {
+      const current = this.images[this.selectedIdx];
+      const s = current.settings;
+
+      if (this.images.length > 1) {
+        body.appendChild(
+          selectField(
+            'בחר תמונה',
+            this.images.map((img, i) => ({
+              value: String(i),
+              label: `${i + 1}. ${img.assetPath}`,
+            })),
+            String(this.selectedIdx),
+            (v) => {
+              this.selectedIdx = Number(v) || 0;
+              this.render();
+            }
+          )
+        );
+      }
+
+      body.appendChild(
+        selectField(
+          'עטיפת טקסט (Text Wrap)',
+          [
+            { value: 'Inline', label: 'בשורה (ללא עטיפה)' },
+            { value: 'WrapAround', label: 'זרימת טקסט סביב התמונה' },
+            { value: 'WrapLeft', label: 'הצמד לימין וזרימה משמאל' },
+            { value: 'WrapRight', label: 'הצמד לשמאל וזרימה מימין' },
+            { value: 'TopAndBottom', label: 'טקסט מעל ומתחת בלבד' },
+          ],
+          s.wrapMode,
+          (v) => {
+            s.wrapMode = v as ImageWrapSettings['wrapMode'];
+          }
+        )
+      );
+
+      const grid1 = el('div', undefined, {
+        style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px;',
+      });
+      const mkNum = (label: string, val: number, min: number, max: number, step: number, onSet: (n: number) => void) => {
+        const w = el('div', 'tok-field');
+        w.appendChild(el('label', 'tok-field-label', undefined, label));
+        const inp = el('input', 'tok-input', {
+          type: 'number',
+          value: String(val),
+          min: String(min),
+          max: String(max),
+          step: String(step),
+        }) as HTMLInputElement;
+        inp.oninput = () => {
+          const n = parseFloat(inp.value);
+          if (Number.isFinite(n)) onSet(n);
+        };
+        w.appendChild(inp);
+        return w;
+      };
+
+      grid1.appendChild(mkNum('מרחק מהטקסט (pt)', s.standoffPt, 0, 72, 1, (n) => (s.standoffPt = n)));
+      grid1.appendChild(mkNum('סיבוב (מעלות)', s.rotationDeg, -180, 180, 1, (n) => (s.rotationDeg = n)));
+      body.appendChild(grid1);
+
+      body.appendChild(el('strong', undefined, { style: 'font-size:13px;' }, 'חיתוך (Crop 0%–45%)'));
+      const cropGrid = el('div', undefined, {
+        style: 'display:grid;grid-template-columns:repeat(4, 1fr);gap:8px;',
+      });
+      cropGrid.appendChild(mkNum('למעלה %', s.cropTop, 0, 45, 1, (n) => (s.cropTop = n)));
+      cropGrid.appendChild(mkNum('ימין %', s.cropRight, 0, 45, 1, (n) => (s.cropRight = n)));
+      cropGrid.appendChild(mkNum('למטה %', s.cropBottom, 0, 45, 1, (n) => (s.cropBottom = n)));
+      cropGrid.appendChild(mkNum('שמאל %', s.cropLeft, 0, 45, 1, (n) => (s.cropLeft = n)));
+      body.appendChild(cropGrid);
+
+      body.appendChild(el('strong', undefined, { style: 'font-size:13px;' }, 'מסגרת (Border)'));
+      const borderGrid = el('div', undefined, {
+        style: 'display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;',
+      });
+      borderGrid.appendChild(mkNum('עובי (pt)', s.borderWidthPt, 0, 20, 0.5, (n) => (s.borderWidthPt = n)));
+      borderGrid.appendChild(mkNum('עיגול פינות (pt)', s.borderRadiusPt, 0, 40, 1, (n) => (s.borderRadiusPt = n)));
+      const colWrap = el('div', 'tok-field');
+      colWrap.appendChild(el('label', 'tok-field-label', undefined, 'צבע מסגרת'));
+      const colIn = el('input', 'tok-input', { type: 'color', value: s.borderColor }) as HTMLInputElement;
+      colIn.oninput = () => (s.borderColor = colIn.value);
+      colWrap.appendChild(colIn);
+      borderGrid.appendChild(colWrap);
+      body.appendChild(borderGrid);
+    }
+
+    dialog.appendChild(body);
+
+    const footer = el('div', 'tok-modal-footer', {
+      style:
+        'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
+    });
+    footer.appendChild(button('ביטול', { className: 'tok-btn', onClick: () => this.hide() }));
+    if (this.images.length > 0) {
+      footer.appendChild(
+        button('החל על התמונה', {
+          className: 'tok-btn tok-btn-primary',
+          onClick: () => {
+            const cur = this.images[this.selectedIdx];
+            if (cur) {
+              this.callbacks.onApplyImageSettings(cur.paragraphId, cur.settings);
+              this.callbacks.onNotify?.('הגדרות התמונה ועטיפת הטקסט הוחלו');
+            }
+            this.hide();
+          },
+        })
+      );
+    }
+    dialog.appendChild(footer);
+
+    this.element.appendChild(dialog);
+    this.modal.afterRender(focusKey);
+  }
+}

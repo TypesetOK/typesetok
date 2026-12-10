@@ -566,6 +566,11 @@ fn printshop_multipage_tiff_tiled_planar_16bit_and_pdf_export() {
         effective_dpi_x: 2.0,
         effective_dpi_y: 2.0,
         paragraph_id: None,
+        wrap_mode: tok_core::model::ImageWrapMode::default(),
+        standoff_pt: 0.0,
+        rotation_deg: 0.0,
+        crop: None,
+        border: None,
     });
     page_box.images.push(PlacedImageBox {
         asset_path: "images/plates.tif#page=3".to_string(),
@@ -575,6 +580,11 @@ fn printshop_multipage_tiff_tiled_planar_16bit_and_pdf_export() {
         effective_dpi_x: 2.0,
         effective_dpi_y: 2.0,
         paragraph_id: None,
+        wrap_mode: tok_core::model::ImageWrapMode::default(),
+        standoff_pt: 0.0,
+        rotation_deg: 0.0,
+        crop: None,
+        border: None,
     });
 
     let mut image_assets = BTreeMap::new();

@@ -57,6 +57,32 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ImageWrapMode {
+    #[default]
+    Inline,
+    WrapAround,
+    WrapLeft,
+    WrapRight,
+    TopAndBottom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct ImageCropRect {
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageBorderStyle {
+    pub width_pt: f32,
+    pub color: String,
+    #[serde(default)]
+    pub radius_pt: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImageAttachment {
     /// Relative path inside `.tok` package, e.g. `images/fig1.png`.
@@ -73,6 +99,16 @@ pub struct ImageAttachment {
     pub page_fill: ImagePageFill,
     #[serde(default, skip_serializing_if = "is_false")]
     pub stretch: bool,
+    #[serde(default)]
+    pub wrap_mode: ImageWrapMode,
+    #[serde(default)]
+    pub standoff_pt: f32,
+    #[serde(default)]
+    pub rotation_deg: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<ImageCropRect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<ImageBorderStyle>,
 }
 
 fn is_default_page_fill(v: &ImagePageFill) -> bool {
@@ -474,6 +510,12 @@ pub struct SectionNode {
     /// Optional sidenote / marginalia layout configuration for this section.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidenote_config: Option<crate::notes::SidenoteConfig>,
+    /// Optional per-section running header configuration override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running_header: Option<crate::header::RunningHeaderConfig>,
+    /// Optional master page ID assigned to this section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub master_page_id: Option<String>,
 }
 
 impl SectionNode {
@@ -495,6 +537,8 @@ impl SectionNode {
             column_distribution: crate::styles::ColumnDistributionMode::default(),
             draw_column_rule: false,
             sidenote_config: None,
+            running_header: None,
+            master_page_id: None,
         }
     }
 
@@ -639,6 +683,8 @@ pub struct DocumentRoot {
     pub dependency_tracker: Option<crate::dependency::DocumentDependencyTracker>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub multi_flow_anchors: Option<crate::multi_flow_anchor::MultiFlowAnchorMap>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub master_pages: Vec<crate::master_page::MasterPage>,
 }
 
 impl DocumentRoot {
@@ -660,6 +706,7 @@ impl DocumentRoot {
             grep_rules: Vec::new(),
             dependency_tracker: None,
             multi_flow_anchors: None,
+            master_pages: crate::master_page::default_master_pages(),
         };
 
         // Add a default first section

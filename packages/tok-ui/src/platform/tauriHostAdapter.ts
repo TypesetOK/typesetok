@@ -664,4 +664,98 @@ export class TauriHostAdapter implements TokHostBridge {
   public otzariaBrowsePortable() {
     return this.invokeCmd<string | null>('tok_otzaria_browse_portable');
   }
+
+  public generateToc(
+    docJson: unknown,
+    config: import('./hostBridge.js').TocConfigPayload
+  ) {
+    return this.invokeCmd<import('./hostBridge.js').TocPreviewPayload>('tok_generate_toc', {
+      docJson,
+      config,
+    });
+  }
+
+  public insertTocSection(
+    docJson: unknown,
+    config: import('./hostBridge.js').TocConfigPayload,
+    insertIndex?: number
+  ) {
+    return this.invokeCmd<{ document: unknown; entries: import('./hostBridge.js').TocEntryPayload[] }>(
+      'tok_insert_toc_section',
+      { docJson, config, insertIndex }
+    );
+  }
+
+  public generateIndexes(
+    docJson: unknown,
+    config: import('./hostBridge.js').IndexAppendixConfigPayload
+  ) {
+    return this.invokeCmd<import('./hostBridge.js').IndexAppendixReportPayload>(
+      'tok_generate_indexes',
+      { docJson, config }
+    );
+  }
+
+  public insertIndexAppendix(
+    docJson: unknown,
+    config: import('./hostBridge.js').IndexAppendixConfigPayload
+  ) {
+    return this.invokeCmd<{
+      document: unknown;
+      report: import('./hostBridge.js').IndexAppendixReportPayload;
+    }>('tok_insert_index_appendix', { docJson, config });
+  }
+
+  public proofreadSacredText(
+    docJson: unknown,
+    options?: import('./hostBridge.js').ProofreadOptionsPayload
+  ) {
+    return this.invokeCmd<import('./hostBridge.js').SacredProofIssuePayload[]>(
+      'tok_proofread_sacred_text',
+      { docJson, options }
+    );
+  }
+
+  public otzariaVerifyDocument(docJson: unknown) {
+    return this.invokeCmd<import('./hostBridge.js').OtzariaVerifyReportPayload>(
+      'tok_otzaria_verify_document',
+      { docJson }
+    );
+  }
+
+  public visualDiffDocuments(baselineDocJson: unknown, currentDocJson: unknown) {
+    return this.invokeCmd<import('./hostBridge.js').VisualDiffReportPayload>(
+      'tok_visual_diff_documents',
+      { baselineDocJson, currentDocJson }
+    );
+  }
+
+  public exportEpub3(
+    docJson: unknown,
+    outputPath: string,
+    options?: {
+      title?: string;
+      author?: string;
+      language?: string;
+      preserveNikud?: boolean;
+      clickableFootnotes?: boolean;
+    }
+  ) {
+    return this.invokeCmd<{
+      outputPath: string;
+      chaptersCount: number;
+      footnotesCount: number;
+      bytesWritten: number;
+    }>('tok_export_epub3', { docJson, outputPath, options });
+  }
+
+  public runOfflineOcr(
+    filePath: string,
+    lang?: 'hebrew_and_aramaic' | 'hebrew_only' | 'hebrew_rashi_script' | 'hebrew_and_english'
+  ) {
+    return this.invokeCmd<import('./hostBridge.js').OcrDocumentResultPayload>(
+      'tok_run_offline_ocr',
+      { filePath, lang }
+    );
+  }
 }

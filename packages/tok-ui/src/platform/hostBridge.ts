@@ -364,6 +364,194 @@ export interface TokHostMethods {
   otzariaOpenLink?: (uri: string) => Promise<void>;
   otzariaResolveRef?: (reference: string) => Promise<OtzariaResolveResponse>;
   otzariaBrowsePortable?: () => Promise<string | null>;
+
+  // Automatic Table of Contents
+  generateToc?: (
+    docJson: unknown,
+    config: TocConfigPayload
+  ) => Promise<TocPreviewPayload>;
+  insertTocSection?: (
+    docJson: unknown,
+    config: TocConfigPayload,
+    insertIndex?: number
+  ) => Promise<{ document: unknown; entries: TocEntryPayload[] }>;
+
+  // Automatic Torah Indexes (Sources, Persons, Topics)
+  generateIndexes?: (
+    docJson: unknown,
+    config: IndexAppendixConfigPayload
+  ) => Promise<IndexAppendixReportPayload>;
+  insertIndexAppendix?: (
+    docJson: unknown,
+    config: IndexAppendixConfigPayload
+  ) => Promise<{ document: unknown; report: IndexAppendixReportPayload }>;
+
+  // Unified Torah Proofreading & Spellcheck
+  proofreadSacredText?: (
+    docJson: unknown,
+    options?: ProofreadOptionsPayload
+  ) => Promise<SacredProofIssuePayload[]>;
+
+  // Otzaria Batch Citation Verification
+  otzariaVerifyDocument?: (docJson: unknown) => Promise<OtzariaVerifyReportPayload>;
+
+  // Visual Diff between Drafts
+  visualDiffDocuments?: (
+    baselineDocJson: unknown,
+    currentDocJson: unknown
+  ) => Promise<VisualDiffReportPayload>;
+
+  // Standards-compliant EPUB3 RTL Export
+  exportEpub3?: (
+    docJson: unknown,
+    outputPath: string,
+    options?: {
+      title?: string;
+      author?: string;
+      language?: string;
+      preserveNikud?: boolean;
+      clickableFootnotes?: boolean;
+    }
+  ) => Promise<{
+    outputPath: string;
+    chaptersCount: number;
+    footnotesCount: number;
+    bytesWritten: number;
+  }>;
+
+  // Offline Hebrew/Aramaic OCR
+  runOfflineOcr?: (
+    filePath: string,
+    lang?: 'hebrew_and_aramaic' | 'hebrew_only' | 'hebrew_rashi_script' | 'hebrew_and_english'
+  ) => Promise<OcrDocumentResultPayload>;
+}
+
+export interface OcrDocumentResultPayload {
+  pages: Array<{
+    pageIndex: number;
+    fullText: string;
+    regions: Array<{
+      regionClass: string;
+      text: string;
+      confidence: number;
+      scriptMode: string;
+    }>;
+    engineUsed: string;
+    warnings: string[];
+  }>;
+  totalCharacters: number;
+  engineUsed: string;
+}
+
+export interface VisualDiffItemPayload {
+  pageNumber: number;
+  pageGematria: string;
+  status: 'unchanged' | 'modified' | 'shifted' | 'added' | 'removed';
+  textSimilarity: number;
+  layoutShiftPt: number;
+  summary: string;
+  addedLines: string[];
+  removedLines: string[];
+}
+
+export interface VisualDiffReportPayload {
+  baselinePages: number;
+  currentPages: number;
+  unchangedCount: number;
+  modifiedCount: number;
+  shiftedCount: number;
+  addedCount: number;
+  removedCount: number;
+  items: VisualDiffItemPayload[];
+}
+
+export interface OtzariaVerifyItemPayload {
+  rawMatch: string;
+  canonicalLabel: string;
+  paragraphId: string;
+  status: 'verified' | 'invalid' | 'unresolved';
+  reason: string;
+  previewSnippet?: string | null;
+  deepLink: string;
+}
+
+export interface OtzariaVerifyReportPayload {
+  totalCitations: number;
+  verifiedCount: number;
+  invalidCount: number;
+  unresolvedCount: number;
+  bridgeAvailable: boolean;
+  items: OtzariaVerifyItemPayload[];
+}
+
+export interface ProofreadOptionsPayload {
+  check_divine_names?: boolean;
+  check_double_spaces?: boolean;
+  check_unbalanced_parens?: boolean;
+  check_unbalanced_quotes?: boolean;
+  check_space_before_punct?: boolean;
+  check_continuity?: boolean;
+  check_spellcheck?: boolean;
+  personal_dictionary?: string[];
+}
+
+export interface SacredProofIssuePayload {
+  paragraph_id: string;
+  kind: string;
+  message: string;
+  snippet: string;
+  char_offset: number;
+}
+
+export interface IndexAppendixConfigPayload {
+  include_sources: boolean;
+  include_persons: boolean;
+  include_topics: boolean;
+  use_gematria_pages: boolean;
+  appendix_title: string;
+  topic_keywords: string[];
+  extra_persons: string[];
+}
+
+export interface FormattedIndexItemPayload {
+  label: string;
+  group: string;
+  pages_display: string;
+  pages_count: number;
+}
+
+export interface IndexAppendixReportPayload {
+  formatted_sources: FormattedIndexItemPayload[];
+  formatted_persons: FormattedIndexItemPayload[];
+  formatted_topics: FormattedIndexItemPayload[];
+}
+
+export type TocLayoutMode = 'LineByLine' | 'InlineRunIn';
+
+export interface TocConfigPayload {
+  title: string;
+  mode: TocLayoutMode;
+  max_level: number;
+  use_gematria_pages: boolean;
+  dot_leader_char: string;
+  inline_separator: string;
+  level_indent_pt: number;
+  font_family: string;
+  font_size_pt: number;
+  line_height_pt: number;
+}
+
+export interface TocEntryPayload {
+  title: string;
+  level: number;
+  target_node_id: string;
+  page_number: number;
+  page_gematria: string;
+}
+
+export interface TocPreviewPayload {
+  entries: TocEntryPayload[];
+  pages: unknown[];
 }
 
 export interface TokHostBridge extends TokHostMethods {

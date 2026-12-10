@@ -226,6 +226,16 @@ pub struct PlacedImageBox {
     pub effective_dpi_y: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paragraph_id: Option<tok_core::id::NodeId>,
+    #[serde(default)]
+    pub wrap_mode: tok_core::model::ImageWrapMode,
+    #[serde(default)]
+    pub standoff_pt: f32,
+    #[serde(default)]
+    pub rotation_deg: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<tok_core::model::ImageCropRect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<tok_core::model::ImageBorderStyle>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -278,6 +288,22 @@ pub struct PageLayoutBox {
     /// Optional styling and placement for page number rendering (and ornament embedding).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_number_style: Option<PageNumberRenderSpec>,
+    /// Resolved dynamic running header for this page (recto/verso + marker range).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running_header: Option<RunningHeaderBox>,
+    /// ID of the Master Page applied to this page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub master_page_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunningHeaderBox {
+    pub text: String,
+    pub folio_text: String,
+    pub is_recto: bool,
+    pub folio_position: tok_core::header::HeaderFolioPosition,
+    pub suppressed: bool,
+    pub height_pt: f32,
 }
 
 impl PageLayoutBox {
@@ -300,6 +326,8 @@ impl PageLayoutBox {
             images: Vec::new(),
             ornaments: Vec::new(),
             page_number_style: None,
+            running_header: None,
+            master_page_id: None,
         }
     }
 
@@ -320,6 +348,8 @@ impl PageLayoutBox {
             images: Vec::new(),
             ornaments: Vec::new(),
             page_number_style: None,
+            running_header: None,
+            master_page_id: None,
         }
     }
 }

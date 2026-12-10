@@ -157,5 +157,10 @@ pub fn resolve_image_attachment(
         caption: img.alt_text.clone(),
         page_fill: ImagePageFill::None,
         stretch: false,
+        wrap_mode: tok_core::model::ImageWrapMode::default(),
+        standoff_pt: 0.0,
+        rotation_deg: 0.0,
+        crop: None,
+        border: None,
     })
 }

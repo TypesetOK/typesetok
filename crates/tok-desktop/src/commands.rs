@@ -1466,6 +1466,53 @@ pub fn tok_insert_divider_section(
 }
 
 #[tauri::command]
+pub fn tok_generate_toc(
+    mut doc_json: Value,
+    config: tok_typeset::toc::TocConfig,
+) -> Result<Value, String> {
+    let root: tok_core::model::DocumentRoot =
+        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
+    let preview = tok_engine_service::toc_service::generate_toc_preview(&root, &config);
+    serde_json::to_value(preview).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn tok_insert_toc_section(
+    mut doc_json: Value,
+    config: tok_typeset::toc::TocConfig,
+    insert_index: Option<usize>,
+) -> Result<Value, String> {
+    let mut root: tok_core::model::DocumentRoot =
+        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
+    let entries = tok_engine_service::toc_service::insert_toc_section(&mut root, &config, insert_index);
+    let document = serde_json::to_value(root).map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "document": document, "entries": entries }))
+}
+
+#[tauri::command]
+pub fn tok_generate_indexes(
+    mut doc_json: Value,
+    config: tok_engine_service::index_service::IndexAppendixConfig,
+) -> Result<Value, String> {
+    let root: tok_core::model::DocumentRoot =
+        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
+    let report = tok_engine_service::index_service::generate_indexes_report(&root, &config);
+    serde_json::to_value(report).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn tok_insert_index_appendix(
+    mut doc_json: Value,
+    config: tok_engine_service::index_service::IndexAppendixConfig,
+) -> Result<Value, String> {
+    let mut root: tok_core::model::DocumentRoot =
+        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
+    let report = tok_engine_service::index_service::insert_index_appendix(&mut root, &config);
+    let document = serde_json::to_value(root).map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "document": document, "report": report }))
+}
+
+#[tauri::command]
 pub fn tok_apply_preflight_waivers(
     report_json: Value,
     waivers: Vec<tok_engine_service::proof::PreflightWaiver>,
@@ -1542,10 +1589,12 @@ pub async fn tok_import_docx_file(
 #[tauri::command]
 pub fn tok_proofread_sacred_text(
     doc_json: Value,
+    options: Option<tok_engine_service::proof::ProofreadOptions>,
 ) -> Result<Vec<tok_engine_service::proof::SacredProofIssue>, String> {
     let root: tok_core::model::DocumentRoot =
         serde_json::from_value(doc_json).map_err(|e| e.to_string())?;
-    Ok(tok_engine_service::proof::proofread_sacred_text(&root))
+    let opts = options.unwrap_or_default();
+    Ok(tok_engine_service::proof::proofread_sacred_text_with_options(&root, &opts))
 }
 
 #[tauri::command]
@@ -1771,4 +1820,71 @@ pub async fn tok_otzaria_browse_portable(app: AppHandle) -> Result<Option<String
     .await
     .map_err(|e| e.to_string())?;
     Ok(picked.map(|p| p.to_string()))
+}
+
+#[tauri::command]
+pub async fn tok_otzaria_verify_document(
+    state: State<'_, AppState>,
+    mut doc_json: Value,
+) -> Result<crate::otzaria::OtzariaVerifyReport, String> {
+    let root: tok_core::model::DocumentRoot =
+        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
+    let bridge_url = {
+        let settings = state
+            .settings
+            .lock()
+            .map_err(|_| "Settings lock poisoned")?;
+        settings.snapshot().get("otzaria_bridge_url").cloned()
+    };
+    Ok(crate::otzaria::verify_document_citations(&root, bridge_url.as_deref()).await)
+}
+
+#[tauri::command]
+pub async fn tok_visual_diff_documents(
+    mut baseline_doc_json: Value,
+    mut current_doc_json: Value,
+) -> Result<tok_engine_service::visual_diff::VisualDiffReport, String> {
+    let base: tok_core::model::DocumentRoot =
+        serde_json::from_value(baseline_doc_json.take()).map_err(|e| e.to_string())?;
+    let cur: tok_core::model::DocumentRoot =
+        serde_json::from_value(current_doc_json.take()).map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        tok_engine_service::visual_diff::compare_documents_visual_diff(&base, &cur)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn tok_export_epub3(
+    state: State<'_, AppState>,
+    mut doc_json: Value,
+    output_path: String,
+    options: Option<tok_engine_service::epub_export::EpubExportOptions>,
+) -> Result<tok_engine_service::epub_export::EpubExportSummary, String> {
+    let resolved = authorize_read_path(&state, &output_path)?;
+    let root: tok_core::model::DocumentRoot =
+        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
+    let opts = options.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        tok_engine_service::epub_export::export_document_to_epub3(&root, &resolved, &opts)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn tok_run_offline_ocr(
+    state: State<'_, AppState>,
+    file_path: String,
+    lang: Option<String>,
+) -> Result<tok_layout_analyzer::OcrDocumentResult, String> {
+    let resolved = authorize_read_path(&state, &file_path)?;
+    let mode = tok_layout_analyzer::OcrLanguageMode::from_str_opt(lang.as_deref());
+    tauri::async_runtime::spawn_blocking(move || {
+        tok_layout_analyzer::recognize_scanned_file(&resolved, mode).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

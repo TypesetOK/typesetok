@@ -560,6 +560,16 @@ export const strings: Translations = {
 
   // Offline Non-AI Nakdan
   menuNakdan: { he: 'נקדן אוטומטי (ללא AI)...', en: 'Auto-Nakdan (Offline)...' },
+  menuToc: { he: 'תוכן עניינים אוטומטי...', en: 'Automatic Table of Contents...' },
+  menuTorahIndex: { he: 'מפתחות אוטומטיים (מקורות/אישים/עניינים)...', en: 'Automatic Indexes (Sources/Persons/Topics)...' },
+  menuOtzariaVerify: { he: 'אימות מראי מקומות באוצריא...', en: 'Verify Citations with Otzaria...' },
+  menuMasterPages: { he: 'עמודי אב (Master Pages)...', en: 'Master Pages...' },
+  menuImageProperties: { he: 'תמונות ועטיפת טקסט...', en: 'Advanced Image & Text Wrap...' },
+  menuTableEditor: { he: 'עורך טבלאות RTL...', en: 'RTL Table Editor...' },
+  menuVisualDiff: { he: 'השוואת גרסאות ויזואלית...', en: 'Visual Diff Comparison...' },
+  menuExportEpub3: { he: 'ייצוא ל-EPUB3 (ספר דיגיטלי RTL)...', en: 'Export to EPUB3 (RTL Ebook)...' },
+  menuOfflineOcr: { he: 'זיהוי טקסט סרוק (OCR עברי/ארמי)...', en: 'Offline Hebrew/Aramaic OCR...' },
+  menuCommunityStore: { he: 'מאגר תבניות, GREP ותוספים...', en: 'Community Templates & Plugins...' },
   cmdNakdanTitle: { he: 'נקדן אוטומטי לעברית ולשון הקודש', en: 'Hebrew & Lashon HaKodesh Nakdan' },
   cmdNakdanSub: { he: 'ניקוד טקסט אופליין מבוסס מילון ודקדוק (ללא AI)', en: 'Rule & lexicon-based offline Hebrew vocalization (No AI)' },
   nakdanTitle: { he: 'נקדן אוטומטי (ללא AI)', en: 'Auto-Nakdan (Offline, Non-AI)' },

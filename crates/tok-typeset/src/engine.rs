@@ -702,9 +702,30 @@ impl TypesettingEngine {
                 if c_idx >= num_cols {
                     break;
                 }
-                let visual_col = if is_rtl { num_cols - 1 - c_idx } else { c_idx };
+                let covered_by_merge = table.merges.iter().any(|m| {
+                    r_idx >= m.row
+                        && r_idx < m.row + m.row_span.max(1)
+                        && c_idx >= m.col
+                        && c_idx < m.col + m.col_span.max(1)
+                        && !(r_idx == m.row && c_idx == m.col)
+                });
+                if covered_by_merge {
+                    continue;
+                }
+                let col_span = table
+                    .merges
+                    .iter()
+                    .find(|m| m.row == r_idx && m.col == c_idx)
+                    .map(|m| m.col_span.max(1))
+                    .unwrap_or(1)
+                    .min(num_cols - c_idx);
+                let cell_w: f32 = col_widths[c_idx..c_idx + col_span].iter().sum();
+                let visual_col = if is_rtl {
+                    num_cols - (c_idx + col_span)
+                } else {
+                    c_idx
+                };
                 let cell_x = col_xs[visual_col];
-                let cell_w = col_widths[c_idx];
                 let inner_w = (cell_w - 2.0 * pad_x).max(8.0);
 
                 let mut cell_para = ParagraphNode::new(
@@ -853,6 +874,11 @@ impl TypesettingEngine {
                     effective_dpi_x: dpi_x,
                     effective_dpi_y: dpi_y,
                     paragraph_id: Some(paragraph.id),
+                    wrap_mode: img.wrap_mode,
+                    standoff_pt: img.standoff_pt,
+                    rotation_deg: img.rotation_deg,
+                    crop: img.crop,
+                    border: img.border.clone(),
                 }),
                 ..Default::default()
             });
@@ -1898,8 +1924,334 @@ impl TypesettingEngine {
             self.typeset_document_internal(doc)
         };
         Self::apply_page_numbering_settings(doc, &mut pages);
+        Self::resolve_running_headers(doc, &mut pages);
+        Self::apply_image_text_wrapping(&mut pages);
+        Self::repeat_table_headers_on_pages(&mut pages);
         crate::sidenotes::attach_sidenotes_to_pages(self, doc, &mut pages);
         pages
+    }
+
+    fn repeat_table_headers_on_pages(pages: &mut [PageLayoutBox]) {
+        use std::collections::HashMap;
+        let mut table_headers: HashMap<tok_core::id::NodeId, LineBox> = HashMap::new();
+
+        for page in pages.iter_mut() {
+            for frame in &mut page.frames {
+                for line in &frame.lines {
+                    if let (Some(pid), Some(row)) = (line.paragraph_id, &line.table_row) {
+                        if row.is_header {
+                            table_headers.entry(pid).or_insert_with(|| line.clone());
+                        }
+                    }
+                }
+                if let Some(first_line) = frame.lines.first() {
+                    if let (Some(pid), Some(row)) = (first_line.paragraph_id, &first_line.table_row) {
+                        if !row.is_header {
+                            if let Some(hdr) = table_headers.get(&pid) {
+                                let hdr_h = hdr.height;
+                                let mut cloned = hdr.clone();
+                                cloned.baseline_y = hdr_h;
+                                cloned.line_index = 0;
+                                for existing in &mut frame.lines {
+                                    existing.baseline_y += hdr_h;
+                                    existing.line_index += 1;
+                                }
+                                frame.lines.insert(0, cloned);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn apply_image_text_wrapping(pages: &mut [PageLayoutBox]) {
+        use tok_core::model::ImageWrapMode;
+
+        for page in pages.iter_mut() {
+            if page.images.is_empty() {
+                continue;
+            }
+            for img in &page.images {
+                if matches!(img.wrap_mode, ImageWrapMode::Inline | ImageWrapMode::TopAndBottom) {
+                    continue;
+                }
+                let pad = img.standoff_pt.max(0.0);
+                let img_top = img.rect.y - pad;
+                let img_bottom = img.rect.y + img.rect.height + pad;
+                let img_left = img.rect.x - pad;
+                let img_right = img.rect.x + img.rect.width + pad;
+
+                for frame in &mut page.frames {
+                    for line in &mut frame.lines {
+                        if line.inline_image.is_some() {
+                            continue;
+                        }
+                        let line_top = frame.rect.y + line.baseline_y - line.height;
+                        let line_bottom = frame.rect.y + line.baseline_y;
+                        if line_bottom <= img_top || line_top >= img_bottom {
+                            continue;
+                        }
+                        let frame_left = frame.rect.x;
+                        let frame_right = frame.rect.x + frame.rect.width;
+                        let wrap_on_left = match img.wrap_mode {
+                            ImageWrapMode::WrapLeft => true,
+                            ImageWrapMode::WrapRight => false,
+                            _ => (img_left - frame_left) < (frame_right - img_right),
+                        };
+                        if wrap_on_left {
+                            let shift = (img_right - frame_left).max(0.0);
+                            line.x_offset = line.x_offset.max(shift);
+                            line.width = (frame.rect.width - shift).max(20.0);
+                        } else {
+                            let avail = (img_left - frame_left).max(20.0);
+                            line.width = line.width.min(avail);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn extract_marker_label(text: &str, is_heading: bool) -> Option<String> {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let prefixes = [
+            "סימן ",
+            "פרק ",
+            "פרשת ",
+            "פרשה ",
+            "הלכה ",
+            "סעיף ",
+            "שער ",
+            "חלק ",
+            "דף ",
+        ];
+        let has_prefix = prefixes.iter().any(|p| trimmed.starts_with(p));
+        if is_heading || has_prefix {
+            let short: String = trimmed.chars().take(48).collect();
+            Some(short)
+        } else {
+            None
+        }
+    }
+
+    fn running_header_config_from_doc(
+        doc: &DocumentRoot,
+        section_idx: Option<usize>,
+    ) -> tok_core::header::RunningHeaderConfig {
+        use tok_core::header::{HeaderExtractionRule, HeaderFolioPosition, RunningHeaderConfig};
+
+        if let Some(cfg) = section_idx
+            .and_then(|i| doc.sections.get(i))
+            .and_then(|s| s.running_header.as_ref())
+        {
+            return cfg.clone();
+        }
+        let mut cfg = RunningHeaderConfig::default();
+        if let Some(rh) = doc
+            .metadata
+            .document_settings
+            .as_ref()
+            .and_then(|s| s.get("runningHeader"))
+        {
+            let parse_rule = |key: &str, static_key: &str, default: HeaderExtractionRule| {
+                let rule_str = rh.get(key).and_then(|v| v.as_str()).unwrap_or("");
+                let static_val = rh
+                    .get(static_key)
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let sep = rh
+                    .get("separator")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(" – ")
+                    .to_string();
+                match rule_str {
+                    "Static" => HeaderExtractionRule::Static(static_val),
+                    "DocumentTitle" => HeaderExtractionRule::DocumentTitle,
+                    "CurrentSectionTitle" => HeaderExtractionRule::CurrentSectionTitle,
+                    "FirstMarkerOnPage" => HeaderExtractionRule::FirstMarkerOnPage,
+                    "LastMarkerOnPage" => HeaderExtractionRule::LastMarkerOnPage,
+                    "FirstAndLastMarkerRange" => {
+                        HeaderExtractionRule::FirstAndLastMarkerRange { separator: sep }
+                    }
+                    _ => default,
+                }
+            };
+            let parse_folio = |key: &str, default: HeaderFolioPosition| {
+                match rh.get(key).and_then(|v| v.as_str()).unwrap_or("") {
+                    "OuterMargin" => HeaderFolioPosition::OuterMargin,
+                    "InnerSpine" => HeaderFolioPosition::InnerSpine,
+                    "Centered" => HeaderFolioPosition::Centered,
+                    "Omit" => HeaderFolioPosition::Omit,
+                    _ => default,
+                }
+            };
+            cfg.recto_rule = parse_rule("rectoRule", "rectoStatic", cfg.recto_rule);
+            cfg.verso_rule = parse_rule("versoRule", "versoStatic", cfg.verso_rule);
+            cfg.recto_folio = parse_folio("rectoFolio", cfg.recto_folio);
+            cfg.verso_folio = parse_folio("versoFolio", cfg.verso_folio);
+            if let Some(sup) = rh.get("suppressFirstPage").and_then(|v| v.as_bool()) {
+                cfg.suppress_on_first_page_of_section = sup;
+            }
+        }
+        cfg
+    }
+
+    fn resolve_running_headers(doc: &DocumentRoot, pages: &mut [PageLayoutBox]) {
+        use std::collections::HashMap;
+        use tok_core::header::{HeaderExtractionRule, HeaderFolioPosition};
+
+        let enabled = doc
+            .metadata
+            .document_settings
+            .as_ref()
+            .and_then(|s| s.get("runningHeaderEnabled"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        if !enabled {
+            return;
+        }
+
+        let mut para_meta: HashMap<
+            tok_core::id::NodeId,
+            (usize, String, Option<tok_core::outline::HierarchyLevel>),
+        > = HashMap::new();
+        for (sec_idx, sec) in doc.sections.iter().enumerate() {
+            for flow in &sec.flows {
+                for para in &flow.paragraphs {
+                    para_meta.insert(
+                        para.id,
+                        (sec_idx, sec.name.clone(), para.heading_level.clone()),
+                    );
+                }
+            }
+        }
+
+        let mut prev_section_idx: Option<usize> = None;
+        let mut active_marker: Option<String> = None;
+
+        for page in pages.iter_mut() {
+            let is_recto = page.page_index % 2 == 0;
+            let mut page_sec_idx: Option<usize> = None;
+            let mut page_sec_title = String::new();
+            let mut page_markers: Vec<String> = Vec::new();
+            let mut outline_matches: Vec<(tok_core::outline::HierarchyLevel, String)> = Vec::new();
+
+            for frame in &page.frames {
+                for line in &frame.lines {
+                    let mut is_heading = false;
+                    if let Some(pid) = line.paragraph_id {
+                        if let Some((sec_idx, sec_title, hl)) = para_meta.get(&pid) {
+                            if page_sec_idx.is_none() {
+                                page_sec_idx = Some(*sec_idx);
+                                page_sec_title = sec_title.clone();
+                            }
+                            if let Some(level) = hl {
+                                is_heading = true;
+                                outline_matches.push((level.clone(), line.text.trim().to_string()));
+                            }
+                        }
+                    }
+                    if let Some(marker) = Self::extract_marker_label(&line.text, is_heading) {
+                        if page_markers.last().map(|s| s.as_str()) != Some(marker.as_str()) {
+                            page_markers.push(marker);
+                        }
+                    }
+                }
+            }
+
+            if let Some(last_m) = page_markers.last() {
+                active_marker = Some(last_m.clone());
+            }
+
+            let is_first_of_section = match (page_sec_idx, prev_section_idx) {
+                (Some(cur), Some(prev)) => cur != prev,
+                (Some(_), None) => true,
+                _ => false,
+            };
+            if page_sec_idx.is_some() {
+                prev_section_idx = page_sec_idx;
+            }
+
+            let cfg = Self::running_header_config_from_doc(doc, page_sec_idx);
+            let master_resolved = page_sec_idx
+                .and_then(|i| doc.sections.get(i))
+                .and_then(|sec| {
+                    let mp_id = sec.master_page_id.as_deref()?;
+                    page.master_page_id = Some(mp_id.to_string());
+                    tok_core::master_page::resolve_master_page(&doc.master_pages, mp_id)
+                });
+            let master_suppress_header = master_resolved
+                .as_ref()
+                .is_some_and(|m| m.suppress_running_header);
+            let master_suppress_folio = master_resolved
+                .as_ref()
+                .is_some_and(|m| m.suppress_page_number);
+            let suppressed = page.is_blank
+                || master_suppress_header
+                || (cfg.suppress_on_first_page_of_section && is_first_of_section);
+            if master_suppress_folio {
+                page.page_number_style = None;
+            }
+            let rule = if is_recto {
+                &cfg.recto_rule
+            } else {
+                &cfg.verso_rule
+            };
+            let folio_position = if is_recto {
+                cfg.recto_folio
+            } else {
+                cfg.verso_folio
+            };
+
+            let first_marker = page_markers.first().cloned().or_else(|| active_marker.clone());
+            let last_marker = page_markers.last().cloned().or_else(|| active_marker.clone());
+
+            let text = match rule {
+                HeaderExtractionRule::Static(s) => s.clone(),
+                HeaderExtractionRule::DocumentTitle => doc.metadata.title.clone(),
+                HeaderExtractionRule::CurrentSectionTitle => {
+                    if page_sec_title.is_empty() {
+                        doc.metadata.title.clone()
+                    } else {
+                        page_sec_title
+                    }
+                }
+                HeaderExtractionRule::OutlineLevelTitle(target_lvl) => outline_matches
+                    .iter()
+                    .find(|(lvl, _)| lvl == target_lvl)
+                    .map(|(_, t)| t.clone())
+                    .unwrap_or_else(|| page_sec_title.clone()),
+                HeaderExtractionRule::FirstMarkerOnPage => first_marker.unwrap_or_default(),
+                HeaderExtractionRule::LastMarkerOnPage => last_marker.unwrap_or_default(),
+                HeaderExtractionRule::FirstAndLastMarkerRange { separator } => {
+                    match (first_marker, last_marker) {
+                        (Some(a), Some(b)) if a != b => format!("{}{}{}", a, separator, b),
+                        (Some(a), _) => a,
+                        (None, Some(b)) => b,
+                        (None, None) => page_sec_title,
+                    }
+                }
+            };
+
+            let folio_text = match folio_position {
+                HeaderFolioPosition::Omit => String::new(),
+                _ => page.page_number_gematria.clone(),
+            };
+
+            page.running_header = Some(crate::geometry::RunningHeaderBox {
+                text,
+                folio_text,
+                is_recto,
+                folio_position,
+                suppressed,
+                height_pt: cfg.height_pt,
+            });
+        }
     }
 
     fn format_roman(mut n: usize, upper: bool) -> String {
@@ -2329,6 +2681,11 @@ impl TypesettingEngine {
                                 0.0
                             },
                             paragraph_id: Some(para.id),
+                            wrap_mode: img.wrap_mode,
+                            standoff_pt: img.standoff_pt,
+                            rotation_deg: img.rotation_deg,
+                            crop: img.crop,
+                            border: img.border.clone(),
                         });
                     }
                 }
