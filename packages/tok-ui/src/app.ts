@@ -61,6 +61,7 @@ import {
 } from './engine/documentBridge';
 import type { LineRunLookup, LineRunSource } from './engine/lineRuns';
 import { importDocument, parseDocxXml, importBatchDocumentsAsync, BatchFileInput, BatchImportResult, ImportResult, createStoryParagraph } from './engine/textImporter';
+import { documentRootToImportResult, type DocumentRootJson } from './engine/documentBridge';
 import { layoutToPageDescriptors, PreflightReport, readTypesetResponse } from './engine/typesetBridge';
 
 import { toHebrewGematria, formatGemaraDafAmud, formatPageNumber } from './gematria';
@@ -4163,7 +4164,16 @@ export class TypesetOkApp {
 
     try {
       let result: ImportResult;
-      if (host.has('readImportFile')) {
+      const isDocxTarget = /\.docx$/i.test(targetPath);
+      if (isDocxTarget && host.has('importDocxFile')) {
+        const imported = await host.importDocxFile!(targetPath);
+        result = documentRootToImportResult(imported.document as DocumentRootJson, imported.report);
+        const warnCount = imported.report?.warnings?.filter((w) => w.severity === 'warning').length || 0;
+        if (warnCount > 0) {
+          console.warn('[TOK] DOCX import warnings:', imported.report.warnings);
+          this.showToast(`המסמך יובא עם ${warnCount} הערות המרה (פירוט ביומן).`, false);
+        }
+      } else if (host.has('readImportFile')) {
         const fileInfo = await host.readImportFile(targetPath);
         if (fileInfo.docxXml) {
           result = parseDocxXml(fileInfo.docxXml, {
