@@ -35,6 +35,7 @@ import { OrnamentsPickerModal } from './components/OrnamentsPickerModal';
 import { TextCleanupModal } from './components/TextCleanupModal';
 import { NakdanModal } from './components/NakdanModal';
 import { TranslateModal, TranslateParagraphUpdate } from './components/TranslateModal';
+import { TocModal } from './components/TocModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
 import { StoryEditor, StoryParagraph, StorySelection, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
@@ -197,6 +198,7 @@ export class TypesetOkApp {
   private textCleanupModalInstance?: TextCleanupModal;
   private nakdanModalInstance?: NakdanModal;
   private translateModalInstance?: TranslateModal;
+  private tocModalInstance?: TocModal;
   private missingFontsModalInstance?: MissingFontsModal;
   private pendingImportResult: { result: ImportResult; filePath?: string } | null = null;
   private isChangingActiveDocumentTemplate = false;
@@ -1922,6 +1924,26 @@ export class TypesetOkApp {
       this.root.appendChild(this.translateModalInstance.element);
     }
     return this.translateModalInstance;
+  }
+
+  private get tocModal(): TocModal {
+    if (!this.tocModalInstance) {
+      this.tocModalInstance = new TocModal({
+        getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
+        getHostBridge: () => this.hostBridge,
+        onApplyDocument: (updatedDoc) => {
+          void this.loadDocumentRoot(
+            updatedDoc as Parameters<typeof documentRootToDocumentState>[0],
+            this.currentFilePath || '',
+            this.documentTitle
+          );
+          this.setDirty(true);
+        },
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error' ? 'error' : 'info'),
+      });
+      this.root.appendChild(this.tocModalInstance.element);
+    }
+    return this.tocModalInstance;
   }
 
   private get missingFontsModal(): MissingFontsModal {
@@ -4972,6 +4994,10 @@ export class TypesetOkApp {
       case 'open-translate':
       case 'translate':
         this.openTranslateModal();
+        break;
+      case 'open-toc':
+      case 'toc':
+        this.tocModal.show();
         break;
       case 'normalize-hebrew': {
         const activeKey = this.activeFlowId || 'gemara';

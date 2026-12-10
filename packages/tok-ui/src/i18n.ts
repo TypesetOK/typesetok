@@ -560,6 +560,7 @@ export const strings: Translations = {
 
   // Offline Non-AI Nakdan
   menuNakdan: { he: 'נקדן אוטומטי (ללא AI)...', en: 'Auto-Nakdan (Offline)...' },
+  menuToc: { he: 'תוכן עניינים אוטומטי...', en: 'Automatic Table of Contents...' },
   cmdNakdanTitle: { he: 'נקדן אוטומטי לעברית ולשון הקודש', en: 'Hebrew & Lashon HaKodesh Nakdan' },
   cmdNakdanSub: { he: 'ניקוד טקסט אופליין מבוסס מילון ודקדוק (ללא AI)', en: 'Rule & lexicon-based offline Hebrew vocalization (No AI)' },
   nakdanTitle: { he: 'נקדן אוטומטי (ללא AI)', en: 'Auto-Nakdan (Offline, Non-AI)' },

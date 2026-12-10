@@ -16,6 +16,7 @@ pub mod ornaments_lib;
 pub mod proof;
 pub mod sacred_pages;
 pub mod session;
+pub mod toc_service;
 
 pub use document::{
     build_font_manager, collect_referenced_font_families, create_sample_hebrew_document,

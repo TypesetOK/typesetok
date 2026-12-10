@@ -1466,6 +1466,30 @@ pub fn tok_insert_divider_section(
 }
 
 #[tauri::command]
+pub fn tok_generate_toc(
+    mut doc_json: Value,
+    config: tok_typeset::toc::TocConfig,
+) -> Result<Value, String> {
+    let root: tok_core::model::DocumentRoot =
+        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
+    let preview = tok_engine_service::toc_service::generate_toc_preview(&root, &config);
+    serde_json::to_value(preview).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn tok_insert_toc_section(
+    mut doc_json: Value,
+    config: tok_typeset::toc::TocConfig,
+    insert_index: Option<usize>,
+) -> Result<Value, String> {
+    let mut root: tok_core::model::DocumentRoot =
+        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
+    let entries = tok_engine_service::toc_service::insert_toc_section(&mut root, &config, insert_index);
+    let document = serde_json::to_value(root).map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "document": document, "entries": entries }))
+}
+
+#[tauri::command]
 pub fn tok_apply_preflight_waivers(
     report_json: Value,
     waivers: Vec<tok_engine_service::proof::PreflightWaiver>,

@@ -664,4 +664,25 @@ export class TauriHostAdapter implements TokHostBridge {
   public otzariaBrowsePortable() {
     return this.invokeCmd<string | null>('tok_otzaria_browse_portable');
   }
+
+  public generateToc(
+    docJson: unknown,
+    config: import('./hostBridge.js').TocConfigPayload
+  ) {
+    return this.invokeCmd<import('./hostBridge.js').TocPreviewPayload>('tok_generate_toc', {
+      docJson,
+      config,
+    });
+  }
+
+  public insertTocSection(
+    docJson: unknown,
+    config: import('./hostBridge.js').TocConfigPayload,
+    insertIndex?: number
+  ) {
+    return this.invokeCmd<{ document: unknown; entries: import('./hostBridge.js').TocEntryPayload[] }>(
+      'tok_insert_toc_section',
+      { docJson, config, insertIndex }
+    );
+  }
 }

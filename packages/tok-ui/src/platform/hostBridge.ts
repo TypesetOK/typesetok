@@ -364,6 +364,45 @@ export interface TokHostMethods {
   otzariaOpenLink?: (uri: string) => Promise<void>;
   otzariaResolveRef?: (reference: string) => Promise<OtzariaResolveResponse>;
   otzariaBrowsePortable?: () => Promise<string | null>;
+
+  // Automatic Table of Contents
+  generateToc?: (
+    docJson: unknown,
+    config: TocConfigPayload
+  ) => Promise<TocPreviewPayload>;
+  insertTocSection?: (
+    docJson: unknown,
+    config: TocConfigPayload,
+    insertIndex?: number
+  ) => Promise<{ document: unknown; entries: TocEntryPayload[] }>;
+}
+
+export type TocLayoutMode = 'LineByLine' | 'InlineRunIn';
+
+export interface TocConfigPayload {
+  title: string;
+  mode: TocLayoutMode;
+  max_level: number;
+  use_gematria_pages: boolean;
+  dot_leader_char: string;
+  inline_separator: string;
+  level_indent_pt: number;
+  font_family: string;
+  font_size_pt: number;
+  line_height_pt: number;
+}
+
+export interface TocEntryPayload {
+  title: string;
+  level: number;
+  target_node_id: string;
+  page_number: number;
+  page_gematria: string;
+}
+
+export interface TocPreviewPayload {
+  entries: TocEntryPayload[];
+  pages: unknown[];
 }
 
 export interface TokHostBridge extends TokHostMethods {

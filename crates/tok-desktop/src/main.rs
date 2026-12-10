@@ -295,6 +295,8 @@ fn main() {
             commands::tok_recalculate_heading_numbers,
             commands::tok_insert_dedication_section,
             commands::tok_insert_divider_section,
+            commands::tok_generate_toc,
+            commands::tok_insert_toc_section,
             commands::tok_apply_preflight_waivers,
             commands::tok_list_local_ornaments,
             commands::tok_import_local_ornament,
