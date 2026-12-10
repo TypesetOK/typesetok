@@ -569,6 +569,7 @@ export const strings: Translations = {
   menuVisualDiff: { he: 'השוואת גרסאות ויזואלית...', en: 'Visual Diff Comparison...' },
   menuExportEpub3: { he: 'ייצוא ל-EPUB3 (ספר דיגיטלי RTL)...', en: 'Export to EPUB3 (RTL Ebook)...' },
   menuOfflineOcr: { he: 'זיהוי טקסט סרוק (OCR עברי/ארמי)...', en: 'Offline Hebrew/Aramaic OCR...' },
+  menuCommunityStore: { he: 'מאגר תבניות, GREP ותוספים...', en: 'Community Templates & Plugins...' },
   cmdNakdanTitle: { he: 'נקדן אוטומטי לעברית ולשון הקודש', en: 'Hebrew & Lashon HaKodesh Nakdan' },
   cmdNakdanSub: { he: 'ניקוד טקסט אופליין מבוסס מילון ודקדוק (ללא AI)', en: 'Rule & lexicon-based offline Hebrew vocalization (No AI)' },
   nakdanTitle: { he: 'נקדן אוטומטי (ללא AI)', en: 'Auto-Nakdan (Offline, Non-AI)' },

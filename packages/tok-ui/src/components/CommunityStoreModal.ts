@@ -1,0 +1,212 @@
+import { ModalController } from './ModalController';
+import { el, button, iconButton } from '../ui';
+import {
+  COMMUNITY_CATALOG,
+  CommunityCatalogItem,
+  CommunityItemKind,
+  getInstalledCommunityIds,
+  markCommunityItemInstalled,
+} from '../services/communityCatalog';
+
+export interface CommunityStoreModalCallbacks {
+  onApplyTemplate: (item: CommunityCatalogItem) => void;
+  onApplyGrepRecipe: (item: CommunityCatalogItem) => void;
+  onInstallPlugin: (item: CommunityCatalogItem) => void;
+  onNotify?: (message: string, kind?: 'info' | 'success' | 'error') => void;
+}
+
+export class CommunityStoreModal {
+  public element: HTMLElement;
+  private modal: ModalController;
+  private callbacks: CommunityStoreModalCallbacks;
+  private isVisible = false;
+  private activeTab: CommunityItemKind = 'template';
+  private searchQuery = '';
+  private customItems: CommunityCatalogItem[] = [];
+
+  constructor(callbacks: CommunityStoreModalCallbacks) {
+    this.callbacks = callbacks;
+    this.element = el('div', 'tok-overlay tok-community-store-overlay');
+    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
+  }
+
+  public show(): void {
+    this.isVisible = true;
+    this.element.dir = 'rtl';
+    this.render();
+    this.element.classList.add('tok-open');
+    this.modal.opened();
+  }
+
+  public hide(): void {
+    if (!this.isVisible) return;
+    this.isVisible = false;
+    this.element.classList.remove('tok-open');
+    this.modal.closed();
+  }
+
+  private handleInstallOrApply(item: CommunityCatalogItem): void {
+    markCommunityItemInstalled(item.id);
+    if (item.kind === 'template') {
+      this.callbacks.onApplyTemplate(item);
+    } else if (item.kind === 'grep') {
+      this.callbacks.onApplyGrepRecipe(item);
+    } else {
+      this.callbacks.onInstallPlugin(item);
+    }
+    this.render();
+  }
+
+  private render(): void {
+    const focusKey = this.modal.captureFocus();
+    this.element.innerHTML = '';
+
+    const dialog = el('div', 'tok-dialog tok-modal-card', {
+      style: 'max-width:780px;width:94%;margin:auto;',
+    });
+
+    const head = el('div', 'tok-modal-header', {
+      style:
+        'display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--tok-border-subtle);',
+    });
+    head.appendChild(
+      el(
+        'h2',
+        undefined,
+        { 'data-modal-title': 'true', style: 'margin:0;font-size:17px;font-weight:700;' },
+        'מאגר קהילתי: תבניות ספרים, מתכוני GREP ותוספים'
+      )
+    );
+    head.appendChild(iconButton('close', 'סגור', () => this.hide(), { size: 16 }));
+    dialog.appendChild(head);
+
+    const body = el('div', 'tok-modal-form', {
+      dir: 'rtl',
+      style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;max-height:76vh;overflow:auto;',
+    });
+
+    const topBar = el('div', undefined, {
+      style: 'display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;',
+    });
+    const tabs = el('div', 'tok-seg tok-seg-compact');
+    const mkTab = (kind: CommunityItemKind, label: string) => {
+      const b = el(
+        'button',
+        'tok-seg-btn',
+        { type: 'button', 'aria-pressed': String(this.activeTab === kind) },
+        label
+      );
+      b.onclick = () => {
+        this.activeTab = kind;
+        this.render();
+      };
+      return b;
+    };
+    tabs.appendChild(mkTab('template', 'תבניות ספרים'));
+    tabs.appendChild(mkTab('grep', 'מתכוני GREP'));
+    tabs.appendChild(mkTab('plugin', 'תוספים'));
+    topBar.appendChild(tabs);
+
+    const searchIn = el('input', 'tok-input', {
+      type: 'search',
+      value: this.searchQuery,
+      placeholder: 'חפש במאגר...',
+      style: 'width:220px;',
+    }) as HTMLInputElement;
+    searchIn.oninput = () => {
+      this.searchQuery = searchIn.value;
+      this.render();
+    };
+    topBar.appendChild(searchIn);
+    body.appendChild(topBar);
+
+    const installed = getInstalledCommunityIds();
+    const q = this.searchQuery.trim().toLowerCase();
+    const allItems = [...COMMUNITY_CATALOG, ...this.customItems].filter(
+      (i) =>
+        i.kind === this.activeTab &&
+        (!q ||
+          i.title.toLowerCase().includes(q) ||
+          i.description.toLowerCase().includes(q) ||
+          i.tags.some((t) => t.toLowerCase().includes(q)))
+    );
+
+    const grid = el('div', undefined, {
+      style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px;',
+    });
+
+    if (allItems.length === 0) {
+      grid.appendChild(
+        el(
+          'div',
+          undefined,
+          { style: 'grid-column:1 / -1;color:var(--tok-text-muted);text-align:center;padding:24px 0;' },
+          'לא נמצאו פריטים תואמים במאגר.'
+        )
+      );
+    } else {
+      for (const item of allItems) {
+        const isInstalled = installed.has(item.id);
+        const card = el('div', undefined, {
+          style:
+            'border:1px solid var(--tok-border-subtle);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;background:var(--tok-surface-subtle);',
+        });
+        const cardHead = el('div', undefined, {
+          style: 'display:flex;justify-content:space-between;align-items:flex-start;gap:8px;',
+        });
+        cardHead.appendChild(el('strong', undefined, { style: 'font-size:14px;' }, item.title));
+        cardHead.appendChild(
+          el(
+            'span',
+            undefined,
+            { style: 'font-size:11px;color:var(--tok-text-muted);flex-shrink:0;' },
+            `v${item.version}`
+          )
+        );
+        card.appendChild(cardHead);
+        card.appendChild(
+          el('div', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);line-height:1.45;' }, item.description)
+        );
+        const meta = el('div', undefined, {
+          style: 'display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:4px;',
+        });
+        meta.appendChild(
+          el('span', undefined, { style: 'font-size:11px;color:var(--tok-text-muted);' }, item.author)
+        );
+        const actionLabel =
+          item.kind === 'template'
+            ? isInstalled
+              ? 'החל תבנית שוב'
+              : 'החל תבנית'
+            : item.kind === 'grep'
+              ? isInstalled
+                ? 'הוסף מתכון שוב'
+                : 'הוסף מתכון GREP'
+              : isInstalled
+                ? 'מותקן'
+                : 'התקן תוסף';
+        meta.appendChild(
+          button(actionLabel, {
+            variant: isInstalled ? 'secondary' : 'primary',
+            onClick: () => this.handleInstallOrApply(item),
+          })
+        );
+        card.appendChild(meta);
+        grid.appendChild(card);
+      }
+    }
+
+    body.appendChild(grid);
+    dialog.appendChild(body);
+
+    const footer = el('div', 'tok-modal-footer', {
+      style:
+        'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
+    });
+    footer.appendChild(button('סגור', { variant: 'primary', onClick: () => this.hide() }));
+    dialog.appendChild(footer);
+
+    this.element.appendChild(dialog);
+    this.modal.restoreFocus(focusKey);
+  }
+}

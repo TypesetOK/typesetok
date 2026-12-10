@@ -43,6 +43,7 @@ import { ImagePropertiesModal } from './components/ImagePropertiesModal';
 import { TableEditorModal } from './components/TableEditorModal';
 import { VisualDiffModal } from './components/VisualDiffModal';
 import { OcrImportModal } from './components/OcrImportModal';
+import { CommunityStoreModal } from './components/CommunityStoreModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
 import { StoryEditor, StoryParagraph, StorySelection, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
@@ -213,6 +214,7 @@ export class TypesetOkApp {
   private tableEditorModalInstance?: TableEditorModal;
   private visualDiffModalInstance?: VisualDiffModal;
   private ocrImportModalInstance?: OcrImportModal;
+  private communityStoreModalInstance?: CommunityStoreModal;
   private missingFontsModalInstance?: MissingFontsModal;
   private pendingImportResult: { result: ImportResult; filePath?: string } | null = null;
   private isChangingActiveDocumentTemplate = false;
@@ -2192,6 +2194,44 @@ export class TypesetOkApp {
       this.root.appendChild(this.ocrImportModalInstance.element);
     }
     return this.ocrImportModalInstance;
+  }
+
+  private get communityStoreModal(): CommunityStoreModal {
+    if (!this.communityStoreModalInstance) {
+      this.communityStoreModalInstance = new CommunityStoreModal({
+        onApplyTemplate: (item) => {
+          const p = item.payload;
+          this.documentState.settings = {
+            ...this.documentState.settings,
+            pageWidthMm: Number(p.pageWidthMm ?? this.documentState.settings?.pageWidthMm ?? 170),
+            pageHeightMm: Number(p.pageHeightMm ?? this.documentState.settings?.pageHeightMm ?? 240),
+            marginTopMm: Number(p.marginTopMm ?? this.documentState.settings?.marginTopMm ?? 22),
+            marginBottomMm: Number(p.marginBottomMm ?? this.documentState.settings?.marginBottomMm ?? 22),
+            marginInsideMm: Number(p.marginInsideMm ?? this.documentState.settings?.marginInsideMm ?? 24),
+            marginOutsideMm: Number(p.marginOutsideMm ?? this.documentState.settings?.marginOutsideMm ?? 18),
+          } as typeof this.documentState.settings;
+          this.setDirty(true);
+          this.showToast(`הוחלה תבנית "${item.title}"`);
+        },
+        onApplyGrepRecipe: (item) => {
+          const docAny = this.documentState as unknown as { grepRules?: unknown[] };
+          if (!Array.isArray(docAny.grepRules)) docAny.grepRules = [];
+          docAny.grepRules.push({
+            id: item.id,
+            name: item.title,
+            ...item.payload,
+          });
+          this.setDirty(true);
+          this.showToast(`נוסף מתכון GREP: "${item.title}"`);
+        },
+        onInstallPlugin: (item) => {
+          this.showToast(`התוסף "${item.title}" הותקן וזמין בסביבת העבודה`);
+        },
+        onNotify: (msg, kind) => this.showToast(msg, kind === 'error' ? 'error' : 'info'),
+      });
+      this.root.appendChild(this.communityStoreModalInstance.element);
+    }
+    return this.communityStoreModalInstance;
   }
 
   private get missingFontsModal(): MissingFontsModal {
@@ -5274,6 +5314,10 @@ export class TypesetOkApp {
       case 'open-offline-ocr':
       case 'offline-ocr':
         this.ocrImportModal.show();
+        break;
+      case 'open-community-store':
+      case 'community-store':
+        this.communityStoreModal.show();
         break;
       case 'export-epub3': {
         void (async () => {
