@@ -88,6 +88,7 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'importLocalOrnament',
   'getStartupFile',
   'readImportFile',
+  'importDocxFile',
   'decompressRaw',
   'closeWindow',
   'minimizeWindow',
@@ -457,6 +458,36 @@ export class TauriHostAdapter implements TokHostBridge {
   }
   public decompressRaw(dataBase64: string): Promise<string> {
     return this.invokeCmd('tok_decompress_raw', { dataBase64 });
+  }
+  public importDocxFile(
+    filePath: string,
+    options?: {
+      title?: string;
+      footnoteNumbering?: 'hebrew' | 'numeric';
+      applyPageSettings?: boolean;
+      preserveTrackedInsertions?: boolean;
+    }
+  ): Promise<{
+    document: unknown;
+    assetPaths: string[];
+    assetsBase64: Record<string, string>;
+    report: {
+      paragraphCount: number;
+      tableCount: number;
+      footnoteCount: number;
+      endnoteCount: number;
+      imageCount: number;
+      sectionCount: number;
+      linkCount: number;
+      styleCount: number;
+      wordCount: number;
+      detectedLanguage: 'he' | 'en' | 'mixed';
+      detectedDirection: 'rtl' | 'ltr';
+      referencedFonts: string[];
+      warnings: Array<{ code: string; severity: 'info' | 'warning'; message: string; location?: string }>;
+    };
+  }> {
+    return this.invokeCmd('tok_import_docx_file', { filePath, options });
   }
   public closeWindow(): Promise<void> {
     return this.invokeCmd('tok_close_window');
