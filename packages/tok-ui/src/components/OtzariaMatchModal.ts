@@ -41,7 +41,10 @@ export function showOtzariaMatchModal(
       style: 'display:flex;align-items:center;justify-content:space-between;gap:12px;',
     });
     const titleEl = el('h3', undefined, { style: 'margin:0;font-size:16px;' }, t('otzariaMatchModalTitle'));
-    const closeBtn = button(t('close'), () => finish(null), 'tok-btn tok-btn-ghost');
+    const closeBtn = button(t('close'), {
+      className: 'tok-btn tok-btn-ghost',
+      onClick: () => finish(null),
+    });
     header.append(titleEl, closeBtn);
     modal.appendChild(header);
 
@@ -125,18 +128,17 @@ export function showOtzariaMatchModal(
       style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;',
     });
 
-    const openSearchBtn = button(
-      t('otzariaActionSearch'),
-      () => {
+    const openSearchBtn = button(t('otzariaActionSearch'), {
+      className: 'tok-btn tok-btn-ghost',
+      onClick: () => {
         void otzariaService.openDeepLink(resolution.fallbackDetectionUri).catch(() => {});
       },
-      'tok-btn tok-btn-ghost'
-    );
+    });
 
     const rightActions = el('div', undefined, { style: 'display:flex;gap:8px;' });
-    const useDetectionBtn = button(
-      t('otzariaUseDetectionLink'),
-      () => {
+    const useDetectionBtn = button(t('otzariaUseDetectionLink'), {
+      className: 'tok-btn tok-btn-secondary',
+      onClick: () => {
         finish({
           canonicalDeepLink: resolution.fallbackDetectionUri,
           match: {
@@ -151,12 +153,11 @@ export function showOtzariaMatchModal(
           },
         });
       },
-      'tok-btn tok-btn-secondary'
-    );
+    });
 
-    const applyManualBtn = button(
-      t('otzariaApplyManualLink'),
-      () => {
+    const applyManualBtn = button(t('otzariaApplyManualLink'), {
+      className: 'tok-btn tok-btn-primary',
+      onClick: () => {
         const val = manualInput.value.trim();
         if (!val) {
           errorEl.textContent = t('otzariaManualUriEmpty');
@@ -180,8 +181,7 @@ export function showOtzariaMatchModal(
           },
         });
       },
-      'tok-btn tok-btn-primary'
-    );
+    });
 
     rightActions.append(useDetectionBtn, applyManualBtn);
     footer.append(openSearchBtn, rightActions);

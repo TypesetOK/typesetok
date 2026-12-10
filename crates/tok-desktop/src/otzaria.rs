@@ -115,13 +115,10 @@ pub fn extract_executable_from_command(command: &str) -> Option<String> {
 
 fn is_otzaria_exe_candidate(path: &Path) -> bool {
     path.is_file()
-        && path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| {
-                let lower = n.to_ascii_lowercase();
-                lower.ends_with(".exe") && (lower.contains("otzaria") || lower == "app.exe")
-            })
+        && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+            let lower = n.to_ascii_lowercase();
+            lower.ends_with(".exe") && (lower.contains("otzaria") || lower == "app.exe")
+        })
 }
 
 fn find_exe_in_dir(dir: &Path) -> Option<PathBuf> {
@@ -152,8 +149,14 @@ fn detect_protocol_registration() -> (bool, Option<String>, Option<String>) {
     use winreg::RegKey;
 
     let candidates = [
-        (HKEY_CURRENT_USER, "Software\\Classes\\otzaria\\shell\\open\\command"),
-        (HKEY_LOCAL_MACHINE, "Software\\Classes\\otzaria\\shell\\open\\command"),
+        (
+            HKEY_CURRENT_USER,
+            "Software\\Classes\\otzaria\\shell\\open\\command",
+        ),
+        (
+            HKEY_LOCAL_MACHINE,
+            "Software\\Classes\\otzaria\\shell\\open\\command",
+        ),
         (HKEY_CLASSES_ROOT, "otzaria\\shell\\open\\command"),
     ];
 
@@ -183,8 +186,14 @@ fn detect_uninstall_registry() -> (Option<PathBuf>, Option<String>) {
     use winreg::RegKey;
 
     let roots = [
-        (HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
-        (HKEY_LOCAL_MACHINE, "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
+        (
+            HKEY_CURRENT_USER,
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        ),
+        (
+            HKEY_LOCAL_MACHINE,
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        ),
         (
             HKEY_LOCAL_MACHINE,
             "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
@@ -200,7 +209,9 @@ fn detect_uninstall_registry() -> (Option<PathBuf>, Option<String>) {
             let Ok(entry) = uninstall.open_subkey(&name) else {
                 continue;
             };
-            let display_name = entry.get_value::<String, _>("DisplayName").unwrap_or_default();
+            let display_name = entry
+                .get_value::<String, _>("DisplayName")
+                .unwrap_or_default();
             let lower = display_name.to_ascii_lowercase();
             if !lower.contains("otzaria") && !display_name.contains("אוצריא") {
                 continue;
@@ -251,7 +262,10 @@ fn detect_standard_directories() -> Option<(PathBuf, &'static str)> {
         dirs.push((PathBuf::from(&program_files).join("Otzaria"), "standard"));
     }
     if let Ok(program_files_x86) = std::env::var("ProgramFiles(x86)") {
-        dirs.push((PathBuf::from(&program_files_x86).join("Otzaria"), "standard"));
+        dirs.push((
+            PathBuf::from(&program_files_x86).join("Otzaria"),
+            "standard",
+        ));
     }
 
     for (dir, kind) in dirs {
@@ -282,7 +296,6 @@ fn resolve_portable_candidate(configured: Option<&str>) -> Option<PathBuf> {
 pub fn detect_otzaria_status(
     portable_path: Option<&str>,
     bridge_url: Option<&str>,
-    check_bridge: bool,
 ) -> OtzariaStatusReport {
     let mut diagnostics = Vec::new();
     let (protocol_registered, protocol_command, protocol_exe) = detect_protocol_registration();
@@ -298,11 +311,13 @@ pub fn detect_otzaria_status(
         if p.is_file() {
             protocol_target_valid = true;
             resolved_exe = Some(p);
-            install_kind = Some(if proto_exe_str.to_ascii_lowercase().contains("windowsapps") {
-                "msix".to_string()
-            } else {
-                "standard".to_string()
-            });
+            install_kind = Some(
+                if proto_exe_str.to_ascii_lowercase().contains("windowsapps") {
+                    "msix".to_string()
+                } else {
+                    "standard".to_string()
+                },
+            );
         } else {
             diagnostics.push(format!(
                 "Protocol handler points to missing executable: {}",
@@ -331,10 +346,13 @@ pub fn detect_otzaria_status(
             OtzariaInstallStatus::ProtocolBroken
         }
     } else if resolved_exe.is_some() {
-        diagnostics.push("Otzaria executable found, but otzaria:// protocol is not registered".to_string());
+        diagnostics.push(
+            "Otzaria executable found, but otzaria:// protocol is not registered".to_string(),
+        );
         OtzariaInstallStatus::InstalledProtocolMissing
     } else {
-        diagnostics.push("No Otzaria installation or otzaria:// protocol handler found".to_string());
+        diagnostics
+            .push("No Otzaria installation or otzaria:// protocol handler found".to_string());
         OtzariaInstallStatus::NotInstalled
     };
 
@@ -349,12 +367,6 @@ pub fn detect_otzaria_status(
         .unwrap_or(DEFAULT_OTZARIA_BRIDGE_URL)
         .to_string();
 
-    let bridge_reachable = if check_bridge {
-        probe_bridge(&effective_bridge)
-    } else {
-        false
-    };
-
     OtzariaStatusReport {
         status,
         can_launch_deep_link,
@@ -364,14 +376,14 @@ pub fn detect_otzaria_status(
         install_kind,
         version: uninstall_version,
         bridge_url: Some(effective_bridge),
-        bridge_reachable,
+        bridge_reachable: false,
         diagnostics,
     }
 }
 
-fn probe_bridge(base_url: &str) -> bool {
+pub async fn probe_bridge_async(base_url: &str) -> bool {
     let health_url = format!("{}/health", base_url.trim_end_matches('/'));
-    let Ok(client) = reqwest::blocking::Client::builder()
+    let Ok(client) = reqwest::Client::builder()
         .timeout(Duration::from_millis(400))
         .build()
     else {
@@ -380,6 +392,7 @@ fn probe_bridge(base_url: &str) -> bool {
     client
         .get(&health_url)
         .send()
+        .await
         .map(|r| r.status().is_success())
         .unwrap_or(false)
 }
@@ -391,7 +404,7 @@ pub fn launch_otzaria_deep_link(
     portable_path: Option<&str>,
 ) -> Result<(), String> {
     let validated = validate_otzaria_uri(raw_uri)?;
-    let report = detect_otzaria_status(portable_path, None, false);
+    let report = detect_otzaria_status(portable_path, None);
 
     match report.status {
         OtzariaInstallStatus::Available => app
@@ -409,9 +422,10 @@ pub fn launch_otzaria_deep_link(
                 Err("Otzaria protocol is not registered and executable path is missing".to_string())
             }
         }
-        OtzariaInstallStatus::ProtocolBroken => {
-            Err("Otzaria protocol handler is registered, but its target executable is missing".to_string())
-        }
+        OtzariaInstallStatus::ProtocolBroken => Err(
+            "Otzaria protocol handler is registered, but its target executable is missing"
+                .to_string(),
+        ),
         OtzariaInstallStatus::NotInstalled => {
             Err("Otzaria is not installed on this system".to_string())
         }
@@ -528,9 +542,9 @@ pub async fn resolve_reference_via_bridge(
                         .book_title
                         .or(hit.title)
                         .unwrap_or_else(|| trimmed.to_string()),
-                    source_type: hit.source_type.unwrap_or_else(|| {
-                        if is_pdf { "pdf" } else { "text" }.to_string()
-                    }),
+                    source_type: hit
+                        .source_type
+                        .unwrap_or_else(|| if is_pdf { "pdf" } else { "text" }.to_string()),
                     index: if is_pdf { None } else { hit.index },
                     pdf_page: if is_pdf { hit.index } else { None },
                     is_pdf,
@@ -562,7 +576,10 @@ mod tests {
     fn validates_allowed_otzaria_uris() {
         assert!(validate_otzaria_uri("otzaria://open/book/123?index=45").is_ok());
         assert!(validate_otzaria_uri("otzaria://open/pdf/99?index=12").is_ok());
-        assert!(validate_otzaria_uri("otzaria://open/detection?q=%D7%9B%D7%AA%D7%95%D7%91%D7%95%D7%AA").is_ok());
+        assert!(validate_otzaria_uri(
+            "otzaria://open/detection?q=%D7%9B%D7%AA%D7%95%D7%91%D7%95%D7%AA"
+        )
+        .is_ok());
         assert!(validate_otzaria_uri("otzaria://open/search?q=test").is_ok());
     }
 
@@ -577,7 +594,8 @@ mod tests {
     #[test]
     fn extracts_executable_from_quoted_and_unquoted_commands() {
         assert_eq!(
-            extract_executable_from_command(r#""C:\Program Files\Otzaria\otzaria.exe" "%1""#).as_deref(),
+            extract_executable_from_command(r#""C:\Program Files\Otzaria\otzaria.exe" "%1""#)
+                .as_deref(),
             Some(r"C:\Program Files\Otzaria\otzaria.exe")
         );
         assert_eq!(

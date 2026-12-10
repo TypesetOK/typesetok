@@ -8,7 +8,7 @@ import {
   type OtzariaResolveResponse,
   type OtzariaStatusReport,
 } from '../platform/hostBridge.js';
-import type { ReferenceLinkMeta } from '@tok/story-editor';
+import type { ReferenceLinkMeta } from 'tok-story-editor';
 import {
   detectTorahReferences,
   type DetectedReferenceCandidate,
@@ -88,7 +88,15 @@ class OtzariaService {
 
   public async refreshStatus(checkBridge = false): Promise<OtzariaStatusReport> {
     const bridge = getHostBridge();
-    const report = await bridge.otzariaGetStatus(checkBridge);
+    const report: OtzariaStatusReport = bridge.otzariaGetStatus
+      ? await bridge.otzariaGetStatus(checkBridge)
+      : {
+          status: 'not_installed',
+          canLaunchDeepLink: false,
+          protocolRegistered: false,
+          bridgeReachable: false,
+          diagnostics: [],
+        };
     this.lastStatus = report;
     for (const cb of this.listeners) {
       try {
@@ -104,7 +112,12 @@ class OtzariaService {
     if (!isValidOtzariaUri(uri)) {
       throw new Error(`Invalid Otzaria URI: ${uri}`);
     }
-    await getHostBridge().otzariaOpenLink(uri);
+    const bridge = getHostBridge();
+    if (bridge.otzariaOpenLink) {
+      await bridge.otzariaOpenLink(uri);
+    } else {
+      await bridge.openExternal(uri);
+    }
   }
 
   public async searchReference(query: string): Promise<void> {
@@ -125,7 +138,10 @@ class OtzariaService {
       matches: [],
     };
     try {
-      bridgeResp = await getHostBridge().otzariaResolveRef(primaryQuery);
+      const bridge = getHostBridge();
+      if (bridge.otzariaResolveRef) {
+        bridgeResp = await bridge.otzariaResolveRef(primaryQuery);
+      }
     } catch (err) {
       bridgeResp = {
         bridgeAvailable: false,

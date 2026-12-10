@@ -1705,7 +1705,10 @@ pub async fn tok_otzaria_get_status(
     check_bridge: Option<bool>,
 ) -> Result<crate::otzaria::OtzariaStatusReport, String> {
     let (portable_path, bridge_url) = {
-        let settings = state.settings.lock().map_err(|_| "Settings lock poisoned")?;
+        let settings = state
+            .settings
+            .lock()
+            .map_err(|_| "Settings lock poisoned")?;
         let snap = settings.snapshot();
         (
             snap.get("otzaria_portable_path").cloned(),
@@ -1713,15 +1716,17 @@ pub async fn tok_otzaria_get_status(
         )
     };
     let probe_bridge = check_bridge.unwrap_or(false);
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::otzaria::detect_otzaria_status(
-            portable_path.as_deref(),
-            bridge_url.as_deref(),
-            probe_bridge,
-        )
+    let mut report = tauri::async_runtime::spawn_blocking(move || {
+        crate::otzaria::detect_otzaria_status(portable_path.as_deref(), bridge_url.as_deref())
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    if probe_bridge {
+        if let Some(ref url) = report.bridge_url {
+            report.bridge_reachable = crate::otzaria::probe_bridge_async(url).await;
+        }
+    }
+    Ok(report)
 }
 
 #[tauri::command]
@@ -1731,7 +1736,10 @@ pub fn tok_otzaria_open_link(
     uri: String,
 ) -> Result<(), String> {
     let portable_path = {
-        let settings = state.settings.lock().map_err(|_| "Settings lock poisoned")?;
+        let settings = state
+            .settings
+            .lock()
+            .map_err(|_| "Settings lock poisoned")?;
         settings.snapshot().get("otzaria_portable_path").cloned()
     };
     crate::otzaria::launch_otzaria_deep_link(&app, &uri, portable_path.as_deref())
@@ -1743,7 +1751,10 @@ pub async fn tok_otzaria_resolve_ref(
     reference: String,
 ) -> Result<crate::otzaria::OtzariaResolveResponse, String> {
     let bridge_url = {
-        let settings = state.settings.lock().map_err(|_| "Settings lock poisoned")?;
+        let settings = state
+            .settings
+            .lock()
+            .map_err(|_| "Settings lock poisoned")?;
         settings.snapshot().get("otzaria_bridge_url").cloned()
     };
     Ok(crate::otzaria::resolve_reference_via_bridge(&reference, bridge_url.as_deref()).await)
