@@ -147,11 +147,12 @@ impl TemplateSynthesizer {
         } else {
             &non_footnote_flow_ids
         };
-        let count = if !non_footnote_flow_ids.is_empty() && non_footnote_flow_ids.len() < flow_ids.len() {
-            non_footnote_flow_ids.len()
-        } else {
-            column_count.max(1)
-        };
+        let count =
+            if !non_footnote_flow_ids.is_empty() && non_footnote_flow_ids.len() < flow_ids.len() {
+                non_footnote_flow_ids.len()
+            } else {
+                column_count.max(1)
+            };
         let mut raw_props = Vec::with_capacity(count);
 
         // Determine base proportions
