@@ -278,6 +278,19 @@ pub struct PageLayoutBox {
     /// Optional styling and placement for page number rendering (and ornament embedding).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_number_style: Option<PageNumberRenderSpec>,
+    /// Resolved dynamic running header for this page (recto/verso + marker range).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running_header: Option<RunningHeaderBox>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunningHeaderBox {
+    pub text: String,
+    pub folio_text: String,
+    pub is_recto: bool,
+    pub folio_position: tok_core::header::HeaderFolioPosition,
+    pub suppressed: bool,
+    pub height_pt: f32,
 }
 
 impl PageLayoutBox {
@@ -300,6 +313,7 @@ impl PageLayoutBox {
             images: Vec::new(),
             ornaments: Vec::new(),
             page_number_style: None,
+            running_header: None,
         }
     }
 
@@ -320,6 +334,7 @@ impl PageLayoutBox {
             images: Vec::new(),
             ornaments: Vec::new(),
             page_number_style: None,
+            running_header: None,
         }
     }
 }

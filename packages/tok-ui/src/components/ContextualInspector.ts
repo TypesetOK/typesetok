@@ -621,6 +621,71 @@ export class ContextualInspector {
         this.completedWizardSteps.add(3);
       });
       container.appendChild(sw);
+
+      const rh = this.documentSettings.runningHeader ?? {
+        rectoRule: 'CurrentSectionTitle' as const,
+        versoRule: 'DocumentTitle' as const,
+        rectoFolio: 'OuterMargin' as const,
+        versoFolio: 'OuterMargin' as const,
+        suppressFirstPage: true,
+        separator: ' – ',
+      };
+      const updateRh = (patch: Partial<NonNullable<DocumentSettings['runningHeader']>>) => {
+        this.callbacks.onDocumentChange({
+          runningHeader: { ...rh, ...patch },
+        } as Partial<DocumentSettings>);
+        this.completedWizardSteps.add(3);
+      };
+
+      const ruleOptions = [
+        { value: 'DocumentTitle', label: 'שם הספר' },
+        { value: 'CurrentSectionTitle', label: 'שם הפרק / השער' },
+        { value: 'FirstAndLastMarkerRange', label: 'טווח סימנים/פרקים בעמוד (א׳–ג׳)' },
+        { value: 'FirstMarkerOnPage', label: 'סימן/פרק ראשון בעמוד' },
+        { value: 'LastMarkerOnPage', label: 'סימן/פרק אחרון בעמוד' },
+        { value: 'Static', label: 'טקסט קבוע' },
+      ];
+      container.appendChild(
+        selectField({
+          label: 'כותרת עמוד ימני (Recto)',
+          value: rh.rectoRule,
+          options: ruleOptions,
+          onChange: (v) => updateRh({ rectoRule: v as NonNullable<DocumentSettings['runningHeader']>['rectoRule'] }),
+        })
+      );
+      if (rh.rectoRule === 'Static') {
+        const inp = el('input', 'tok-input', {
+          type: 'text',
+          value: rh.rectoStatic ?? '',
+          placeholder: 'טקסט לכותרת ימין',
+        }) as HTMLInputElement;
+        inp.onchange = () => updateRh({ rectoStatic: inp.value });
+        container.appendChild(inp);
+      }
+
+      container.appendChild(
+        selectField({
+          label: 'כותרת עמוד שמאלי (Verso)',
+          value: rh.versoRule,
+          options: ruleOptions,
+          onChange: (v) => updateRh({ versoRule: v as NonNullable<DocumentSettings['runningHeader']>['versoRule'] }),
+        })
+      );
+      if (rh.versoRule === 'Static') {
+        const inp = el('input', 'tok-input', {
+          type: 'text',
+          value: rh.versoStatic ?? '',
+          placeholder: 'טקסט לכותרת שמאל',
+        }) as HTMLInputElement;
+        inp.onchange = () => updateRh({ versoStatic: inp.value });
+        container.appendChild(inp);
+      }
+
+      container.appendChild(
+        switchRow('הסתר כותרת בעמוד פתיחת פרק', rh.suppressFirstPage ?? true, (on) =>
+          updateRh({ suppressFirstPage: on })
+        )
+      );
     } else if (stepNum === 4) {
       const fRow = el('div', 'tok-wiz-field-row');
       const fLab = el('span', undefined, { style: 'display:inline-flex;align-items:center;gap:4px;' }, 'גודל גופן (pt)');

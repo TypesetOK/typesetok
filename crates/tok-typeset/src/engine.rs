@@ -1898,8 +1898,233 @@ impl TypesettingEngine {
             self.typeset_document_internal(doc)
         };
         Self::apply_page_numbering_settings(doc, &mut pages);
+        Self::resolve_running_headers(doc, &mut pages);
         crate::sidenotes::attach_sidenotes_to_pages(self, doc, &mut pages);
         pages
+    }
+
+    fn extract_marker_label(text: &str, is_heading: bool) -> Option<String> {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let prefixes = [
+            "סימן ",
+            "פרק ",
+            "פרשת ",
+            "פרשה ",
+            "הלכה ",
+            "סעיף ",
+            "שער ",
+            "חלק ",
+            "דף ",
+        ];
+        let has_prefix = prefixes.iter().any(|p| trimmed.starts_with(p));
+        if is_heading || has_prefix {
+            let short: String = trimmed.chars().take(48).collect();
+            Some(short)
+        } else {
+            None
+        }
+    }
+
+    fn running_header_config_from_doc(
+        doc: &DocumentRoot,
+        section_idx: Option<usize>,
+    ) -> tok_core::header::RunningHeaderConfig {
+        use tok_core::header::{HeaderExtractionRule, HeaderFolioPosition, RunningHeaderConfig};
+
+        if let Some(cfg) = section_idx
+            .and_then(|i| doc.sections.get(i))
+            .and_then(|s| s.running_header.as_ref())
+        {
+            return cfg.clone();
+        }
+        let mut cfg = RunningHeaderConfig::default();
+        if let Some(rh) = doc
+            .metadata
+            .document_settings
+            .as_ref()
+            .and_then(|s| s.get("runningHeader"))
+        {
+            let parse_rule = |key: &str, static_key: &str, default: HeaderExtractionRule| {
+                let rule_str = rh.get(key).and_then(|v| v.as_str()).unwrap_or("");
+                let static_val = rh
+                    .get(static_key)
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let sep = rh
+                    .get("separator")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(" – ")
+                    .to_string();
+                match rule_str {
+                    "Static" => HeaderExtractionRule::Static(static_val),
+                    "DocumentTitle" => HeaderExtractionRule::DocumentTitle,
+                    "CurrentSectionTitle" => HeaderExtractionRule::CurrentSectionTitle,
+                    "FirstMarkerOnPage" => HeaderExtractionRule::FirstMarkerOnPage,
+                    "LastMarkerOnPage" => HeaderExtractionRule::LastMarkerOnPage,
+                    "FirstAndLastMarkerRange" => {
+                        HeaderExtractionRule::FirstAndLastMarkerRange { separator: sep }
+                    }
+                    _ => default,
+                }
+            };
+            let parse_folio = |key: &str, default: HeaderFolioPosition| {
+                match rh.get(key).and_then(|v| v.as_str()).unwrap_or("") {
+                    "OuterMargin" => HeaderFolioPosition::OuterMargin,
+                    "InnerSpine" => HeaderFolioPosition::InnerSpine,
+                    "Centered" => HeaderFolioPosition::Centered,
+                    "Omit" => HeaderFolioPosition::Omit,
+                    _ => default,
+                }
+            };
+            cfg.recto_rule = parse_rule("rectoRule", "rectoStatic", cfg.recto_rule);
+            cfg.verso_rule = parse_rule("versoRule", "versoStatic", cfg.verso_rule);
+            cfg.recto_folio = parse_folio("rectoFolio", cfg.recto_folio);
+            cfg.verso_folio = parse_folio("versoFolio", cfg.verso_folio);
+            if let Some(sup) = rh.get("suppressFirstPage").and_then(|v| v.as_bool()) {
+                cfg.suppress_on_first_page_of_section = sup;
+            }
+        }
+        cfg
+    }
+
+    fn resolve_running_headers(doc: &DocumentRoot, pages: &mut [PageLayoutBox]) {
+        use std::collections::HashMap;
+        use tok_core::header::{HeaderExtractionRule, HeaderFolioPosition};
+
+        let enabled = doc
+            .metadata
+            .document_settings
+            .as_ref()
+            .and_then(|s| s.get("runningHeaderEnabled"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        if !enabled {
+            return;
+        }
+
+        let mut para_meta: HashMap<
+            tok_core::id::NodeId,
+            (usize, String, Option<tok_core::outline::HierarchyLevel>),
+        > = HashMap::new();
+        for (sec_idx, sec) in doc.sections.iter().enumerate() {
+            for flow in &sec.flows {
+                for para in &flow.paragraphs {
+                    para_meta.insert(
+                        para.id,
+                        (sec_idx, sec.title.clone(), para.heading_level.clone()),
+                    );
+                }
+            }
+        }
+
+        let mut prev_section_idx: Option<usize> = None;
+        let mut active_marker: Option<String> = None;
+
+        for page in pages.iter_mut() {
+            let is_recto = page.page_index % 2 == 0;
+            let mut page_sec_idx: Option<usize> = None;
+            let mut page_sec_title = String::new();
+            let mut page_markers: Vec<String> = Vec::new();
+            let mut outline_matches: Vec<(tok_core::outline::HierarchyLevel, String)> = Vec::new();
+
+            for frame in &page.frames {
+                for line in &frame.lines {
+                    let mut is_heading = false;
+                    if let Some(pid) = line.paragraph_id {
+                        if let Some((sec_idx, sec_title, hl)) = para_meta.get(&pid) {
+                            if page_sec_idx.is_none() {
+                                page_sec_idx = Some(*sec_idx);
+                                page_sec_title = sec_title.clone();
+                            }
+                            if let Some(level) = hl {
+                                is_heading = true;
+                                outline_matches.push((level.clone(), line.text.trim().to_string()));
+                            }
+                        }
+                    }
+                    if let Some(marker) = Self::extract_marker_label(&line.text, is_heading) {
+                        if page_markers.last().map(|s| s.as_str()) != Some(marker.as_str()) {
+                            page_markers.push(marker);
+                        }
+                    }
+                }
+            }
+
+            if let Some(last_m) = page_markers.last() {
+                active_marker = Some(last_m.clone());
+            }
+
+            let is_first_of_section = match (page_sec_idx, prev_section_idx) {
+                (Some(cur), Some(prev)) => cur != prev,
+                (Some(_), None) => true,
+                _ => false,
+            };
+            if page_sec_idx.is_some() {
+                prev_section_idx = page_sec_idx;
+            }
+
+            let cfg = Self::running_header_config_from_doc(doc, page_sec_idx);
+            let suppressed =
+                page.is_blank || (cfg.suppress_on_first_page_of_section && is_first_of_section);
+            let rule = if is_recto {
+                &cfg.recto_rule
+            } else {
+                &cfg.verso_rule
+            };
+            let folio_position = if is_recto {
+                cfg.recto_folio
+            } else {
+                cfg.verso_folio
+            };
+
+            let first_marker = page_markers.first().cloned().or_else(|| active_marker.clone());
+            let last_marker = page_markers.last().cloned().or_else(|| active_marker.clone());
+
+            let text = match rule {
+                HeaderExtractionRule::Static(s) => s.clone(),
+                HeaderExtractionRule::DocumentTitle => doc.metadata.title.clone(),
+                HeaderExtractionRule::CurrentSectionTitle => {
+                    if page_sec_title.is_empty() {
+                        doc.metadata.title.clone()
+                    } else {
+                        page_sec_title
+                    }
+                }
+                HeaderExtractionRule::OutlineLevelTitle(target_lvl) => outline_matches
+                    .iter()
+                    .find(|(lvl, _)| lvl == target_lvl)
+                    .map(|(_, t)| t.clone())
+                    .unwrap_or_else(|| page_sec_title.clone()),
+                HeaderExtractionRule::FirstMarkerOnPage => first_marker.unwrap_or_default(),
+                HeaderExtractionRule::LastMarkerOnPage => last_marker.unwrap_or_default(),
+                HeaderExtractionRule::FirstAndLastMarkerRange { separator } => {
+                    match (first_marker, last_marker) {
+                        (Some(a), Some(b)) if a != b => format!("{}{}{}", a, separator, b),
+                        (Some(a), _) => a,
+                        (None, Some(b)) => b,
+                        (None, None) => page_sec_title,
+                    }
+                }
+            };
+
+            let folio_text = match folio_position {
+                HeaderFolioPosition::Omit => String::new(),
+                _ => page.page_number_gematria.clone(),
+            };
+
+            page.running_header = Some(crate::geometry::RunningHeaderBox {
+                text,
+                folio_text,
+                is_recto,
+                folio_position,
+                suppressed,
+                height_pt: cfg.height_pt,
+            });
+        }
     }
 
     fn format_roman(mut n: usize, upper: bool) -> String {

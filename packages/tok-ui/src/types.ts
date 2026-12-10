@@ -38,6 +38,16 @@ export interface DocumentSettings {
   sacredProofEnabled?: boolean;
   /** Whether running headers are displayed at the top of pages. */
   runningHeaderEnabled?: boolean;
+  runningHeader?: {
+    rectoRule: 'Static' | 'DocumentTitle' | 'CurrentSectionTitle' | 'FirstMarkerOnPage' | 'LastMarkerOnPage' | 'FirstAndLastMarkerRange';
+    versoRule: 'Static' | 'DocumentTitle' | 'CurrentSectionTitle' | 'FirstMarkerOnPage' | 'LastMarkerOnPage' | 'FirstAndLastMarkerRange';
+    rectoStatic?: string;
+    versoStatic?: string;
+    rectoFolio?: 'OuterMargin' | 'InnerSpine' | 'Centered' | 'Omit';
+    versoFolio?: 'OuterMargin' | 'InnerSpine' | 'Centered' | 'Omit';
+    suppressFirstPage?: boolean;
+    separator?: string;
+  };
   baselineGridPt: number;
   baselineOffsetPt: number;
   gematriaFormat: 'standard' | 'with-geresh' | 'talmudic';
