@@ -7,6 +7,7 @@ pub mod archive;
 pub mod document;
 pub mod images;
 pub mod ir;
+pub mod mapper;
 pub mod notes;
 pub mod numbering;
 pub mod sections;
