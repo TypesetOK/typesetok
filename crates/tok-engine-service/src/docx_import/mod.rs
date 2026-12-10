@@ -4,6 +4,7 @@
 //! with extracted binary assets and structured [`ImportReport`] diagnostics.
 
 pub mod archive;
+pub mod ir;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
