@@ -7,11 +7,12 @@
 #define MyAppName "TypesetOK"
 ; build-installer.mjs passes /DMyAppVersion=<package.json version>
 #ifndef MyAppVersion
-  #define MyAppVersion "0.35.0"
+  #define MyAppVersion "0.52.4"
 #endif
 #define MyAppPublisher "TypesetOK Team"
 #define MyAppURL "https://github.com/TypesetOK/typesetok"
 #define MyAppExeName "TypesetOK.exe"
+#define MyAppUninstallKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\{E1B385C9-5D8A-4A73-98FB-364F36AA8C80}_is1"
 #define SourceDir "..\dist\TypesetOK-v" + MyAppVersion + "-windows-x64"
 
 ; RuntimeMode: "tauri" (Tauri v2 native shell)
@@ -46,13 +47,15 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-AppMutex=TypesetOK_Desktop_App_Mutex
+PrivilegesRequired=admin
 UsePreviousTasks=yes
+UsePreviousLanguage=no
 
 ; Destination Directory selection enabled
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
+UninstallDisplayIcon={app}\{#MyAppExeName}
 LicenseFile=LICENSE.rtf
 OutputDir=..\dist
 #if OfflineWebView2 == "1"
@@ -128,7 +131,7 @@ Source: "..\assets\fonts\NotoSerifHebrew-Regular.ttf"; DestDir: "{autofonts}"; F
 
 [Registry]
 ; Associate .tok document unconditionally (TypesetOK is the native document editor)
-Root: HKA; Subkey: "Software\Classes\.tok"; ValueType: string; ValueName: ""; ValueData: "TypesetOK.Document"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.tok"; ValueType: string; ValueName: ""; ValueData: "TypesetOK.Document"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\TypesetOK.Document"; ValueType: string; ValueName: ""; ValueData: "TypesetOK Document"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\TypesetOK.Document\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\resources\icon.ico,0"
 Root: HKA; Subkey: "Software\Classes\TypesetOK.Document\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
@@ -153,11 +156,11 @@ var
   Ver: string;
 begin
   Result := False;
-  if RegQueryStringValue(HKEY_LOCAL_MACHINE, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) and (Ver <> '') then
+  if RegQueryStringValue(HKEY_LOCAL_MACHINE, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) and (Ver <> '') and (Ver <> '0.0.0.0') then
     Result := True
-  else if RegQueryStringValue(HKEY_LOCAL_MACHINE, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) and (Ver <> '') then
+  else if RegQueryStringValue(HKEY_LOCAL_MACHINE, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) and (Ver <> '') and (Ver <> '0.0.0.0') then
     Result := True
-  else if RegQueryStringValue(HKEY_CURRENT_USER, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) and (Ver <> '') then
+  else if RegQueryStringValue(HKEY_CURRENT_USER, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) and (Ver <> '') and (Ver <> '0.0.0.0') then
     Result := True;
 end;
 
@@ -179,38 +182,43 @@ begin
   end;
 end;
 
+function GetExistingProjectsDir: string;
+var
+  Dir: string;
+begin
+  Result := '';
+  if RegQueryStringValue(HKEY_CURRENT_USER, 'Software\TypesetOK', 'ProjectsDir', Dir) and (Trim(Dir) <> '') then
+    Result := Trim(Dir)
+  else if RegQueryStringValue(HKEY_LOCAL_MACHINE, 'Software\TypesetOK', 'ProjectsDir', Dir) and (Trim(Dir) <> '') then
+    Result := Trim(Dir);
+end;
+
 function DetectPreviousInstallation: Boolean;
 var
   PrevVer: string;
 begin
   Result := False;
-  if RegQueryStringValue(HKEY_LOCAL_MACHINE, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupSetting("AppId")}_is1', 'DisplayVersion', PrevVer) then
+  if RegQueryStringValue(HKEY_LOCAL_MACHINE, '{#MyAppUninstallKey}', 'DisplayVersion', PrevVer) then
     Result := True
-  else if RegQueryStringValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupSetting("AppId")}_is1', 'DisplayVersion', PrevVer) then
-    Result := True
-  else if RegKeyExists(HKEY_LOCAL_MACHINE, 'Software\TypesetOK') or RegKeyExists(HKEY_CURRENT_USER, 'Software\TypesetOK') then
+  else if RegQueryStringValue(HKEY_CURRENT_USER, '{#MyAppUninstallKey}', 'DisplayVersion', PrevVer) then
     Result := True
   else if FileExists(ExpandConstant('{autopf}\{#MyAppName}\{#MyAppExeName}')) then
     Result := True;
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
-var
-  ExistingProjectsDir: string;
 begin
   Result := False;
-  if IsUpgradeInstall then
+  if IsUpgradeInstall and (ProjectsDirPage <> nil) and (PageID = ProjectsDirPage.ID) then
   begin
-    // Skip projects directory selection if already configured in registry
-    if (ProjectsDirPage <> nil) and (PageID = ProjectsDirPage.ID) then
-    begin
-      if RegQueryStringValue(HKEY_CURRENT_USER, 'Software\TypesetOK', 'ProjectsDir', ExistingProjectsDir) and (ExistingProjectsDir <> '') then
-        Result := True;
-    end;
+    if GetExistingProjectsDir <> '' then
+      Result := True;
   end;
 end;
 
 procedure InitializeWizard;
+var
+  ExistingProjectsDir: string;
 begin
   IsUpgradeInstall := DetectPreviousInstallation;
 
@@ -233,24 +241,42 @@ begin
     ''
   );
   ProjectsDirPage.Add('');
-  ProjectsDirPage.Values[0] := ExpandConstant('{userdocs}\TypesetOK Projects');
+  ExistingProjectsDir := GetExistingProjectsDir;
+  if ExistingProjectsDir <> '' then
+    ProjectsDirPage.Values[0] := ExistingProjectsDir
+  else
+    ProjectsDirPage.Values[0] := ExpandConstant('{userdocs}\TypesetOK Projects');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   SelectedProjectsDir: string;
+  ExistingLang: string;
+  LangCode: string;
 begin
   if CurStep = ssPostInstall then
   begin
-    SelectedProjectsDir := ProjectsDirPage.Values[0];
+    SelectedProjectsDir := Trim(ProjectsDirPage.Values[0]);
     if SelectedProjectsDir <> '' then
     begin
       ForceDirectories(SelectedProjectsDir);
       RegWriteStringValue(HKEY_CURRENT_USER, 'Software\TypesetOK', 'ProjectsDir', SelectedProjectsDir);
     end;
+
     if ActiveLanguage = 'hebrew' then
-      RegWriteStringValue(HKEY_CURRENT_USER, 'Software\TypesetOK', 'Language', 'he')
+      LangCode := 'he'
     else
-      RegWriteStringValue(HKEY_CURRENT_USER, 'Software\TypesetOK', 'Language', 'en');
+      LangCode := 'en';
+
+    // On silent upgrades, keep the previously configured language instead of resetting to default
+    if WizardSilent and (
+      (RegQueryStringValue(HKEY_CURRENT_USER, 'Software\TypesetOK', 'Language', ExistingLang) and (Trim(ExistingLang) <> '')) or
+      (RegQueryStringValue(HKEY_LOCAL_MACHINE, 'Software\TypesetOK', 'Language', ExistingLang) and (Trim(ExistingLang) <> ''))
+    ) then
+      Exit;
+
+    RegWriteStringValue(HKEY_CURRENT_USER, 'Software\TypesetOK', 'Language', LangCode);
+    if IsAdminInstallMode then
+      RegWriteStringValue(HKEY_LOCAL_MACHINE, 'Software\TypesetOK', 'Language', LangCode);
   end;
 end;
