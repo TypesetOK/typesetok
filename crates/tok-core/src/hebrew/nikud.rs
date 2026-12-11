@@ -312,8 +312,139 @@ fn is_valid_prefix_chain(prefixes: &[char]) -> bool {
     }
 }
 
+/// Checks whether `marks` carries a consonantal vowel/shva rather than acting purely as a mater lectionis.
+fn has_non_mater_vowel(marks: &str) -> bool {
+    marks.chars().any(|c| {
+        let u = c as u32;
+        (0x05B0..=0x05B8).contains(&u) || u == 0x05BB || u == 0x05C7
+    })
+}
+
+/// Aligns a Ktiv Chaser vocalized lexicon entry onto the original `orig_cons` consonants,
+/// preserving EVERY original base letter (especially `ו` and `י`).
+/// Returns `None` if any extra `ו`/`י` in `orig_cons` is phonologically incompatible with
+/// the surrounding vowels of `chaser_voc` (preventing false deletions or mis-vocalizations).
+fn project_chaser_to_original(orig_cons: &str, chaser_voc: &str) -> Option<String> {
+    let orig_chars: Vec<char> = orig_cons.chars().collect();
+    let chaser_clusters = split_clusters(chaser_voc);
+    if orig_chars.len() == chaser_clusters.len()
+        && orig_chars
+            .iter()
+            .zip(chaser_clusters.iter())
+            .all(|(&oc, (cc, _))| oc == *cc)
+    {
+        return Some(canonicalize_hebrew(chaser_voc));
+    }
+
+    fn align(
+        orig: &[char],
+        i: usize,
+        chaser: &[(char, String)],
+        j: usize,
+        out: &mut Vec<(char, String)>,
+    ) -> bool {
+        if i == orig.len() && j == chaser.len() {
+            return true;
+        }
+        if i == orig.len() {
+            return false;
+        }
+
+        // Option 1: Direct consonant match (or collapsed doubled consonantal וו / יי)
+        if j < chaser.len() && orig[i] == chaser[j].0 {
+            out.push((orig[i], chaser[j].1.clone()));
+            if align(orig, i + 1, chaser, j + 1, out) {
+                return true;
+            }
+            out.pop();
+
+            if i + 1 < orig.len()
+                && orig[i] == orig[i + 1]
+                && matches!(orig[i], 'ו' | 'י')
+                && has_non_mater_vowel(&chaser[j].1)
+            {
+                out.push((orig[i], chaser[j].1.clone()));
+                out.push((orig[i + 1], String::new()));
+                if align(orig, i + 2, chaser, j + 1, out) {
+                    return true;
+                }
+                out.pop();
+                out.pop();
+            }
+        }
+
+        // Option 2: Internal mater lectionis 'ו' or 'י' present in orig, dropped in chaser
+        if i > 0 && i + 1 < orig.len() && !out.is_empty() {
+            let prev_idx = out.len() - 1;
+            let prev_marks_orig = out[prev_idx].1.clone();
+            let prev_v = first_vowel(&prev_marks_orig);
+
+            if orig[i] == 'ו' {
+                match prev_v {
+                    Some('\u{05BB}') => {
+                        // Qubuts -> Shuruq וּ (e.g. שֻׁלְחָן -> שׁוּלְחָן)
+                        out[prev_idx].1.retain(|c| c != '\u{05BB}');
+                        out.push(('ו', "\u{05BC}".to_string()));
+                        if align(orig, i + 1, chaser, j, out) {
+                            return true;
+                        }
+                        out.pop();
+                        out[prev_idx].1 = prev_marks_orig;
+                    }
+                    Some('\u{05B9}') | Some('\u{05B3}') => {
+                        // Cholem or Chataf-Qamats -> Cholem Male וֹ (e.g. כֹּחַ -> כּוֹחַ)
+                        out[prev_idx]
+                            .1
+                            .retain(|c| c != '\u{05B9}' && c != '\u{05B3}');
+                        out.push(('ו', "\u{05B9}".to_string()));
+                        if align(orig, i + 1, chaser, j, out) {
+                            return true;
+                        }
+                        out.pop();
+                        out[prev_idx].1 = prev_marks_orig;
+                    }
+                    Some('\u{05B8}')
+                        if j < chaser.len() && first_vowel(&chaser[j].1) == Some('\u{05B0}') =>
+                    {
+                        // Qamats Qatan before silent Shva (e.g. חָכְמָה -> חוֹכְמָה)
+                        out[prev_idx].1.retain(|c| c != '\u{05B8}');
+                        out.push(('ו', "\u{05B9}".to_string()));
+                        if align(orig, i + 1, chaser, j, out) {
+                            return true;
+                        }
+                        out.pop();
+                        out[prev_idx].1 = prev_marks_orig;
+                    }
+                    _ => {}
+                }
+            } else if orig[i] == 'י'
+                && matches!(prev_v, Some('\u{05B4}') | Some('\u{05B5}') | Some('\u{05B6}'))
+            {
+                // Chiriq, Tsere, or Segol before silent mater lectionis י (e.g. דִּבּוּר -> דִּיבּוּר)
+                out.push(('י', String::new()));
+                if align(orig, i + 1, chaser, j, out) {
+                    return true;
+                }
+                out.pop();
+            }
+        }
+
+        false
+    }
+
+    let mut out = Vec::with_capacity(orig_chars.len());
+    if align(&orig_chars, 0, &chaser_clusters, 0, &mut out) {
+        let joined = join_clusters(&out);
+        if extract_consonants(&joined) == orig_cons {
+            return Some(joined);
+        }
+    }
+    None
+}
+
 /// Generates Ktiv Chaser candidate consonant strings from a Ktiv Male word
-/// by selectively dropping internal mater lectionis `ו` and `י`.
+/// by selectively dropping internal mater lectionis `ו` and `י` (used strictly for lookup,
+/// never to alter the user's output consonants).
 fn ktiv_male_candidates(cons: &str) -> Vec<String> {
     let chars: Vec<char> = cons.chars().collect();
     if chars.len() < 3 {
@@ -338,7 +469,7 @@ fn ktiv_male_candidates(cons: &str) -> Vec<String> {
         s
     };
     if collapsed != cons && seen.insert(collapsed.clone()) {
-        results.push(collapsed.clone());
+        results.push(collapsed);
     }
 
     // 2. Drop one internal 'ו' (not at index 0 or last)
@@ -371,14 +502,35 @@ fn ktiv_male_candidates(cons: &str) -> Vec<String> {
         }
     }
 
-    // 4. Drop all internal 'ו' (e.g. שולחנות -> שלחנת? mostly single ו+י)
+    // 4. Drop all internal 'ו' only or 'י' only
+    let no_internal_v: String = chars
+        .iter()
+        .enumerate()
+        .filter(|&(i, &c)| i == 0 || i == chars.len() - 1 || c != 'ו')
+        .map(|(_, &c)| c)
+        .collect();
+    if no_internal_v.chars().count() >= 2 && no_internal_v != cons && seen.insert(no_internal_v.clone()) {
+        results.push(no_internal_v);
+    }
+
+    let no_internal_y: String = chars
+        .iter()
+        .enumerate()
+        .filter(|&(i, &c)| i == 0 || i == chars.len() - 1 || c != 'י')
+        .map(|(_, &c)| c)
+        .collect();
+    if no_internal_y.chars().count() >= 2 && no_internal_y != cons && seen.insert(no_internal_y.clone()) {
+        results.push(no_internal_y);
+    }
+
+    // 5. Drop all internal 'ו' and 'י'
     let no_internal_vy: String = chars
         .iter()
         .enumerate()
         .filter(|&(i, &c)| i == 0 || i == chars.len() - 1 || !matches!(c, 'ו' | 'י'))
         .map(|(_, &c)| c)
         .collect();
-    if no_internal_vy.chars().count() >= 2 && seen.insert(no_internal_vy.clone()) {
+    if no_internal_vy.chars().count() >= 2 && no_internal_vy != cons && seen.insert(no_internal_vy.clone()) {
         results.push(no_internal_vy);
     }
 
@@ -388,14 +540,41 @@ fn ktiv_male_candidates(cons: &str) -> Vec<String> {
 fn lookup_stem(cons: &str) -> Option<Vec<(String, u32)>> {
     let lex = lexicon();
     if let Some(entries) = lex.get(cons) {
-        return Some(entries.clone());
-    }
-    for km in ktiv_male_candidates(cons) {
-        if let Some(entries) = lex.get(&km) {
-            return Some(entries.clone());
+        let exact: Vec<(String, u32)> = entries
+            .iter()
+            .filter(|(voc, _)| extract_consonants(voc) == cons)
+            .cloned()
+            .collect();
+        if !exact.is_empty() {
+            return Some(exact);
         }
     }
-    None
+
+    let mut projected: Vec<(String, u32)> = Vec::new();
+    let mut best_weight: HashMap<String, u32> = HashMap::new();
+    for km in ktiv_male_candidates(cons) {
+        if let Some(entries) = lex.get(&km) {
+            for (chaser_voc, weight) in entries {
+                if let Some(aligned) = project_chaser_to_original(cons, chaser_voc) {
+                    best_weight
+                        .entry(aligned)
+                        .and_modify(|w| {
+                            if *weight > *w {
+                                *w = *weight;
+                            }
+                        })
+                        .or_insert(*weight);
+                }
+            }
+        }
+    }
+    if best_weight.is_empty() {
+        None
+    } else {
+        projected.extend(best_weight);
+        projected.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        Some(projected)
+    }
 }
 
 /// Rule-based syllabic vocalization fallback for unknown Hebrew words (names, neologisms).
@@ -411,6 +590,34 @@ fn rule_based_fallback(cons: &str) -> String {
         } else {
             c.to_string()
         };
+    }
+
+    // Common 4-letter CiCuC pattern (e.g. ציור, קיום, דיון, פיוט, סיום)
+    if chars.len() == 4
+        && chars[1] == 'י'
+        && chars[2] == 'ו'
+        && !matches!(chars[0], 'י' | 'ו')
+        && !matches!(chars[3], 'ה' | 'ו' | 'י')
+    {
+        let mut c0_marks = String::new();
+        if is_begadkefat(chars[0]) {
+            c0_marks.push('\u{05BC}');
+        }
+        if chars[0] == 'ש' {
+            c0_marks.push('\u{05C1}');
+        }
+        c0_marks.push('\u{05B4}');
+        let c3_marks = if chars[3] == 'ך' {
+            "\u{05B0}".to_string()
+        } else {
+            String::new()
+        };
+        return join_clusters(&[
+            (chars[0], c0_marks),
+            ('י', String::new()),
+            ('ו', "\u{05BC}".to_string()),
+            (chars[3], c3_marks),
+        ]);
     }
 
     let mut clusters: Vec<(char, String)> = Vec::with_capacity(chars.len());
@@ -438,14 +645,18 @@ fn rule_based_fallback(cons: &str) -> String {
         }
 
         match next {
-            Some('ו') if i + 1 < chars.len() => {
-                // Consonant + Vav mater lectionis -> Cholem male
+            Some('ו') if c != 'ו' && i + 1 < chars.len() => {
+                // Consonant + Vav mater lectionis -> Cholem male (or Shuruq before final ת)
                 clusters.push((c, marks));
-                clusters.push(('ו', "\u{05B9}".to_string()));
+                if i >= 1 && i + 2 == chars.len() - 1 && chars[i + 2] == 'ת' && c == 'י' {
+                    clusters.push(('ו', "\u{05BC}".to_string()));
+                } else {
+                    clusters.push(('ו', "\u{05B9}".to_string()));
+                }
                 i += 2;
                 continue;
             }
-            Some('י') if i + 1 < chars.len() => {
+            Some('י') if c != 'י' && i + 1 < chars.len() => {
                 // Consonant + Yod -> Chiriq
                 marks.push('\u{05B4}');
                 clusters.push((c, marks));
@@ -478,10 +689,21 @@ fn rule_based_fallback(cons: &str) -> String {
 }
 
 /// Generates ranked vocalized candidates for a single unvocalized consonant string.
+/// Guarantees every returned candidate preserves the exact consonant sequence `cons`.
 fn generate_candidates(cons: &str) -> Vec<(String, u32)> {
-    // 1. Direct or Ktiv-Male lexicon lookup
+    let filter_preserving = |cands: Vec<(String, u32)>| -> Vec<(String, u32)> {
+        cands
+            .into_iter()
+            .filter(|(v, _)| extract_consonants(v) == cons)
+            .collect()
+    };
+
+    // 1. Direct or aligned Ktiv-Male lexicon lookup
     if let Some(entries) = lookup_stem(cons) {
-        return entries;
+        let valid = filter_preserving(entries);
+        if !valid.is_empty() {
+            return valid;
+        }
     }
 
     // 2. Prefix stripping + stem lookup
@@ -505,7 +727,7 @@ fn generate_candidates(cons: &str) -> Vec<(String, u32)> {
                     let is_outer = idx == 0;
                     current = attach_prefix(p, &current, is_outer);
                 }
-                if seen.insert(current.clone()) {
+                if extract_consonants(&current) == cons && seen.insert(current.clone()) {
                     // Slightly penalize deeper prefix splits vs shorter ones
                     let adjusted = weight.saturating_sub((plen as u32) * 50).max(1);
                     prefix_results.push((current, adjusted));
@@ -522,22 +744,37 @@ fn generate_candidates(cons: &str) -> Vec<(String, u32)> {
 
     // 3. Suffix stripping (plural/feminine/possessive) + stem lookup
     const SUFFIXES: &[(&str, &str)] = &[
+        ("יהם", "ֵיהֶם"),
+        ("יהן", "ֵיהֶן"),
+        ("יכם", "ֵיכֶם"),
+        ("יכן", "ֵיכֶן"),
+        ("ינו", "ֵינוּ"),
         ("ים", "ִים"),
         ("ות", "וֹת"),
         ("נו", "ֵנוּ"),
-        ("הם", "ֵיהֶם"),
-        ("הן", "ֵיהֶן"),
-        ("כם", "ֵיכֶם"),
-        ("כן", "ֵיכֶן"),
+        ("הם", "הֶם"),
+        ("הן", "הֶן"),
+        ("כם", "כֶם"),
+        ("כן", "כֶן"),
     ];
     for &(suf_cons, suf_voc) in SUFFIXES {
         if let Some(stem) = cons.strip_suffix(suf_cons) {
             if stem.chars().count() >= 2 {
                 if let Some(stem_entries) = lookup_stem(stem) {
                     let mut suf_results = Vec::new();
+                    let suf_starts_with_mark = suf_voc.chars().next().is_some_and(is_hebrew_mark);
                     for (stem_voc, weight) in stem_entries.into_iter().take(3) {
-                        let combined = canonicalize_hebrew(&format!("{stem_voc}{suf_voc}"));
-                        if seen.insert(combined.clone()) {
+                        let base_stem = if suf_starts_with_mark {
+                            let mut clusters = split_clusters(&stem_voc);
+                            if let Some(last) = clusters.last_mut() {
+                                last.1.retain(|c| !is_vowel_or_shva(c));
+                            }
+                            join_clusters(&clusters)
+                        } else {
+                            stem_voc
+                        };
+                        let combined = canonicalize_hebrew(&format!("{base_stem}{suf_voc}"));
+                        if extract_consonants(&combined) == cons && seen.insert(combined.clone()) {
                             suf_results.push((combined, weight.max(1)));
                         }
                     }
@@ -550,7 +787,12 @@ fn generate_candidates(cons: &str) -> Vec<(String, u32)> {
     }
 
     // 4. Rule-based syllabic fallback
-    vec![(rule_based_fallback(cons), 1)]
+    let fallback = rule_based_fallback(cons);
+    if extract_consonants(&fallback) == cons {
+        vec![(fallback, 1)]
+    } else {
+        vec![(cons.to_string(), 1)]
+    }
 }
 
 /// Deterministic context-aware re-ranking for homographs using the previous word.
@@ -705,8 +947,10 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
 
         let cons = word_cons[idx].as_deref().unwrap();
 
-        // Preserve acronyms like רש״י, חז״ל
-        if options.preserve_acronyms && (seg.contains('״') || seg.contains('"')) {
+        // Preserve acronyms & abbreviations like רש״י, חז״ל, ר׳, ד׳
+        if options.preserve_acronyms
+            && (seg.contains('״') || seg.contains('"') || seg.contains('׳'))
+        {
             output.push_str(seg);
             tokens.push(VocalizedToken {
                 original: seg.clone(),
@@ -735,9 +979,54 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
         let next_cons = ((idx + 1)..word_cons.len()).find_map(|j| word_cons[j].as_deref());
 
         let raw_cands = generate_candidates(cons);
-        let ranked = rank_with_context(cons, &raw_cands, prev_cons, next_cons, options.mode);
+        let mut ranked = rank_with_context(cons, &raw_cands, prev_cons, next_cons, options.mode);
+
+        // Re-attach any non-letter punctuation inside the word (such as ׳ or ״ when preserve_acronyms is false)
+        // and guarantee that no base character is ever lost or added.
+        let extras: Vec<(usize, char)> = {
+            let mut letter_count = 0usize;
+            let mut list = Vec::new();
+            for ch in seg.chars() {
+                if is_hebrew_letter(ch) {
+                    letter_count += 1;
+                } else if !is_hebrew_mark(ch) {
+                    list.push((letter_count, ch));
+                }
+            }
+            list
+        };
+        if !extras.is_empty() {
+            ranked = ranked
+                .into_iter()
+                .map(|cand| {
+                    let clusters = split_clusters(&cand);
+                    let mut rebuilt = String::with_capacity(cand.len() + extras.len() * 3);
+                    let mut extra_idx = 0usize;
+                    while extra_idx < extras.len() && extras[extra_idx].0 == 0 {
+                        rebuilt.push(extras[extra_idx].1);
+                        extra_idx += 1;
+                    }
+                    for (ci, (base, marks)) in clusters.iter().enumerate() {
+                        rebuilt.push(*base);
+                        rebuilt.push_str(marks);
+                        let after_pos = ci + 1;
+                        while extra_idx < extras.len() && extras[extra_idx].0 == after_pos {
+                            rebuilt.push(extras[extra_idx].1);
+                            extra_idx += 1;
+                        }
+                    }
+                    rebuilt
+                })
+                .collect();
+        }
+
+        let expected_base = strip_nikud(seg);
+        ranked.retain(|cand| strip_nikud(cand) == expected_base);
 
         let chosen = ranked.first().cloned().unwrap_or_else(|| seg.clone());
+        if ranked.is_empty() {
+            ranked.push(seg.clone());
+        }
         let is_ambiguous = ranked.len() > 1;
         if is_ambiguous {
             ambiguous_words += 1;
@@ -802,9 +1091,45 @@ mod tests {
     fn test_ktiv_male_lookup() {
         let opts = NikudOptions::default();
         let res = vocalize_text("שולחן לימוד דיבור", &opts);
-        assert!(res.text.contains(&canonicalize_hebrew("שֻׁלְחָן")));
-        assert!(res.text.contains(&canonicalize_hebrew("לִמּוּד")));
-        assert!(res.text.contains(&canonicalize_hebrew("דִּבּוּר")));
+        assert_eq!(strip_nikud(&res.text), "שולחן לימוד דיבור");
+        assert!(res.text.contains(&canonicalize_hebrew("שׁוּלְחָן")));
+        assert!(res.text.contains(&canonicalize_hebrew("לִימּוּד")));
+        assert!(res.text.contains(&canonicalize_hebrew("דִּיבּוּר")));
+    }
+
+    #[test]
+    fn test_never_removes_or_adds_base_letters() {
+        let mut opts = NikudOptions::default();
+        let corpus = [
+            "שולחן לימוד דיבור שיעור חוכמה כוח מוח",
+            "ציור קיום דיון פיוט סיום חיות מיוחד",
+            "בניין עניין כיוון חייב דברכם אבותיכם",
+            "ר׳ שמעון בר יוחאי וד׳ אמות של הלכה",
+        ];
+        for preserve_acronyms in [true, false] {
+            opts.preserve_acronyms = preserve_acronyms;
+            for line in corpus {
+                let res = vocalize_text(line, &opts);
+                assert_eq!(
+                    strip_nikud(&res.text),
+                    strip_nikud(line),
+                    "Base text changed for {line:?} (preserve_acronyms={preserve_acronyms})"
+                );
+                for tok in &res.tokens {
+                    for cand in &tok.candidates {
+                        assert_eq!(
+                            strip_nikud(cand),
+                            strip_nikud(&tok.original),
+                            "Candidate {cand:?} altered base letters of {:?}",
+                            tok.original
+                        );
+                    }
+                }
+            }
+        }
+        let rejected_check = vocalize_text("ציור קיום", &opts);
+        assert!(!rejected_check.text.contains("צוּר"));
+        assert!(!rejected_check.text.contains("קוּם"));
     }
 
     #[test]
