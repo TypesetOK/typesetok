@@ -1,5 +1,6 @@
 import { TypesetOkApp } from './app';
 import { getHostBridge } from './platform/hostBridge.js';
+import { scheduleAutoUpdateCheck } from './updates/updatePrompt.js';
 
 // Bootstrap TypesetOK Workbench
 window.addEventListener('DOMContentLoaded', () => {
@@ -34,6 +35,8 @@ window.addEventListener('DOMContentLoaded', () => {
         }
       }).catch(() => {});
     }
+    // Check GitHub for updates 1 minute after startup
+    scheduleAutoUpdateCheck(60_000);
   } else {
     console.log('[TOK] Running in standalone web preview mode');
   }
