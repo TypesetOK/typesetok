@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost; base-uri 'none';" />
+  <title>TypesetOK - עדכון תוכנה</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --border: #d6dbe4;
+      --text: #161b22;
+      --muted: #59636e;
+      --track: #e6ebf1;
+      --accent: #1e4a9e;
+      --error: #c62828;
+      --btn-bg: #f0f3f7;
+      --btn-hover: #e2e7ef;
+    }
+    html[data-theme="dark"] {
+      --bg: #181c23;
+      --border: #2e3542;
+      --text: #eef2f7;
+      --muted: #98a2b3;
+      --track: #2b323f;
+      --accent: #5b8def;
+      --error: #ef5350;
+      --btn-bg: #262c38;
+      --btn-hover: #323a4a;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      user-select: none;
+    }
+    .updater-shell {
+      width: 100%;
+      height: 100%;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .updater-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .updater-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: rgba(30, 74, 158, 0.12);
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    html[data-theme="dark"] .updater-icon {
+      background: rgba(91, 141, 239, 0.16);
+    }
+    .updater-title-wrap {
+      min-width: 0;
+      flex: 1;
+    }
+    .updater-status {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .updater-meta {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .updater-progress-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 6px;
+    }
+    .updater-bar-bg {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--track);
+      overflow: hidden;
+    }
+    .updater-bar {
+      width: 0%;
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.18s ease;
+    }
+    .updater-metrics {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      margin-top: 6px;
+    }
+    .updater-error-box {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .updater-error-text {
+      font-size: 11.5px;
+      color: var(--error);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+    .updater-close-btn {
+      border: 1px solid var(--border);
+      background: var(--btn-bg);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .updater-close-btn:hover {
+      background: var(--btn-hover);
+    }
+  </style>
+</head>
+<body>
+  <div class="updater-shell" data-tauri-drag-region>
+    <div class="updater-head" data-tauri-drag-region>
+      <div class="updater-icon" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="7 10 12 15 17 10"/>
+          <line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+      </div>
+      <div class="updater-title-wrap" data-tauri-drag-region>
+        <div id="updater-status" class="updater-status">מוריד עדכון…</div>
+        <div id="updater-meta" class="updater-meta">TypesetOK</div>
+      </div>
+    </div>
+
+    <div>
+      <div class="updater-progress-row">
+        <span id="updater-stage">מתכונן להורדה…</span>
+        <span id="updater-percent">0%</span>
+      </div>
+      <div class="updater-bar-bg">
+        <div id="updater-bar" class="updater-bar"></div>
+      </div>
+      <div class="updater-metrics">
+        <span id="updater-transferred">0 MB / ? MB</span>
+        <span id="updater-speed"></span>
+      </div>
+    </div>
+
+    <div id="updater-error-box" class="updater-error-box">
+      <span id="updater-error-text" class="updater-error-text"></span>
+      <button id="updater-close-btn" class="updater-close-btn" type="button">סגור</button>
+    </div>
+  </div>
+  <script src="updater.js" defer></script>
+</body>
+</html>

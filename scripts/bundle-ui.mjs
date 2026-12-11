@@ -82,6 +82,14 @@ export function buildTauriFrontendDist(
   fs.mkdirSync(tauriDistDir, { recursive: true });
 
   fs.copyFileSync(rendererSrc, path.join(tauriDistDir, 'renderer.js'));
+  const updaterJsSrc = path.join(distDir, 'updater.js');
+  if (fs.existsSync(updaterJsSrc)) {
+    fs.copyFileSync(updaterJsSrc, path.join(tauriDistDir, 'updater.js'));
+  }
+  const updaterHtmlSrc = path.join(uiDir, 'src/updater.html');
+  if (fs.existsSync(updaterHtmlSrc)) {
+    fs.copyFileSync(updaterHtmlSrc, path.join(tauriDistDir, 'updater.html'));
+  }
 
   const copiedAssets = [];
   for (const rel of uniqueAssets) {
@@ -131,6 +139,19 @@ export async function runBundleUi({
     logLevel: 'info',
   });
   fs.copyFileSync(path.join(uiDir, 'src/index.html'), path.join(uiDir, 'dist/index.html'));
+  await esbuild.build({
+    entryPoints: [path.join(uiDir, 'src/updaterWindow.ts')],
+    outfile: path.join(uiDir, 'dist/updater.js'),
+    bundle: true,
+    platform: 'browser',
+    target: 'es2022',
+    charset: 'utf8',
+    minify: !dev,
+    sourcemap: dev ? 'inline' : false,
+    legalComments: 'none',
+    logLevel: 'info',
+  });
+  fs.copyFileSync(path.join(uiDir, 'src/updater.html'), path.join(uiDir, 'dist/updater.html'));
   if (tauri) {
     const res = buildTauriFrontendDist(rootDir, uiDir);
     console.log(`[BUNDLE] Built Tauri frontend dist at ${res.tauriDistDir} (${res.copiedAssets.length} assets)`);
