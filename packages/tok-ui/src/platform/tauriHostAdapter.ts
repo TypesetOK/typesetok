@@ -50,6 +50,7 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'downloadUpdate',
   'onUpdateDownloadProgress',
   'applyUpdate',
+  'startUpdaterWindow',
   'inspectOfflineUpdate',
   'scanUsbUpdates',
   'getPlugins',
@@ -269,6 +270,17 @@ export class TauriHostAdapter implements TokHostBridge {
   }
   public applyUpdate(filePath: string, silent?: boolean): Promise<{ success: boolean; error?: string }> {
     return this.invokeCmd('tok_apply_update', { filePath, silent });
+  }
+  public startUpdaterWindow(task: {
+    downloadUrl: string;
+    expectedSha256?: string;
+    fileName?: string;
+    fileSize?: number;
+    latestVersion?: string;
+    theme?: string;
+    direction?: string;
+  }): Promise<void> {
+    return this.invokeCmd('tok_start_updater_window', { task });
   }
   public inspectOfflineUpdate(filePath: string): Promise<any> {
     return this.invokeCmd('tok_inspect_offline_update', { filePath });

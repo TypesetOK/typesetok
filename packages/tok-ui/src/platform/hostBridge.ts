@@ -107,6 +107,15 @@ export interface TokHostMethods {
   ) => Promise<{ success: boolean; filePath?: string; fileSize?: number; sha256?: string; checksumVerified?: boolean; error?: string }>;
   onUpdateDownloadProgress: (callback: (data: TokUpdateDownloadProgress) => void) => () => void;
   applyUpdate: (filePath: string, silent?: boolean) => Promise<{ success: boolean; error?: string }>;
+  startUpdaterWindow: (task: {
+    downloadUrl: string;
+    expectedSha256?: string;
+    fileName?: string;
+    fileSize?: number;
+    latestVersion?: string;
+    theme?: string;
+    direction?: string;
+  }) => Promise<void>;
   inspectOfflineUpdate: (filePath: string) => Promise<any>;
   scanUsbUpdates: () => Promise<any[]>;
 
@@ -666,6 +675,17 @@ export class ElectronHostAdapter implements TokHostBridge {
   public applyUpdate(filePath: string, silent?: boolean) {
     return this.call('applyUpdate', filePath, silent);
   }
+  public startUpdaterWindow(task: {
+    downloadUrl: string;
+    expectedSha256?: string;
+    fileName?: string;
+    fileSize?: number;
+    latestVersion?: string;
+    theme?: string;
+    direction?: string;
+  }): Promise<void> {
+    return this.call('startUpdaterWindow', task);
+  }
   public inspectOfflineUpdate(filePath: string): Promise<any> {
     return this.call('inspectOfflineUpdate', filePath);
   }
@@ -918,6 +938,9 @@ export class WebPreviewAdapter implements TokHostBridge {
   }
   public applyUpdate() {
     return this.unavailable<any>('applyUpdate');
+  }
+  public startUpdaterWindow(): Promise<void> {
+    return this.unavailable('startUpdaterWindow');
   }
   public inspectOfflineUpdate(): Promise<any> {
     return this.unavailable('inspectOfflineUpdate');
