@@ -597,6 +597,11 @@ export const strings: Translations = {
   nakdanToastSuccess: { he: 'הניקוד הוחל בהצלחה ({count} פסקאות עודכנו)', en: 'Nikud applied ({count} paragraphs updated)' },
   nakdanCopiedToast: { he: 'הטקסט המנוקד הועתק ללוח', en: 'Vocalized text copied to clipboard' },
   nakdanManualPlaceholder: { he: 'עריכה ידנית...', en: 'Manual edit...' },
+  nakdanConfirmWord: { he: 'אישור', en: 'Done' },
+  nakdanResetWord: { he: 'איפוס', en: 'Reset' },
+  nakdanStripWordNikud: { he: 'נקה ניקוד', en: 'Clear nikud' },
+  nakdanOriginalWord: { he: 'מקור: {word}', en: 'Source: {word}' },
+  nakdanClickWordHint: { he: 'ניתן ללחוץ על כל מילה בתצוגה המקדימה כדי לבחור חלופה או לערוך ניקוד ידנית.', en: 'Click any word in the preview to choose an alternative or edit nikud manually.' },
 
   // Offline Document & File Translation
   menuTranslate: { he: 'תרגום אופליין (Word / PDF / מסמך)...', en: 'Offline Translation (Word / PDF / Doc)...' },

@@ -20,6 +20,8 @@ export interface NakdanToken {
   isHebrewWord: boolean;
   isAmbiguous: boolean;
   candidates: string[];
+  initialVocalized?: string;
+  manuallyEdited?: boolean;
 }
 
 export interface NakdanParagraphPreview {
@@ -41,6 +43,8 @@ export interface NakdanModalCallbacks {
   onClose?: () => void;
 }
 
+const HEBREW_MARKS_RE = /[\u0591-\u05BD\u05BF\u05C1-\u05C2\u05C4-\u05C5\u05C7]/g;
+
 const NIKUD_BUTTONS: Array<{ label: string; mark: string; title: string }> = [
   { label: 'אָ', mark: '\u05B8', title: 'קמץ' },
   { label: 'אַ', mark: '\u05B7', title: 'פתח' },
@@ -50,10 +54,17 @@ const NIKUD_BUTTONS: Array<{ label: string; mark: string; title: string }> = [
   { label: 'אֹ', mark: '\u05B9', title: 'חולם' },
   { label: 'אֻ', mark: '\u05BB', title: 'קובוץ' },
   { label: 'אְ', mark: '\u05B0', title: 'שווא' },
-  { label: 'אּ', mark: '\u05BC', title: 'דגש' },
+  { label: 'אֲ', mark: '\u05B2', title: 'חטף פתח' },
+  { label: 'אֱ', mark: '\u05B1', title: 'חטף סגול' },
+  { label: 'אֳ', mark: '\u05B3', title: 'חטף קמץ' },
+  { label: 'אּ', mark: '\u05BC', title: 'דגש / שורוק' },
   { label: 'שׁ', mark: '\u05C1', title: 'שי״ן ימנית' },
   { label: 'שׂ', mark: '\u05C2', title: 'שי״ן שמאלית' },
+  { label: 'אֽ', mark: '\u05BD', title: 'מתג' },
 ];
+
+const POPOVER_FOCUSABLE =
+  'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export class NakdanModal {
   public element: HTMLElement;
@@ -75,10 +86,63 @@ export class NakdanModal {
   private previewContainer: HTMLElement | null = null;
   private statsEl: HTMLElement | null = null;
   private activePopover: HTMLElement | null = null;
+  private activeAnchor: HTMLElement | null = null;
 
   constructor(callbacks: NakdanModalCallbacks) {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-nakdan-overlay');
+
+    // Capture-phase guard: while a word edit popover is open, clicks on the backdrop
+    // or outside the popover only close the popover (never the entire Nakdan modal).
+    this.element.addEventListener(
+      'mousedown',
+      (e: MouseEvent) => {
+        if (!this.activePopover) return;
+        const target = e.target as Node | null;
+        if (target && this.activePopover.contains(target)) {
+          return;
+        }
+        if (target && this.activeAnchor && this.activeAnchor.contains(target)) {
+          return;
+        }
+        if (target === this.element) {
+          e.stopPropagation();
+          e.preventDefault();
+        }
+        this.closePopover();
+      },
+      true
+    );
+
+    // Capture-phase keyboard handler for active word popover: Escape closes only the popover,
+    // and Tab cycles inside the popover instead of jumping to the modal behind it.
+    document.addEventListener(
+      'keydown',
+      (e: KeyboardEvent) => {
+        if (!this.isVisible || !this.activePopover) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          const prevAnchor = this.activeAnchor;
+          this.closePopover();
+          prevAnchor?.focus();
+        } else if (e.key === 'Tab') {
+          const items = Array.from(
+            this.activePopover.querySelectorAll<HTMLElement>(POPOVER_FOCUSABLE)
+          ).filter((node) => node.offsetParent !== null || node === document.activeElement);
+          if (items.length === 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const idx = items.indexOf(document.activeElement as HTMLElement);
+          const next = e.shiftKey
+            ? (idx <= 0 ? items.length - 1 : idx - 1)
+            : (idx < 0 || idx === items.length - 1 ? 0 : idx + 1);
+          items[next].focus();
+        }
+      },
+      true
+    );
+
     this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
 
     i18n.onChange(() => {
@@ -108,6 +172,10 @@ export class NakdanModal {
   }
 
   private closePopover(): void {
+    if (this.activeAnchor) {
+      this.activeAnchor.classList.remove('tok-nakdan-word-active');
+      this.activeAnchor = null;
+    }
     if (this.activePopover) {
       this.activePopover.remove();
       this.activePopover = null;
@@ -127,11 +195,6 @@ export class NakdanModal {
     this.element.dir = isEn ? 'ltr' : 'rtl';
 
     const card = el('div', 'tok-dialog tok-nakdan-card');
-    card.style.width = '720px';
-    card.style.maxWidth = '94vw';
-    card.style.maxHeight = '90vh';
-    card.style.display = 'flex';
-    card.style.flexDirection = 'column';
 
     // Header
     const head = el('div', 'tok-dialog-head');
@@ -145,17 +208,13 @@ export class NakdanModal {
     card.appendChild(head);
 
     // Body
-    const body = el('div', 'tok-dialog-body', {
-      style: 'padding:16px 22px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;flex:1;'
-    });
+    const body = el('div', 'tok-dialog-body tok-nakdan-body');
 
     // 1. Scope & Mode Row
-    const controlsBox = el('div', undefined, {
-      style: 'background:var(--tok-bg-surface-2, #1E293B);border:1px solid var(--tok-border-subtle);border-radius:6px;padding:10px 14px;display:flex;flex-direction:column;gap:8px;'
-    });
+    const controlsBox = el('div', 'tok-nakdan-controls');
 
-    const scopeRow = el('div', undefined, { style: 'display:flex;gap:14px;flex-wrap:wrap;font-size:12px;align-items:center;' });
-    scopeRow.appendChild(el('span', undefined, { style: 'font-weight:600;color:var(--tok-text-primary);' }, t('textCleanupScope') + ':'));
+    const scopeRow = el('div', 'tok-nakdan-row');
+    scopeRow.appendChild(el('span', 'tok-nakdan-row-label', undefined, t('textCleanupScope') + ':'));
 
     const scopes: Array<{ id: NakdanScope; label: string }> = [
       { id: 'activeFlow', label: `${t('textCleanupScopeActive')} (${this.context?.activeFlowDisplayName || ''})` },
@@ -163,7 +222,7 @@ export class NakdanModal {
       { id: 'scratchpad', label: t('nakdanScopeScratchpad') },
     ];
     for (const s of scopes) {
-      const lbl = el('label', undefined, { style: 'display:flex;align-items:center;gap:5px;cursor:pointer;' });
+      const lbl = el('label', 'tok-nakdan-radio-label');
       const radio = document.createElement('input');
       radio.type = 'radio';
       radio.name = 'tok-nakdan-scope';
@@ -182,14 +241,14 @@ export class NakdanModal {
     controlsBox.appendChild(scopeRow);
 
     // Mode & toggles
-    const modeRow = el('div', undefined, { style: 'display:flex;gap:16px;flex-wrap:wrap;font-size:12px;align-items:center;' });
-    modeRow.appendChild(el('span', undefined, { style: 'font-weight:600;color:var(--tok-text-primary);' }, t('nakdanModeLabel')));
+    const modeRow = el('div', 'tok-nakdan-row');
+    modeRow.appendChild(el('span', 'tok-nakdan-row-label', undefined, t('nakdanModeLabel')));
     const modes: Array<{ id: NakdanMode; label: string }> = [
       { id: 'lashonHaKodesh', label: t('nakdanModeLashon') },
       { id: 'modernHebrew', label: t('nakdanModeModern') },
     ];
     for (const m of modes) {
-      const lbl = el('label', undefined, { style: 'display:flex;align-items:center;gap:5px;cursor:pointer;' });
+      const lbl = el('label', 'tok-nakdan-radio-label');
       const radio = document.createElement('input');
       radio.type = 'radio';
       radio.name = 'tok-nakdan-mode';
@@ -220,10 +279,10 @@ export class NakdanModal {
     // Scratchpad input if in scratchpad mode
     if (this.options.scope === 'scratchpad') {
       const textarea = document.createElement('textarea');
+      textarea.className = 'tok-nakdan-scratchpad';
       textarea.value = this.scratchpadText;
       textarea.rows = 3;
       textarea.dir = 'rtl';
-      textarea.style.cssText = 'width:100%;box-sizing:border-box;padding:8px 10px;border-radius:6px;border:1px solid var(--tok-border-subtle);background:var(--tok-bg-input, #0f172a);color:var(--tok-text-primary);font-family:inherit;font-size:14px;resize:vertical;';
       textarea.addEventListener('input', () => {
         this.scratchpadText = textarea.value;
       });
@@ -231,7 +290,7 @@ export class NakdanModal {
     }
 
     // Action bar
-    const actionBar = el('div', undefined, { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' });
+    const actionBar = el('div', 'tok-nakdan-action-bar');
     actionBar.appendChild(button(t('nakdanRunBtn'), {
       className: 'tok-btn tok-btn-primary tok-btn-sm',
       icon: 'sparkle',
@@ -243,25 +302,22 @@ export class NakdanModal {
       onClick: () => void this.runStripNikud(),
     }));
 
-    this.statsEl = el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-muted);margin-inline-start:auto;' });
+    this.statsEl = el('span', 'tok-nakdan-stats');
     this.updateStatsLabel();
     actionBar.appendChild(this.statsEl);
     body.appendChild(actionBar);
 
+    body.appendChild(el('div', 'tok-nakdan-hint', undefined, t('nakdanClickWordHint')));
+
     // Interactive Preview Container
-    this.previewContainer = el('div', 'tok-nakdan-preview', {
-      dir: 'rtl',
-      style: 'min-height:180px;max-height:320px;overflow-y:auto;padding:14px 16px;border-radius:6px;border:1px solid var(--tok-border-subtle);background:var(--tok-bg-surface-1, #0f172a);font-family:"Frank Ruhl Libre","David Libre",serif;font-size:19px;line-height:1.9;color:var(--tok-text-primary);white-space:pre-wrap;word-break:break-word;'
-    });
+    this.previewContainer = el('div', 'tok-nakdan-preview', { dir: 'rtl' });
     this.renderPreviewTokens();
     body.appendChild(this.previewContainer);
 
     card.appendChild(body);
 
     // Footer
-    const footer = el('div', 'tok-dialog-foot', {
-      style: 'padding:12px 22px;border-top:1px solid var(--tok-border-subtle);display:flex;justify-content:flex-end;gap:10px;'
-    });
+    const footer = el('div', 'tok-dialog-foot tok-nakdan-foot');
     footer.appendChild(button(t('textCleanupCancel'), {
       className: 'tok-btn tok-btn-secondary',
       onClick: () => this.hide(),
@@ -293,6 +349,7 @@ export class NakdanModal {
 
   private async runVocalize(): Promise<void> {
     if (this.isBusy) return;
+    this.closePopover();
     this.isBusy = true;
     try {
       const bridge = getHostBridge();
@@ -324,7 +381,11 @@ export class NakdanModal {
             flowId: item.flowId,
             paragraphIndex: item.index,
             originalText: item.text,
-            tokens: res.tokens,
+            tokens: res.tokens.map((tok) => ({
+              ...tok,
+              initialVocalized: tok.vocalized,
+              manuallyEdited: false,
+            })),
           });
         } else {
           // Graceful non-Tauri web preview fallback
@@ -348,13 +409,14 @@ export class NakdanModal {
   }
 
   private async runStripNikud(): Promise<void> {
+    this.closePopover();
     const bridge = getHostBridge();
     const sourceItems = this.getSourceItems();
     const nextPreviews: NakdanParagraphPreview[] = [];
     for (const item of sourceItems) {
       const stripped = bridge.stripNikud
         ? await bridge.stripNikud(item.text)
-        : item.text.replace(/[\u0591-\u05BD\u05BF\u05C1-\u05C2\u05C4-\u05C5\u05C7]/g, '');
+        : item.text.replace(HEBREW_MARKS_RE, '');
       nextPreviews.push({
         flowId: item.flowId,
         paragraphIndex: item.index,
@@ -382,30 +444,39 @@ export class NakdanModal {
     }));
   }
 
+  private applyWordStateClasses(span: HTMLElement, tok: NakdanToken): void {
+    span.classList.toggle('tok-nakdan-word-edited', Boolean(tok.manuallyEdited));
+    span.classList.toggle('tok-nakdan-word-ambiguous', !tok.manuallyEdited && tok.isAmbiguous);
+  }
+
   private renderPreviewTokens(): void {
     const container = this.previewContainer;
     if (!container) return;
     container.innerHTML = '';
 
     this.previews.forEach((p, pIdx) => {
-      const pEl = el('div', 'tok-nakdan-para', { style: 'margin-bottom:6px;' });
+      const pEl = el('div', 'tok-nakdan-para');
       p.tokens.forEach((tok, tIdx) => {
         if (!tok.isHebrewWord) {
           pEl.appendChild(document.createTextNode(tok.vocalized));
           return;
         }
-        const span = document.createElement('span');
+        const span = el('span', 'tok-nakdan-word', {
+          role: 'button',
+          tabindex: '0',
+        });
         span.textContent = tok.vocalized;
-        span.style.cursor = 'pointer';
-        span.style.borderRadius = '3px';
-        span.style.padding = '0 1px';
-        if (tok.isAmbiguous) {
-          span.style.borderBottom = '1.5px dashed var(--tok-accent, #60a5fa)';
-          span.style.background = 'rgba(96, 165, 250, 0.08)';
-        }
+        this.applyWordStateClasses(span, tok);
         span.addEventListener('click', (e) => {
           e.stopPropagation();
           this.openWordPopover(span, pIdx, tIdx);
+        });
+        span.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            this.openWordPopover(span, pIdx, tIdx);
+          }
         });
         pEl.appendChild(span);
       });
@@ -414,81 +485,168 @@ export class NakdanModal {
   }
 
   private openWordPopover(anchor: HTMLElement, pIdx: number, tIdx: number): void {
+    if (this.activeAnchor === anchor && this.activePopover) {
+      this.closePopover();
+      return;
+    }
     this.closePopover();
     const tok = this.previews[pIdx]?.tokens[tIdx];
     if (!tok) return;
 
+    this.activeAnchor = anchor;
+    anchor.classList.add('tok-nakdan-word-active');
+
     const pop = el('div', 'tok-nakdan-popover', {
       dir: 'rtl',
-      style: 'position:fixed;z-index:10050;min-width:210px;max-width:300px;background:var(--tok-bg-surface-2, #1e293b);border:1px solid var(--tok-border-strong, #475569);border-radius:8px;box-shadow:0 12px 28px rgba(0,0,0,0.45);padding:10px;display:flex;flex-direction:column;gap:8px;'
+      role: 'dialog',
+      'aria-label': tok.original,
     });
+    pop.style.visibility = 'hidden';
 
-    const rect = anchor.getBoundingClientRect();
-    pop.style.top = `${Math.min(window.innerHeight - 240, rect.bottom + 6)}px`;
-    pop.style.left = `${Math.max(12, Math.min(window.innerWidth - 260, rect.left))}px`;
+    // Header: original word + close button
+    const popHead = el('div', 'tok-nakdan-popover-head');
+    popHead.appendChild(
+      el('span', 'tok-nakdan-popover-source', undefined, tf('nakdanOriginalWord', { word: tok.original }))
+    );
+    const popCloseBtn = iconButton('close', t('textCleanupCancel'), () => {
+      this.closePopover();
+      anchor.focus();
+    }, { size: 14, className: 'tok-icon-btn tok-btn-sm' });
+    popHead.appendChild(popCloseBtn);
+    pop.appendChild(popHead);
+
+    const candButtons: Array<{ btn: HTMLButtonElement; value: string }> = [];
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.dir = 'rtl';
+    input.className = 'tok-nakdan-manual-input';
+    input.value = tok.vocalized;
+    input.placeholder = t('nakdanManualPlaceholder');
+
+    const updateTokenValue = (nextValue: string) => {
+      tok.vocalized = nextValue;
+      tok.manuallyEdited = nextValue !== (tok.initialVocalized ?? tok.original);
+      anchor.textContent = nextValue;
+      this.applyWordStateClasses(anchor, tok);
+      if (input.value !== nextValue) {
+        input.value = nextValue;
+      }
+      for (const item of candButtons) {
+        item.btn.classList.toggle('is-current', item.value === nextValue);
+      }
+    };
 
     // Candidate buttons
     if (tok.candidates.length > 0) {
-      const list = el('div', undefined, { style: 'display:flex;flex-wrap:wrap;gap:6px;' });
+      const list = el('div', 'tok-nakdan-cands');
       for (const cand of tok.candidates) {
         const btn = document.createElement('button');
         btn.type = 'button';
+        btn.className = 'tok-nakdan-cand-btn';
+        if (cand === tok.vocalized) btn.classList.add('is-current');
         btn.textContent = cand;
-        const isCurrent = cand === tok.vocalized;
-        btn.style.cssText = `font-family:"Frank Ruhl Libre","David Libre",serif;font-size:18px;padding:3px 9px;border-radius:5px;cursor:pointer;border:1px solid ${isCurrent ? 'var(--tok-accent, #60a5fa)' : 'var(--tok-border-subtle)'};background:${isCurrent ? 'rgba(96,165,250,0.2)' : 'var(--tok-bg-surface-1, #0f172a)'};color:var(--tok-text-primary);`;
         btn.addEventListener('click', () => {
-          tok.vocalized = cand;
-          anchor.textContent = cand;
+          updateTokenValue(cand);
           this.closePopover();
+          anchor.focus();
         });
+        candButtons.push({ btn, value: cand });
         list.appendChild(btn);
       }
       pop.appendChild(list);
     }
 
-    // Manual edit input + nikud palette
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.dir = 'rtl';
-    input.value = tok.vocalized;
-    input.placeholder = t('nakdanManualPlaceholder');
-    input.style.cssText = 'width:100%;box-sizing:border-box;padding:5px 8px;border-radius:4px;border:1px solid var(--tok-border-subtle);background:var(--tok-bg-input, #0f172a);color:var(--tok-text-primary);font-family:"Frank Ruhl Libre",serif;font-size:18px;';
+    // Manual edit input
     input.addEventListener('input', () => {
-      tok.vocalized = input.value;
-      anchor.textContent = input.value;
+      updateTokenValue(input.value);
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.closePopover();
+        anchor.focus();
+      }
     });
     pop.appendChild(input);
 
-    const palette = el('div', undefined, { style: 'display:flex;flex-wrap:wrap;gap:4px;' });
+    // Nikud palette (prevent mousedown default so input keeps focus & selection)
+    const palette = el('div', 'tok-nakdan-palette');
     for (const nb of NIKUD_BUTTONS) {
       const b = document.createElement('button');
       b.type = 'button';
+      b.className = 'tok-nakdan-mark-btn';
       b.textContent = nb.label;
       b.title = nb.title;
-      b.style.cssText = 'font-family:"Frank Ruhl Libre",serif;font-size:15px;width:26px;height:26px;border-radius:4px;border:1px solid var(--tok-border-subtle);background:var(--tok-bg-surface-1, #0f172a);color:var(--tok-text-primary);cursor:pointer;';
+      b.setAttribute('aria-label', nb.title);
+      b.addEventListener('mousedown', (e) => e.preventDefault());
       b.addEventListener('click', () => {
-        const pos = input.selectionStart ?? input.value.length;
-        const nextVal = input.value.slice(0, pos) + nb.mark + input.value.slice(pos);
-        input.value = nextVal;
-        input.setSelectionRange(pos + nb.mark.length, pos + nb.mark.length);
+        const start = input.selectionStart ?? input.value.length;
+        const end = input.selectionEnd ?? start;
+        const nextVal = input.value.slice(0, start) + nb.mark + input.value.slice(end);
+        const caret = start + nb.mark.length;
+        updateTokenValue(nextVal);
         input.focus();
-        tok.vocalized = nextVal;
-        anchor.textContent = nextVal;
+        input.setSelectionRange(caret, caret);
       });
       palette.appendChild(b);
     }
     pop.appendChild(palette);
 
-    const onDocClick = (ev: MouseEvent) => {
-      if (!pop.contains(ev.target as Node) && ev.target !== anchor) {
-        this.closePopover();
-        document.removeEventListener('click', onDocClick);
-      }
-    };
-    setTimeout(() => document.addEventListener('click', onDocClick), 0);
+    // Footer actions: Clear word nikud / Reset / Confirm
+    const popFoot = el('div', 'tok-nakdan-popover-foot');
+    const leftActions = el('div', 'tok-nakdan-popover-actions');
+    const clearWordBtn = button(t('nakdanStripWordNikud'), {
+      className: 'tok-btn tok-btn-ghost tok-btn-sm',
+      onClick: () => {
+        const stripped = input.value.replace(HEBREW_MARKS_RE, '');
+        updateTokenValue(stripped);
+        input.focus();
+        input.setSelectionRange(stripped.length, stripped.length);
+      },
+    });
+    const resetWordBtn = button(t('nakdanResetWord'), {
+      className: 'tok-btn tok-btn-ghost tok-btn-sm',
+      onClick: () => {
+        const initial = tok.initialVocalized ?? tok.original;
+        updateTokenValue(initial);
+        input.focus();
+        input.setSelectionRange(initial.length, initial.length);
+      },
+    });
+    leftActions.append(clearWordBtn, resetWordBtn);
 
-    document.body.appendChild(pop);
+    const confirmBtn = button(t('nakdanConfirmWord'), {
+      className: 'tok-btn tok-btn-primary tok-btn-sm',
+      onClick: () => {
+        this.closePopover();
+        anchor.focus();
+      },
+    });
+    popFoot.append(leftActions, confirmBtn);
+    pop.appendChild(popFoot);
+
+    // Mount inside this.element so it stays within the modal overlay boundary
+    this.element.appendChild(pop);
     this.activePopover = pop;
+
+    // Smart viewport-clamped positioning (prefer below anchor, flip above if needed)
+    const rect = anchor.getBoundingClientRect();
+    const popRect = pop.getBoundingClientRect();
+    const margin = 12;
+    const spaceBelow = window.innerHeight - rect.bottom - margin;
+    const top = spaceBelow >= popRect.height + 6 || rect.top < popRect.height + 18
+      ? Math.max(margin, Math.min(window.innerHeight - popRect.height - margin, rect.bottom + 6))
+      : Math.max(margin, rect.top - popRect.height - 6);
+    const left = Math.max(margin, Math.min(window.innerWidth - popRect.width - margin, rect.left));
+    pop.style.top = `${top}px`;
+    pop.style.left = `${left}px`;
+    pop.style.visibility = 'visible';
+
+    // Focus manual edit input with caret at end so typing works immediately
+    input.focus();
+    const len = input.value.length;
+    input.setSelectionRange(len, len);
   }
 
   private copyScratchpad(): void {
