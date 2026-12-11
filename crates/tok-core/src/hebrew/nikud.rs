@@ -944,10 +944,7 @@ fn rule_based_fallback(cons: &str) -> String {
         if i == chars.len() - 1 {
             if c == 'ך' {
                 marks.push('\u{05B0}');
-            } else if matches!(c, 'ח' | 'ע')
-                && i > 0
-                && matches!(chars[i - 1], 'י' | 'ו')
-            {
+            } else if matches!(c, 'ח' | 'ע') && i > 0 && matches!(chars[i - 1], 'י' | 'ו') {
                 // Patach Gnuva after mater lectionis י/ו
                 marks.push('\u{05B7}');
             }
@@ -1126,7 +1123,10 @@ fn rank_with_context(
         Some("תורה" | "השם" | "אלהים" | "אדני" | "מלך" | "המלך" | "משה")
     );
     let next_shem_noun = matches!(next_cons, Some("שמים" | "השם" | "טוב" | "רשע"));
-    let prev_sham_cue = matches!(prev_cons, Some("יש" | "אין" | "היה" | "הלך" | "יושב" | "עמד"));
+    let prev_sham_cue = matches!(
+        prev_cons,
+        Some("יש" | "אין" | "היה" | "הלך" | "יושב" | "עמד")
+    );
     let prev_em_cue = matches!(prev_cons, Some("אב" | "כבוד" | "בן" | "בת"));
     let am_noun_cue = matches!(prev_cons, Some("כל" | "שלום" | "בתוך"))
         || matches!(next_cons, Some("ישראל" | "הארץ" | "סגולה" | "קודש"));
@@ -1134,8 +1134,10 @@ fn rank_with_context(
         next_cons,
         Some("עליון" | "שדי" | "חי" | "רחום" | "חנון" | "גדול" | "הכבוד")
     );
-    let next_el_dir = matches!(next_cons, Some("תוך" | "מול" | "פני" | "עבר" | "תחת" | "בית"))
-        || next_cons.is_some_and(|n| n.starts_with('ה'));
+    let next_el_dir = matches!(
+        next_cons,
+        Some("תוך" | "מול" | "פני" | "עבר" | "תחת" | "בית")
+    ) || next_cons.is_some_and(|n| n.starts_with('ה'));
     let next_al_jussive = !next_el_dir
         && (next_cons == Some("נא")
             || next_cons.is_some_and(|n| n.starts_with('ת') && n.chars().count() >= 3));
@@ -1188,9 +1190,7 @@ fn rank_with_context(
             "אל" => {
                 if next_el_divine && voc == "אֵל" {
                     *score += 80_000;
-                } else if next_el_dir && voc == "אֶל" {
-                    *score += 60_000;
-                } else if next_al_jussive && voc == "אַל" {
+                } else if (next_el_dir && voc == "אֶל") || (next_al_jussive && voc == "אַל") {
                     *score += 60_000;
                 }
             }
