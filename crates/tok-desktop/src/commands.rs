@@ -1292,6 +1292,58 @@ pub async fn tok_download_update(
     Ok(res)
 }
 
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdaterWindowTask {
+    pub download_url: String,
+    pub expected_sha256: Option<String>,
+    pub file_name: Option<String>,
+    pub file_size: Option<u64>,
+    pub latest_version: Option<String>,
+    pub theme: Option<String>,
+    pub direction: Option<String>,
+}
+
+#[tauri::command]
+pub fn tok_start_updater_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task: UpdaterWindowTask,
+) -> Result<(), String> {
+    if !updater::is_safe_release_asset_url(&task.download_url) {
+        return Err("כתובת הורדה לא תקינה".to_string());
+    }
+    if app.get_webview_window("updater").is_none() {
+        let task_json = serde_json::to_string(&task).unwrap_or_else(|_| "{}".to_string());
+        let init_script = format!("window.__TOK_UPDATE_TASK__ = {task_json};");
+        let webview_data_dir = state.user_data_dir.join("EBWebView");
+        let _ = std::fs::create_dir_all(&webview_data_dir);
+
+        tauri::WebviewWindowBuilder::new(
+            &app,
+            "updater",
+            tauri::WebviewUrl::App("updater.html".into()),
+        )
+        .title("TypesetOK - עדכון תוכנה")
+        .inner_size(440.0, 210.0)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .decorations(false)
+        .shadow(true)
+        .center()
+        .visible(true)
+        .data_directory(webview_data_dir)
+        .initialization_script(&init_script)
+        .build()
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.destroy();
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn tok_apply_update(
     app: AppHandle,

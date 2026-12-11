@@ -151,7 +151,7 @@ pub fn is_safe_external_url(url: &str) -> bool {
     lower.starts_with("https://") || lower.starts_with("http://")
 }
 
-fn is_safe_release_asset_url(url: &str) -> bool {
+pub fn is_safe_release_asset_url(url: &str) -> bool {
     url.trim()
         .starts_with("https://github.com/TypesetOK/typesetok/releases/download/")
 }

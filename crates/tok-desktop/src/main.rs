@@ -286,6 +286,7 @@ fn main() {
             commands::tok_open_release_url,
             commands::tok_download_update,
             commands::tok_apply_update,
+            commands::tok_start_updater_window,
             commands::tok_inspect_offline_update,
             commands::tok_scan_usb_updates,
             commands::tok_configure_heading_numbering,

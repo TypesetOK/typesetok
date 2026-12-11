@@ -313,6 +313,7 @@ pub const SUPPORTED_CAPABILITIES: &[&str] = &[
     "downloadUpdate",
     "onUpdateDownloadProgress",
     "applyUpdate",
+    "startUpdaterWindow",
     "inspectOfflineUpdate",
     "scanUsbUpdates",
     "getPlugins",
