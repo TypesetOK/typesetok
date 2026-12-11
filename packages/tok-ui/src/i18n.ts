@@ -601,7 +601,14 @@ export const strings: Translations = {
   nakdanResetWord: { he: 'איפוס', en: 'Reset' },
   nakdanStripWordNikud: { he: 'נקה ניקוד', en: 'Clear nikud' },
   nakdanOriginalWord: { he: 'מקור: {word}', en: 'Source: {word}' },
-  nakdanClickWordHint: { he: 'ניתן ללחוץ על כל מילה בתצוגה המקדימה כדי לבחור חלופה או לערוך ניקוד ידנית.', en: 'Click any word in the preview to choose an alternative or edit nikud manually.' },
+  nakdanClickWordHint: { he: 'ניתן ללחוץ על כל מילה בתצוגה המקדימה כדי לבחור חלופה או לערוך ניקוד ידנית (Alt+חצים למעבר בין מילים).', en: 'Click any word in the preview to choose an alternative or edit nikud manually (Alt+Arrows to step between words).' },
+  nakdanNextAmbiguousBtn: { he: 'המסופקת הבאה', en: 'Next ambiguous' },
+  nakdanPrevWordBtn: { he: 'הקודמת', en: 'Prev' },
+  nakdanNextWordBtn: { he: 'הבאה', en: 'Next' },
+  nakdanEditedCount: { he: '{edited} נערכו ידנית', en: '{edited} edited' },
+  nakdanLegendAmbiguous: { he: 'חלופות לבחירה', en: 'Has alternatives' },
+  nakdanLegendEdited: { he: 'נערכה ידנית', en: 'Manually edited' },
+  nakdanBaseChangedWarn: { he: 'שים לב: שונו אותיות הבסיס מהמילה המקורית', en: 'Note: base letters differ from the original word' },
 
   // Offline Document & File Translation
   menuTranslate: { he: 'תרגום אופליין (Word / PDF / מסמך)...', en: 'Offline Translation (Word / PDF / Doc)...' },

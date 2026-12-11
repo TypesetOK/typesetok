@@ -58,13 +58,17 @@ const NIKUD_BUTTONS: Array<{ label: string; mark: string; title: string }> = [
   { label: 'אֱ', mark: '\u05B1', title: 'חטף סגול' },
   { label: 'אֳ', mark: '\u05B3', title: 'חטף קמץ' },
   { label: 'אּ', mark: '\u05BC', title: 'דגש / שורוק' },
-  { label: 'שׁ', mark: '\u05C1', title: 'שי״ן ימנית' },
-  { label: 'שׂ', mark: '\u05C2', title: 'שי״ן שמאלית' },
+  { label: 'שׁ', mark: '\u{05C1}', title: 'שי״ן ימנית' },
+  { label: 'שׂ', mark: '\u{05C2}', title: 'שי״ן שמאלית' },
   { label: 'אֽ', mark: '\u05BD', title: 'מתג' },
 ];
 
 const POPOVER_FOCUSABLE =
   'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function stripNikudForCompare(text: string): string {
+  return text.replace(HEBREW_MARKS_RE, '');
+}
 
 export class NakdanModal {
   public element: HTMLElement;
@@ -85,37 +89,68 @@ export class NakdanModal {
   private isBusy = false;
   private previewContainer: HTMLElement | null = null;
   private statsEl: HTMLElement | null = null;
+  private nextAmbigBtn: HTMLButtonElement | null = null;
   private activePopover: HTMLElement | null = null;
   private activeAnchor: HTMLElement | null = null;
+  private activeCoord: { pIdx: number; tIdx: number } | null = null;
+  private pointerDownInsidePopover = false;
+  private wordSpans = new Map<string, HTMLElement>();
 
   constructor(callbacks: NakdanModalCallbacks) {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-nakdan-overlay');
 
-    // Capture-phase guard: while a word edit popover is open, clicks on the backdrop
-    // or outside the popover only close the popover (never the entire Nakdan modal).
+    // Capture-phase guard:
+    // 1. Track pointer drags starting inside the popover so releasing outside never switches/closes words.
+    // 2. While a word edit popover is open, clicks outside it only close the popover (never the modal).
+    // 3. When manual edits exist, backdrop clicks will not discard edits accidentally.
     this.element.addEventListener(
       'mousedown',
       (e: MouseEvent) => {
-        if (!this.activePopover) return;
         const target = e.target as Node | null;
-        if (target && this.activePopover.contains(target)) {
+        if (this.activePopover) {
+          if (target && this.activePopover.contains(target)) {
+            this.pointerDownInsidePopover = true;
+            return;
+          }
+          if (target && this.activeAnchor && this.activeAnchor.contains(target)) {
+            return;
+          }
+          if (target === this.element) {
+            e.stopPropagation();
+            e.preventDefault();
+          }
+          this.closePopover();
           return;
         }
-        if (target && this.activeAnchor && this.activeAnchor.contains(target)) {
-          return;
-        }
-        if (target === this.element) {
+        if (target === this.element && this.getManualEditCount() > 0) {
           e.stopPropagation();
           e.preventDefault();
         }
-        this.closePopover();
       },
       true
     );
 
-    // Capture-phase keyboard handler for active word popover: Escape closes only the popover,
-    // and Tab cycles inside the popover instead of jumping to the modal behind it.
+    document.addEventListener(
+      'mouseup',
+      () => {
+        if (this.pointerDownInsidePopover) {
+          setTimeout(() => {
+            this.pointerDownInsidePopover = false;
+          }, 0);
+        }
+      },
+      true
+    );
+
+    window.addEventListener('resize', () => {
+      if (this.isVisible && this.activePopover && this.activeAnchor) {
+        this.repositionPopover();
+      }
+    });
+
+    // Capture-phase keyboard handler for active word popover:
+    // Escape closes only the popover, Tab cycles inside it, Alt+Arrows step between words.
     document.addEventListener(
       'keydown',
       (e: KeyboardEvent) => {
@@ -138,12 +173,28 @@ export class NakdanModal {
             ? (idx <= 0 ? items.length - 1 : idx - 1)
             : (idx < 0 || idx === items.length - 1 ? 0 : idx + 1);
           items[next].focus();
+        } else if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          e.preventDefault();
+          e.stopPropagation();
+          const isRtl = this.element.dir !== 'ltr';
+          const forward = isRtl ? e.key === 'ArrowLeft' : e.key === 'ArrowRight';
+          this.stepWord(forward ? 1 : -1, false);
         }
       },
       true
     );
 
-    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
+    this.modal = new ModalController(
+      this.element,
+      () => {
+        if (this.activePopover) {
+          this.closePopover();
+          return;
+        }
+        this.hide();
+      },
+      { closeOnBackdrop: true }
+    );
 
     i18n.onChange(() => {
       if (this.isVisible) this.render();
@@ -172,6 +223,8 @@ export class NakdanModal {
   }
 
   private closePopover(): void {
+    this.pointerDownInsidePopover = false;
+    this.activeCoord = null;
     if (this.activeAnchor) {
       this.activeAnchor.classList.remove('tok-nakdan-word-active');
       this.activeAnchor = null;
@@ -180,6 +233,16 @@ export class NakdanModal {
       this.activePopover.remove();
       this.activePopover = null;
     }
+  }
+
+  private getManualEditCount(): number {
+    let edited = 0;
+    for (const p of this.previews) {
+      for (const tok of p.tokens) {
+        if (tok.isHebrewWord && tok.manuallyEdited) edited += 1;
+      }
+    }
+    return edited;
   }
 
   private render(): void {
@@ -301,16 +364,37 @@ export class NakdanModal {
       className: 'tok-btn tok-btn-secondary tok-btn-sm',
       onClick: () => void this.runStripNikud(),
     }));
+    this.nextAmbigBtn = button(t('nakdanNextAmbiguousBtn'), {
+      className: 'tok-btn tok-btn-ghost tok-btn-sm',
+      onClick: () => this.stepWord(1, true),
+    });
+    actionBar.appendChild(this.nextAmbigBtn);
 
     this.statsEl = el('span', 'tok-nakdan-stats');
     this.updateStatsLabel();
     actionBar.appendChild(this.statsEl);
     body.appendChild(actionBar);
 
-    body.appendChild(el('div', 'tok-nakdan-hint', undefined, t('nakdanClickWordHint')));
+    const hintRow = el('div', 'tok-nakdan-hint-row');
+    hintRow.appendChild(el('div', 'tok-nakdan-hint', undefined, t('nakdanClickWordHint')));
+    const legend = el('div', 'tok-nakdan-legend');
+    const ambItem = el('span', 'tok-nakdan-legend-item');
+    ambItem.appendChild(el('span', 'tok-nakdan-legend-swatch is-ambiguous'));
+    ambItem.appendChild(document.createTextNode(t('nakdanLegendAmbiguous')));
+    const edItem = el('span', 'tok-nakdan-legend-item');
+    edItem.appendChild(el('span', 'tok-nakdan-legend-swatch is-edited'));
+    edItem.appendChild(document.createTextNode(t('nakdanLegendEdited')));
+    legend.append(ambItem, edItem);
+    hintRow.appendChild(legend);
+    body.appendChild(hintRow);
 
     // Interactive Preview Container
     this.previewContainer = el('div', 'tok-nakdan-preview', { dir: 'rtl' });
+    this.previewContainer.addEventListener('scroll', () => {
+      if (this.activePopover && this.activeAnchor) {
+        this.repositionPopover();
+      }
+    });
     this.renderPreviewTokens();
     body.appendChild(this.previewContainer);
 
@@ -340,11 +424,25 @@ export class NakdanModal {
   }
 
   private updateStatsLabel(): void {
+    if (this.nextAmbigBtn) {
+      this.nextAmbigBtn.disabled = this.totalAmbiguous === 0;
+    }
     if (!this.statsEl) return;
-    this.statsEl.textContent = tf('nakdanStats', {
-      words: this.totalWords,
-      ambiguous: this.totalAmbiguous,
-    });
+    this.statsEl.innerHTML = '';
+    this.statsEl.appendChild(
+      document.createTextNode(
+        tf('nakdanStats', {
+          words: this.totalWords,
+          ambiguous: this.totalAmbiguous,
+        })
+      )
+    );
+    const edited = this.getManualEditCount();
+    if (edited > 0) {
+      this.statsEl.appendChild(
+        el('span', 'tok-nakdan-stats-edited', undefined, `(${tf('nakdanEditedCount', { edited })})`)
+      );
+    }
   }
 
   private async runVocalize(): Promise<void> {
@@ -453,6 +551,7 @@ export class NakdanModal {
     const container = this.previewContainer;
     if (!container) return;
     container.innerHTML = '';
+    this.wordSpans.clear();
 
     this.previews.forEach((p, pIdx) => {
       const pEl = el('div', 'tok-nakdan-para');
@@ -467,8 +566,10 @@ export class NakdanModal {
         });
         span.textContent = tok.vocalized;
         this.applyWordStateClasses(span, tok);
+        this.wordSpans.set(`${pIdx}:${tIdx}`, span);
         span.addEventListener('click', (e) => {
           e.stopPropagation();
+          if (this.pointerDownInsidePopover) return;
           this.openWordPopover(span, pIdx, tIdx);
         });
         span.addEventListener('keydown', (e) => {
@@ -484,8 +585,60 @@ export class NakdanModal {
     });
   }
 
-  private openWordPopover(anchor: HTMLElement, pIdx: number, tIdx: number): void {
-    if (this.activeAnchor === anchor && this.activePopover) {
+  private stepWord(delta: 1 | -1, ambiguousOnly: boolean): void {
+    const words: Array<{ pIdx: number; tIdx: number; isAmbiguous: boolean }> = [];
+    this.previews.forEach((p, pIdx) => {
+      p.tokens.forEach((tok, tIdx) => {
+        if (tok.isHebrewWord) {
+          words.push({ pIdx, tIdx, isAmbiguous: tok.isAmbiguous && !tok.manuallyEdited });
+        }
+      });
+    });
+    if (words.length === 0) return;
+
+    let currentIdx = -1;
+    if (this.activeCoord) {
+      currentIdx = words.findIndex(
+        (w) => w.pIdx === this.activeCoord!.pIdx && w.tIdx === this.activeCoord!.tIdx
+      );
+    }
+
+    for (let step = 1; step <= words.length; step++) {
+      const idx = (currentIdx + delta * step + words.length * 2) % words.length;
+      const candidate = words[idx];
+      if (ambiguousOnly && !candidate.isAmbiguous) continue;
+      const span = this.wordSpans.get(`${candidate.pIdx}:${candidate.tIdx}`);
+      if (span) {
+        span.scrollIntoView({ block: 'nearest' });
+        this.openWordPopover(span, candidate.pIdx, candidate.tIdx, true);
+      }
+      return;
+    }
+  }
+
+  private repositionPopover(): void {
+    const pop = this.activePopover;
+    const anchor = this.activeAnchor;
+    if (!pop || !anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const popRect = pop.getBoundingClientRect();
+    const margin = 12;
+    const spaceBelow = window.innerHeight - rect.bottom - margin;
+    const top = spaceBelow >= popRect.height + 6 || rect.top < popRect.height + 18
+      ? Math.max(margin, Math.min(window.innerHeight - popRect.height - margin, rect.bottom + 6))
+      : Math.max(margin, rect.top - popRect.height - 6);
+    const left = Math.max(margin, Math.min(window.innerWidth - popRect.width - margin, rect.left));
+    pop.style.top = `${top}px`;
+    pop.style.left = `${left}px`;
+  }
+
+  private openWordPopover(
+    anchor: HTMLElement,
+    pIdx: number,
+    tIdx: number,
+    forceOpen = false
+  ): void {
+    if (!forceOpen && this.activeAnchor === anchor && this.activePopover) {
       this.closePopover();
       return;
     }
@@ -494,6 +647,7 @@ export class NakdanModal {
     if (!tok) return;
 
     this.activeAnchor = anchor;
+    this.activeCoord = { pIdx, tIdx };
     anchor.classList.add('tok-nakdan-word-active');
 
     const pop = el('div', 'tok-nakdan-popover', {
@@ -523,11 +677,20 @@ export class NakdanModal {
     input.value = tok.vocalized;
     input.placeholder = t('nakdanManualPlaceholder');
 
+    const baseWarnEl = el('div', 'tok-nakdan-base-warn', undefined, t('nakdanBaseChangedWarn'));
+    const syncBaseWarning = (value: string) => {
+      const sameBase = stripNikudForCompare(value) === stripNikudForCompare(tok.original);
+      baseWarnEl.style.display = sameBase ? 'none' : 'block';
+    };
+    syncBaseWarning(tok.vocalized);
+
     const updateTokenValue = (nextValue: string) => {
       tok.vocalized = nextValue;
       tok.manuallyEdited = nextValue !== (tok.initialVocalized ?? tok.original);
       anchor.textContent = nextValue;
       this.applyWordStateClasses(anchor, tok);
+      this.updateStatsLabel();
+      syncBaseWarning(nextValue);
       if (input.value !== nextValue) {
         input.value = nextValue;
       }
@@ -561,7 +724,11 @@ export class NakdanModal {
       updateTokenValue(input.value);
     });
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
+      if (e.key === 'Enter' && e.shiftKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.stepWord(1, true);
+      } else if (e.key === 'Enter') {
         e.preventDefault();
         e.stopPropagation();
         this.closePopover();
@@ -569,6 +736,7 @@ export class NakdanModal {
       }
     });
     pop.appendChild(input);
+    pop.appendChild(baseWarnEl);
 
     // Nikud palette (prevent mousedown default so input keeps focus & selection)
     const palette = el('div', 'tok-nakdan-palette');
@@ -593,13 +761,31 @@ export class NakdanModal {
     }
     pop.appendChild(palette);
 
+    // Word navigation row (Prev / Next Ambiguous / Next)
+    const navRow = el('div', 'tok-nakdan-popover-nav');
+    const prevBtn = button(t('nakdanPrevWordBtn'), {
+      className: 'tok-btn tok-btn-ghost tok-btn-sm',
+      onClick: () => this.stepWord(-1, false),
+    });
+    const nextAmbBtn = button(t('nakdanNextAmbiguousBtn'), {
+      className: 'tok-btn tok-btn-ghost tok-btn-sm',
+      onClick: () => this.stepWord(1, true),
+    });
+    nextAmbBtn.disabled = this.totalAmbiguous === 0;
+    const nextBtn = button(t('nakdanNextWordBtn'), {
+      className: 'tok-btn tok-btn-ghost tok-btn-sm',
+      onClick: () => this.stepWord(1, false),
+    });
+    navRow.append(prevBtn, nextAmbBtn, nextBtn);
+    pop.appendChild(navRow);
+
     // Footer actions: Clear word nikud / Reset / Confirm
     const popFoot = el('div', 'tok-nakdan-popover-foot');
     const leftActions = el('div', 'tok-nakdan-popover-actions');
     const clearWordBtn = button(t('nakdanStripWordNikud'), {
       className: 'tok-btn tok-btn-ghost tok-btn-sm',
       onClick: () => {
-        const stripped = input.value.replace(HEBREW_MARKS_RE, '');
+        const stripped = stripNikudForCompare(input.value);
         updateTokenValue(stripped);
         input.focus();
         input.setSelectionRange(stripped.length, stripped.length);
@@ -630,17 +816,7 @@ export class NakdanModal {
     this.element.appendChild(pop);
     this.activePopover = pop;
 
-    // Smart viewport-clamped positioning (prefer below anchor, flip above if needed)
-    const rect = anchor.getBoundingClientRect();
-    const popRect = pop.getBoundingClientRect();
-    const margin = 12;
-    const spaceBelow = window.innerHeight - rect.bottom - margin;
-    const top = spaceBelow >= popRect.height + 6 || rect.top < popRect.height + 18
-      ? Math.max(margin, Math.min(window.innerHeight - popRect.height - margin, rect.bottom + 6))
-      : Math.max(margin, rect.top - popRect.height - 6);
-    const left = Math.max(margin, Math.min(window.innerWidth - popRect.width - margin, rect.left));
-    pop.style.top = `${top}px`;
-    pop.style.left = `${left}px`;
+    this.repositionPopover();
     pop.style.visibility = 'visible';
 
     // Focus manual edit input with caret at end so typing works immediately
