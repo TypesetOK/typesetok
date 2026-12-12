@@ -204,7 +204,7 @@ pub fn import_docx_package(
     options: &DocxImportOptions,
 ) -> Result<DocxImportOutput, DocxImportError> {
     let mut warnings = Vec::new();
-    let sheet = match pkg.styles_xml.as_deref() {
+    let mut sheet = match pkg.styles_xml.as_deref() {
         Some(xml) => styles::parse_styles_xml(xml)?,
         None => styles::StyleSheet::default(),
     };
@@ -219,6 +219,9 @@ pub fn import_docx_package(
     }
     if let Some(ref cxml) = pkg.core_props_xml {
         settings::parse_core_props_xml(cxml, &mut doc_settings)?;
+    }
+    if let Some(ref txml) = pkg.theme_xml {
+        sheet.theme = styles::parse_theme_xml(txml, doc_settings.theme_font_bidi.as_deref());
     }
 
     let empty_rels = HashMap::new();

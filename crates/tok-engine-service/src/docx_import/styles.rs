@@ -3,7 +3,10 @@
 //! Also provides shared `quick-xml` parsers for `<w:pPr>` and `<w:rPr>` reused
 //! across body paragraphs, tables, and footnotes.
 
-use super::ir::{IrAlignment, IrLineRule, IrParaProps, IrRunProps, IrVertAlign};
+use super::document::skip_element;
+use super::ir::{
+    IrAlignment, IrLineRule, IrParaProps, IrRunProps, IrSectionBreakType, IrVertAlign,
+};
 use super::DocxImportError;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
@@ -31,6 +34,143 @@ pub struct DocxStyle {
     pub r_props: IrRunProps,
 }
 
+/// Major/minor theme fonts from `word/theme/theme1.xml` (`a:fontScheme`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ThemeFonts {
+    pub major_latin: Option<String>,
+    pub minor_latin: Option<String>,
+    pub major_cs: Option<String>,
+    pub minor_cs: Option<String>,
+}
+
+impl ThemeFonts {
+    /// Resolves a theme font reference (`minorHAnsi`, `majorBidi`, ...) to a typeface name.
+    pub fn resolve(&self, theme_ref: &str) -> Option<&str> {
+        let low = theme_ref.to_ascii_lowercase();
+        let is_cs = low.ends_with("bidi");
+        let picked = if low.starts_with("major") {
+            if is_cs {
+                self.major_cs.as_ref().or(self.major_latin.as_ref())
+            } else {
+                self.major_latin.as_ref()
+            }
+        } else if low.starts_with("minor") {
+            if is_cs {
+                self.minor_cs.as_ref().or(self.minor_latin.as_ref())
+            } else {
+                self.minor_latin.as_ref()
+            }
+        } else {
+            None
+        };
+        picked.map(|s| s.as_str()).filter(|s| !s.trim().is_empty())
+    }
+
+    /// Effective `(latin, complex-script)` typefaces of resolved run properties.
+    /// A theme reference takes precedence over an explicit name, as in Word.
+    pub fn run_fonts(&self, props: &IrRunProps) -> (Option<String>, Option<String>) {
+        let latin = props
+            .font_ascii_theme
+            .as_deref()
+            .and_then(|t| self.resolve(t))
+            .map(|s| s.to_string())
+            .or_else(|| props.font_ascii.clone())
+            .or_else(|| props.font_h_ansi.clone());
+        let cs = props
+            .font_cs_theme
+            .as_deref()
+            .and_then(|t| self.resolve(t))
+            .map(|s| s.to_string())
+            .or_else(|| props.font_cs.clone());
+        (latin, cs)
+    }
+}
+
+/// Maps `w:themeFontLang/@w:bidi` (e.g. `he-IL`) to the theme `a:font/@script` code.
+fn theme_script_for_lang(bidi_lang: Option<&str>) -> &'static str {
+    let low = bidi_lang.unwrap_or("he").to_ascii_lowercase();
+    if low.starts_with("ar") || low.starts_with("fa") || low.starts_with("ur") {
+        "Arab"
+    } else {
+        "Hebr"
+    }
+}
+
+/// Whether a theme `a:font` entry is for the given script (`Hebr`, `Arab`, ...).
+fn font_script_matches<R: BufRead>(reader: &Reader<R>, e: &BytesStart<'_>, script: &str) -> bool {
+    attr_val(reader, e, "script").as_deref() == Some(script)
+}
+
+/// Parses the font scheme of `word/theme/theme1.xml`. Malformed themes yield no fonts
+/// (the import then falls back to explicit font names) instead of failing the import.
+pub fn parse_theme_xml(xml: &str, bidi_lang: Option<&str>) -> ThemeFonts {
+    let script = theme_script_for_lang(bidi_lang);
+    let mut out = ThemeFonts::default();
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().trim_text(true);
+    let mut buf = Vec::new();
+    // 0 = outside, 1 = majorFont, 2 = minorFont
+    let mut scope = 0u8;
+    let mut script_font: Option<String> = None;
+    let mut cs_font: Option<String> = None;
+    let mut latin_font: Option<String> = None;
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
+                let local = e.local_name();
+                match local.as_ref() {
+                    "majorFont" => {
+                        scope = 1;
+                        script_font = None;
+                        cs_font = None;
+                        latin_font = None;
+                    }
+                    "minorFont" => {
+                        scope = 2;
+                        script_font = None;
+                        cs_font = None;
+                        latin_font = None;
+                    }
+                    "latin" if scope > 0 => {
+                        latin_font =
+                            attr_val(&reader, e, "typeface").filter(|v| !v.trim().is_empty());
+                    }
+                    "cs" if scope > 0 => {
+                        cs_font = attr_val(&reader, e, "typeface").filter(|v| !v.trim().is_empty());
+                    }
+                    "font" if scope > 0 && font_script_matches(&reader, e, script) => {
+                        script_font =
+                            attr_val(&reader, e, "typeface").filter(|v| !v.trim().is_empty());
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::End(ref e)) => {
+                let local = e.local_name();
+                let closing = local.as_ref();
+                if (closing == "majorFont" && scope == 1) || (closing == "minorFont" && scope == 2)
+                {
+                    let cs = cs_font.take().or_else(|| script_font.take());
+                    let latin = latin_font.take();
+                    if scope == 1 {
+                        out.major_latin = latin;
+                        out.major_cs = cs;
+                    } else {
+                        out.minor_latin = latin;
+                        out.minor_cs = cs;
+                    }
+                    scope = 0;
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    out
+}
+
 /// Resolved stylesheet containing `docDefaults` and all inherited styles.
 #[derive(Debug, Clone, Default)]
 pub struct StyleSheet {
@@ -38,6 +178,8 @@ pub struct StyleSheet {
     pub default_r_props: IrRunProps,
     pub styles: HashMap<String, DocxStyle>,
     pub default_paragraph_style_id: Option<String>,
+    /// Theme fonts referenced by `w:asciiTheme` / `w:cstheme`.
+    pub theme: ThemeFonts,
 }
 
 impl StyleSheet {
@@ -87,11 +229,18 @@ pub fn merge_para_props(base: &mut IrParaProps, over: &IrParaProps) {
     if over.indent_end_pt.is_some() {
         base.indent_end_pt = over.indent_end_pt;
     }
+    // `w:firstLine` and `w:hanging` are alternatives: the closer layer's choice wins.
     if over.first_line_indent_pt.is_some() {
         base.first_line_indent_pt = over.first_line_indent_pt;
+        if over.hanging_indent_pt.is_none() {
+            base.hanging_indent_pt = None;
+        }
     }
     if over.hanging_indent_pt.is_some() {
         base.hanging_indent_pt = over.hanging_indent_pt;
+        if over.first_line_indent_pt.is_none() {
+            base.first_line_indent_pt = None;
+        }
     }
     if over.space_before_pt.is_some() {
         base.space_before_pt = over.space_before_pt;
@@ -123,26 +272,70 @@ pub fn merge_para_props(base: &mut IrParaProps, over: &IrParaProps) {
     if over.outline_lvl.is_some() {
         base.outline_lvl = over.outline_lvl;
     }
+    if over.contextual_spacing.is_some() {
+        base.contextual_spacing = over.contextual_spacing;
+    }
+    if over.before_autospacing.is_some() {
+        base.before_autospacing = over.before_autospacing;
+    }
+    if over.after_autospacing.is_some() {
+        base.after_autospacing = over.after_autospacing;
+    }
+    if over.section_break_new_page.is_some() {
+        base.section_break_new_page = over.section_break_new_page;
+    }
 }
 
 pub fn merge_run_props(base: &mut IrRunProps, over: &IrRunProps) {
     if over.style_id.is_some() {
         base.style_id = over.style_id.clone();
     }
+    // An explicit font name on a higher layer replaces an inherited theme reference
+    // of the same script (and vice versa), so the closest definition wins.
     if over.font_ascii.is_some() {
         base.font_ascii = over.font_ascii.clone();
+        if over.font_ascii_theme.is_none() {
+            base.font_ascii_theme = None;
+        }
     }
     if over.font_h_ansi.is_some() {
         base.font_h_ansi = over.font_h_ansi.clone();
+        if over.font_ascii_theme.is_none() {
+            base.font_ascii_theme = None;
+        }
     }
     if over.font_cs.is_some() {
         base.font_cs = over.font_cs.clone();
+        if over.font_cs_theme.is_none() {
+            base.font_cs_theme = None;
+        }
+    }
+    if over.font_ascii_theme.is_some() {
+        base.font_ascii_theme = over.font_ascii_theme.clone();
+    }
+    if over.font_cs_theme.is_some() {
+        base.font_cs_theme = over.font_cs_theme.clone();
     }
     if over.bold.is_some() {
         base.bold = over.bold;
     }
+    if over.bold_cs.is_some() {
+        base.bold_cs = over.bold_cs;
+    }
     if over.italic.is_some() {
         base.italic = over.italic;
+    }
+    if over.italic_cs.is_some() {
+        base.italic_cs = over.italic_cs;
+    }
+    if over.vanish.is_some() {
+        base.vanish = over.vanish;
+    }
+    if over.caps.is_some() {
+        base.caps = over.caps;
+    }
+    if over.cs.is_some() {
+        base.cs = over.cs;
     }
     if over.underline.is_some() {
         base.underline = over.underline;
@@ -195,6 +388,11 @@ pub fn parse_bool_val<R: BufRead>(reader: &Reader<R>, e: &BytesStart<'_>) -> boo
     }
 }
 
+fn is_truthy(v: &str) -> bool {
+    let low = v.trim().to_ascii_lowercase();
+    low == "1" || low == "true" || low == "on"
+}
+
 fn parse_twips_f32(s: &str) -> Option<f32> {
     s.trim()
         .parse::<f32>()
@@ -230,6 +428,15 @@ pub fn parse_ppr_into<R: BufRead>(
                     "rPr" => {
                         let mut dummy = IrRunProps::default();
                         parse_rpr_into(reader, &mut dummy)?;
+                    }
+                    // Tracked formatting changes hold the *previous* properties.
+                    "pPrChange" => skip_element(reader, "pPrChange")?,
+                    "sectPr" => {
+                        let sect = super::sections::parse_sect_pr(reader)?;
+                        props.section_break_new_page = Some(!matches!(
+                            sect.break_type,
+                            Some(IrSectionBreakType::Continuous)
+                        ));
                     }
                     _ => handle_ppr_element(reader, e, local.as_ref(), in_num_pr, props),
                 }
@@ -290,6 +497,9 @@ fn handle_ppr_element<R: BufRead>(
         "pageBreakBefore" => {
             props.page_break_before = Some(parse_bool_val(reader, e));
         }
+        "contextualSpacing" => {
+            props.contextual_spacing = Some(parse_bool_val(reader, e));
+        }
         "outlineLvl" => {
             if let Some(v) = attr_val(reader, e, "val").and_then(|s| s.parse::<u8>().ok()) {
                 props.outline_lvl = Some(v);
@@ -325,6 +535,12 @@ fn handle_ppr_element<R: BufRead>(
             if let Some(v) = attr_val(reader, e, "line").and_then(|s| s.parse::<f32>().ok()) {
                 props.line_val = Some(v);
             }
+            if let Some(v) = attr_val(reader, e, "beforeAutospacing") {
+                props.before_autospacing = Some(is_truthy(&v));
+            }
+            if let Some(v) = attr_val(reader, e, "afterAutospacing") {
+                props.after_autospacing = Some(is_truthy(&v));
+            }
             if let Some(rule) = attr_val(reader, e, "lineRule") {
                 props.line_rule = Some(match rule.to_ascii_lowercase().as_str() {
                     "exact" => IrLineRule::Exact,
@@ -355,6 +571,10 @@ pub fn parse_rpr_into<R: BufRead>(
     let mut buf = Vec::new();
     loop {
         match reader.read_event_into(&mut buf) {
+            // Tracked formatting changes hold the *previous* properties.
+            Ok(Event::Start(ref e)) if e.local_name().as_ref() == "rPrChange" => {
+                skip_element(reader, "rPrChange")?;
+            }
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -373,12 +593,35 @@ pub fn parse_rpr_into<R: BufRead>(
                         if let Some(v) = attr_val(reader, e, "hAnsi") {
                             props.font_h_ansi = Some(v);
                         }
+                        if let Some(v) = attr_val(reader, e, "asciiTheme")
+                            .or_else(|| attr_val(reader, e, "hAnsiTheme"))
+                        {
+                            props.font_ascii_theme = Some(v);
+                        }
+                        if let Some(v) = attr_val(reader, e, "cstheme") {
+                            props.font_cs_theme = Some(v);
+                        }
                     }
-                    "b" | "bCs" => {
+                    "b" => {
                         props.bold = Some(parse_bool_val(reader, e));
                     }
-                    "i" | "iCs" => {
+                    "bCs" => {
+                        props.bold_cs = Some(parse_bool_val(reader, e));
+                    }
+                    "i" => {
                         props.italic = Some(parse_bool_val(reader, e));
+                    }
+                    "iCs" => {
+                        props.italic_cs = Some(parse_bool_val(reader, e));
+                    }
+                    "vanish" => {
+                        props.vanish = Some(parse_bool_val(reader, e));
+                    }
+                    "caps" => {
+                        props.caps = Some(parse_bool_val(reader, e));
+                    }
+                    "cs" => {
+                        props.cs = Some(parse_bool_val(reader, e));
                     }
                     "u" => {
                         props.underline = Some(parse_bool_val(reader, e));
