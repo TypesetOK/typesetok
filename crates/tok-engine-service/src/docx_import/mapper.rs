@@ -651,8 +651,7 @@ pub(crate) fn map_ir_paragraph(
         base_font_sz
     };
     let swap_left_right = eff_p.bidi == Some(true);
-    let (patch, overrides) =
-        build_style_patch(&eff_p, line_font_sz, para_is_rtl, swap_left_right);
+    let (patch, overrides) = build_style_patch(&eff_p, line_font_sz, para_is_rtl, swap_left_right);
 
     let mut nodes: Vec<ParagraphNode> = Vec::new();
     let mut pending_break = false;

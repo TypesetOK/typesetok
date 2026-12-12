@@ -4,7 +4,9 @@
 //! across body paragraphs, tables, and footnotes.
 
 use super::document::skip_element;
-use super::ir::{IrAlignment, IrLineRule, IrParaProps, IrRunProps, IrSectionBreakType, IrVertAlign};
+use super::ir::{
+    IrAlignment, IrLineRule, IrParaProps, IrRunProps, IrSectionBreakType, IrVertAlign,
+};
 use super::DocxImportError;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
@@ -94,6 +96,11 @@ fn theme_script_for_lang(bidi_lang: Option<&str>) -> &'static str {
     }
 }
 
+/// Whether a theme `a:font` entry is for the given script (`Hebr`, `Arab`, ...).
+fn font_script_matches<R: BufRead>(reader: &Reader<R>, e: &BytesStart<'_>, script: &str) -> bool {
+    attr_val(reader, e, "script").as_deref() == Some(script)
+}
+
 /// Parses the font scheme of `word/theme/theme1.xml`. Malformed themes yield no fonts
 /// (the import then falls back to explicit font names) instead of failing the import.
 pub fn parse_theme_xml(xml: &str, bidi_lang: Option<&str>) -> ThemeFonts {
@@ -126,16 +133,15 @@ pub fn parse_theme_xml(xml: &str, bidi_lang: Option<&str>) -> ThemeFonts {
                         latin_font = None;
                     }
                     "latin" if scope > 0 => {
-                        latin_font = attr_val(&reader, e, "typeface").filter(|v| !v.trim().is_empty());
+                        latin_font =
+                            attr_val(&reader, e, "typeface").filter(|v| !v.trim().is_empty());
                     }
                     "cs" if scope > 0 => {
                         cs_font = attr_val(&reader, e, "typeface").filter(|v| !v.trim().is_empty());
                     }
-                    "font" if scope > 0 => {
-                        if attr_val(&reader, e, "script").as_deref() == Some(script) {
-                            script_font =
-                                attr_val(&reader, e, "typeface").filter(|v| !v.trim().is_empty());
-                        }
+                    "font" if scope > 0 && font_script_matches(&reader, e, script) => {
+                        script_font =
+                            attr_val(&reader, e, "typeface").filter(|v| !v.trim().is_empty());
                     }
                     _ => {}
                 }
@@ -143,7 +149,8 @@ pub fn parse_theme_xml(xml: &str, bidi_lang: Option<&str>) -> ThemeFonts {
             Ok(Event::End(ref e)) => {
                 let local = e.local_name();
                 let closing = local.as_ref();
-                if (closing == "majorFont" && scope == 1) || (closing == "minorFont" && scope == 2) {
+                if (closing == "majorFont" && scope == 1) || (closing == "minorFont" && scope == 2)
+                {
                     let cs = cs_font.take().or_else(|| script_font.take());
                     let latin = latin_font.take();
                     if scope == 1 {
