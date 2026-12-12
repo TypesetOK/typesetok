@@ -222,6 +222,29 @@ const SUPPLEMENTAL_LEXICON: &[(&str, &[(&str, u32)])] = &[
     ("זמן", &[("זְמַן", 25_000)]),
     ("מקום", &[("מָקוֹם", 25_000)]),
     ("עולם", &[("עוֹלָם", 25_000)]),
+    ("בית", &[("בֵּית", 20_000), ("בַּיִת", 15_000)]),
+    ("בבית", &[("בְּבֵית", 20_000), ("בַּבַּיִת", 18_000), ("בְּבַיִת", 12_000)]),
+    ("לבית", &[("לְבֵית", 20_000), ("לַבַּיִת", 18_000), ("לְבַיִת", 12_000)]),
+    ("מבית", &[("מִבֵּית", 20_000), ("מִבַּיִת", 18_000)]),
+    ("ובית", &[("וּבֵית", 20_000), ("וּבַיִת", 18_000)]),
+    ("המדרש", &[("הַמִּדְרָשׁ", 25_000)]),
+    ("כנסת", &[("כְּנֶסֶת", 25_000)]),
+    ("הכנסת", &[("הַכְּנֶסֶת", 25_000)]),
+    ("הדין", &[("הַדִּין", 25_000)]),
+    ("הקודש", &[("הַקּוֹדֶשׁ", 25_000)]),
+    ("הקדש", &[("הַקֹּדֶשׁ", 25_000)]),
+    ("לוחות", &[("לוּחוֹת", 25_000)]),
+    ("הלוחות", &[("הַלּוּחוֹת", 25_000)]),
+    ("העולמים", &[("הָעוֹלָמִים", 25_000)]),
+    ("ספרי", &[("סִפְרֵי", 25_000), ("סֹפְרֵי", 12_000)]),
+    ("ספרים", &[("סְפָרִים", 25_000), ("סֹפְרִים", 10_000)]),
+    ("סופרים", &[("סוֹפְרִים", 25_000)]),
+    ("הספרים", &[("הַסְּפָרִים", 25_000)]),
+    ("לספר", &[("לְסַפֵּר", 18_000), ("לְסֵפֶר", 15_000), ("לִסְפֹּר", 10_000)]),
+    ("סדר", &[("סֵדֶר", 25_000), ("סִדֵּר", 10_000)]),
+    ("למד", &[("לָמַד", 20_000), ("לָמֹד", 8_000), ("לִמֵּד", 8_000)]),
+    ("בשבת", &[("בַּשַּׁבָּת", 20_000), ("בְּשַׁבַּת", 15_000), ("בְּשֶׁבֶת", 10_000)]),
+    ("לשבת", &[("לָשֶׁבֶת", 20_000), ("לַשַּׁבָּת", 15_000), ("לְשַׁבַּת", 12_000)]),
 ];
 
 fn lexicon() -> &'static LexiconMap {
@@ -1078,7 +1101,272 @@ fn generate_candidates(cons: &str) -> Vec<(String, u32)> {
     }
 }
 
-/// Deterministic context-aware re-ranking for homographs using neighboring words.
+/// Strips up to 2 proclitic prefix letters (`ו`, `ש`, `ב`, `כ`, `ל`, `מ`) when testing
+/// contextual stem rules, preserving the consonant stem.
+fn strip_context_prefix(cons: &str) -> (&str, &str) {
+    let mut split_bytes = 0usize;
+    let mut chars = cons.char_indices().peekable();
+    for _ in 0..2 {
+        let Some(&(idx, ch)) = chars.peek() else {
+            break;
+        };
+        let rest_chars = cons[idx..].chars().count();
+        if rest_chars <= 2 {
+            break;
+        }
+        if matches!(ch, 'ו' | 'ש' | 'ב' | 'כ' | 'ל' | 'מ') {
+            chars.next();
+            split_bytes = idx + ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    (&cons[..split_bytes], &cons[split_bytes..])
+}
+
+/// Returns true if `next_cons` definitely cannot act as the genitive complement (`סומך`)
+/// of a construct noun (`נסמך`) like `בֵּית`, `לְשׁוֹן`, `עֵין`, or `יַד`.
+fn is_non_construct_follower(next_cons: Option<&str>) -> bool {
+    const NON_CONSTRUCT: &[&str] = &[
+        "זה",
+        "זאת",
+        "הזה",
+        "הזאת",
+        "הזו",
+        "אלה",
+        "אלו",
+        "האלה",
+        "של",
+        "שלי",
+        "שלך",
+        "שלו",
+        "שלה",
+        "שלנו",
+        "שלכם",
+        "שלהם",
+        "שלהן",
+        "על",
+        "אל",
+        "את",
+        "עם",
+        "מן",
+        "בין",
+        "תחת",
+        "לפני",
+        "אחרי",
+        "אצל",
+        "כמו",
+        "נגד",
+        "ליד",
+        "בתוך",
+        "מול",
+        "סביב",
+        "לא",
+        "אין",
+        "יש",
+        "כי",
+        "אם",
+        "או",
+        "אבל",
+        "אך",
+        "רק",
+        "גם",
+        "וגם",
+        "אשר",
+        "הוא",
+        "היא",
+        "הם",
+        "הן",
+        "היה",
+        "היתה",
+        "היו",
+        "יהיה",
+        "תהיה",
+        "עומד",
+        "נמצא",
+        "יושב",
+        "בנוי",
+        "גדול",
+        "הגדול",
+        "קטן",
+        "הקטן",
+        "חדש",
+        "החדש",
+        "ישן",
+        "הישן",
+        "יפה",
+        "היפה",
+        "טוב",
+        "הטוב",
+        "רע",
+        "הרע",
+        "גבוה",
+        "הגבוה",
+        "רחב",
+        "הרחב",
+        "נאה",
+        "הנאה",
+        "שלם",
+        "השלם",
+        "אחד",
+        "האחד",
+        "ראשון",
+        "הראשון",
+        "שני",
+        "השני",
+        "שלישי",
+        "השלישי",
+        "אחר",
+        "האחר",
+        "מלא",
+        "נקי",
+        "חרב",
+        "עתיק",
+        "פרטי",
+        "משותף",
+        "מרווח",
+        "מואר",
+        "אפל",
+        "קדוש",
+        "הקדוש",
+        "בו",
+        "בה",
+        "בם",
+        "בהם",
+        "בהן",
+        "בי",
+        "בך",
+        "בנו",
+        "לו",
+        "לה",
+        "להם",
+        "להן",
+        "לנו",
+        "ממנו",
+        "ממנה",
+        "מהם",
+        "שבו",
+        "שבה",
+        "שהוא",
+        "שהיא",
+        "שלא",
+        "שיש",
+        "שאין",
+        "בישראל",
+        "בעיר",
+        "בכפר",
+        "בארץ",
+        "בעולם",
+        "בלילה",
+        "ביום",
+        "בשבת",
+    ];
+    let Some(next) = next_cons else {
+        return true;
+    };
+    if NON_CONSTRUCT.contains(&next) {
+        return true;
+    }
+    next.starts_with("וה")
+        || next.starts_with("וב")
+        || next.starts_with("ול")
+        || next.starts_with("ומ")
+        || next.starts_with("וכ")
+        || next.starts_with("וש")
+}
+
+/// Returns true if `next_cons` is an indefinite adjective/determiner matching an
+/// indefinite absolute singular noun (`בְּבַיִת גָּדוֹל` vs `בַּבַּיִת הַגָּדוֹל`).
+fn is_indefinite_bayit_modifier(next_cons: Option<&str>) -> bool {
+    const MODIFIERS: &[&str] = &[
+        "גדול",
+        "קטן",
+        "חדש",
+        "ישן",
+        "אחד",
+        "אחר",
+        "טוב",
+        "יפה",
+        "נאה",
+        "מלא",
+        "נקי",
+        "פרטי",
+        "מרווח",
+    ];
+    next_cons.is_some_and(|n| MODIFIERS.contains(&n))
+}
+
+/// Returns true if `next_cons` looks like a plural noun that pairs with construct `שְׁנֵי`.
+fn is_plural_for_shnei(next_cons: Option<&str>) -> bool {
+    const PLURALS: &[&str] = &[
+        "בני",
+        "עצי",
+        "ראשי",
+        "מיני",
+        "סוגי",
+        "חלקי",
+        "דברי",
+        "כלי",
+        "שליחי",
+        "אלה",
+        "אלו",
+        "הם",
+        "אחיו",
+        "בניו",
+        "ידיו",
+        "רגליו",
+        "עיניו",
+    ];
+    const SINGULAR_EXCEPTIONS: &[&str] = &[
+        "מים",
+        "שמים",
+        "השמים",
+        "ירושלים",
+        "מצרים",
+        "אפרים",
+        "מלכות",
+        "גלות",
+        "מהות",
+        "זכות",
+        "אחדות",
+        "יחידות",
+        "פנימיות",
+        "חיצוניות",
+        "רוחניות",
+        "גשמיות",
+        "מציאות",
+        "אחריות",
+        "שלימות",
+        "חסידות",
+    ];
+    let Some(next) = next_cons else {
+        return false;
+    };
+    if PLURALS.contains(&next) {
+        return true;
+    }
+    if SINGULAR_EXCEPTIONS.contains(&next) {
+        return false;
+    }
+    (next.ends_with("ים") || next.ends_with("ות")) && next.chars().count() >= 4
+}
+
+fn is_bayit_construct_voc(voc: &str) -> bool {
+    voc.ends_with("ב\u{05BC}\u{05B5}ית") || voc.ends_with("ב\u{05B5}ית")
+}
+
+fn is_bayit_absolute_voc(voc: &str) -> bool {
+    voc.ends_with("ב\u{05BC}\u{05B7}י\u{05B4}ת") || voc.ends_with("ב\u{05B7}י\u{05B4}ת")
+}
+
+fn prefix_has_patach(voc: &str) -> bool {
+    voc.chars()
+        .skip(1)
+        .take_while(|&c| is_hebrew_mark(c))
+        .any(|c| c == '\u{05B7}')
+}
+
+/// Deterministic context-aware re-ranking for homographs using neighboring words within clause.
 fn rank_with_context(
     cons: &str,
     candidates: &[(String, u32)],
@@ -1095,74 +1383,372 @@ fn rank_with_context(
         .map(|(v, w)| (v.clone(), *w as i64))
         .collect();
 
+    let (prefix, stem) = strip_context_prefix(cons);
+
     let prev_is_prep = prev_cons.is_some_and(|p| {
         matches!(
             p,
             "את" | "על" | "אל" | "מן" | "של" | "כל" | "עם" | "בין" | "תחת" | "לפני" | "אחרי"
         )
     });
-    let prev_is_verb_cue = prev_cons.is_some_and(|p| {
-        matches!(
-            p,
-            "לא" | "אל"
-                | "הוא"
-                | "היא"
-                | "הם"
-                | "הן"
-                | "אני"
-                | "אתה"
-                | "אנחנו"
-                | "אשר"
-                | "כי"
-                | "אם"
-        )
-    });
+    const VERB_CUES: &[&str] = &[
+        "לא",
+        "אל",
+        "הוא",
+        "היא",
+        "הם",
+        "הן",
+        "אני",
+        "אתה",
+        "אנחנו",
+        "אשר",
+        "כי",
+        "אם",
+        "רוצה",
+        "יכול",
+        "צריך",
+        "התחיל",
+    ];
+    const DAVAR_SMICHUT: &[&str] = &[
+        "תורה",
+        "הלכה",
+        "מצוה",
+        "מצווה",
+        "השם",
+        "אלהים",
+        "אלוהים",
+        "אדני",
+        "מלך",
+        "המלך",
+        "משה",
+        "חכמה",
+        "אמת",
+        "סתר",
+        "ערוה",
+        "קדוש",
+        "קודש",
+        "מלכות",
+        "שבקדושה",
+    ];
+    const SHENI_ORDINAL_NOUNS: &[&str] = &[
+        "יום",
+        "פרק",
+        "חלק",
+        "סדר",
+        "בית",
+        "טעם",
+        "פירוש",
+        "תירוץ",
+        "מאמר",
+        "מקום",
+        "דור",
+        "אח",
+        "חודש",
+        "חדש",
+        "שבוע",
+        "צד",
+    ];
+    const SHABBAT_CONSTRUCT: &[&str] = &[
+        "קודש",
+        "קדש",
+        "שבתון",
+        "בראשית",
+        "הגדול",
+        "שובה",
+        "חזון",
+        "שירה",
+        "נחמו",
+        "מנוחה",
+        "מלכתא",
+    ];
+    const SHALOM_CONSTRUCT: &[&str] = &[
+        "בית",
+        "הבית",
+        "ישראל",
+        "הציבור",
+        "המלך",
+        "המלכות",
+        "עולם",
+        "העולם",
+        "ירושלים",
+        "אדם",
+        "האדם",
+        "אחיו",
+    ];
+    const SEFER_CONSTRUCT: &[&str] = &[
+        "תורה",
+        "התורה",
+        "החיים",
+        "בראשית",
+        "שמות",
+        "ויקרא",
+        "במדבר",
+        "דברים",
+        "תהילים",
+        "תהלים",
+        "הזוהר",
+        "קודש",
+        "זה",
+    ];
+    const KODESH_FOLLOWERS: &[&str] = &[
+        "קודש",
+        "קדש",
+        "הקודש",
+        "הקדש",
+        "תורה",
+        "הלכה",
+        "חסידות",
+        "מוסר",
+        "קבלה",
+        "מחשבה",
+    ];
+    const KELI_CONSTRUCT: &[&str] = &[
+        "קודש",
+        "קדש",
+        "הקודש",
+        "המקדש",
+        "מקדש",
+        "המשכן",
+        "משכן",
+        "זמר",
+        "שיר",
+        "נגינה",
+        "מלחמה",
+        "כסף",
+        "זהב",
+        "עץ",
+        "חרס",
+        "אבן",
+        "מלאכה",
+    ];
+    const EREV_CONSTRUCT: &[&str] = &[
+        "שבת",
+        "השבת",
+        "פסח",
+        "חג",
+        "יום",
+        "ראש",
+        "כיפור",
+        "סוכות",
+        "שבועות",
+        "טוב",
+    ];
 
-    let next_davar_smichut = matches!(
+    let prev_is_verb_cue = prev_cons.is_some_and(|p| VERB_CUES.contains(&p));
+    let next_davar_smichut = next_cons.is_some_and(|n| DAVAR_SMICHUT.contains(&n));
+    let next_shem_noun = matches!(
         next_cons,
-        Some("תורה" | "השם" | "אלהים" | "אדני" | "מלך" | "המלך" | "משה")
+        Some("שמים" | "השם" | "טוב" | "רשע" | "המפורש" | "שמיים")
     );
-    let next_shem_noun = matches!(next_cons, Some("שמים" | "השם" | "טוב" | "רשע"));
     let prev_sham_cue = matches!(
         prev_cons,
-        Some("יש" | "אין" | "היה" | "הלך" | "יושב" | "עמד")
+        Some("יש" | "אין" | "היה" | "הלך" | "יושב" | "עמד" | "גר" | "נמצא")
     );
     let prev_em_cue = matches!(prev_cons, Some("אב" | "כבוד" | "בן" | "בת"));
     let am_noun_cue = matches!(prev_cons, Some("כל" | "שלום" | "בתוך"))
-        || matches!(next_cons, Some("ישראל" | "הארץ" | "סגולה" | "קודש"));
+        || matches!(next_cons, Some("ישראל" | "הארץ" | "סגולה" | "קודש" | "קדוש"));
     let next_el_divine = matches!(
         next_cons,
         Some("עליון" | "שדי" | "חי" | "רחום" | "חנון" | "גדול" | "הכבוד")
     );
     let next_el_dir = matches!(
         next_cons,
-        Some("תוך" | "מול" | "פני" | "עבר" | "תחת" | "בית")
+        Some("תוך" | "מול" | "פני" | "עבר" | "תחת" | "בית" | "הבית" | "המדרש")
     ) || next_cons.is_some_and(|n| n.starts_with('ה'));
     let next_al_jussive = !next_el_dir
         && (next_cons == Some("נא")
             || next_cons.is_some_and(|n| n.starts_with('ת') && n.chars().count() >= 3));
 
+    let bayit_non_construct = is_non_construct_follower(next_cons)
+        || (matches!(
+            prev_cons,
+            Some("שלום" | "בעל" | "בעלי" | "אנשי" | "יושבי" | "בני")
+        ) && next_cons.is_none());
+
+    let next_shnei_plural = is_plural_for_shnei(next_cons);
+    let prev_sheni_ordinal_noun = prev_cons.is_some_and(|p| SHENI_ORDINAL_NOUNS.contains(&p));
+    let next_shabbat_construct = next_cons.is_some_and(|n| SHABBAT_CONSTRUCT.contains(&n));
+    let next_shalom_construct = next_cons.is_some_and(|n| SHALOM_CONSTRUCT.contains(&n));
+    let next_chai_construct = matches!(
+        next_cons,
+        Some("עולם" | "עולמים" | "העולמים" | "נפשך" | "פרעה" | "השם" | "אדני")
+    );
+    let prev_chai_absolute = matches!(
+        prev_cons,
+        Some("אל" | "אלוהים" | "אלהים" | "ברוך" | "עץ" | "אדם" | "הוא" | "היה")
+    );
+    let next_shema_imp = matches!(
+        next_cons,
+        Some("ישראל" | "בני" | "נא" | "קולי" | "קול" | "תפילתי" | "לדברי" | "בקול")
+    );
+    let next_sefer_construct = next_cons.is_some_and(|n| SEFER_CONSTRUCT.contains(&n));
+    let next_kodesh_follower = next_cons.is_some_and(|n| KODESH_FOLLOWERS.contains(&n));
+    let next_keli_construct = next_cons.is_some_and(|n| KELI_CONSTRUCT.contains(&n));
+    let next_erev_construct = next_cons.is_some_and(|n| EREV_CONSTRUCT.contains(&n));
+    let next_lashon_construct = matches!(
+        next_cons,
+        Some("הקודש" | "קודש" | "הרע" | "חכמים" | "הגמרא" | "התורה" | "המדרש" | "המקרא")
+    );
+    let next_ayin_absolute = is_non_construct_follower(next_cons)
+        || matches!(next_cons, Some("רעה" | "טובה" | "בוחנת" | "אחת"));
+    let next_yad_construct = matches!(
+        next_cons,
+        Some("ימין" | "שמאל" | "השם" | "אלהים" | "אלוהים" | "המלך" | "רמה" | "אדם")
+    );
+
     for (voc, score) in &mut scored {
         if mode == NikudMode::LashonHaKodesh && voc == "כֹּל" && next_cons.is_none() {
             *score += 500;
         }
-        match cons {
-            "בית" if next_cons.is_some() && voc == "בֵּית" => *score += 100_000,
-            "דבר" => {
-                if next_davar_smichut && voc == "דְּבַר" {
-                    *score += 70_000;
-                } else if prev_is_prep && voc == "דָּבָר" {
-                    *score += 50_000;
-                } else if prev_is_verb_cue && voc == "דִּבֵּר" {
-                    *score += 40_000;
+
+        // Universal <prefix>בית construct vs absolute disambiguation
+        if stem == "בית" && !prefix.ends_with('ה') {
+            if bayit_non_construct {
+                if is_bayit_absolute_voc(voc) {
+                    *score += 120_000;
+                    if matches!(prefix, "ב" | "ל" | "כ") {
+                        let wants_indef = is_indefinite_bayit_modifier(next_cons);
+                        if prefix_has_patach(voc) != wants_indef {
+                            *score += 15_000;
+                        }
+                    }
+                }
+            } else if is_bayit_construct_voc(voc) {
+                *score += 120_000;
+                if voc.starts_with("ב\u{05BC}") && prefix.is_empty() {
+                    *score += 5_000;
                 }
             }
+        }
+
+        // <prefix>שני: construct `שְׁנֵי` before plurals vs ordinal `שֵׁנִי`
+        if stem == "שני" {
+            if next_shnei_plural && voc.contains("ש\u{05C1}\u{05B0}נ\u{05B5}י") {
+                *score += 110_000;
+            } else if (prev_sheni_ordinal_noun || prefix == "ה")
+                && voc.contains("ש\u{05C1}\u{05B5}נ\u{05B4}י")
+            {
+                *score += 90_000;
+            }
+        }
+
+        // <prefix>דבר: construct `דְּבַר` vs noun `דָּבָר` vs verb `דִּבֵּר`
+        if stem == "דבר" {
+            if next_davar_smichut
+                && (voc.contains("ד\u{05BC}\u{05B0}ב\u{05B7}ר")
+                    || voc.contains("ד\u{05B0}ב\u{05B7}ר"))
+            {
+                *score += 90_000;
+            } else if (prev_is_prep || is_non_construct_follower(next_cons))
+                && (voc.contains("ד\u{05BC}\u{05B8}ב\u{05B8}ר")
+                    || voc.contains("ד\u{05B8}ב\u{05B8}ר"))
+            {
+                *score += 60_000;
+            } else if prev_is_verb_cue && voc.contains("ד\u{05BC}\u{05B4}ב\u{05BC}\u{05B5}ר") {
+                *score += 50_000;
+            }
+        }
+
+        // <prefix>שבת: construct `שַׁבַּת` before `קודש`/`בראשית` vs `לָשֶׁבֶת` infinitive
+        if stem == "שבת" {
+            if next_shabbat_construct
+                && (voc.contains("ש\u{05C1}\u{05B7}ב\u{05BC}\u{05B7}ת")
+                    || voc.contains("ש\u{05C1}\u{05B7}ב\u{05B7}ת"))
+            {
+                *score += 95_000;
+            } else if cons == "לשבת"
+                && matches!(prev_cons, Some("ליום" | "לכבוד" | "לקראת" | "ערב"))
+                && voc == "לַשַּׁבָּת"
+            {
+                *score += 80_000;
+            } else if cons == "לשבת" && prev_is_verb_cue && voc == "לָשֶׁבֶת" {
+                *score += 70_000;
+            }
+        }
+
+        // <prefix>שלום: construct `שְׁלוֹם` before `בית`/`ישראל` vs `שָׁלוֹם`
+        if stem == "שלום"
+            && next_shalom_construct
+            && (voc.contains("ש\u{05C1}\u{05B0}לו\u{05B9}ם")
+                || voc.contains("ש\u{05C1}\u{05B0}ל\u{05B9}ם"))
+        {
+            *score += 95_000;
+        }
+
+        match cons {
             "ספר" => {
                 if prev_is_prep && voc == "סֵפֶר" {
                     *score += 50_000;
                 } else if prev_is_verb_cue && voc == "סִפֵּר" {
                     *score += 40_000;
                 }
+            }
+            "לספר" => {
+                if next_sefer_construct && voc == "לְסֵפֶר" {
+                    *score += 70_000;
+                } else if matches!(next_cons, Some("את" | "לי" | "לו" | "לה" | "על" | "סיפור"))
+                    && voc == "לְסַפֵּר"
+                {
+                    *score += 50_000;
+                }
+            }
+            "ספרי" => {
+                if next_kodesh_follower && voc == "סִפְרֵי" {
+                    *score += 90_000;
+                } else if matches!(next_cons, Some("סתם" | "המלך" | "העיר")) && voc == "סֹפְרֵי" {
+                    *score += 60_000;
+                }
+            }
+            "כלי" => {
+                if next_keli_construct && voc == "כְּלֵי" {
+                    *score += 70_000;
+                } else if is_non_construct_follower(next_cons) && voc == "כְּלִי" {
+                    *score += 70_000;
+                }
+            }
+            "חי" => {
+                if next_chai_construct && voc == "חֵי" {
+                    *score += 90_000;
+                } else if prev_chai_absolute && voc == "חַי" {
+                    *score += 60_000;
+                }
+            }
+            "שמע" => {
+                if next_shema_imp && voc == "שְׁמַע" {
+                    *score += 80_000;
+                } else if prev_is_verb_cue && voc == "שָׁמַע" {
+                    *score += 60_000;
+                }
+            }
+            "ערב" if next_erev_construct && voc == "עֶרֶב" => *score += 60_000,
+            "לשון" => {
+                if next_lashon_construct && voc == "לְשׁוֹן" {
+                    *score += 70_000;
+                } else if is_non_construct_follower(next_cons) && voc == "לָשׁוֹן" {
+                    *score += 60_000;
+                }
+            }
+            "עין" => {
+                if next_ayin_absolute && voc == "עַיִן" {
+                    *score += 70_000;
+                } else if !next_ayin_absolute && voc == "עֵין" {
+                    *score += 50_000;
+                }
+            }
+            "יד" => {
+                if next_yad_construct && voc == "יַד" {
+                    *score += 60_000;
+                } else if is_non_construct_follower(next_cons) && voc == "יָד" {
+                    *score += 60_000;
+                }
+            }
+            "מי" if matches!(next_cons, Some("מנוחות" | "נח" | "גשמים" | "הים" | "הנחל"))
+                && voc == "מֵי" =>
+            {
+                *score += 80_000;
+            }
+            "חכם" if matches!(next_cons, Some("לב" | "חרשים" | "רזים")) && voc == "חֲכַם" => {
+                *score += 70_000;
             }
             "מלך" => {
                 if prev_is_prep && voc == "מֶלֶךְ" {
@@ -1171,8 +1757,8 @@ fn rank_with_context(
                     *score += 40_000;
                 }
             }
-            "שם" => {
-                if (prev_is_prep || next_shem_noun) && voc == "שֵׁם" {
+            "שם" | "בשם" | "לשם" => {
+                if (prev_is_prep || next_shem_noun) && voc.contains("ש\u{05C1}\u{05B5}ם") {
                     *score += 60_000;
                 } else if prev_sham_cue && voc == "שָׁם" {
                     *score += 50_000;
@@ -1204,6 +1790,15 @@ fn rank_with_context(
     scored.into_iter().map(|(v, _)| v).collect()
 }
 
+fn is_clause_boundary_segment(seg: &str) -> bool {
+    if seg.contains(" - ") || seg.contains('\n') || seg.contains('\r') {
+        return true;
+    }
+    seg.chars()
+        .any(|c| !c.is_whitespace() && c != '\u{05BE}' && c != '-')
+}
+
+/// Tokenizes text into alternating word/non-word segments preserving all whitespace & punctuation.
 /// Tokenizes text into alternating word/non-word segments preserving all whitespace & punctuation.
 fn tokenize_preserving_layout(input: &str) -> Vec<(String, bool)> {
     let mut segments = Vec::new();
@@ -1296,8 +1891,26 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
             continue;
         }
 
-        let prev_cons = (0..idx).rev().find_map(|j| word_cons[j].as_deref());
-        let next_cons = ((idx + 1)..word_cons.len()).find_map(|j| word_cons[j].as_deref());
+        let mut prev_cons = None;
+        for j in (0..idx).rev() {
+            if !raw_segments[j].1 && is_clause_boundary_segment(&raw_segments[j].0) {
+                break;
+            }
+            if let Some(c) = word_cons[j].as_deref() {
+                prev_cons = Some(c);
+                break;
+            }
+        }
+        let mut next_cons = None;
+        for j in (idx + 1)..word_cons.len() {
+            if !raw_segments[j].1 && is_clause_boundary_segment(&raw_segments[j].0) {
+                break;
+            }
+            if let Some(c) = word_cons[j].as_deref() {
+                next_cons = Some(c);
+                break;
+            }
+        }
 
         let raw_cands = generate_candidates(cons);
         let mut ranked = rank_with_context(cons, &raw_cands, prev_cons, next_cons, options.mode);
@@ -1517,5 +2130,55 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_construct_and_clause_context_disambiguation() {
+        let opts = NikudOptions::default();
+
+        let smichut_cases = [
+            ("בית המדרש", &["בֵּית", "הַמִּדְרָשׁ"][..]),
+            ("בבית המדרש", &["בְּבֵית", "הַמִּדְרָשׁ"]),
+            ("לבית המדרש", &["לְבֵית", "הַמִּדְרָשׁ"]),
+            ("מבית המדרש", &["מִבֵּית", "הַמִּדְרָשׁ"]),
+            ("ובית המדרש", &["וּבֵית", "הַמִּדְרָשׁ"]),
+            ("בית הכנסת", &["בֵּית", "הַכְּנֶסֶת"]),
+            ("בית הדין", &["בֵּית", "הַדִּין"]),
+            ("שני לוחות", &["שְׁנֵי", "לוּחוֹת"]),
+            ("ספרי קודש", &["סִפְרֵי", "קֹדֶשׁ"]),
+            ("שבת קודש", &["שַׁבַּת", "קֹדֶשׁ"]),
+            ("שלום בית", &["שְׁלוֹם", "בַּיִת"]),
+            ("חי העולמים", &["חֵי", "הָעוֹלָמִים"]),
+            ("שמע ישראל", &["שְׁמַע", "יִשְׂרָאֵל"]),
+            ("לספר תורה", &["לְסֵפֶר", "תּוֹרָה"]),
+        ];
+        for (input, expected_parts) in smichut_cases {
+            let res = vocalize_text(input, &opts);
+            assert_eq!(strip_nikud(&res.text), input);
+            for part in expected_parts {
+                let canon = canonicalize_hebrew(part);
+                assert!(
+                    res.text.contains(&canon),
+                    "Expected {part:?} ({canon:?}) in {input:?}, got {:?}",
+                    res.text
+                );
+            }
+        }
+
+        // Absolute vs construct + sentence boundary checks
+        let abs1 = vocalize_text("בניתי בית גדול", &opts);
+        assert!(abs1.text.contains(&canonicalize_hebrew("בַּיִת")));
+        assert!(!abs1.text.contains(&canonicalize_hebrew("בֵּית")));
+
+        let abs2 = vocalize_text("בניתי בית. המדרש רחוק", &opts);
+        assert!(abs2.text.contains(&canonicalize_hebrew("בַּיִת.")));
+        assert!(!abs2.text.contains(&canonicalize_hebrew("בֵּית.")));
+
+        let abs3 = vocalize_text("הוא יושב בבית הזה", &opts);
+        assert!(abs3.text.contains(&canonicalize_hebrew("בַּבַּיִת")));
+
+        let abs4 = vocalize_text("יום שני ואל חי", &opts);
+        assert!(abs4.text.contains(&canonicalize_hebrew("שֵׁנִי")));
+        assert!(abs4.text.contains(&canonicalize_hebrew("חַי")));
     }
 }
