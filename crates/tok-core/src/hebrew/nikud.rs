@@ -1116,27 +1116,33 @@ fn generate_candidates(cons: &str) -> Vec<(String, u32)> {
     }
 }
 
-/// Strips up to 2 proclitic prefix letters (`ו`, `ש`, `ב`, `כ`, `ל`, `מ`) when testing
-/// contextual stem rules, preserving the consonant stem.
-fn strip_context_prefix(cons: &str) -> (&str, &str) {
-    let mut split_bytes = 0usize;
-    let mut chars = cons.char_indices().peekable();
-    for _ in 0..2 {
-        let Some(&(idx, ch)) = chars.peek() else {
-            break;
-        };
-        let rest_chars = cons[idx..].chars().count();
-        if rest_chars <= 2 {
-            break;
-        }
-        if matches!(ch, 'ו' | 'ש' | 'ב' | 'כ' | 'ל' | 'מ') {
-            chars.next();
-            split_bytes = idx + ch.len_utf8();
-        } else {
-            break;
+/// Splits a word into `(proclitic_prefix, stem)` only when `stem` is a known target
+/// for context/construct disambiguation (avoiding stripping real root letters like `ש` in `שני`).
+fn split_context_stem(cons: &str) -> (&str, &str) {
+    const TARGET_STEMS: &[&str] = &["בית", "שני", "דבר", "שבת", "שלום"];
+    if TARGET_STEMS.contains(&cons) {
+        return ("", cons);
+    }
+    let mut chars = cons.char_indices();
+    if let Some((_, c0)) = chars.next() {
+        if matches!(c0, 'ו' | 'ש' | 'ב' | 'כ' | 'ל' | 'מ' | 'ה') {
+            let p1 = c0.len_utf8();
+            let s1 = &cons[p1..];
+            if TARGET_STEMS.contains(&s1) {
+                return (&cons[..p1], s1);
+            }
+            if let Some((_, c1)) = chars.next() {
+                if matches!(c1, 'ש' | 'ב' | 'כ' | 'ל' | 'מ' | 'ה') {
+                    let p2 = p1 + c1.len_utf8();
+                    let s2 = &cons[p2..];
+                    if TARGET_STEMS.contains(&s2) {
+                        return (&cons[..p2], s2);
+                    }
+                }
+            }
         }
     }
-    (&cons[..split_bytes], &cons[split_bytes..])
+    ("", cons)
 }
 
 /// Returns true if `next_cons` definitely cannot act as the genitive complement (`סומך`)
@@ -1398,7 +1404,7 @@ fn rank_with_context(
         .map(|(v, w)| (v.clone(), *w as i64))
         .collect();
 
-    let (prefix, stem) = strip_context_prefix(cons);
+    let (prefix, stem) = split_context_stem(cons);
 
     let prev_is_prep = prev_cons.is_some_and(|p| {
         matches!(
