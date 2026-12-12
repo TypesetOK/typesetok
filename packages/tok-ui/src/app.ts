@@ -982,13 +982,16 @@ export class TypesetOkApp {
       this.checkStartupUpdatesPrompt();
     });
 
-    // 8. Startup file inspection and initial screen state
+    // 8. Startup file / jump-list action inspection and initial screen state
     const host = getHostBridge();
     let initialStartupFile: string | null = null;
+    let initialStartupAction: string | null = null;
     try {
-      initialStartupFile = host.getBootstrap().startupFile ?? null;
+      const boot = host.getBootstrap();
+      initialStartupFile = boot.startupFile ?? null;
+      initialStartupAction = boot.startupAction ?? null;
     } catch (err) {
-      console.warn('[TOK] Failed to read startup file from host bootstrap:', err);
+      console.warn('[TOK] Failed to read startup state from host bootstrap:', err);
     }
 
     if (initialStartupFile) {
@@ -998,6 +1001,9 @@ export class TypesetOkApp {
       this.hasOpenDocument = false;
       this.welcomeModal.setHasOpenDocument(false);
       this.welcomeModal.show();
+      if (initialStartupAction) {
+        this.handleJumpAction(initialStartupAction);
+      }
     }
 
     // 8c. Continuous Autosave & Draft Recovery initialization
@@ -1019,6 +1025,16 @@ export class TypesetOkApp {
         }
       }).catch((err: unknown) => {
         console.warn('[TOK] Failed to read async startup file:', err);
+      });
+    }
+
+    if (!initialStartupFile && !initialStartupAction && host.has('getStartupAction') && host.getStartupAction) {
+      host.getStartupAction().then((startupAction: string | null) => {
+        if (startupAction && !this.hasOpenDocument) {
+          this.handleJumpAction(startupAction);
+        }
+      }).catch((err: unknown) => {
+        console.warn('[TOK] Failed to read async startup action:', err);
       });
     }
   }
@@ -5757,12 +5773,35 @@ export class TypesetOkApp {
     }
   }
 
-  /** The desktop host asks the app to confirm closing while the document has unsaved changes. */
+  private handleJumpAction(action: string): void {
+    switch (action) {
+      case 'new-document':
+        void this.handleSystemAction('new-document');
+        break;
+      case 'open-file':
+        void this.handleSystemAction('open-document');
+        break;
+      case 'nakdan':
+        this.openNakdanModal();
+        break;
+      case 'open-welcome':
+        void this.handleSystemAction('open-welcome');
+        break;
+    }
+  }
+
+  /** Handles native host events such as close confirmation and Windows taskbar jump-list tasks. */
   private listenForNativeCloseRequest(): void {
     const host = getHostBridge();
     if (!host.has('onEvent') || !host.onEvent) return;
     host.onEvent((event) => {
-      if ((event as { type?: string } | null)?.type !== 'close-requested') return;
+      const payload = event as { type?: string; action?: unknown } | null;
+      if (!payload) return;
+      if (payload.type === 'jump-action' && typeof payload.action === 'string') {
+        this.handleJumpAction(payload.action);
+        return;
+      }
+      if (payload.type !== 'close-requested') return;
       void (async () => {
         const leave = await confirmDialog({
           title: t('closeUnsavedTitle'),

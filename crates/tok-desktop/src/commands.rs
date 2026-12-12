@@ -186,6 +186,14 @@ pub fn tok_read_settings(state: State<'_, AppState>) -> Result<BTreeMap<String, 
     Ok(guard.snapshot())
 }
 
+fn should_refresh_jumplist_key(key: &str) -> bool {
+    matches!(key, "tok_recent_projects" | "tok_language" | "language")
+}
+
+fn trigger_jumplist_refresh(snapshot: BTreeMap<String, String>, install_lang: Option<String>) {
+    crate::jumplist::refresh_jump_list_async(snapshot, install_lang);
+}
+
 #[tauri::command]
 pub fn tok_set_setting(
     state: State<'_, AppState>,
@@ -196,7 +204,11 @@ pub fn tok_set_setting(
         .settings
         .lock()
         .map_err(|_| "Settings lock poisoned".to_string())?;
+    let should_refresh = should_refresh_jumplist_key(&key);
     guard.set(key, value)?;
+    if should_refresh {
+        trigger_jumplist_refresh(guard.snapshot(), state.install_language.clone());
+    }
     Ok(SuccessResponse { success: true })
 }
 
@@ -209,7 +221,11 @@ pub fn tok_set_settings(
         .settings
         .lock()
         .map_err(|_| "Settings lock poisoned".to_string())?;
+    let should_refresh = entries.keys().any(|k| should_refresh_jumplist_key(k));
     guard.set_many(entries)?;
+    if should_refresh {
+        trigger_jumplist_refresh(guard.snapshot(), state.install_language.clone());
+    }
     Ok(SuccessResponse { success: true })
 }
 
@@ -222,7 +238,11 @@ pub fn tok_remove_setting(
         .settings
         .lock()
         .map_err(|_| "Settings lock poisoned".to_string())?;
+    let should_refresh = should_refresh_jumplist_key(&key);
     guard.remove(&key)?;
+    if should_refresh {
+        trigger_jumplist_refresh(guard.snapshot(), state.install_language.clone());
+    }
     Ok(SuccessResponse { success: true })
 }
 
@@ -247,6 +267,11 @@ pub fn tok_get_projects_dir(state: State<'_, AppState>) -> Result<String, String
 #[tauri::command]
 pub fn tok_get_startup_file(state: State<'_, AppState>) -> Option<String> {
     state.startup_file.clone()
+}
+
+#[tauri::command]
+pub fn tok_get_startup_action(state: State<'_, AppState>) -> Option<String> {
+    state.startup_action.clone()
 }
 
 #[tauri::command]
