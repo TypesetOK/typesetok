@@ -41,6 +41,20 @@ pub struct IrRunProps {
     pub rtl: Option<bool>,
     pub vert_align: Option<IrVertAlign>,
     pub tracking_pt: Option<f32>,
+    /// Complex-script (Hebrew/Arabic) bold (`w:bCs`), separate from Latin bold (`w:b`).
+    pub bold_cs: Option<bool>,
+    /// Complex-script italic (`w:iCs`), separate from Latin italic (`w:i`).
+    pub italic_cs: Option<bool>,
+    /// Theme font reference for Latin text (`w:rFonts/@w:asciiTheme`, e.g. `minorHAnsi`).
+    pub font_ascii_theme: Option<String>,
+    /// Theme font reference for complex-script text (`w:rFonts/@w:cstheme`, e.g. `minorBidi`).
+    pub font_cs_theme: Option<String>,
+    /// Hidden text (`w:vanish`).
+    pub vanish: Option<bool>,
+    /// All caps (`w:caps`).
+    pub caps: Option<bool>,
+    /// Forces complex-script formatting for the run (`w:cs`).
+    pub cs: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +84,14 @@ pub struct IrParaProps {
     pub num_id: Option<String>,
     pub ilvl: Option<usize>,
     pub outline_lvl: Option<u8>,
+    /// Ignore spacing between paragraphs of the same style (`w:contextualSpacing`).
+    pub contextual_spacing: Option<bool>,
+    /// `w:spacing/@w:beforeAutospacing`.
+    pub before_autospacing: Option<bool>,
+    /// `w:spacing/@w:afterAutospacing`.
+    pub after_autospacing: Option<bool>,
+    /// The paragraph ends a section whose break starts a new page (`w:pPr/w:sectPr`).
+    pub section_break_new_page: Option<bool>,
 }
 
 /// Inline image reference extracted from `w:drawing` / `a:blip`.
