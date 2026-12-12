@@ -273,7 +273,7 @@ fn lexicon() -> &'static LexiconMap {
             for item in rest.split(',') {
                 if let Some((voc, cnt_str)) = item.rsplit_once(':') {
                     let cnt = cnt_str.parse::<u32>().unwrap_or(1);
-                    entries.push((voc.to_string(), cnt));
+                    entries.push((canonicalize_hebrew(voc), cnt));
                 }
             }
             if !entries.is_empty() {
@@ -1387,6 +1387,14 @@ fn prefix_has_patach(voc: &str) -> bool {
         .any(|c| c == '\u{05B7}')
 }
 
+fn eq_canon(voc: &str, pat: &str) -> bool {
+    voc == canonicalize_hebrew(pat)
+}
+
+fn contains_canon(voc: &str, pat: &str) -> bool {
+    voc.contains(&canonicalize_hebrew(pat))
+}
+
 /// Deterministic context-aware re-ranking for homographs using neighboring words within clause.
 fn rank_with_context(
     cons: &str,
@@ -1621,7 +1629,7 @@ fn rank_with_context(
     );
 
     for (voc, score) in &mut scored {
-        if mode == NikudMode::LashonHaKodesh && voc == "כֹּל" && next_cons.is_none() {
+        if mode == NikudMode::LashonHaKodesh && eq_canon(voc, "כֹּל") && next_cons.is_none() {
             *score += 500;
         }
 
@@ -1647,10 +1655,10 @@ fn rank_with_context(
 
         // <prefix>שני: construct `שְׁנֵי` before plurals vs ordinal `שֵׁנִי`
         if stem == "שני" {
-            if next_shnei_plural && voc.contains("ש\u{05C1}\u{05B0}נ\u{05B5}י") {
+            if next_shnei_plural && contains_canon(voc, "ש\u{05C1}\u{05B0}נ\u{05B5}י") {
                 *score += 110_000;
             } else if (prev_sheni_ordinal_noun || prefix == "ה")
-                && voc.contains("ש\u{05C1}\u{05B5}נ\u{05B4}י")
+                && contains_canon(voc, "ש\u{05C1}\u{05B5}נ\u{05B4}י")
             {
                 *score += 90_000;
             }
@@ -1659,16 +1667,18 @@ fn rank_with_context(
         // <prefix>דבר: construct `דְּבַר` vs noun `דָּבָר` vs verb `דִּבֵּר`
         if stem == "דבר" {
             if next_davar_smichut
-                && (voc.contains("ד\u{05BC}\u{05B0}ב\u{05B7}ר")
-                    || voc.contains("ד\u{05B0}ב\u{05B7}ר"))
+                && (contains_canon(voc, "ד\u{05BC}\u{05B0}ב\u{05B7}ר")
+                    || contains_canon(voc, "ד\u{05B0}ב\u{05B7}ר"))
             {
                 *score += 90_000;
             } else if (prev_is_prep || is_non_construct_follower(next_cons))
-                && (voc.contains("ד\u{05BC}\u{05B8}ב\u{05B8}ר")
-                    || voc.contains("ד\u{05B8}ב\u{05B8}ר"))
+                && (contains_canon(voc, "ד\u{05BC}\u{05B8}ב\u{05B8}ר")
+                    || contains_canon(voc, "ד\u{05B8}ב\u{05B8}ר"))
             {
                 *score += 60_000;
-            } else if prev_is_verb_cue && voc.contains("ד\u{05BC}\u{05B4}ב\u{05BC}\u{05B5}ר") {
+            } else if prev_is_verb_cue
+                && contains_canon(voc, "ד\u{05BC}\u{05B4}ב\u{05BC}\u{05B5}ר")
+            {
                 *score += 50_000;
             }
         }
@@ -1676,16 +1686,16 @@ fn rank_with_context(
         // <prefix>שבת: construct `שַׁבַּת` before `קודש`/`בראשית` vs `לָשֶׁבֶת` infinitive
         if stem == "שבת" {
             if next_shabbat_construct
-                && (voc.contains("ש\u{05C1}\u{05B7}ב\u{05BC}\u{05B7}ת")
-                    || voc.contains("ש\u{05C1}\u{05B7}ב\u{05B7}ת"))
+                && (contains_canon(voc, "ש\u{05C1}\u{05B7}ב\u{05BC}\u{05B7}ת")
+                    || contains_canon(voc, "ש\u{05C1}\u{05B7}ב\u{05B7}ת"))
             {
                 *score += 95_000;
             } else if cons == "לשבת"
                 && matches!(prev_cons, Some("ליום" | "לכבוד" | "לקראת" | "ערב"))
-                && voc == "לַשַּׁבָּת"
+                && eq_canon(voc, "לַשַּׁבָּת")
             {
                 *score += 80_000;
-            } else if cons == "לשבת" && prev_is_verb_cue && voc == "לָשֶׁבֶת" {
+            } else if cons == "לשבת" && prev_is_verb_cue && eq_canon(voc, "לָשֶׁבֶת") {
                 *score += 70_000;
             }
         }
@@ -1693,121 +1703,124 @@ fn rank_with_context(
         // <prefix>שלום: construct `שְׁלוֹם` before `בית`/`ישראל` vs `שָׁלוֹם`
         if stem == "שלום"
             && next_shalom_construct
-            && (voc.contains("ש\u{05C1}\u{05B0}לו\u{05B9}ם")
-                || voc.contains("ש\u{05C1}\u{05B0}ל\u{05B9}ם"))
+            && (contains_canon(voc, "ש\u{05C1}\u{05B0}לו\u{05B9}ם")
+                || contains_canon(voc, "ש\u{05C1}\u{05B0}ל\u{05B9}ם"))
         {
             *score += 95_000;
         }
 
         match cons {
             "ספר" => {
-                if prev_is_prep && voc == "סֵפֶר" {
+                if prev_is_prep && eq_canon(voc, "סֵפֶר") {
                     *score += 50_000;
-                } else if prev_is_verb_cue && voc == "סִפֵּר" {
+                } else if prev_is_verb_cue && eq_canon(voc, "סִפֵּר") {
                     *score += 40_000;
                 }
             }
             "לספר" => {
-                if next_sefer_construct && voc == "לְסֵפֶר" {
+                if next_sefer_construct && eq_canon(voc, "לְסֵפֶר") {
                     *score += 70_000;
                 } else if matches!(next_cons, Some("את" | "לי" | "לו" | "לה" | "על" | "סיפור"))
-                    && voc == "לְסַפֵּר"
+                    && eq_canon(voc, "לְסַפֵּר")
                 {
                     *score += 50_000;
                 }
             }
             "ספרי" => {
-                if next_kodesh_follower && voc == "סִפְרֵי" {
+                if next_kodesh_follower && eq_canon(voc, "סִפְרֵי") {
                     *score += 90_000;
-                } else if matches!(next_cons, Some("סתם" | "המלך" | "העיר")) && voc == "סֹפְרֵי"
+                } else if matches!(next_cons, Some("סתם" | "המלך" | "העיר"))
+                    && eq_canon(voc, "סֹפְרֵי")
                 {
                     *score += 60_000;
                 }
             }
             "כלי" => {
-                if (next_keli_construct && voc == "כְּלֵי")
-                    || (is_non_construct_follower(next_cons) && voc == "כְּלִי")
+                if (next_keli_construct && eq_canon(voc, "כְּלֵי"))
+                    || (is_non_construct_follower(next_cons) && eq_canon(voc, "כְּלִי"))
                 {
                     *score += 70_000;
                 }
             }
             "חי" => {
-                if next_chai_construct && voc == "חֵי" {
+                if next_chai_construct && eq_canon(voc, "חֵי") {
                     *score += 90_000;
-                } else if prev_chai_absolute && voc == "חַי" {
+                } else if prev_chai_absolute && eq_canon(voc, "חַי") {
                     *score += 60_000;
                 }
             }
             "שמע" => {
-                if next_shema_imp && voc == "שְׁמַע" {
+                if next_shema_imp && eq_canon(voc, "שְׁמַע") {
                     *score += 80_000;
-                } else if prev_is_verb_cue && voc == "שָׁמַע" {
+                } else if prev_is_verb_cue && eq_canon(voc, "שָׁמַע") {
                     *score += 60_000;
                 }
             }
-            "ערב" if next_erev_construct && voc == "עֶרֶב" => *score += 60_000,
+            "ערב" if next_erev_construct && eq_canon(voc, "עֶרֶב") => *score += 60_000,
             "לשון" => {
-                if next_lashon_construct && voc == "לְשׁוֹן" {
+                if next_lashon_construct && eq_canon(voc, "לְשׁוֹן") {
                     *score += 70_000;
-                } else if is_non_construct_follower(next_cons) && voc == "לָשׁוֹן" {
+                } else if is_non_construct_follower(next_cons) && eq_canon(voc, "לָשׁוֹן") {
                     *score += 60_000;
                 }
             }
             "עין" => {
-                if next_ayin_absolute && voc == "עַיִן" {
+                if next_ayin_absolute && eq_canon(voc, "עַיִן") {
                     *score += 70_000;
-                } else if !next_ayin_absolute && voc == "עֵין" {
+                } else if !next_ayin_absolute && eq_canon(voc, "עֵין") {
                     *score += 50_000;
                 }
             }
             "יד" => {
-                if (next_yad_construct && voc == "יַד")
-                    || (is_non_construct_follower(next_cons) && voc == "יָד")
+                if (next_yad_construct && eq_canon(voc, "יַד"))
+                    || (is_non_construct_follower(next_cons) && eq_canon(voc, "יָד"))
                 {
                     *score += 60_000;
                 }
             }
             "מי" if matches!(next_cons, Some("מנוחות" | "נח" | "גשמים" | "הים" | "הנחל"))
-                && voc == "מֵי" =>
+                && eq_canon(voc, "מֵי") =>
             {
                 *score += 80_000;
             }
-            "חכם" if matches!(next_cons, Some("לב" | "חרשים" | "רזים")) && voc == "חֲכַם" =>
+            "חכם" if matches!(next_cons, Some("לב" | "חרשים" | "רזים")) && eq_canon(voc, "חֲכַם") =>
             {
                 *score += 70_000;
             }
             "מלך" => {
-                if prev_is_prep && voc == "מֶלֶךְ" {
+                if prev_is_prep && eq_canon(voc, "מֶלֶךְ") {
                     *score += 50_000;
-                } else if prev_is_verb_cue && voc == "מָלַךְ" {
+                } else if prev_is_verb_cue && eq_canon(voc, "מָלַךְ") {
                     *score += 40_000;
                 }
             }
             "שם" | "בשם" | "לשם" => {
-                if (prev_is_prep || next_shem_noun) && voc.contains("ש\u{05C1}\u{05B5}ם") {
+                if (prev_is_prep || next_shem_noun) && contains_canon(voc, "ש\u{05C1}\u{05B5}ם") {
                     *score += 60_000;
-                } else if prev_sham_cue && voc == "שָׁם" {
+                } else if prev_sham_cue && eq_canon(voc, "שָׁם") {
                     *score += 50_000;
                 }
             }
             "סוף" => {
-                if prev_cons == Some("ים") && voc == "סוּף" {
+                if prev_cons == Some("ים") && eq_canon(voc, "סוּף") {
                     *score += 80_000;
-                } else if voc == "סוֹף" {
+                } else if eq_canon(voc, "סוֹף") {
                     *score += 40_000;
                 }
             }
-            "אם" if prev_em_cue && voc == "אֵם" => *score += 60_000,
-            "עם" if am_noun_cue && voc == "עַם" => *score += 80_000,
+            "אם" if prev_em_cue && eq_canon(voc, "אֵם") => *score += 60_000,
+            "עם" if am_noun_cue && eq_canon(voc, "עַם") => *score += 80_000,
             "אל" => {
-                if next_el_divine && voc == "אֵל" {
+                if next_el_divine && eq_canon(voc, "אֵל") {
                     *score += 80_000;
-                } else if (next_el_dir && voc == "אֶל") || (next_al_jussive && voc == "אַל") {
+                } else if (next_el_dir && eq_canon(voc, "אֶל"))
+                    || (next_al_jussive && eq_canon(voc, "אַל"))
+                {
                     *score += 60_000;
                 }
             }
-            "את" if next_cons.is_some() && voc == "אֶת" => *score += 80_000,
-            "כל" if next_cons.is_some() && voc == "כָּל" => *score += 80_000,
+            "את" if next_cons.is_some() && eq_canon(voc, "אֶת") => *score += 80_000,
+            "כל" if next_cons.is_some() && eq_canon(voc, "כָּל") => *score += 80_000,
             _ => {}
         }
     }
