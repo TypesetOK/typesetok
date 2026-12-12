@@ -2814,14 +2814,27 @@ impl TypesettingEngine {
 
         let mut para_meta: HashMap<
             tok_core::id::NodeId,
-            (usize, String, Option<tok_core::outline::HierarchyLevel>),
+            (
+                usize,
+                String,
+                Option<tok_core::outline::HierarchyLevel>,
+                bool,
+            ),
         > = HashMap::new();
         for (sec_idx, sec) in doc.sections.iter().enumerate() {
             for flow in &sec.flows {
                 for para in &flow.paragraphs {
+                    // The UI marks chapter headings by style ("heading-1", "style-gemara-heading")
+                    // rather than by outline level.
+                    let styled_heading = para.style_id.to_ascii_lowercase().contains("heading");
                     para_meta.insert(
                         para.id,
-                        (sec_idx, sec.name.clone(), para.heading_level.clone()),
+                        (
+                            sec_idx,
+                            sec.name.clone(),
+                            para.heading_level.clone(),
+                            styled_heading,
+                        ),
                     );
                 }
             }
@@ -2829,6 +2842,8 @@ impl TypesettingEngine {
 
         let mut prev_section_idx: Option<usize> = None;
         let mut active_marker: Option<String> = None;
+        // The chapter heading in force: the first heading on the page, else the last one before it.
+        let mut active_heading: Option<String> = None;
 
         for page in pages.iter_mut() {
             let is_recto = page.page_index % 2 == 0;
@@ -2836,12 +2851,14 @@ impl TypesettingEngine {
             let mut page_sec_title = String::new();
             let mut page_markers: Vec<String> = Vec::new();
             let mut outline_matches: Vec<(tok_core::outline::HierarchyLevel, String)> = Vec::new();
+            let mut page_headings: Vec<(tok_core::id::NodeId, String)> = Vec::new();
 
             for frame in &page.frames {
                 for line in &frame.lines {
                     let mut is_heading = false;
                     if let Some(pid) = line.paragraph_id {
-                        if let Some((sec_idx, sec_title, hl)) = para_meta.get(&pid) {
+                        if let Some((sec_idx, sec_title, hl, styled_heading)) = para_meta.get(&pid)
+                        {
                             if page_sec_idx.is_none() {
                                 page_sec_idx = Some(*sec_idx);
                                 page_sec_title = sec_title.clone();
@@ -2849,6 +2866,28 @@ impl TypesettingEngine {
                             if let Some(level) = hl {
                                 is_heading = true;
                                 outline_matches.push((level.clone(), line.text.trim().to_string()));
+                            }
+                            if hl.is_some() || *styled_heading {
+                                is_heading = true;
+                                let piece = line
+                                    .text
+                                    .replace(crate::engine::LINE_BREAK, " ")
+                                    .trim()
+                                    .to_string();
+                                match page_headings.last_mut() {
+                                    // A heading set on several lines reads as one title.
+                                    Some((last_id, text)) if *last_id == pid => {
+                                        if !piece.is_empty() {
+                                            text.push(' ');
+                                            text.push_str(&piece);
+                                        }
+                                    }
+                                    _ => {
+                                        if !piece.is_empty() {
+                                            page_headings.push((pid, piece));
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2862,6 +2901,13 @@ impl TypesettingEngine {
 
             if let Some(last_m) = page_markers.last() {
                 active_marker = Some(last_m.clone());
+            }
+            let page_heading = page_headings
+                .first()
+                .map(|(_, t)| t.clone())
+                .or_else(|| active_heading.clone());
+            if let Some((_, last_h)) = page_headings.last() {
+                active_heading = Some(last_h.clone());
             }
 
             let is_first_of_section = match (page_sec_idx, prev_section_idx) {
@@ -2917,7 +2963,9 @@ impl TypesettingEngine {
                 HeaderExtractionRule::Static(s) => s.clone(),
                 HeaderExtractionRule::DocumentTitle => doc.metadata.title.clone(),
                 HeaderExtractionRule::CurrentSectionTitle => {
-                    if page_sec_title.is_empty() {
+                    if let Some(h) = page_heading {
+                        h
+                    } else if page_sec_title.is_empty() {
                         doc.metadata.title.clone()
                     } else {
                         page_sec_title
@@ -2945,6 +2993,38 @@ impl TypesettingEngine {
                 _ => page.page_number_gematria.clone(),
             };
 
+            // The header sits in the top margin, centred over the text block, one line above it.
+            let (mut left_x, mut right_x, mut top_y) = (f32::MAX, f32::MIN, f32::MAX);
+            let mut font_family = String::new();
+            let mut body_size: Option<f32> = None;
+            for frame in &page.frames {
+                left_x = left_x.min(frame.rect.x);
+                right_x = right_x.max(frame.rect.x + frame.rect.width);
+                top_y = top_y.min(frame.rect.y);
+                if font_family.is_empty() {
+                    if let Some(line) = frame
+                        .lines
+                        .iter()
+                        .find(|l| !l.is_drop_cap && !l.glyphs.is_empty())
+                    {
+                        font_family = line.fonts.first().cloned().unwrap_or_default();
+                        body_size = Some(line.height / 1.45).filter(|s| *s > 0.0);
+                    }
+                }
+            }
+            if left_x > right_x {
+                left_x = 0.0;
+                right_x = page.dimensions.width;
+                top_y = page.dimensions.height * 0.1;
+            }
+            let font_size_pt = (body_size.unwrap_or(12.0) * 0.85).clamp(7.0, 14.0);
+            let gap = cfg.height_pt.max(font_size_pt * 1.2);
+            let baseline_y = if top_y - gap >= font_size_pt + 4.0 {
+                top_y - gap
+            } else {
+                (top_y * 0.5 + font_size_pt * 0.35).max(font_size_pt)
+            };
+
             page.running_header = Some(crate::geometry::RunningHeaderBox {
                 text,
                 folio_text,
@@ -2952,6 +3032,11 @@ impl TypesettingEngine {
                 folio_position,
                 suppressed,
                 height_pt: cfg.height_pt,
+                baseline_y,
+                left_x,
+                right_x,
+                font_size_pt,
+                font_family,
             });
         }
     }
@@ -6257,6 +6342,51 @@ mod tests {
             format!("א{}", crate::gematria::HEBREW_GERESH)
         );
         assert!(!pages[0].frames[0].lines.is_empty());
+    }
+
+    /// The running header can be turned off; when on, it names the
+    /// chapter heading in force (set by style, as the UI does) and sits in the top margin.
+    #[test]
+    fn running_header_follows_styled_heading() {
+        let mut doc = DocumentRoot::new("ספר");
+        let body = "מאימתי קורין את שמע בערבית משעה שהכהנים נכנסים לאכול בתרומתן ".repeat(8);
+        {
+            let flow = doc.sections[0].main_flow_mut().unwrap();
+            flow.add_paragraph(ParagraphNode::new(
+                FractionalIndex::new("a0"),
+                "heading-1",
+                "פרק ראשון",
+            ));
+            for i in 0..60 {
+                flow.add_paragraph(ParagraphNode::new(
+                    FractionalIndex::new(format!("b{:03}", i)),
+                    "default-body",
+                    &body,
+                ));
+            }
+        }
+        doc.metadata.document_settings = Some(serde_json::json!({ "runningHeaderEnabled": false }));
+        let pages = engine().typeset_document(&doc);
+        assert!(pages.len() > 2);
+        assert!(pages.iter().all(|p| p.running_header.is_none()));
+
+        doc.metadata.document_settings = Some(serde_json::json!({
+            "runningHeaderEnabled": true,
+            "runningHeader": { "rectoRule": "CurrentSectionTitle", "versoRule": "CurrentSectionTitle", "suppressFirstPage": true }
+        }));
+        let pages = engine().typeset_document(&doc);
+        let first = pages[0].running_header.as_ref().unwrap();
+        assert!(first.suppressed);
+        let second = pages[1].running_header.as_ref().unwrap();
+        assert!(!second.suppressed);
+        assert_eq!(second.text, "פרק ראשון");
+        let top = pages[1]
+            .frames
+            .iter()
+            .map(|f| f.rect.y)
+            .fold(f32::MAX, f32::min);
+        assert!(second.baseline_y > 0.0 && second.baseline_y < top);
+        assert!(second.right_x > second.left_x);
     }
 
     /// Regression: from the second line of a paragraph on, the paragraph-relative
