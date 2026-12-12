@@ -3,6 +3,7 @@
 mod assets;
 mod commands;
 mod fonts;
+mod jumplist;
 mod logger;
 mod otzaria;
 mod plugins;
@@ -34,6 +35,12 @@ fn find_startup_file_arg() -> Option<String> {
             .is_some_and(|ext| ext.eq_ignore_ascii_case("tok"))
             || p.is_file()
     })
+}
+
+fn find_startup_action_arg() -> Option<String> {
+    env::args()
+        .skip(1)
+        .find_map(|arg| jumplist::parse_jump_action_arg(&arg))
 }
 
 fn build_init_script(bootstrap: &BootstrapPayload, trace_enabled: bool) -> String {
@@ -96,7 +103,17 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if let Some(file_arg) = args.iter().skip(1).find(|arg| {
+            let action_arg = args
+                .iter()
+                .skip(1)
+                .find_map(|arg| jumplist::parse_jump_action_arg(arg));
+            if let Some(action) = action_arg {
+                let _ = app.emit_to(
+                    "main",
+                    "tok:event",
+                    serde_json::json!({ "type": "jump-action", "action": action }),
+                );
+            } else if let Some(file_arg) = args.iter().skip(1).find(|arg| {
                 if arg.starts_with('-') {
                     return false;
                 }
@@ -140,15 +157,23 @@ fn main() {
             let settings_snapshot = settings_store.snapshot();
 
             let startup_file = find_startup_file_arg();
+            let startup_action = if startup_file.is_none() {
+                find_startup_action_arg()
+            } else {
+                None
+            };
             let mut path_policy = PathPolicy::new(projects_dir);
             if let Some(ref sf) = startup_file {
                 path_policy.authorize_path(&PathBuf::from(sf));
             }
 
+            jumplist::refresh_jump_list_async(settings_snapshot.clone(), reg_info.language.clone());
+
             let bootstrap = BootstrapPayload {
                 platform: "tauri",
                 install_language: reg_info.language.clone(),
                 startup_file: startup_file.clone(),
+                startup_action: startup_action.clone(),
                 settings: settings_snapshot,
                 capabilities: SUPPORTED_CAPABILITIES.to_vec(),
             };
@@ -166,6 +191,8 @@ fn main() {
                 logger,
                 is_dirty: AtomicBool::new(false),
                 startup_file,
+                startup_action,
+                install_language: reg_info.language.clone(),
                 user_data_dir: user_data_dir.clone(),
                 fonts_dir: user_data_dir.join("fonts"),
                 draft_recovery_path: user_data_dir.join("draft_recovery.json"),
@@ -242,6 +269,7 @@ fn main() {
             commands::tok_get_app_info,
             commands::tok_get_projects_dir,
             commands::tok_get_startup_file,
+            commands::tok_get_startup_action,
             commands::tok_open_external,
             commands::tok_close_window,
             commands::tok_minimize_window,
