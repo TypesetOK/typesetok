@@ -1676,8 +1676,7 @@ fn rank_with_context(
                     || contains_canon(voc, "ד\u{05B8}ב\u{05B8}ר"))
             {
                 *score += 60_000;
-            } else if prev_is_verb_cue
-                && contains_canon(voc, "ד\u{05BC}\u{05B4}ב\u{05BC}\u{05B5}ר")
+            } else if prev_is_verb_cue && contains_canon(voc, "ד\u{05BC}\u{05B4}ב\u{05BC}\u{05B5}ר")
             {
                 *score += 50_000;
             }
