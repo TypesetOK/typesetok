@@ -2,6 +2,7 @@ import { t, tf, i18n } from '../i18n';
 import type { PreflightReport } from '../engine/typesetBridge';
 import { el, iconButton, button, switchRow, segmented, group, selectField } from '../ui';
 import { ModalController } from './ModalController';
+import { confirmDialog } from './ConfirmDialog';
 import { getHostBridge } from '../platform/hostBridge.js';
 
 export type ExportFormat = 'pdfx1a' | 'pdfx4' | 'pdf';
@@ -286,24 +287,26 @@ export class ExportDialog {
     nameInput.style.minWidth = '0';
     nameInput.addEventListener('input', () => (o.fileName = nameInput.value));
     nameWrap.appendChild(nameInput);
-    nameWrap.appendChild(button(t('exportBrowse'), {
-      className: 'tok-btn tok-btn-sm',
-      icon: 'folder',
-      attrs: { 'data-focus-key': 'browse-export-file', title: t('exportChooseLocation') },
-      onClick: async () => {
-        const host = getHostBridge();
-        if (!host.has('showSaveDialog')) return;
-        const path = await host.showSaveDialog({
-          defaultPath: joinPath(this.saveDir, o.fileName.trim() || defaultExportFileName(this.context.documentTitle)),
-          filters: [{ name: 'PDF Document', extensions: ['pdf'] }]
-        });
-        if (path) {
-          this.saveDir = dirName(path) || this.saveDir;
-          o.fileName = baseName(path);
-          this.render();
+    if (getHostBridge().has('showSaveDialog')) {
+      nameWrap.appendChild(button(t('exportBrowse'), {
+        className: 'tok-btn tok-btn-sm',
+        icon: 'folder',
+        attrs: { 'data-focus-key': 'browse-export-file', title: t('exportChooseLocation') },
+        onClick: async () => {
+          const host = getHostBridge();
+          if (!host.has('showSaveDialog')) return;
+          const path = await host.showSaveDialog({
+            defaultPath: joinPath(this.saveDir, o.fileName.trim() || defaultExportFileName(this.context.documentTitle)),
+            filters: [{ name: 'PDF Document', extensions: ['pdf'] }]
+          });
+          if (path) {
+            this.saveDir = dirName(path) || this.saveDir;
+            o.fileName = baseName(path);
+            this.render();
+          }
         }
-      }
-    }));
+      }));
+    }
     fileBox.appendChild(nameWrap);
     if (this.saveDir) {
       fileBox.appendChild(el('span', undefined, {
@@ -345,7 +348,17 @@ export class ExportDialog {
       className: 'tok-btn tok-btn-primary',
       icon: 'export',
       attrs: { 'data-focus-key': 'export' },
-      onClick: () => {
+      onClick: async () => {
+        if (this.context.preflightStatus === 'error') {
+          const proceed = await confirmDialog({
+            title: t('statusPreflightErrors'),
+            message: 'בדיקת הדפוס (Preflight) מצאה שגיאות במסמך. האם לייצא ל-PDF בכל זאת?',
+            confirmLabel: t('exportGo'),
+            cancelLabel: t('exportCancel'),
+            danger: true
+          });
+          if (!proceed) return;
+        }
         const path = this.outputPath();
         this.hide();
         this.callbacks.onExport({ ...o, fileName: path });

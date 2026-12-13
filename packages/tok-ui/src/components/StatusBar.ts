@@ -22,6 +22,8 @@ export interface StatusBarCallbacks {
 
 export const ZOOM_PRESETS = [50, 75, 100, 125, 150, 200];
 
+export type LayoutState = 'ready' | 'typesetting' | 'pending' | 'error';
+
 export class StatusBar {
   public element: HTMLElement;
   private callbacks: StatusBarCallbacks;
@@ -49,6 +51,8 @@ export class StatusBar {
   private otzariaText?: HTMLElement;
   private otzariaDot?: HTMLElement;
   private unsubOtzaria?: () => void;
+  private layoutState: LayoutState = 'ready';
+  private layoutErrorDetail = '';
 
   constructor(callbacks: StatusBarCallbacks) {
     this.callbacks = callbacks;
@@ -116,7 +120,17 @@ export class StatusBar {
 
   private temporaryStatusTimer: ReturnType<typeof setTimeout> | null = null;
 
+  public setLayoutState(state: LayoutState, detail?: string): void {
+    this.layoutState = state;
+    this.layoutErrorDetail = detail || '';
+    this.refresh();
+  }
+
   public setBusy(busy: boolean, label?: string): void {
+    if (busy) {
+      this.layoutState = 'typesetting';
+      this.refresh();
+    }
     if (!this.busyItem || !this.busyText) return;
     if (this.temporaryStatusTimer) {
       clearTimeout(this.temporaryStatusTimer);
@@ -146,8 +160,20 @@ export class StatusBar {
   /** Writes the current state into the existing nodes. All values go in as text, never HTML. */
   private refresh(): void {
     this.pageText.textContent = this.pageLabel;
-    if (this.layoutText) {
-      this.layoutText.textContent = this.pageLabel ? `העימוד עדכני · ${this.pageLabel}` : 'העימוד עדכני';
+    if (this.layoutText && this.layoutDot) {
+      if (this.layoutState === 'typesetting') {
+        this.layoutDot.style.background = 'var(--tok-accent, #3B82F6)';
+        this.layoutText.textContent = 'מעמד כעת...';
+      } else if (this.layoutState === 'pending') {
+        this.layoutDot.style.background = 'var(--tok-status-warning, #F59E0B)';
+        this.layoutText.textContent = 'ממתין לעימוד';
+      } else if (this.layoutState === 'error') {
+        this.layoutDot.style.background = 'var(--tok-status-error, #EF4444)';
+        this.layoutText.textContent = this.layoutErrorDetail || 'שגיאת עימוד';
+      } else {
+        this.layoutDot.style.background = 'var(--tok-status-success)';
+        this.layoutText.textContent = this.pageLabel ? `העימוד עדכני · ${this.pageLabel}` : 'העימוד עדכני';
+      }
     }
     this.countText.textContent = `${this.wordCount.toLocaleString()} ${t('statusWords')}`;
     this.countText.title = t('statusTextLength');

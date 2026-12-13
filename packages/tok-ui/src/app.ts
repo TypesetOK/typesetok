@@ -4527,7 +4527,13 @@ export class TypesetOkApp {
             return;
           }
           const layout = res && res.success ? readTypesetResponse(res) : null;
-          if (layout) {
+          if (!res || !res.success) {
+            const errMsg = (res as { error?: string; message?: string } | undefined)?.error
+              || (res as { message?: string } | undefined)?.message
+              || 'שגיאה בעימוד המסמך';
+            this.statusBar?.setLayoutState('error', 'שגיאת עימוד');
+            this.showToast(`עימוד Rust נכשל: ${errMsg}`, true);
+          } else if (layout) {
             newPages = layoutToPageDescriptors(layout.pages, this.buildLineRunLookup());
             const pfReport = layout.preflight;
             this.latestPreflightReport = pfReport;
@@ -4551,6 +4557,7 @@ export class TypesetOkApp {
             return;
           }
           console.error('[TOK] Rust live typesetting failed:', err);
+          this.statusBar?.setLayoutState('error', 'שגיאת עימוד');
           this.showToast('עימוד Rust נכשל — התצוגה הקודמת נשמרה', true);
         }
       }
@@ -4574,6 +4581,9 @@ export class TypesetOkApp {
       }
 
       this.pages = newPages;
+      if (host.has('typesetDocument') && newPages.length > 0) {
+        this.statusBar?.setLayoutState('ready');
+      }
       if (this.documentState?.settings?.baselineGridPt) {
         this.canvas.setBaselineGrid(this.documentState.settings.baselineGridPt, this.documentState.settings.baselineOffsetPt);
       }

@@ -445,10 +445,22 @@ export class NakdanModal {
     }
   }
 
+  private setLoadingUi(loading: boolean): void {
+    const buttons = this.element.querySelectorAll<HTMLButtonElement>('button');
+    buttons.forEach((b) => {
+      if (!b.classList.contains('tok-close')) b.disabled = loading;
+    });
+    if (loading && this.statsEl) {
+      this.statsEl.textContent = 'מנקד כעת...';
+      this.statsEl.style.color = 'var(--tok-text-secondary)';
+    }
+  }
+
   private async runVocalize(): Promise<void> {
     if (this.isBusy) return;
     this.closePopover();
     this.isBusy = true;
+    this.setLoadingUi(true);
     try {
       const bridge = getHostBridge();
       const sourceItems = this.getSourceItems();
@@ -501,8 +513,15 @@ export class NakdanModal {
       this.totalAmbiguous = ambiguous;
       this.updateStatsLabel();
       this.renderPreviewTokens();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (this.statsEl) {
+        this.statsEl.textContent = `שגיאה בניקוד: ${msg}`;
+        this.statsEl.style.color = 'var(--tok-status-error, #EF4444)';
+      }
     } finally {
       this.isBusy = false;
+      this.setLoadingUi(false);
     }
   }
 
