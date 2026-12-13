@@ -1,12 +1,33 @@
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+
+if (typeof globalThis.document === 'undefined') {
+  const dom = new JSDOM('<!doctype html><html><body></body></html>');
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  globalThis.Node = dom.window.Node;
+  globalThis.Element = dom.window.Element;
+  globalThis.HTMLElement = dom.window.HTMLElement;
+  globalThis.NodeFilter = dom.window.NodeFilter;
+  globalThis.MutationObserver = dom.window.MutationObserver;
+  globalThis.DOMParser = dom.window.DOMParser;
+  globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+  globalThis.CSS = { escape: (s) => s.replace(/([^\w-])/g, '\\$1') };
+}
 
 let adapter;
 let schemaMod;
+let bidiMod;
+let pasteMod;
+let editorMod;
 
 before(async () => {
   adapter = await import('../packages/tok-story-editor/dist/model_adapter.js');
   schemaMod = await import('../packages/tok-story-editor/dist/schema.js');
+  bidiMod = await import('../packages/tok-story-editor/dist/bidi_plugin.js');
+  pasteMod = await import('../packages/tok-story-editor/dist/paste_plugin.js');
+  editorMod = await import('../packages/tok-story-editor/dist/story_editor.js');
 });
 
 describe('ProseMirror Model Adapter & Lossless Roundtrip', () => {
@@ -201,5 +222,110 @@ describe('ProseMirror Model Adapter & Lossless Roundtrip', () => {
     assert.ok(pmSel);
     const back = adapter.pmSelectionToStorySelection(doc, pmSel);
     assert.deepEqual(back, sel);
+  });
+});
+
+describe('ProseMirror Plugins & StoryEditor Integration', () => {
+  test('bidi_plugin isolates Latin runs with .tok-ltr-run decorations', () => {
+    const doc = adapter.storyToDoc(
+      [{ id: 'p1', styleId: 'normal', text: 'ראה פירוש Rashi 12:3 כאן' }],
+      schemaMod.storySchema
+    );
+    const decos = bidiMod.computeParagraphLtrDecorations(doc.child(0), 0);
+    assert.equal(decos.length, 1);
+    const d = decos[0];
+    assert.equal(doc.textBetween(d.from, d.to), 'Rashi 12:3');
+  });
+
+  test('sanitizePastedHtml strips Word mso-* junk and scripts while keeping semantic formatting', () => {
+    const dirty =
+      '<!--[if gte mso 9]><xml>junk</xml><![endif]-->' +
+      '<script>alert(1)</script>' +
+      '<p class="MsoNormal" data-para-id="old-1" style="mso-bidi-font-size: 12pt; color: #aa0000; text-align: right">' +
+      '<strong style="mso-ansi-font-weight: bold; font-weight: 700">שלום</strong>' +
+      '</p>';
+    const clean = pasteMod.sanitizePastedHtml(dirty);
+    assert.ok(!clean.includes('script'));
+    assert.ok(!clean.includes('mso-'));
+    assert.ok(!clean.includes('MsoNormal'));
+    assert.ok(!clean.includes('data-para-id'));
+    assert.ok(clean.includes('color: #aa0000'));
+    assert.ok(clean.includes('text-align: right'));
+    assert.ok(clean.includes('<strong'));
+  });
+
+  test('StoryEditor supports formatting, split/merge, atomic undo/redo, and Niqqud replaceAll', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const editor = new editorMod.StoryEditor(container);
+
+    editor.loadStory([
+      {
+        id: 'p1',
+        styleId: 'normal',
+        text: 'שָׁלוֹם עוֹלָם שָׁלוֹם',
+        patch: {
+          dropCap: { enabled: true, lines: 2, charactersCount: 1, wholeWord: true, fontWeight: 700, marginPt: 2 },
+          hangFirstWordLines: 2
+        }
+      }
+    ]);
+
+    // Format range
+    editor.setStorySelection({ paraId: 'p1', start: 0, end: 6, isCollapsed: false });
+    editor.toggleFormatSelection('bold');
+    assert.equal(editor.getParagraph('p1').spans[0].format.fontWeight, 700);
+
+    // Split paragraph at offset 7 -> new para gets unique id and drops dropCap/hangFirstWordLines
+    editor.setStorySelection({ paraId: 'p1', start: 7, end: 7, isCollapsed: true });
+    editor.splitParagraphAtCaret();
+    const afterSplit = editor.getStory();
+    assert.equal(afterSplit.length, 2);
+    assert.notEqual(afterSplit[1].id, 'p1');
+    assert.equal(afterSplit[1].patch?.dropCap, undefined);
+    assert.equal(afterSplit[1].patch?.hangFirstWordLines, undefined);
+
+    // Merge back
+    editor.mergeParagraphWithPrevious(afterSplit[1].id);
+    assert.equal(editor.getStory().length, 1);
+
+    // Atomic executeTransaction with undo/redo hooks
+    let undoCount = 0;
+    let redoCount = 0;
+    editor.executeTransaction(
+      'bulk',
+      () => {
+        editor.setParagraphPatch('p1', { direction: 'Ltr' });
+        editor.setParagraphStyle('p1', 'heading');
+      },
+      {
+        onUndo: () => { undoCount++; },
+        onRedo: () => { redoCount++; }
+      }
+    );
+    assert.equal(editor.getParagraph('p1').patch.direction, 'Ltr');
+    assert.equal(editor.getParagraph('p1').styleId, 'heading');
+
+    assert.equal(editor.undo(), true);
+    assert.equal(undoCount, 1);
+    assert.equal(editor.getParagraph('p1').styleId, 'normal');
+
+    assert.equal(editor.redo(), true);
+    assert.equal(redoCount, 1);
+    assert.equal(editor.getParagraph('p1').styleId, 'heading');
+
+    // Niqqud-insensitive replaceAll
+    const replaced = editor.replaceAll('בָּרוּךְ', { query: 'שלום', ignoreNiqqud: true });
+    assert.equal(replaced, 2);
+    assert.ok(editor.getParagraph('p1').text.startsWith('בָּרוּךְ'));
+
+    // Clear formatting + patch
+    editor.setStorySelection({ paraId: 'p1', start: 0, end: 8, isCollapsed: false });
+    editor.clearFormattingSelection(true);
+    assert.equal(editor.getParagraph('p1').spans, undefined);
+    assert.equal(editor.getParagraph('p1').patch, undefined);
+
+    editor.destroy();
+    container.remove();
   });
 });
