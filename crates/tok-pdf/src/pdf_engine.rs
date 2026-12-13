@@ -86,6 +86,8 @@ pub struct PdfExportOptions {
     pub rendering_intent: RenderingIntent,
     /// Optional external `.icc` / `.icm` CMYK output profile bytes overriding `color_profile`.
     pub external_icc_profile: Option<Vec<u8>>,
+    /// Explicit OutputConditionIdentifier override (falls back to `color_profile` registry ID).
+    pub output_condition_identifier: Option<String>,
     /// Document outline bookmarks written to `/Outlines` in the PDF catalog.
     pub bookmarks: Vec<PdfBookmark>,
     /// Internal `/Link` annotations (e.g. TOC entries and cross-references).
@@ -113,6 +115,7 @@ impl Default for PdfExportOptions {
             imposition: None,
             rendering_intent: RenderingIntent::default(),
             external_icc_profile: None,
+            output_condition_identifier: None,
             bookmarks: Vec::new(),
             links: Vec::new(),
         }
@@ -1049,10 +1052,22 @@ impl PdfPrePressEngine {
         let mut catalog_intents = catalog.output_intents();
         let mut intent = catalog_intents.push();
         intent.subtype(OutputIntentSubtype::PDFX);
-        // The embedded profile is a generic approximation, not the characterisation of the
-        // registered press condition it is modelled on. PDF/X allows a custom output condition
-        // when the profile is embedded, so declare one instead of a registered identifier.
-        intent.output_condition_identifier(TextStr("Custom"));
+        let cond_id: String = if let Some(ref custom_id) = options.output_condition_identifier {
+            custom_id.clone()
+        } else if options.external_icc_profile.is_some() {
+            let desc = target_icc.description().trim();
+            if desc.is_empty() {
+                "Custom".to_string()
+            } else {
+                desc.to_string()
+            }
+        } else {
+            options.color_profile.output_condition_identifier().to_string()
+        };
+        intent.output_condition_identifier(TextStr(&cond_id));
+        if options.external_icc_profile.is_none() && options.output_condition_identifier.is_none() {
+            intent.registry_name(TextStr(options.color_profile.registry_name()));
+        }
         intent.info(TextStr(&intent_info));
         intent.dest_output_profile(icc_profile_id);
         intent.finish();
