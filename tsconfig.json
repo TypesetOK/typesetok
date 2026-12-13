@@ -10,7 +10,6 @@
   "files": [],
   "references": [
     { "path": "packages/tok-viewer" },
-    { "path": "packages/tok-canvas" },
     { "path": "packages/tok-story-editor" },
     { "path": "packages/tok-ui" }
   ]
