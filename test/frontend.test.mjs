@@ -3817,7 +3817,7 @@ describe('Home screen, dialogs and About screen', () => {
     assert.ok(!about.includes('Knuth-Plass') && !about.includes('Hardened Lean Electron'), 'technical engine text was removed');
     const data = read('packages/tok-ui/src/contributors.generated.ts');
     assert.ok(/login['"]?:\s*['"]Amlaach['"]/.test(data) && data.includes('https://github.com/Amlaach'));
-    assert.ok(data.includes('נחלת דן') && data.includes('https://github.com/YSmauas'));
+    assert.ok(!data.includes('נחלת דן') && data.includes('YSmauas') && data.includes('https://github.com/YSmauas'));
     assert.ok(data.includes('tsoolgee') && data.includes('https://github.com/tsoolgee'));
     assert.ok(data.includes('מוקד המערכות') && data.includes('https://github.com/efratElchadad'));
     assert.ok(data.includes('elch') && data.includes('https://github.com/a0527198150-del'));
@@ -4755,5 +4755,137 @@ describe('Color tokens', () => {
       }
     }
     assert.deepEqual([...new Set(missing)], []);
+  });
+});
+
+describe('Regression: UI sidebars, workspace modes, document lifecycle, and edge cases', () => {
+  const read = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+
+  test('workspace switcher uses כתיבה / משולב / עימוד, stays active, and syncs with view mode', () => {
+    const i18nSrc = read('packages/tok-ui/src/i18n.ts');
+    assert.ok(i18nSrc.includes("topBarWsWriting: { he: 'כתיבה'"));
+    assert.ok(i18nSrc.includes("topBarWsCombined: { he: 'משולב'"));
+    assert.ok(i18nSrc.includes("topBarWsTypesetting: { he: 'עימוד'"));
+
+    const barSrc = read('packages/tok-ui/src/components/TopSystemBar.ts');
+    assert.ok(barSrc.includes("label: t('topBarWsCombined')"));
+    assert.ok(!barSrc.includes("if (this.workspaceMode === wm.id) return;"), 'workspace mode clicks must not be dropped when out of sync');
+    assert.ok(barSrc.includes('this.setWorkspaceMode(wsMode);'), 'setViewMode must sync workspace buttons');
+
+    const appSrc = read('packages/tok-ui/src/app.ts');
+    assert.ok(appSrc.includes("private currentViewMode: ViewMode = 'split';"), 'initial view mode matches normal/combined workspace');
+    assert.ok(appSrc.includes('this.setWorkspaceMode(this.currentWorkspaceMode);'), 'startup and document open sync workspace mode');
+    assert.ok(appSrc.includes('this.topBar?.setWorkspaceMode(syncedWorkspace);'), 'setViewMode syncs TopSystemBar workspace switcher');
+  });
+
+  test('right sidebar (StructureBar) and left sidebar stay visible and full-height across all modes', () => {
+    const appSrc = read('packages/tok-ui/src/app.ts');
+    const wsStart = appSrc.indexOf('public setWorkspaceMode(');
+    const wsEnd = appSrc.indexOf('public setViewMode(', wsStart);
+    const wsBody = appSrc.slice(wsStart, wsEnd);
+    assert.ok(!wsBody.includes("style.display = 'none'"), 'setWorkspaceMode must not hide either sidebar');
+
+    const gmStart = appSrc.indexOf('private applyGuidedModeVisibility(');
+    const gmBody = appSrc.slice(gmStart, wsStart);
+    assert.ok(!gmBody.includes("style.display = 'none'"), 'applyGuidedModeVisibility must not hide StructureBar');
+
+    const html = read('packages/tok-ui/src/index.html');
+    assert.ok(html.includes('.tok-structure {') && html.includes('height: 100%; max-height: 100%; min-height: 0;'));
+    assert.ok(html.includes('align-self: stretch; overflow: hidden;'));
+    assert.ok(html.includes('.tok-structure-body { flex: 1; min-height: 0;'));
+    assert.ok(!html.includes('[data-guided-mode="steps"] .tok-guided-hide { display: none !important; }'));
+
+    const structSrc = read('packages/tok-ui/src/components/StructureBar.ts');
+    assert.ok(structSrc.includes("this.element.style.height = '100%'"));
+    assert.ok(structSrc.includes('if (on && this.panelOpen && !this.panel.hidden)'), 'highlightActivePage must only scroll inside open panel body');
+  });
+
+  test('clicking status bar page count always opens right sidebar pages list', () => {
+    const statusSrc = read('packages/tok-ui/src/components/StatusBar.ts');
+    assert.ok(statusSrc.includes('this.callbacks.onPageClick?.()'));
+    const appSrc = read('packages/tok-ui/src/app.ts');
+    assert.ok(appSrc.includes('onPageClick: () => this.showPagesViewer()'));
+    const fnStart = appSrc.indexOf('private showPagesViewer(): void {');
+    const fnEnd = appSrc.indexOf('}', fnStart);
+    const fnBody = appSrc.slice(fnStart, fnEnd);
+    assert.ok(!fnBody.includes("!== 'steps'"), 'showPagesViewer must not be blocked in steps mode');
+    assert.ok(fnBody.includes("this.structureBar.showTab('pages')"));
+    assert.ok(fnBody.includes("this.structureBar.element.style.display = 'flex'"));
+  });
+
+  test('ContextualInspector keeps fixed tool rail docked and avoids writing-mode freeze loops', async () => {
+    const inspSrc = read('packages/tok-ui/src/components/ContextualInspector.ts');
+    assert.ok(inspSrc.includes("private panelMode: InspectorPanelMode = 'settings';"));
+    assert.ok(inspSrc.includes('private renderFromExternalUpdate(): void'));
+    assert.ok(!inspSrc.includes("    this.lastModeSig = '';\\n"), 'render() must not wipe lastModeSig');
+    assert.ok(inspSrc.includes('this.activeScrubbers > 0 || hasActiveFocus'));
+
+    const storySrc = read('packages/tok-story-editor/src/story_editor.ts');
+    assert.ok(storySrc.includes('public setParagraphPatches('));
+    assert.ok(storySrc.includes('public getLastActiveParagraphId('));
+    assert.ok(storySrc.includes('const before = this.getStory(true);'));
+
+    const appSrc = read('packages/tok-ui/src/app.ts');
+    assert.ok(appSrc.includes('this.storyEditor.setParagraphPatches(batchUpdates'));
+    assert.ok(appSrc.includes('this.storyEditor?.getLastActiveParagraphId()'));
+
+    const html = read('packages/tok-ui/src/index.html');
+    assert.ok(html.includes('.tok-inspector-bar.tok-insp-no-rail {'));
+    assert.ok(!html.includes('.tok-inspector-bar.tok-insp-no-rail {\n      width: var(--tok-inspector-width)'));
+
+    const { ContextualInspector } = await loadTs('packages/tok-ui/src/components/ContextualInspector.ts');
+    const insp = new ContextualInspector({
+      onDocumentChange: () => {},
+      onFrameChange: () => {},
+      onTypographyChange: () => {},
+      onSyncStyleToken: () => {},
+      onOpenWhatsNew: () => {},
+      onOpenSettings: () => {},
+    });
+    insp.setTypographySettings({ justification: { tier2OheltaremEnabled: true } });
+    const typo = insp.getTypographySettings();
+    assert.equal(typo.justification.tier2OheltaremEnabled, true);
+    assert.ok(Array.isArray(typo.justification.tier2OheltaremLetters) && typo.justification.tier2OheltaremLetters.length > 0);
+  });
+
+  test('closeDocument completely unloads active document from background and UI', () => {
+    const appSrc = read('packages/tok-ui/src/app.ts');
+    const closeStart = appSrc.indexOf('public closeDocument(): boolean {');
+    const closeEnd = appSrc.indexOf('private handleTemplateSelect(', closeStart);
+    const closeBody = appSrc.slice(closeStart, closeEnd);
+    for (const expected of [
+      "this.documentTitle = ''",
+      'this.currentFilePath = null',
+      'this.pages = []',
+      'this.storyEditor?.loadStory([], true)',
+      'this.canvas?.setPages([], 0)',
+      'this.structureBar?.setPages([], 0)',
+      'this.inspector?.resetForClosedDocument()',
+      'this.topBar?.setHasOpenDocument(false)',
+      "this.workbench?.setAttribute('data-has-document', 'false')",
+      'this.welcomeModal.setHasOpenDocument(false)',
+      'this.welcomeModal.show()',
+    ]) {
+      assert.ok(closeBody.includes(expected), `closeDocument must run: ${expected}`);
+    }
+    assert.ok(appSrc.includes('if (!this.hasOpenDocument || !this.documentState?.isDirty) return true;'));
+  });
+
+  test('edge-case & third-party UI hardening: modal stack, context menu, shortcuts, and quick menu scroll', () => {
+    const modalSrc = read('packages/tok-ui/src/components/ModalController.ts');
+    assert.ok(modalSrc.includes('openModalStack'), 'Escape/Tab must only affect the topmost open modal');
+    assert.ok(modalSrc.includes('.tok-confirm-overlay, .tok-context-menu'));
+
+    const ctxSrc = read('packages/tok-ui/src/components/OtzariaContextMenu.ts');
+    assert.ok(ctxSrc.includes("window.addEventListener('blur', onViewportChange)"));
+    assert.ok(ctxSrc.includes("window.addEventListener('resize', onViewportChange)"));
+
+    const appSrc = read('packages/tok-ui/src/app.ts');
+    assert.ok(appSrc.includes("(code !== 'KeyE' && key === 'ק')"), 'Ctrl+E must not be shadowed by Ctrl+Q on Hebrew keyboards');
+    assert.ok(!appSrc.includes("code === 'KeyW' || key === 'w' || key === 'ן'"), 'Ctrl+I (ן) must not be shadowed by Ctrl+W');
+    assert.ok(appSrc.includes("target.closest('.tok-inspector-bar')"), 'inline edit must not close when clicking inspector');
+
+    const html = read('packages/tok-ui/src/index.html');
+    assert.ok(html.includes('max-height: calc(100vh - 104px); overflow-y: auto;'), 'quick menu must scroll on short viewports');
   });
 });
