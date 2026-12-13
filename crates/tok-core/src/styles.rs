@@ -342,7 +342,7 @@ impl StyleResolutionCache {
         if chain.is_empty() {
             return ParagraphStyle::default();
         }
-        let mut resolved = chain.last().unwrap().clone();
+        let mut resolved = (*chain.last().unwrap()).clone();
         for child in chain.iter().rev().skip(1) {
             resolved.id = child.id.clone();
             resolved.name = child.name.clone();
@@ -398,7 +398,7 @@ impl StyleResolutionCache {
                 resolved.grep_styles = child.grep_styles.clone();
             }
         }
-        resolved
+        resolved.clone()
     }
 
     pub fn resolve_character_style(id: &str, styles: &[CharacterStyle]) -> CharacterStyle {
@@ -419,7 +419,7 @@ impl StyleResolutionCache {
         if chain.is_empty() {
             return CharacterStyle::new(id, id);
         }
-        let mut resolved = chain.last().unwrap().clone();
+        let mut resolved = (*chain.last().unwrap()).clone();
         for child in chain.iter().rev().skip(1) {
             resolved.id = child.id.clone();
             resolved.name = child.name.clone();
@@ -455,7 +455,7 @@ impl StyleResolutionCache {
                 resolved.opentype_features = child.opentype_features.clone();
             }
         }
-        resolved
+        resolved.clone()
     }
 }
 
@@ -930,9 +930,6 @@ pub struct StylePatch {
     /// Paragraph-scoped GREP rules (Schema v1.1.0).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grep_styles: Vec<StyleGrepRule>,
-    /// Paragraph-level tracking override in em units.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tracking_em: Option<f32>,
 }
 
 impl StylePatch {
