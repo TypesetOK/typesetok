@@ -33,7 +33,7 @@ export function showOtzariaMatchModal(
     });
     overlay.dir = i18n.getDirection();
 
-    const modal = el('div', 'tok-modal tok-otzaria-modal', {
+    const modal = el('div', 'tok-dialog tok-otzaria-modal', {
       style: 'max-width:560px;width:92vw;display:flex;flex-direction:column;gap:14px;padding:20px;',
     });
 
@@ -62,7 +62,7 @@ export function showOtzariaMatchModal(
 
     if (resolution.matches.length > 0) {
       for (const match of resolution.matches) {
-        const card = el('button', 'tok-btn tok-btn-secondary', {
+        const card = el('button', 'tok-otzaria-match-card', {
           type: 'button',
           style:
             'text-align:start;display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:8px;width:100%;',
@@ -93,7 +93,7 @@ export function showOtzariaMatchModal(
       }
     } else {
       const infoBox = el('div', 'tok-card', {
-        style: 'padding:12px;font-size:13px;line-height:1.5;background:var(--tok-surface-2);border-radius:8px;',
+        style: 'padding:12px;font-size:13px;line-height:1.5;background:var(--tok-bg-surface-2);border-radius:8px;',
       });
       infoBox.textContent = resolution.bridgeAvailable
         ? t('otzariaNoExactMatches')
@@ -119,7 +119,7 @@ export function showOtzariaMatchModal(
     manualWrap.appendChild(manualInput);
 
     const errorEl = el('div', undefined, {
-      style: 'color:var(--tok-danger,#dc2626);font-size:12px;min-height:16px;',
+      style: 'color:var(--tok-status-error);font-size:12px;min-height:16px;',
     });
     manualWrap.appendChild(errorEl);
     modal.appendChild(manualWrap);

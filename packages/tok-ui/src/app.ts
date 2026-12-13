@@ -3138,7 +3138,7 @@ export class TypesetOkApp {
     this.storyFontFamilySelect = el('select', 'tok-select tok-select-xs', {
       title: 'גופן מקטע / פיסקה',
       'aria-label': 'גופן מקטע / פיסקה',
-      style: 'height:24px;font-size:11px;padding:0 6px;min-width:90px;max-width:140px;background:var(--tok-bg-surface-2);color:var(--tok-text-primary);border:1px solid var(--tok-border-strong);border-radius:4px;'
+      style: 'height:24px;font-size:11px;padding-inline:6px 24px;min-width:90px;max-width:140px;background-color:var(--tok-bg-surface-2);color:var(--tok-text-primary);border:1px solid var(--tok-border-strong);border-radius:4px;'
     }) as HTMLSelectElement;
     const fillStoryFontOptions = () => {
       const select = this.storyFontFamilySelect;

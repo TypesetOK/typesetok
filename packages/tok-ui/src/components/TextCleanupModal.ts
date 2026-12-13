@@ -292,7 +292,7 @@ export class TextCleanupModal {
     delimRow.appendChild(el('span', undefined, { style: 'color:var(--tok-text-muted);' }, t('textCleanupDelimiter')));
 
     const delimSelect = el('select', 'tok-select tok-select-sm', {
-      style: 'background:var(--tok-bg-surface-1);color:var(--tok-text-primary);border:1px solid var(--tok-border-subtle);border-radius:4px;padding:2px 8px;font-size:12px;'
+      style: 'background-color:var(--tok-bg-surface-1);color:var(--tok-text-primary);border:1px solid var(--tok-border-subtle);border-radius:4px;padding-inline:8px 26px;font-size:12px;'
     }) as HTMLSelectElement;
 
     const delims: { id: CleanupOptions['diburDelimiter']; label: string }[] = [
@@ -433,7 +433,7 @@ export class TextCleanupModal {
 
     // 4. Live summary status
     this.summaryEl = el('div', 'tok-cleanup-summary', {
-      style: 'font-size:12px;color:var(--tok-text-secondary);background:var(--tok-surface-3, rgba(255,255,255,0.05));border-radius:4px;padding:8px 12px;display:flex;align-items:center;gap:8px;'
+      style: 'font-size:12px;color:var(--tok-text-secondary);background:var(--tok-bg-surface-2);border-radius:4px;padding:8px 12px;display:flex;align-items:center;gap:8px;'
     });
     optCol.appendChild(this.summaryEl);
     body.appendChild(optCol);

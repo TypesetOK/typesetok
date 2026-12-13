@@ -397,7 +397,7 @@ export class TranslateModal {
       const ext = this.mode;
       const fileBox = el('div', undefined, {
         style:
-          'padding:12px;border:1px solid var(--tok-line, rgba(0,0,0,0.12));border-radius:8px;display:flex;flex-direction:column;gap:8px;background:var(--tok-surface-2, rgba(0,0,0,0.03));',
+          'padding:12px;border:1px solid var(--tok-border-subtle);border-radius:8px;display:flex;flex-direction:column;gap:8px;background:var(--tok-bg-surface-2);',
       });
       const srcRow = el('div', undefined, { style: 'display:flex;gap:8px;align-items:center;' });
       srcRow.appendChild(
@@ -495,7 +495,7 @@ export class TranslateModal {
           'tok-dialog-subtitle',
           {
             style:
-              'padding:8px 10px;border-radius:6px;background:var(--tok-surface-2, rgba(0,0,0,0.03));border:1px solid var(--tok-line, rgba(0,0,0,0.12));',
+              'padding:8px 10px;border-radius:6px;background:var(--tok-bg-surface-2);border:1px solid var(--tok-border-subtle);',
           },
           this.statusMessage
         )
@@ -506,12 +506,12 @@ export class TranslateModal {
     if (this.mode === 'doc' && this.previews.length > 0) {
       const list = el('div', undefined, {
         style:
-          'max-height:200px;overflow-y:auto;border:1px solid var(--tok-line, rgba(0,0,0,0.12));border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px;',
+          'max-height:200px;overflow-y:auto;border:1px solid var(--tok-border-subtle);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px;',
       });
       for (const item of this.previews.slice(0, 60)) {
         if (!item.originalText.trim()) continue;
         const row = el('div', undefined, {
-          style: 'font-size:12px;border-bottom:1px solid var(--tok-line, rgba(0,0,0,0.12));padding-bottom:6px;',
+          style: 'font-size:12px;border-bottom:1px solid var(--tok-border-subtle);padding-bottom:6px;',
         });
         row.appendChild(el('div', 'tok-dialog-subtitle', undefined, item.originalText));
         row.appendChild(el('div', undefined, { style: 'font-weight:500;' }, item.translatedText));

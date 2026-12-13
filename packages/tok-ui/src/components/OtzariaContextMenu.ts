@@ -27,20 +27,20 @@ export function ensureOtzariaStyles(): void {
   style.id = 'tok-otzaria-styles';
   style.textContent = `
     .tok-otzaria-link {
-      text-decoration: underline dotted var(--tok-accent, #2563eb);
+      text-decoration: underline dotted var(--tok-accent-primary);
       text-underline-offset: 3px;
       cursor: pointer;
     }
     .tok-otzaria-link:hover {
-      background: color-mix(in srgb, var(--tok-accent, #2563eb) 10%, transparent);
+      background: color-mix(in srgb, var(--tok-accent-primary) 10%, transparent);
     }
     .tok-context-menu {
       position: fixed;
       z-index: 9999;
       min-width: 210px;
-      background: var(--tok-surface-1, #ffffff);
-      color: var(--tok-text-primary, #111827);
-      border: 1px solid var(--tok-border, #d1d5db);
+      background: var(--tok-bg-elevated);
+      color: var(--tok-text-primary);
+      border: 1px solid var(--tok-border-strong);
       border-radius: 8px;
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
       padding: 4px;
@@ -65,7 +65,7 @@ export function ensureOtzariaStyles(): void {
       cursor: pointer;
     }
     .tok-context-menu-item:hover:not(:disabled) {
-      background: var(--tok-surface-2, #f3f4f6);
+      background: var(--tok-bg-surface-hover);
     }
     .tok-context-menu-item:disabled {
       opacity: 0.5;
@@ -73,9 +73,9 @@ export function ensureOtzariaStyles(): void {
     }
     .tok-context-menu-hint {
       font-size: 11px;
-      color: var(--tok-text-muted, #6b7280);
+      color: var(--tok-text-muted);
       padding: 4px 10px 6px;
-      border-top: 1px solid var(--tok-border, #e5e7eb);
+      border-top: 1px solid var(--tok-border-subtle);
       margin-top: 2px;
     }
   `;

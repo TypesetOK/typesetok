@@ -4888,4 +4888,52 @@ describe('Regression: UI sidebars, workspace modes, document lifecycle, and edge
     const html = read('packages/tok-ui/src/index.html');
     assert.ok(html.includes('max-height: calc(100vh - 104px); overflow-y: auto;'), 'quick menu must scroll on short viewports');
   });
+
+  test('About modal and credits section use non-collapsing semantic CSS without stale centering or broken tokens', () => {
+    const html = read('packages/tok-ui/src/index.html');
+    const about = read('packages/tok-ui/src/components/AboutModal.ts');
+
+    assert.ok(html.includes('.tok-about-card {') && html.includes('.tok-about-body {'), 'About CSS classes must be defined');
+    assert.ok(html.includes('.tok-about-body > * { flex-shrink: 0; }'), 'About sections must not shrink or squash developer/contributor credits');
+    assert.ok(html.includes('.tok-about-credits {') && html.includes('.tok-about-contrib-list {') && html.includes('.tok-about-link {'));
+    assert.ok(!html.includes('.tok-about-body { padding: 28px 28px 8px; display: flex; flex-direction: column; align-items: center;'), 'legacy centered About CSS must be removed');
+    assert.ok(!html.includes('.tok-about-meta {'), 'dead legacy .tok-about-meta rule must be removed');
+
+    assert.ok(about.includes('tok-card tok-about-credits'), 'AboutModal must render credits with tok-about-credits class');
+    assert.ok(about.includes('tok-about-contrib-list') && about.includes('tok-about-link'));
+    assert.ok(!about.includes('var(--tok-accent'), 'AboutModal must not reference undefined --tok-accent variable');
+  });
+
+  test('UI utility classes, Otzaria dialogs, frame lock/drag tags, and modal scroll CSS are properly defined', () => {
+    const html = read('packages/tok-ui/src/index.html');
+    for (const selector of [
+      '[hidden] { display: none !important; }',
+      '.tok-btn-xs {',
+      '.tok-btn-warning {',
+      '.tok-btn-icon {',
+      '.tok-select-sm {',
+      '.tok-select-xs {',
+      '@keyframes spin',
+      '.tok-spinner {',
+      '.tok-muted {',
+      '.tok-tag-warning {',
+      '.tok-badge-neutral {',
+      '.tok-frame-lock-btn {',
+      '.tok-modal-card {',
+      '.tok-modal-form { flex: 1; min-height: 0; overflow-y: auto; }',
+      '.tok-drawer-body, .tok-updates-body {',
+      '.tok-otzaria-match-card {'
+    ]) {
+      assert.ok(html.includes(selector), `index.html must define ${selector}`);
+    }
+
+    assert.ok(!html.includes('white-space: nowrap; pointer-events: none;'), '.tok-frame-tag must allow pointer events for drag and lock toggle');
+
+    const matchModal = read('packages/tok-ui/src/components/OtzariaMatchModal.ts');
+    assert.ok(matchModal.includes('tok-dialog tok-otzaria-modal'), 'OtzariaMatchModal must use tok-dialog instead of undefined tok-modal');
+    assert.ok(matchModal.includes('tok-otzaria-match-card'), 'OtzariaMatchModal cards must not use 32px tok-btn');
+
+    const ctxMenu = read('packages/tok-ui/src/components/OtzariaContextMenu.ts');
+    assert.ok(!ctxMenu.includes('--tok-surface-') && !ctxMenu.includes('--tok-accent,' ), 'OtzariaContextMenu must use canonical theme tokens');
+  });
 });

@@ -2012,7 +2012,7 @@ export class ContextualInspector {
       patternError.hidden = true;
       patternInput.removeAttribute('aria-invalid');
     });
-    const styleSelect = el('select', 'tok-input', { 'data-grep-custom-style': 'true' });
+    const styleSelect = el('select', 'tok-select', { 'data-grep-custom-style': 'true' });
     for (const opt of [
       { id: 'parens-80', label: t('inspLiveGrepStyleCitation') },
       { id: 'bold-700', label: t('inspLiveGrepStyleBold') },
