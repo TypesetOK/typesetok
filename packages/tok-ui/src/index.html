@@ -196,7 +196,8 @@
     .tok-btn-secondary { background: var(--tok-bg-surface-2); border-color: var(--tok-border-strong); color: var(--tok-text-primary); }
     .tok-btn-secondary:hover:not(:disabled) { background: var(--tok-bg-surface-hover); }
     .tok-btn-danger { background: var(--tok-status-error); border-color: transparent; color: var(--tok-bg-surface-1); font-weight: 600; }
-    .tok-btn-danger:hover { filter: brightness(1.08); }
+    .tok-btn-danger:hover:not(:disabled) { background: var(--tok-status-error); color: var(--tok-bg-surface-1); filter: brightness(1.08); }
+    .tok-btn-danger:active:not(:disabled) { background: var(--tok-status-error); color: var(--tok-bg-surface-1); filter: brightness(0.94); }
     .tok-btn-warning { background: var(--tok-warning-soft); border-color: var(--tok-status-warning); color: var(--tok-status-warning); font-weight: 600; }
     .tok-btn-warning:hover:not(:disabled) { background: color-mix(in srgb, var(--tok-status-warning) 18%, transparent); }
     .tok-btn-ghost { border-color: transparent; color: var(--tok-text-secondary); }
