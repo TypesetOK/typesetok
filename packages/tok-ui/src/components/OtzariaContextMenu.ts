@@ -160,13 +160,20 @@ export function showOtzariaContextMenu(opts: OtzariaContextMenuOptions): void {
       closeOtzariaContextMenu();
     }
   };
+  const onViewportChange = () => closeOtzariaContextMenu();
   setTimeout(() => {
     document.addEventListener('mousedown', onOutside, true);
     document.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('blur', onViewportChange);
+    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('scroll', onViewportChange, true);
   }, 0);
 
   cleanupActiveMenu = () => {
     document.removeEventListener('mousedown', onOutside, true);
     document.removeEventListener('keydown', onKeyDown, true);
+    window.removeEventListener('blur', onViewportChange);
+    window.removeEventListener('resize', onViewportChange);
+    window.removeEventListener('scroll', onViewportChange, true);
   };
 }

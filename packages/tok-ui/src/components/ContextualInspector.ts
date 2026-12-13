@@ -79,10 +79,13 @@ export class ContextualInspector {
   private callbacks: InspectorCallbacks;
   private isCollapsed = false;
   private wizardStep = 1;
-  private panelMode: InspectorPanelMode = 'steps';
+  private panelMode: InspectorPanelMode = 'settings';
   private completedWizardSteps: Set<number> = new Set();
   private activeTemplateId = 'prose';
   private hoverPreviewTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeScrubbers = 0;
+  private pendingExternalRender = false;
+  private lastMultiFlowSig = '';
   private grepRules: GrepRuleData[] = getBuiltinGrepRules();
   private footnoteApparatuses: FootnoteApparatusConfigData[] = [];
   private multiFlowAnchors: MultiFlowAnchorLink[] = [];
@@ -165,7 +168,50 @@ export class ContextualInspector {
       this.render();
     });
 
-    onFontsChanged(() => this.render());
+    this.element.addEventListener('focusout', () => {
+      if (this.pendingExternalRender && this.activeScrubbers === 0) {
+        queueMicrotask(() => {
+          if (this.pendingExternalRender && this.activeScrubbers === 0 && !this.element.contains(document.activeElement)) {
+            this.pendingExternalRender = false;
+            this.render();
+          }
+        });
+      }
+    });
+
+    onFontsChanged(() => {
+      if (this.panelMode === 'settings' && this.activeTab === 'typography' && !this.isCollapsed) {
+        this.renderFromExternalUpdate();
+      }
+    });
+    this.render();
+  }
+
+  private renderFromExternalUpdate(): void {
+    const hasActiveFocus = typeof document !== 'undefined' && this.element.contains(document.activeElement);
+    if (this.activeScrubbers > 0 || hasActiveFocus) {
+      this.pendingExternalRender = true;
+      return;
+    }
+    this.pendingExternalRender = false;
+    this.render();
+  }
+
+  public resetForClosedDocument(): void {
+    if (this.hoverPreviewTimer) {
+      clearTimeout(this.hoverPreviewTimer);
+      this.hoverPreviewTimer = null;
+    }
+    this.activeScrubbers = 0;
+    this.pendingExternalRender = false;
+    this.mode = 'zero';
+    this.activeTemplateId = 'prose';
+    this.preflightReport = null;
+    this.flowParagraphSummaries = {};
+    this.multiFlowAnchors = [];
+    this.lastMultiFlowSig = '';
+    this.lastModeSig = '';
+    this.documentSettings.title = 'מסמך ללא שם';
     this.render();
   }
 
@@ -195,14 +241,28 @@ export class ContextualInspector {
   public setMode(mode: SelectionMode, frameData?: Partial<TextFrameData>, typoData?: Partial<TypographySettings>): void {
     this.mode = mode;
     if (frameData) Object.assign(this.selectedFrame, frameData);
-    if (typoData) Object.assign(this.typographySettings, typoData);
-    // Selection changes fire this very often (every caret move in the story editor).
-    // Rebuilding the whole panel when nothing changed made the panel flicker/black out
-    // and could trap the app in a render loop, so skip identical states.
+    if (typoData) {
+      const { justification: incomingJust, ...restTypo } = typoData;
+      Object.assign(this.typographySettings, restTypo);
+      if (incomingJust) {
+        const prevLetters = this.typographySettings.justification?.tier2OheltaremLetters;
+        this.typographySettings.justification = {
+          ...this.typographySettings.justification,
+          ...incomingJust,
+          tier2OheltaremLetters: Array.isArray(incomingJust.tier2OheltaremLetters)
+            ? [...incomingJust.tier2OheltaremLetters]
+            : Array.isArray(prevLetters)
+              ? [...prevLetters]
+              : ['א', 'ה', 'ל', 'ת', 'ר', 'ם']
+        };
+      }
+    }
+    // Selection changes fire very often (every caret move in the story editor).
+    // Rebuilding the whole panel when nothing changed or while interacting can freeze or drop focus.
     const sig = JSON.stringify([mode, this.selectedFrame, this.typographySettings]);
     if (sig === this.lastModeSig) return;
-    this.render();
     this.lastModeSig = sig;
+    this.renderFromExternalUpdate();
   }
 
   public getMode(): SelectionMode {
@@ -226,7 +286,7 @@ export class ContextualInspector {
       };
     }
     if (this.mode === 'zero' || this.mode === 'text-edit') {
-      this.render();
+      this.renderFromExternalUpdate();
     }
   }
 
@@ -244,34 +304,43 @@ export class ContextualInspector {
     }
     this.flowParagraphSummaries = summaries;
     this.multiFlowAnchors = [...(anchors || [])];
-    if (this.mode === 'zero' || this.activeTab === 'advanced') {
-      this.render();
+    if (this.panelMode === 'settings' && this.activeTab === 'advanced' && !this.isCollapsed) {
+      const sig = JSON.stringify([summaries, this.multiFlowAnchors]);
+      if (sig !== this.lastMultiFlowSig) {
+        this.lastMultiFlowSig = sig;
+        this.renderFromExternalUpdate();
+      }
     }
   }
 
   public getTypographySettings(): TypographySettings {
+    const letters = this.typographySettings.justification?.tier2OheltaremLetters;
     return {
       ...this.typographySettings,
       justification: {
         ...this.typographySettings.justification,
-        tier2OheltaremLetters: [...this.typographySettings.justification.tier2OheltaremLetters]
+        tier2OheltaremLetters: Array.isArray(letters) ? [...letters] : ['א', 'ה', 'ל', 'ת', 'ר', 'ם']
       }
     };
   }
 
   public setTypographySettings(typo: Partial<TypographySettings>): void {
-    Object.assign(this.typographySettings, typo);
-    if (typo.justification) {
+    const { justification: incomingJust, ...rest } = typo;
+    Object.assign(this.typographySettings, rest);
+    if (incomingJust) {
+      const prevLetters = this.typographySettings.justification?.tier2OheltaremLetters;
       this.typographySettings.justification = {
         ...this.typographySettings.justification,
-        ...typo.justification,
-        tier2OheltaremLetters: typo.justification.tier2OheltaremLetters
-          ? [...typo.justification.tier2OheltaremLetters]
-          : [...this.typographySettings.justification.tier2OheltaremLetters]
+        ...incomingJust,
+        tier2OheltaremLetters: Array.isArray(incomingJust.tier2OheltaremLetters)
+          ? [...incomingJust.tier2OheltaremLetters]
+          : Array.isArray(prevLetters)
+            ? [...prevLetters]
+            : ['א', 'ה', 'ל', 'ת', 'ר', 'ם']
       };
     }
     if (this.mode === 'text-edit') {
-      this.render();
+      this.renderFromExternalUpdate();
     }
   }
 
@@ -355,7 +424,6 @@ export class ContextualInspector {
   private lastModeSig = '';
 
   private render(): void {
-    this.lastModeSig = '';
     const prevBody = this.element.querySelector<HTMLElement>('.tok-inspector-body');
     if (prevBody) {
       this.savedScrollTop = prevBody.scrollTop;
@@ -371,7 +439,7 @@ export class ContextualInspector {
     }
 
     this.element.classList.remove('tok-collapsed');
-    this.element.classList.toggle('tok-insp-no-rail', this.panelMode !== 'settings');
+    this.element.classList.remove('tok-insp-no-rail');
 
     const mainCol = el('div', 'tok-inspector-main');
 
@@ -463,11 +531,9 @@ export class ContextualInspector {
     }
     body.appendChild(el('div', 'tok-insp-spacer'));
 
-    // 4. Fixed Tool Rail (only shown in Settings mode)
+    // 4. Fixed Tool Rail (always docked alongside the panel)
     this.element.appendChild(mainCol);
-    if (this.panelMode === 'settings') {
-      this.element.appendChild(this.buildRail(false));
-    }
+    this.element.appendChild(this.buildRail(false));
 
     if (this.savedScrollTop > 0) {
       body.scrollTop = this.savedScrollTop;
@@ -784,38 +850,39 @@ export class ContextualInspector {
       rail.appendChild(expandBtn);
     }
 
-    if (this.panelMode === 'settings') {
-      const tabs: { id: InspectorTab; label: string; icon: IconName }[] = [
-        { id: 'marking', label: t('inspTabMarking'), icon: 'edit' },
-        { id: 'typography', label: t('inspTabTypo'), icon: 'typography' },
-        { id: 'document', label: t('inspTabDoc'), icon: 'pages' },
-        { id: 'numbering', label: t('inspTabNumbering'), icon: 'file' },
-        { id: 'frame', label: t('inspTabFrame'), icon: 'frame' },
-        { id: 'advanced', label: t('inspTabAdvanced'), icon: 'settings' }
-      ];
-      for (const tab of tabs) {
-        const btn = el('button', 'tok-rail-btn', {
-          type: 'button',
-          'data-insp-tab': tab.id,
-          'aria-pressed': String(this.activeTab === tab.id),
-          title: tab.label
-        });
-        btn.appendChild(icon(tab.icon, 18));
-        btn.appendChild(el('span', undefined, undefined, tab.label));
-        btn.addEventListener('click', () => {
-          this.activeTab = tab.id;
-          this.savedScrollTop = 0;
-          if (this.isCollapsed) {
-            this.setCollapsed(false);
-          } else {
-            this.render();
-          }
-        });
-        rail.appendChild(btn);
-      }
+    const tabs: { id: InspectorTab; label: string; icon: IconName }[] = [
+      { id: 'marking', label: t('inspTabMarking'), icon: 'edit' },
+      { id: 'typography', label: t('inspTabTypo'), icon: 'typography' },
+      { id: 'document', label: t('inspTabDoc'), icon: 'pages' },
+      { id: 'numbering', label: t('inspTabNumbering'), icon: 'file' },
+      { id: 'frame', label: t('inspTabFrame'), icon: 'frame' },
+      { id: 'advanced', label: t('inspTabAdvanced'), icon: 'settings' }
+    ];
+    for (const tab of tabs) {
+      const btn = el('button', 'tok-rail-btn', {
+        type: 'button',
+        'data-insp-tab': tab.id,
+        'aria-pressed': String(this.panelMode === 'settings' && this.activeTab === tab.id),
+        title: tab.label
+      });
+      btn.appendChild(icon(tab.icon, 18));
+      btn.appendChild(el('span', undefined, undefined, tab.label));
+      btn.addEventListener('click', () => {
+        const modeChanged = this.panelMode !== 'settings';
+        this.panelMode = 'settings';
+        this.activeTab = tab.id;
+        this.savedScrollTop = 0;
+        if (modeChanged) this.callbacks.onPanelModeChange?.('settings');
+        if (this.isCollapsed) {
+          this.setCollapsed(false);
+        } else {
+          this.render();
+        }
+      });
+      rail.appendChild(btn);
     }
 
-    if (collapsed) {
+    if (true) {
       rail.appendChild(el('span', 'tok-rail-spacer'));
       if (this.callbacks.onOpenWhatsNew) {
         const bell = new UpdatesBellButton({
@@ -2048,18 +2115,31 @@ export class ContextualInspector {
     const onMouseUp = () => {
       if (!isDragging) return;
       isDragging = false;
+      this.activeScrubbers = Math.max(0, this.activeScrubbers - 1);
       document.body.style.cursor = '';
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('blur', onMouseUp);
+      document.removeEventListener('visibilitychange', onVisibilityCancel);
+      if (this.pendingExternalRender && this.activeScrubbers === 0) {
+        this.pendingExternalRender = false;
+        this.render();
+      }
+    };
+    const onVisibilityCancel = () => {
+      if (document.hidden) onMouseUp();
     };
     lbl.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       isDragging = true;
+      this.activeScrubbers++;
       startX = e.clientX;
       startVal = parseScrubberValue(input.value) ?? lastVal;
       document.body.style.cursor = 'ew-resize';
       window.addEventListener('mousemove', onMouseMove);
       window.addEventListener('mouseup', onMouseUp);
+      window.addEventListener('blur', onMouseUp);
+      document.addEventListener('visibilitychange', onVisibilityCancel);
       e.preventDefault();
     });
 

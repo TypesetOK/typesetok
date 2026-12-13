@@ -129,7 +129,11 @@ export class StructureBar {
     this.element = el('div', 'tok-structure');
     this.element.style.display = 'flex';
     this.element.style.flex = 'none';
+    this.element.style.height = '100%';
+    this.element.style.maxHeight = '100%';
     this.element.style.minHeight = '0';
+    this.element.style.alignSelf = 'stretch';
+    this.element.style.overflow = 'hidden';
     this.element.dir = i18n.getDirection();
 
     i18n.onChange(() => {
@@ -416,6 +420,10 @@ export class StructureBar {
     this.thumbObserver?.disconnect();
     this.thumbObserver = null;
     this.pendingMiniatures.clear();
+    if (this.pages.length === 0) {
+      container.appendChild(el('p', 'tok-panel-note', undefined, i18n.getLanguage() === 'en' ? 'No pages to display' : 'אין עמודים להצגה'));
+      return;
+    }
     const list = el('div', 'tok-pages-list', { role: 'list' });
     list.style.display = 'flex';
     list.style.flexDirection = 'column';
@@ -461,10 +469,23 @@ export class StructureBar {
       if (on) thumb.setAttribute('aria-current', 'page');
       else thumb.removeAttribute('aria-current');
     });
+    const body = this.panel.querySelector<HTMLElement>('.tok-structure-body');
     this.panel.querySelectorAll<HTMLElement>('.tok-spread-card').forEach((card) => {
       const on = !!card.querySelector('[aria-current="page"]');
       card.classList.toggle('tok-active', on);
-      if (on) card.scrollIntoView?.({ block: 'nearest' });
+      if (on && this.panelOpen && !this.panel.hidden) {
+        if (body && body.clientHeight > 0) {
+          const cardTop = card.offsetTop - body.offsetTop;
+          const cardBottom = cardTop + card.offsetHeight;
+          if (cardTop < body.scrollTop) {
+            body.scrollTop = cardTop;
+          } else if (cardBottom > body.scrollTop + body.clientHeight) {
+            body.scrollTop = Math.max(0, cardBottom - body.clientHeight);
+          }
+        } else {
+          card.scrollIntoView?.({ block: 'nearest' });
+        }
+      }
     });
   }
 

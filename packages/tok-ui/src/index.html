@@ -284,7 +284,7 @@
     /* ==========================================================================
        Top bar (Window title & system controls)
        ========================================================================== */
-    [data-guided-mode="steps"] .tok-guided-hide { display: none !important; }
+    /* Guided mode keeps workbench controls accessible without hiding sidebars or bottom tools */
 
     .tok-top-shell {
       display: flex; flex-direction: column; flex: none; position: relative; z-index: 50;
@@ -379,7 +379,7 @@
 
     /* Dropdown menu (file menu) */
     .tok-quick-menu {
-      position: absolute; top: calc(100% - 4px); min-width: 260px; padding: 6px; z-index: 999;
+      position: absolute; top: calc(100% - 4px); min-width: 260px; max-height: calc(100vh - 104px); overflow-y: auto; overscroll-behavior: contain; padding: 6px; z-index: 999;
       background: var(--tok-bg-elevated); border: 1px solid var(--tok-border-subtle); border-radius: 10px;
       box-shadow: var(--tok-shadow-float); animation: tokPop 0.12s ease-out;
     }
@@ -393,12 +393,19 @@
     /* ==========================================================================
        Workbench: rail · side panel · canvas · inspector
        ========================================================================== */
-    .tok-workbench-main { display: flex; flex: 1; min-height: 0; overflow: hidden; position: relative; }
-
-    .tok-rail {
-      width: var(--tok-rail-width); flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px;
-      padding: 10px 0; background: var(--tok-bg-app); border-inline-end: 1px solid var(--tok-border-subtle);
+    .tok-workbench-main { display: flex; flex: 1; min-height: 0; height: 100%; overflow: hidden; position: relative; align-items: stretch; }
+    .tok-workbench-main[data-has-document="false"] { opacity: 0.45; pointer-events: none; }
+    .tok-structure {
+      display: flex; flex: none; height: 100%; max-height: 100%; min-height: 0;
+      align-self: stretch; overflow: hidden;
     }
+    .tok-rail {
+      width: var(--tok-rail-width); height: 100%; max-height: 100%; min-height: 0; flex: none;
+      display: flex; flex-direction: column; align-items: center; gap: 4px;
+      padding: 10px 0; background: var(--tok-bg-app); border-inline-end: 1px solid var(--tok-border-subtle);
+      overflow-y: auto; overflow-x: hidden; scrollbar-width: none; -ms-overflow-style: none;
+    }
+    .tok-rail::-webkit-scrollbar { display: none; }
     .tok-rail-btn {
       width: 56px; height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
       border: none; border-radius: 8px; background: transparent; color: var(--tok-text-secondary);
@@ -434,7 +441,8 @@
     }
 
     .tok-structure-bar {
-      width: var(--tok-structure-width); min-width: var(--tok-structure-width); flex: none;
+      width: var(--tok-structure-width); min-width: var(--tok-structure-width); max-width: var(--tok-structure-width); flex: none;
+      height: 100%; max-height: 100%; min-height: 0;
       display: flex; flex-direction: column; overflow: hidden;
       background: var(--tok-bg-surface-1); border-inline-end: 1px solid var(--tok-border-subtle);
     }
@@ -455,7 +463,7 @@
       background: var(--tok-bg-surface-hover);
       color: var(--tok-text-primary);
     }
-    .tok-structure-body { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+    .tok-structure-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
     .tok-panel-note { margin: 4px 4px 12px; font-size: 12px; line-height: 1.5; color: var(--tok-text-secondary); }
 
     /* Page thumbnails grouped as spreads */
@@ -633,7 +641,7 @@
       position: relative;
     }
     .tok-inspector-bar.tok-insp-no-rail {
-      width: var(--tok-inspector-width); min-width: var(--tok-inspector-width);
+      width: calc(var(--tok-inspector-width) + 60px); min-width: calc(var(--tok-inspector-width) + 60px);
     }
     .tok-inspector-main {
       flex: 1; min-width: 0; min-height: 0; height: 100%;
@@ -641,7 +649,7 @@
       background: var(--tok-bg-surface-1);
     }
     .tok-insp-rail {
-      width: 60px; flex: none; display: flex; flex-direction: column; align-items: center;
+      width: 60px; height: 100%; max-height: 100%; min-height: 0; flex: none; display: flex; flex-direction: column; align-items: center;
       padding: 10px 4px; gap: 4px; background: var(--tok-bg-app);
       border-inline-start: 1px solid var(--tok-border-subtle);
       overflow-y: auto; overflow-x: hidden; scrollbar-width: none; -ms-overflow-style: none;

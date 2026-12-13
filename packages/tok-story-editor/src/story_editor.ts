@@ -234,10 +234,17 @@ export class StoryEditor {
   public loadStory(paragraphs: StoryParagraph[], resetHistory = true): void {
     this.renderParagraphs(paragraphs);
     this.lastSavedParagraphs = this.cloneParagraphs(paragraphs);
+    if (paragraphs.length === 0 || resetHistory) {
+      this.lastSelection = null;
+    }
     if (resetHistory) {
       this.history.clear();
     }
     this.notifyHistoryChange();
+  }
+
+  public getLastActiveParagraphId(): string | null {
+    return this.getStorySelection()?.paraId ?? this.lastSelection?.paraId ?? null;
   }
 
   /** Current paragraphs as edited with semantic spans and style patches. */
@@ -351,13 +358,13 @@ export class StoryEditor {
     fn: () => void,
     hooks?: { onUndo?: () => void; onRedo?: () => void }
   ): void {
-    const before = this.getStory();
+    const before = this.getStory(true);
     const selBefore = this.getStorySelection();
 
     fn();
 
     this.dedupeParagraphIds();
-    const after = this.getStory();
+    const after = this.getStory(true);
     const selAfter = this.getStorySelection();
 
     this.history.record(before, after, {
@@ -530,6 +537,27 @@ export class StoryEditor {
       p.patch = { ...(p.patch || {}), ...patch };
       const newEl = renderParagraphDom(p);
       pEl.replaceWith(newEl);
+    });
+  }
+
+  public setParagraphPatches(
+    updates: Array<{ paraId: string; patch: Partial<ParagraphStylePatch> }>,
+    description = 'עיצוב פסקאות'
+  ): void {
+    if (updates.length === 0) return;
+    this.executeTransaction(description, () => {
+      const byId = new Map<string, HTMLElement>();
+      for (const el of Array.from(this.editorEl.querySelectorAll<HTMLElement>('p[data-para-id]'))) {
+        if (el.dataset.paraId) byId.set(el.dataset.paraId, el);
+      }
+      for (const u of updates) {
+        const pEl = byId.get(u.paraId);
+        if (!pEl) continue;
+        const p = parseParagraphDom(pEl);
+        p.patch = { ...(p.patch || {}), ...u.patch };
+        const newEl = renderParagraphDom(p);
+        pEl.replaceWith(newEl);
+      }
     });
   }
 
