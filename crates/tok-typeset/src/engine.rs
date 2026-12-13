@@ -2024,6 +2024,7 @@ impl TypesettingEngine {
         };
         Self::apply_page_numbering_settings(doc, &mut pages);
         Self::resolve_running_headers(doc, &mut pages);
+        self.rebreak_around_floating_images(doc, &mut pages);
         Self::apply_image_text_wrapping(&mut pages);
         Self::repeat_table_headers_on_pages(&mut pages);
         crate::sidenotes::attach_sidenotes_to_pages(self, doc, &mut pages);
@@ -2061,6 +2062,152 @@ impl TypesettingEngine {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    fn rebreak_around_floating_images(&self, doc: &DocumentRoot, pages: &mut [PageLayoutBox]) {
+        use std::collections::HashMap;
+        use tok_core::model::ImageWrapMode;
+
+        let mut para_map: HashMap<tok_core::id::NodeId, &tok_core::model::ParagraphNode> =
+            HashMap::new();
+        for sec in &doc.sections {
+            for flow in &sec.flows {
+                for p in &flow.paragraphs {
+                    para_map.insert(p.id, p);
+                }
+            }
+        }
+
+        for page in pages.iter_mut() {
+            let zones: Vec<(f32, f32, f32, f32, ImageWrapMode)> = page
+                .images
+                .iter()
+                .filter(|img| {
+                    !matches!(
+                        img.wrap_mode,
+                        ImageWrapMode::Inline | ImageWrapMode::TopAndBottom
+                    )
+                })
+                .map(|img| {
+                    let pad = img.standoff_pt.max(0.0);
+                    (
+                        img.rect.y - pad,
+                        img.rect.y + img.rect.height + pad,
+                        img.rect.x - pad,
+                        img.rect.x + img.rect.width + pad,
+                        img.wrap_mode,
+                    )
+                })
+                .collect();
+            if zones.is_empty() {
+                continue;
+            }
+
+            for frame in &mut page.frames {
+                if frame.lines.is_empty() {
+                    continue;
+                }
+                let frame_left = frame.rect.x;
+                let frame_right = frame.rect.x + frame.rect.width;
+
+                // Group contiguous line indices belonging to the same paragraph that overlaps a zone.
+                let mut idx = 0usize;
+                let mut new_lines: Vec<LineBox> = Vec::with_capacity(frame.lines.len());
+                while idx < frame.lines.len() {
+                    let pid_opt = frame.lines[idx].paragraph_id;
+                    let mut end = idx + 1;
+                    while end < frame.lines.len() && frame.lines[end].paragraph_id == pid_opt {
+                        end += 1;
+                    }
+                    let slice = &frame.lines[idx..end];
+                    let overlaps_zone = slice.iter().any(|line| {
+                        if line.inline_image.is_some() || line.table_row.is_some() {
+                            return false;
+                        }
+                        let lt = frame.rect.y + line.baseline_y - line.height;
+                        let lb = frame.rect.y + line.baseline_y;
+                        zones.iter().any(|&(zt, zb, _, _, _)| lb > zt && lt < zb)
+                    });
+
+                    if overlaps_zone {
+                        if let Some(para) = pid_opt.and_then(|pid| para_map.get(&pid).copied()) {
+                            let base_style = doc
+                                .paragraph_styles
+                                .iter()
+                                .find(|s| s.id == para.style_id);
+                            let eff = para.effective_style(&doc.paragraph_styles);
+                            let line_h = eff.line_height_pt.max(1.0);
+                            let start_y = slice[0].baseline_y - line_h;
+                            let est_lines = (slice.len() * 2).max(8);
+                            let mut widths = Vec::with_capacity(est_lines);
+                            let mut offsets = Vec::with_capacity(est_lines);
+
+                            for l_idx in 0..est_lines {
+                                let lt = frame.rect.y + start_y + l_idx as f32 * line_h;
+                                let lb = lt + line_h;
+                                let mut w = frame.rect.width;
+                                let mut off = 0.0_f32;
+                                for &(zt, zb, zl, zr, mode) in &zones {
+                                    if lb <= zt || lt >= zb {
+                                        continue;
+                                    }
+                                    let wrap_on_left = match mode {
+                                        ImageWrapMode::WrapLeft => true,
+                                        ImageWrapMode::WrapRight => false,
+                                        _ => (zl - frame_left) < (frame_right - zr),
+                                    };
+                                    if wrap_on_left {
+                                        let shift = (zr - frame_left).max(0.0);
+                                        off = off.max(shift);
+                                        w = (frame.rect.width - off).max(20.0);
+                                    } else {
+                                        let avail = (zl - frame_left).max(20.0);
+                                        w = w.min(avail);
+                                    }
+                                }
+                                widths.push(w);
+                                offsets.push(off);
+                            }
+
+                            let profile = MeasureProfile {
+                                widths,
+                                offsets,
+                                repeat_last: true,
+                                last_line_constraint: crate::knuth_plass::LastLineConstraint::default(),
+                            };
+                            let family = self.font_manager.face_for(&eff.font_family, eff.font_weight);
+                            let session = self.font_manager.session(&family);
+                            let is_rtl = doc.metadata.progression == tok_core::styles::Progression::Rtl;
+                            let rebroken = Self::typeset_with_session_shaped_full(
+                                &session,
+                                para,
+                                base_style,
+                                &doc.character_styles,
+                                &profile,
+                                is_rtl,
+                                eff.font_size_pt,
+                                eff.line_height_pt,
+                                Some(&self.config.masoretic_typography),
+                            );
+                            if !rebroken.is_empty() {
+                                let mut cur_base = slice[0].baseline_y;
+                                for mut nl in rebroken {
+                                    nl.baseline_y = cur_base;
+                                    cur_base += line_h;
+                                    new_lines.push(nl);
+                                }
+                                idx = end;
+                                continue;
+                            }
+                        }
+                    }
+
+                    new_lines.extend_from_slice(slice);
+                    idx = end;
+                }
+                frame.lines = new_lines;
             }
         }
     }
