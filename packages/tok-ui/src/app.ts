@@ -539,6 +539,17 @@ export class TypesetOkApp {
       onPageChange: (idx) => {
         this.updatePageStats(idx);
       },
+      onMarginsDragChange: (margins, commit) => {
+        this.documentState.settings = {
+          ...(this.documentState.settings || this.inspector.getDocumentSettings()),
+          ...margins,
+        };
+        if (commit) {
+          this.inspector?.setDocumentSettings?.(this.documentState.settings);
+          this.setDirty(true);
+          this.scheduleRepaginate();
+        }
+      },
       onZoomChange: (z) => this.statusBar?.updateStats({ zoom: z }),
       onSelectFrameFlow: (flowId, paraId) => this.handleCanvasFrameSelect(flowId, paraId),
       onFrameDoubleClick: (flowId, paraId, frameEl) => {
