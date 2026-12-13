@@ -733,6 +733,7 @@ export const strings: Translations = {
   shelfSubtitle: { he: 'עימוד ספרים בעברית, בלי חשבון ובלי חיבור לרשת', en: 'Hebrew book typesetting, offline and without an account' },
   exitApp: { he: 'יציאה מהתוכנה', en: 'Exit application' },
   userGuide: { he: 'מדריך למשתמש', en: 'User Guide' },
+  shelfCreateOrOpenBook: { he: 'יצירת ספר חדש / בחירת ספר קיים', en: 'New book / Choose existing book' },
   shelfCreateOrImportWord: { he: 'יצירת ספר / בחירת קבצי וורד מרובים', en: 'Create book / Select multiple Word files' },
   shelfNewBookWrite: { he: 'ספר חדש (כתיבה / הדבקה)', en: 'New book (write / paste)' },
   shelfImportWordText: { he: 'ייבוא מקובצי Word / טקסט', en: 'Import from Word / text files' },
