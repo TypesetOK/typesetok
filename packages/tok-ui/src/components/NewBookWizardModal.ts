@@ -18,7 +18,7 @@ import { BatchQueuedFile, isSupportedImportFileName } from '../engine/batchFileO
 import { createQueuedFileFromPath, createQueuedFileFromWebFile } from './BatchImportModal';
 import { readQueuedImportFile } from '../services/importFileReader';
 
-export type BookKindId = 'iyun' | 'shut' | 'perush' | 'kuntres';
+export type BookKindId = 'iyun' | 'shut' | 'perush' | 'kuntres' | 'gemara' | 'mikraot' | 'prose' | 'notes' | 'bulletin';
 
 /** A starting design for a new book: an existing template plus a few settings on top of it. */
 export interface BookKind {
@@ -46,6 +46,11 @@ export const BOOK_KINDS: BookKind[] = [
     id: 'kuntres', titleKey: 'wizKindKuntres', descKey: 'wizKindKuntresDesc', template: 'prose', columns: 1, fontSizePt: 12.5, lineHeightPt: 16,
     margins: { top: 14, bottom: 16, inside: 16, outside: 12 }
   },
+  { id: 'gemara', titleKey: 'templateGemara', descKey: 'templateGemaraDesc', template: 'gemara', columns: 1 },
+  { id: 'mikraot', titleKey: 'templateMikraot', descKey: 'templateMikraotDesc', template: 'mikraot', columns: 2 },
+  { id: 'prose', titleKey: 'templateProse', descKey: 'templateProseDesc', template: 'prose', columns: 1 },
+  { id: 'notes', titleKey: 'templateNotes', descKey: 'templateNotesDesc', template: 'notes', columns: 1 },
+  { id: 'bulletin', titleKey: 'templateBulletin', descKey: 'templateBulletinDesc', template: 'bulletin', columns: 2, drawColumnRule: true },
 ];
 
 export interface BookPageSize {
@@ -759,7 +764,7 @@ export class NewBookWizardModal {
   // ---------------------------------------------------------------------------
 
   private canCreate(): boolean {
-    if (!this.titleInput?.value.trim() || !this.authorInput?.value.trim()) return false;
+    if (!this.titleInput?.value.trim()) return false;
     if (this.source === 'word' && (this.reading || !this.files.length || !this.imported?.paragraphs.length)) {
       return false;
     }

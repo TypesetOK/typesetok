@@ -199,10 +199,16 @@ export class WelcomeModal {
     card.appendChild(head);
 
     const actions = el('div', 'tok-shelf-actions');
-    actions.appendChild(button(t('shelfCreateOrImportWord'), {
+    actions.appendChild(button(t('shelfNewBookWrite'), {
       className: 'tok-btn tok-btn-primary tok-shelf-big',
       icon: 'plus',
       attrs: { 'data-focus-key': 'new-book' },
+      onClick: () => this.callbacks.onNewBook({ wordFirst: false })
+    }));
+    actions.appendChild(button(t('shelfImportWordText'), {
+      className: 'tok-btn tok-btn-secondary tok-shelf-big',
+      icon: 'upload',
+      attrs: { 'data-focus-key': 'import-word' },
       onClick: () => this.callbacks.onNewBook({ wordFirst: true })
     }));
     card.appendChild(actions);

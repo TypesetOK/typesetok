@@ -731,6 +731,8 @@ export const strings: Translations = {
   exitApp: { he: 'יציאה מהתוכנה', en: 'Exit application' },
   userGuide: { he: 'מדריך למשתמש', en: 'User Guide' },
   shelfCreateOrImportWord: { he: 'יצירת ספר / בחירת קבצי וורד מרובים', en: 'Create book / Select multiple Word files' },
+  shelfNewBookWrite: { he: 'ספר חדש (כתיבה / הדבקה)', en: 'New book (write / paste)' },
+  shelfImportWordText: { he: 'ייבוא מקובצי Word / טקסט', en: 'Import from Word / text files' },
   shelfRecentBooks: { he: 'ספרים אחרונים', en: 'Recent books' },
   shelfSearch: { he: 'חיפוש בספרים שלי', en: 'Search my books' },
   shelfNoMatch: { he: 'לא נמצא ספר כזה', en: 'No matching book' },
