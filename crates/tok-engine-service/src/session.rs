@@ -567,8 +567,7 @@ impl WorkspaceSession {
             && self.engine.config() == &TypesettingEngineConfig::from_document_root(&root);
         if can_incremental {
             let (arc_pages, _diag) = self.typeset_incremental_owned(root, modified_node_id);
-            let mut pages: Vec<PageLayoutBox> =
-                arc_pages.iter().map(|p| (**p).clone()).collect();
+            let mut pages: Vec<PageLayoutBox> = arc_pages.iter().map(|p| (**p).clone()).collect();
             if let Some(doc_ref) = self.document.as_ref() {
                 apply_footnote_separator_rules(doc_ref.root(), &mut pages);
             }

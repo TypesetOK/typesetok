@@ -881,7 +881,7 @@ impl PdfPrePressEngine {
             .collect();
 
         for (page_idx, (_p_box, (page_boxes, content, compressed))) in
-            iter_pages.iter().zip(page_payloads.into_iter()).enumerate()
+            iter_pages.iter().zip(page_payloads).enumerate()
         {
             let page_id = page_ids[page_idx];
             let content_id = alloc();
