@@ -1133,11 +1133,17 @@ impl TypesettingEngine {
         } else {
             DEFAULT_FONT_SIZE_PT
         };
-        let line_height = if line_height_pt.is_finite() && line_height_pt > 0.0 {
+        let manual_leading = paragraph
+            .overrides
+            .as_ref()
+            .and_then(|o| o.manual_leading_offset_pt)
+            .unwrap_or(0.0);
+        let line_height = (if line_height_pt.is_finite() && line_height_pt > 0.0 {
             line_height_pt
         } else {
             font_size * 1.3
-        };
+        } + manual_leading)
+            .max(font_size * 0.8);
 
         let om_opt = paragraph
             .style_patches
@@ -1598,6 +1604,37 @@ impl TypesettingEngine {
         for (n, &(start, end, gap)) in words.iter().enumerate() {
             let brk = soft_breaks.contains(&n);
             push_word(start, end, if brk { None } else { gap }, brk);
+        }
+
+        // Enforce LayoutLockOverrides::locked_line_breaks by injecting forced break penalties
+        if let Some(ref ov) = paragraph.overrides {
+            if !ov.locked_line_breaks.is_empty() {
+                let mut locked_bytes: Vec<usize> = ov
+                    .locked_line_breaks
+                    .iter()
+                    .filter_map(|&ch_off| text.char_indices().nth(ch_off).map(|(b, _)| b))
+                    .collect();
+                locked_bytes.sort_unstable();
+                locked_bytes.dedup();
+                for lb in locked_bytes.into_iter().rev() {
+                    if let Some(insert_idx) = meta.iter().position(|m| m.offset as usize >= lb) {
+                        if insert_idx > 0
+                            && !matches!(items.get(insert_idx - 1), Some(LayoutItem::Penalty { penalty, .. }) if *penalty <= KnuthPlassBreaker::FORCED_BREAK_PENALTY)
+                        {
+                            items.insert(
+                                insert_idx,
+                                LayoutItem::Penalty {
+                                    width: 0.0,
+                                    penalty: KnuthPlassBreaker::FORCED_BREAK_PENALTY,
+                                    flagged: false,
+                                },
+                            );
+                            let m_clone = meta[insert_idx];
+                            meta.insert(insert_idx, m_clone);
+                        }
+                    }
+                }
+            }
         }
 
         // Forced break at end of paragraph
@@ -2431,6 +2468,45 @@ impl TypesettingEngine {
                 }
             }
         }
+    }
+
+    /// Computes a [`MeasureProfile`] from floating-image exclusion zones before line breaking
+    /// so Knuth-Plass adjusts line widths around floating objects during pagination.
+    pub fn compute_exclusion_measure_profile(
+        base_width: f32,
+        base_x: f32,
+        start_y: f32,
+        line_height_pt: f32,
+        max_lines: usize,
+        exclusion_zones: &[(f32, f32, f32, f32)], // (top, bottom, left, right)
+    ) -> MeasureProfile {
+        if exclusion_zones.is_empty() || max_lines == 0 || line_height_pt <= 0.0 {
+            return MeasureProfile::uniform(base_width);
+        }
+        let mut widths = Vec::with_capacity(max_lines);
+        let mut offsets = Vec::with_capacity(max_lines);
+        let frame_right = base_x + base_width;
+        for line_idx in 0..max_lines {
+            let ly0 = start_y + (line_idx as f32) * line_height_pt;
+            let ly1 = ly0 + line_height_pt;
+            let mut avail_left = base_x;
+            let mut avail_right = frame_right;
+            for &(zt, zb, zl, zr) in exclusion_zones {
+                if ly1 > zt && ly0 < zb {
+                    let left_space = (zl - avail_left).max(0.0);
+                    let right_space = (avail_right - zr).max(0.0);
+                    if left_space >= right_space {
+                        avail_right = avail_right.min(zl);
+                    } else {
+                        avail_left = avail_left.max(zr);
+                    }
+                }
+            }
+            let w = (avail_right - avail_left).max(36.0);
+            widths.push(w);
+            offsets.push((avail_left - base_x).max(0.0));
+        }
+        MeasureProfile::from_widths(widths, true).with_offsets(offsets)
     }
 
     fn rebreak_around_floating_images(&self, doc: &DocumentRoot, pages: &mut [PageLayoutBox]) {

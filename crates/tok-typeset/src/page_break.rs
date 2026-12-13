@@ -223,6 +223,31 @@ impl GlobalPageBreaker {
 
     /// Breaks a flat list of positioned lines into pages, choosing break points
     /// that minimize typographic badness and penalties (preventing orphans, widows, and stranded headings).
+    /// Feathering: distributes small vertical slack across lines on a page slice
+    /// (up to `max_leading_stretch_pt` per line) to balance spread bottoms cleanly.
+    pub fn feather_page_slice(
+        slice: &mut PageSlice,
+        target_height: f32,
+        max_leading_stretch_pt: f32,
+    ) -> f32 {
+        let n = slice.lines.len();
+        if n <= 1 || slice.total_height >= target_height || max_leading_stretch_pt <= 0.0 {
+            return 0.0;
+        }
+        let slack = target_height - slice.total_height;
+        let max_total = max_leading_stretch_pt * (n - 1) as f32;
+        if slack > max_total * 2.0 {
+            return 0.0;
+        }
+        let per_gap = (slack / (n - 1) as f32).min(max_leading_stretch_pt);
+        for (i, line) in slice.lines.iter_mut().enumerate().skip(1) {
+            line.y_offset += per_gap * (i as f32);
+        }
+        let added = per_gap * (n - 1) as f32;
+        slice.total_height += added;
+        added
+    }
+
     pub fn break_pages(&self, lines: &[PaginationLineInput]) -> Vec<PageSlice> {
         self.break_pages_with_start_num(lines, 1)
     }
