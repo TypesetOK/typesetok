@@ -120,6 +120,11 @@ pub struct RenderPdfOptions {
     /// First and last page to export (1-based, inclusive); both missing exports every page.
     pub page_from: Option<usize>,
     pub page_to: Option<usize>,
+    pub imposition_booklet: Option<bool>,
+    pub imposition_rtl: Option<bool>,
+    pub imposition_creep_pt: Option<f32>,
+    pub rendering_intent: Option<String>,
+    pub external_icc_base64: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -753,6 +758,9 @@ pub async fn tok_render_pdf(
         None => None,
     };
     let opts = payload.options.unwrap_or_default();
+    let external_icc_bytes = opts.external_icc_base64.as_deref().and_then(|b64| {
+        base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok()
+    });
     let req = PdfRenderRequest::from_ui_options(
         opts.format.as_deref(),
         opts.color_profile.as_deref(),
@@ -760,7 +768,14 @@ pub async fn tok_render_pdf(
         opts.crop_marks,
         opts.registration_marks,
     )
-    .with_page_range(opts.page_from, opts.page_to);
+    .with_page_range(opts.page_from, opts.page_to)
+    .with_prepress_options(
+        opts.imposition_booklet,
+        opts.imposition_rtl,
+        opts.imposition_creep_pt,
+        opts.rendering_intent.as_deref(),
+        external_icc_bytes,
+    );
     let session = Arc::clone(&state.session);
     let fonts_dir = optional_fonts_dir(&state.fonts_dir);
 
@@ -804,6 +819,9 @@ pub async fn tok_render_pdf_preview(
         None => None,
     };
     let opts = payload.options.unwrap_or_default();
+    let external_icc_bytes = opts.external_icc_base64.as_deref().and_then(|b64| {
+        base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok()
+    });
     let req = PdfRenderRequest::from_ui_options(
         opts.format.as_deref(),
         opts.color_profile.as_deref(),
@@ -811,7 +829,14 @@ pub async fn tok_render_pdf_preview(
         opts.crop_marks,
         opts.registration_marks,
     )
-    .with_page_range(opts.page_from, opts.page_to);
+    .with_page_range(opts.page_from, opts.page_to)
+    .with_prepress_options(
+        opts.imposition_booklet,
+        opts.imposition_rtl,
+        opts.imposition_creep_pt,
+        opts.rendering_intent.as_deref(),
+        external_icc_bytes,
+    );
     let session = Arc::clone(&state.session);
     let fonts_dir = optional_fonts_dir(&state.fonts_dir);
 

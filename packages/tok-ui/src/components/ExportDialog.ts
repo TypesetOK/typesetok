@@ -16,6 +16,10 @@ export interface ExportOptions {
   cropMarks: boolean;
   registrationMarks: boolean;
   colorProfile: 'fogra39' | 'fogra51' | 'iso-coated-v2' | 'gracol' | 'swop';
+  impositionBooklet?: boolean;
+  impositionRtl?: boolean;
+  renderingIntent?: 'perceptual' | 'relative-colorimetric' | 'saturation' | 'absolute-colorimetric';
+  softProofEnabled?: boolean;
   fileName: string;
 }
 
@@ -252,6 +256,25 @@ export class ExportDialog {
       { value: 'swop', label: t('exportProfileSwop') }
     ], o.colorProfile, (v) => (o.colorProfile = v as ExportOptions['colorProfile']), { 'data-focus-key': 'profile', disabled: o.format === 'pdf' })));
     form.appendChild(two);
+
+    // Prepress advanced: 2-up Booklet Imposition, Rendering Intent & CMYK Soft Proofing
+    const prepressAdv = el('div', undefined, { style: 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start' });
+    const impBox = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:2px' });
+    impBox.appendChild(switchRow(isEn ? '2-up Booklet Imposition' : 'עימוד חוברת 2-up (Imposition)', Boolean(o.impositionBooklet), (v) => {
+      o.impositionBooklet = v;
+      if (v && o.impositionRtl === undefined) o.impositionRtl = true;
+    }));
+    impBox.appendChild(switchRow(isEn ? 'CMYK Soft Proof Preview' : 'הדמיית צבעי דפוס (Soft Proof)', Boolean(o.softProofEnabled), (v) => {
+      o.softProofEnabled = v;
+    }));
+    prepressAdv.appendChild(group(isEn ? 'Imposition & Proofing' : 'אימפוזיציה והגהה', impBox));
+    prepressAdv.appendChild(group(isEn ? 'Rendering Intent' : 'כוונת עיבוד צבע (ICC Intent)', selectField(isEn ? 'Rendering Intent' : 'כוונת עיבוד צבע', [
+      { value: 'relative-colorimetric', label: isEn ? 'Relative Colorimetric' : 'יחסי מדויק (Relative)' },
+      { value: 'perceptual', label: isEn ? 'Perceptual' : 'תפיסתי (Perceptual)' },
+      { value: 'saturation', label: isEn ? 'Saturation' : 'רוויה (Saturation)' },
+      { value: 'absolute-colorimetric', label: isEn ? 'Absolute Colorimetric' : 'מוחלט (Absolute)' }
+    ], o.renderingIntent || 'relative-colorimetric', (v) => (o.renderingIntent = v as ExportOptions['renderingIntent']))));
+    form.appendChild(prepressAdv);
 
     // File name and folder (the projects folder unless another one is chosen).
     const fileBox = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:6px' });
