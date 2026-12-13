@@ -1299,8 +1299,12 @@ impl TypesettingEngine {
                 // A span asking for another family (or bold) is shaped with that font: the
                 // glyph ids must belong to the font the run is tagged with, or the PDF draws
                 // them with the wrong font and the text comes out as garbage.
-                let requested_family: Option<String> = span_opt
-                    .filter(|sp| sp.format.font_family.is_some() || sp.format.font_weight.is_some())
+                let (requested_family, matched_true_italic): (Option<String>, bool) = span_opt
+                    .filter(|sp| {
+                        sp.format.font_family.is_some()
+                            || sp.format.font_weight.is_some()
+                            || sp.format.italic == Some(true)
+                    })
                     .and_then(|sp| {
                         let fam = sp
                             .format
@@ -1308,8 +1312,10 @@ impl TypesettingEngine {
                             .as_deref()
                             .or(base_style.map(|s| s.font_family.as_str()))
                             .or(paragraph_family.as_deref())?;
-                        Some(session.face_for(fam, run_weight))
-                    });
+                        Some(session.face_for_style(fam, run_weight, run_italic))
+                    })
+                    .map_or((None, false), |(face, is_true)| (Some(face), is_true));
+                let synthetic_italic = run_italic && !matched_true_italic;
                 let shaper: &ShapingSession<'_> = match requested_family {
                     Some(fam) if Some(&fam) != paragraph_family.as_ref() => span_sessions
                         .entry(fam)
@@ -1351,7 +1357,7 @@ impl TypesettingEngine {
                     font_size: run_font_size,
                     color_index: run_color_index,
                     underline: run_underline,
-                    italic: run_italic,
+                    italic: synthetic_italic,
                     font_weight: run_weight,
                 });
                 run_start = run_end;

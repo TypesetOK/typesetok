@@ -1283,6 +1283,7 @@ impl PdfPrePressEngine {
                             content.begin_text();
                             let mut c_writer = LineTextWriter::default();
                             let mut c_fake_bold = false;
+                            let mut c_italic = false;
                             for g in &cell_line.glyphs {
                                 let Some((slot, gid)) = glyph_target(
                                     cell_line,
@@ -1305,8 +1306,16 @@ impl PdfPrePressEngine {
                                 }
                                 let gx = cell_origin_x + g.x;
                                 if c_writer.pen.is_none() {
-                                    content.set_text_matrix([1.0, 0.0, 0.0, 1.0, gx, cell_base_y]);
+                                    let shear = if g.italic { 0.2125 } else { 0.0 };
+                                    content.set_text_matrix([1.0, 0.0, shear, 1.0, gx, cell_base_y]);
                                     c_writer.pen = Some(gx);
+                                    c_italic = g.italic;
+                                } else if g.italic != c_italic {
+                                    c_writer.flush(&mut content);
+                                    let shear = if g.italic { 0.2125 } else { 0.0 };
+                                    content.set_text_matrix([1.0, 0.0, shear, 1.0, gx, cell_base_y]);
+                                    c_writer.pen = Some(gx);
+                                    c_italic = g.italic;
                                 }
                                 let glyph_color = cell_line.color_of(g).unwrap_or(&default_black);
                                 if *glyph_color != active_fill {
@@ -1411,6 +1420,7 @@ impl PdfPrePressEngine {
                 // not need a matrix per glyph.
                 let mut underlines: Vec<(f32, f32, f32, f32, Color)> = Vec::new();
                 let mut active_fake_bold = false;
+                let mut active_italic = false;
                 content.begin_text();
                 let mut writer = LineTextWriter::default();
                 for g in &line.glyphs {
@@ -1431,8 +1441,16 @@ impl PdfPrePressEngine {
                     }
                     let gx = origin_x + frame.rect.x + g.x;
                     if writer.pen.is_none() {
-                        content.set_text_matrix([1.0, 0.0, 0.0, 1.0, gx, base_y]);
+                        let shear = if g.italic { 0.2125 } else { 0.0 };
+                        content.set_text_matrix([1.0, 0.0, shear, 1.0, gx, base_y]);
                         writer.pen = Some(gx);
+                        active_italic = g.italic;
+                    } else if g.italic != active_italic {
+                        writer.flush(&mut content);
+                        let shear = if g.italic { 0.2125 } else { 0.0 };
+                        content.set_text_matrix([1.0, 0.0, shear, 1.0, gx, base_y]);
+                        writer.pen = Some(gx);
+                        active_italic = g.italic;
                     }
                     let glyph_color = line.color_of(g).unwrap_or(&default_black);
                     if *glyph_color != active_fill {
