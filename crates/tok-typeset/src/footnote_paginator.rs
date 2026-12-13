@@ -180,7 +180,7 @@ impl DynamicFootnotePaginator {
         let total_gaps = (num_cols - 1) as f32 * gap;
         let col_width = (allocated_width - total_gaps).max(10.0) / num_cols as f32;
 
-        let mut placed = Vec::new();
+        let mut placed: Vec<LineBox> = Vec::new();
         let mut idx = 0;
         let mut max_col_h: f32 = 0.0;
 
@@ -324,6 +324,7 @@ impl AnchorCoupledFootnoteSolver {
     }
 }
 
+impl DynamicFootnotePaginator {
     /// Slices lines to fit within the actual allocated height granted by `GeometricConstraintSolver`.
     /// Positions lines vertically within the apparatus band and indicates whether remaining lines
     /// must carry over to the next page.
@@ -341,7 +342,7 @@ impl AnchorCoupledFootnoteSolver {
             };
         }
 
-        let mut placed = Vec::new();
+        let mut placed: Vec<LineBox> = Vec::new();
         let mut curr_y = 0.0;
         let mut idx = 0;
         let mut prev_pid = None;
