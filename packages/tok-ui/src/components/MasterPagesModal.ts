@@ -225,8 +225,30 @@ export class MasterPagesModal {
         return wrap;
       };
       numGrid.appendChild(mkNum('שוליים עליונים (מ"מ)', cur.margin_top_mm, (v) => (cur.margin_top_mm = v)));
+      numGrid.appendChild(mkNum('שוליים תחתונים (מ"מ)', cur.margin_bottom_mm, (v) => (cur.margin_bottom_mm = v)));
+      numGrid.appendChild(mkNum('שוליים פנימיים (מ"מ)', cur.margin_inner_mm, (v) => (cur.margin_inner_mm = v)));
+      numGrid.appendChild(mkNum('שוליים חיצוניים (מ"מ)', cur.margin_outside_mm, (v) => (cur.margin_outside_mm = v)));
       numGrid.appendChild(mkNum('מספר טורים', cur.columns, (v) => (cur.columns = v ? Math.max(1, Math.round(v)) : null)));
+      numGrid.appendChild(mkNum('מרווח בין טורים (נק׳)', cur.column_gap_pt, (v) => (cur.column_gap_pt = v)));
       editCol.appendChild(numGrid);
+
+      if (this.masterPages.length > 1 && cur.id !== 'default') {
+        editCol.appendChild(
+          button('מחק עמוד אב זה', {
+            className: 'tok-btn tok-btn-sm',
+            attrs: { style: 'color:var(--tok-status-error,#DC2626);align-self:flex-start;' },
+            onClick: () => {
+              const removedId = cur.id;
+              this.masterPages.splice(this.selectedIdx, 1);
+              for (const sec of this.sections) {
+                if (sec.master_page_id === removedId) sec.master_page_id = this.masterPages[0]?.id || 'default';
+              }
+              this.selectedIdx = Math.max(0, this.selectedIdx - 1);
+              this.render();
+            },
+          })
+        );
+      }
 
       editCol.appendChild(
         switchRow('הסתר כותרת רצה בעמוד אב זה', cur.suppress_running_header, (v) => {

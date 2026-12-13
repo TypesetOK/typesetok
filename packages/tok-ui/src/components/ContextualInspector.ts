@@ -4,6 +4,7 @@ import {
   TextFrameData,
   TypographySettings,
   FootnoteApparatusConfigData,
+  FootnoteNumberingStyle,
   GrepRuleData,
   MultiFlowAnchorLink,
   PageNumberingSettings,
@@ -1997,18 +1998,55 @@ export class ContextualInspector {
       }
     }));
 
-    for (const app of this.footnoteApparatuses) {
+    appCard.appendChild(button('+ הוסף מערכת הערות מותאמת', {
+      className: 'tok-btn tok-btn-secondary tok-btn-block tok-btn-sm',
+      onClick: () => {
+        const idx = this.footnoteApparatuses.length + 1;
+        this.footnoteApparatuses.push({
+          id: `app_${Date.now().toString(36)}`,
+          name: `מערכת הערות ${idx}`,
+          numbering_style: 'Symbols',
+          columns: 1,
+          column_gap_pt: 10,
+          max_height_ratio: 0.4,
+          draw_separator_rule: true,
+          font_family: DEFAULT_DOCUMENT_FONT,
+          font_size_pt: 9.5,
+          line_height_pt: 12
+        });
+        this.callbacks.onFootnoteApparatusesChange?.([...this.footnoteApparatuses]);
+        this.render();
+      }
+    }));
+
+    for (let appIdx = 0; appIdx < this.footnoteApparatuses.length; appIdx++) {
+      const app = this.footnoteApparatuses[appIdx];
       const item = el('div', 'tok-apparatus-row', {
         'data-apparatus-id': app.id,
-        style: 'display:flex;flex-direction:column;gap:4px;padding:6px 8px;border:1px solid var(--tok-border-subtle);border-radius:6px;margin-top:6px;'
+        style: 'display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--tok-border-subtle);border-radius:6px;margin-top:6px;'
       });
-      const head = el('div', undefined, { style: 'display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600;' });
+      const head = el('div', undefined, { style: 'display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600;gap:6px;' });
       head.appendChild(el('span', undefined, undefined, app.name));
-      const numBadge = app.numbering_style === 'HebrewGematria' ? 'א, ב, ג' : app.numbering_style === 'ArabicNumerals' ? '1, 2, 3' : '*';
-      head.appendChild(el('span', 'tok-badge', { style: 'font-size:10px;' }, `${numBadge} · ${app.columns} טורים`));
+      const numBadge = app.numbering_style === 'HebrewGematria'
+        ? 'א, ב, ג'
+        : app.numbering_style === 'ArabicNumerals'
+          ? '1, 2, 3'
+          : app.numbering_style === 'Symbols'
+            ? '*, †'
+            : 'ללא מספור';
+      const headRight = el('div', undefined, { style: 'display:flex;align-items:center;gap:4px;' });
+      headRight.appendChild(el('span', 'tok-badge', { style: 'font-size:10px;' }, `${numBadge} · ${app.columns} טורים`));
+      if (this.footnoteApparatuses.length > 1) {
+        headRight.appendChild(iconButton('trash', 'הסר מערכת הערות', () => {
+          this.footnoteApparatuses.splice(appIdx, 1);
+          this.callbacks.onFootnoteApparatusesChange?.([...this.footnoteApparatuses]);
+          this.render();
+        }, { size: 12, className: 'tok-btn tok-btn-ghost tok-btn-sm' }));
+      }
+      head.appendChild(headRight);
       item.appendChild(head);
 
-      const controls = el('div', undefined, { style: 'display:flex;gap:6px;align-items:center;' });
+      const controls = el('div', undefined, { style: 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;' });
       const colToggle = button(app.columns === 2 ? '2 טורים' : 'טור 1', {
         className: 'tok-btn tok-btn-sm',
         attrs: { 'data-apparatus-cols-toggle': app.id },
@@ -2018,18 +2056,38 @@ export class ContextualInspector {
           this.render();
         }
       });
-      const numToggle = button(app.numbering_style === 'HebrewGematria' ? 'אותיות' : 'ספרות', {
-        className: 'tok-btn tok-btn-sm',
-        attrs: { 'data-apparatus-num-toggle': app.id },
-        onClick: () => {
-          app.numbering_style = app.numbering_style === 'HebrewGematria' ? 'ArabicNumerals' : 'HebrewGematria';
-          this.callbacks.onFootnoteApparatusesChange?.([...this.footnoteApparatuses]);
-          this.render();
-        }
-      });
       controls.appendChild(colToggle);
-      controls.appendChild(numToggle);
+      controls.appendChild(selectField('סגנון מספור', [
+        { value: 'HebrewGematria', label: 'אותיות (א, ב, ג)' },
+        { value: 'ArabicNumerals', label: 'ספרות (1, 2, 3)' },
+        { value: 'Symbols', label: 'סמלים (*, †, ‡)' },
+        { value: 'Unnumbered', label: 'ללא מספור' }
+      ], app.numbering_style, (val) => {
+        app.numbering_style = val as FootnoteNumberingStyle;
+        this.callbacks.onFootnoteApparatusesChange?.([...this.footnoteApparatuses]);
+        this.render();
+      }));
       item.appendChild(controls);
+
+      const availFonts = getAvailableFonts().map((f) => ({ value: f.family, label: f.label }));
+      item.appendChild(selectField('גופן הערות', availFonts, app.font_family || DEFAULT_DOCUMENT_FONT, (val) => {
+        app.font_family = val;
+        this.callbacks.onFootnoteApparatusesChange?.([...this.footnoteApparatuses]);
+      }));
+      item.appendChild(this.row(
+        this.createScrubber('גודל גופן', app.font_size_pt ?? 9.5, 'pt', 6, 20, (v) => {
+          app.font_size_pt = v;
+          this.callbacks.onFootnoteApparatusesChange?.([...this.footnoteApparatuses]);
+        }),
+        this.createScrubber('גובה שורה', app.line_height_pt ?? 12, 'pt', 7, 28, (v) => {
+          app.line_height_pt = v;
+          this.callbacks.onFootnoteApparatusesChange?.([...this.footnoteApparatuses]);
+        })
+      ));
+      item.appendChild(this.createScrubber('גובה מקסימלי בעמוד', Math.round((app.max_height_ratio ?? 0.4) * 100), '%', 10, 85, (v) => {
+        app.max_height_ratio = Math.round(v) / 100;
+        this.callbacks.onFootnoteApparatusesChange?.([...this.footnoteApparatuses]);
+      }));
       appCard.appendChild(item);
     }
 
