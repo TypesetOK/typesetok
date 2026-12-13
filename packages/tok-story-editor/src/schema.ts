@@ -1,9 +1,12 @@
 import { Schema, NodeSpec, MarkSpec, DOMOutputSpec } from 'prosemirror-model';
+import { tableNodes } from 'prosemirror-tables';
 import {
   ImageAttachmentData,
   OrnamentRefData,
   ParagraphStylePatch,
-  ReferenceLinkMeta
+  ReferenceLinkMeta,
+  TableBlockData,
+  TableCellMergeData
 } from './types.js';
 
 function alignmentToCss(alignment: ParagraphStylePatch['alignment']): string | undefined {
@@ -577,7 +580,74 @@ export const marks: Record<string, MarkSpec> = {
   }
 };
 
+const pmTableNodes = tableNodes({
+  tableGroup: 'block',
+  cellContent: 'paragraph+',
+  cellAttributes: {
+    alignment: {
+      default: null as 'Justified' | 'JustifiedAll' | 'InvertedGoblet' | 'Right' | 'Left' | 'Center' | null,
+      getFromDOM(dom) {
+        const align = (dom as HTMLElement).style?.textAlign;
+        if (align === 'justify') return 'Justified';
+        if (align === 'right') return 'Right';
+        if (align === 'left') return 'Left';
+        if (align === 'center') return 'Center';
+        return null;
+      },
+      setDOMAttr(value, attrs) {
+        if (value) {
+          const css =
+            value === 'Justified' || value === 'JustifiedAll'
+              ? 'justify'
+              : value === 'InvertedGoblet'
+                ? 'center'
+                : String(value).toLowerCase();
+          attrs.style = attrs.style ? `${attrs.style}; text-align: ${css}` : `text-align: ${css}`;
+        }
+      }
+    }
+  }
+});
+
+const tokTableNode: NodeSpec = {
+  ...pmTableNodes.table,
+  attrs: {
+    ...(pmTableNodes.table.attrs || {}),
+    id: { default: '' },
+    styleId: { default: 'normal' },
+    patch: { default: null as ParagraphStylePatch | null },
+    pageBreakBefore: { default: false },
+    colWidths: { default: null as number[] | null },
+    rules: { default: null as TableBlockData['rules'] | null },
+    merges: { default: null as TableCellMergeData[] | null },
+    repeatHeader: { default: false }
+  },
+  toDOM(node): DOMOutputSpec {
+    const attrs: Record<string, string> = { class: 'tok-table' };
+    if (node.attrs.id) attrs['data-para-id'] = String(node.attrs.id);
+    if (node.attrs.styleId) attrs['data-style-id'] = String(node.attrs.styleId);
+    if (node.attrs.pageBreakBefore) attrs['data-page-break-before'] = '1';
+    if (node.attrs.rules) attrs['data-rules'] = String(node.attrs.rules);
+    if (node.attrs.repeatHeader) attrs['data-repeat-header'] = '1';
+    return ['table', attrs, ['tbody', 0]];
+  }
+};
+
+const tokTableRowNode: NodeSpec = {
+  ...pmTableNodes.table_row,
+  attrs: {
+    ...(pmTableNodes.table_row.attrs || {}),
+    isHeader: { default: false }
+  }
+};
+
 export const storySchema = new Schema({
-  nodes: baseNodes,
+  nodes: {
+    ...baseNodes,
+    table: tokTableNode,
+    table_row: tokTableRowNode,
+    table_cell: pmTableNodes.table_cell,
+    table_header: pmTableNodes.table_header
+  },
   marks
 });
