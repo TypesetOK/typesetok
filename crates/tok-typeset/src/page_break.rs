@@ -241,7 +241,7 @@ impl GlobalPageBreaker {
         }
         let per_gap = (slack / (n - 1) as f32).min(max_leading_stretch_pt);
         for (i, line) in slice.lines.iter_mut().enumerate().skip(1) {
-            line.y_offset += per_gap * (i as f32);
+            line.baseline_y += per_gap * (i as f32);
         }
         let added = per_gap * (n - 1) as f32;
         slice.total_height += added;
