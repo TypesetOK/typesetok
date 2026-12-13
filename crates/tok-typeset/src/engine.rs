@@ -714,8 +714,15 @@ impl TypesettingEngine {
         let pad_x = 4.0_f32;
         let pad_y = 2.5_f32;
 
+        let mut built_rows: Vec<(
+            f32,
+            Vec<(usize, crate::geometry::PlacedTableCellBox)>,
+            bool,
+        )> = Vec::with_capacity(table.rows.len());
+
         for (r_idx, row) in table.rows.iter().enumerate() {
-            let mut cell_boxes = Vec::with_capacity(num_cols);
+            let mut cell_boxes: Vec<(usize, f32, f32, Vec<LineBox>)> =
+                Vec::with_capacity(num_cols);
             let mut max_cell_h = line_height_pt.max(font_size_pt * 1.2);
 
             for (c_idx, cell) in row.cells.iter().enumerate() {
@@ -732,13 +739,12 @@ impl TypesettingEngine {
                 if covered_by_merge {
                     continue;
                 }
-                let col_span = table
-                    .merges
-                    .iter()
-                    .find(|m| m.row == r_idx && m.col == c_idx)
+                let merge_opt = table.merges.iter().find(|m| m.row == r_idx && m.col == c_idx);
+                let col_span = merge_opt
                     .map(|m| m.col_span.max(1))
                     .unwrap_or(1)
                     .min(num_cols - c_idx);
+                let row_span = merge_opt.map(|m| m.row_span.max(1)).unwrap_or(1);
                 let cell_w: f32 = col_widths[c_idx..c_idx + col_span].iter().sum();
                 let visual_col = if is_rtl {
                     num_cols - (c_idx + col_span)
@@ -789,40 +795,109 @@ impl TypesettingEngine {
                     cy += cl.height;
                 }
                 let content_h = (cy + pad_y).max(line_height_pt + 2.0 * pad_y);
-                if content_h > max_cell_h {
+                if row_span == 1 && content_h > max_cell_h {
                     max_cell_h = content_h;
                 }
-                cell_boxes.push((cell_x, cell_w, cell_lines));
+                cell_boxes.push((row_span, cell_x, cell_w, cell_lines));
             }
 
             let placed_cells = cell_boxes
                 .into_iter()
-                .map(|(cx, cw, clines)| crate::geometry::PlacedTableCellBox {
-                    rect: PhysicalRect::new(cx, 0.0, cw, max_cell_h),
-                    lines: clines,
-                    is_header: row.is_header,
+                .map(|(rspan, cx, cw, clines)| {
+                    (
+                        rspan,
+                        crate::geometry::PlacedTableCellBox {
+                            rect: PhysicalRect::new(cx, 0.0, cw, max_cell_h),
+                            lines: clines,
+                            is_header: row.is_header,
+                        },
+                    )
                 })
                 .collect();
 
-            let row_box = crate::geometry::PlacedTableRowBox {
-                rect: PhysicalRect::new(0.0, 0.0, max_width_pt, max_cell_h),
-                cells: placed_cells,
-                rules: table.rules,
-                col_xs: col_xs.clone(),
-                is_header: row.is_header,
-                draw_top_rule: r_idx == 0,
-            };
+            built_rows.push((max_cell_h, placed_cells, row.is_header));
+        }
 
-            lines.push(LineBox {
-                line_index: lines.len(),
-                paragraph_id: Some(paragraph.id),
-                baseline_y: max_cell_h,
-                height: max_cell_h,
-                width: max_width_pt,
-                is_rtl,
-                table_row: Some(row_box),
-                ..Default::default()
-            });
+        // Pass 2: stretch row_span > 1 cell rects across all spanned rows and emit LineBoxes.
+        let row_heights: Vec<f32> = built_rows.iter().map(|(h, _, _)| *h).collect();
+        for (r_idx, (row_h, cells_with_span, is_header)) in built_rows.into_iter().enumerate() {
+            let has_multi_row_span = cells_with_span.iter().any(|(rs, _)| *rs > 1);
+            let placed_cells: Vec<crate::geometry::PlacedTableCellBox> = cells_with_span
+                .into_iter()
+                .map(|(rspan, mut cell)| {
+                    if rspan > 1 {
+                        let end_r = (r_idx + rspan).min(row_heights.len());
+                        let spanned_h: f32 = row_heights[r_idx..end_r].iter().sum();
+                        cell.rect.height = cell.rect.height.max(spanned_h);
+                    }
+                    cell
+                })
+                .collect();
+
+            let max_sub_lines = placed_cells.iter().map(|c| c.lines.len()).max().unwrap_or(0);
+            if table.allow_row_split && !has_multi_row_span && max_sub_lines > 1 {
+                for slice_idx in 0..max_sub_lines {
+                    let mut slice_h = line_height_pt;
+                    for cell in &placed_cells {
+                        if let Some(cl) = cell.lines.get(slice_idx) {
+                            slice_h = slice_h.max(cl.height);
+                        }
+                    }
+                    let slice_cells: Vec<crate::geometry::PlacedTableCellBox> = placed_cells
+                        .iter()
+                        .map(|cell| {
+                            let mut sub_lines = Vec::new();
+                            if let Some(cl) = cell.lines.get(slice_idx) {
+                                let mut cl_adj = cl.clone();
+                                cl_adj.baseline_y = cl_adj.height;
+                                sub_lines.push(cl_adj);
+                            }
+                            crate::geometry::PlacedTableCellBox {
+                                rect: PhysicalRect::new(cell.rect.x, 0.0, cell.rect.width, slice_h),
+                                lines: sub_lines,
+                                is_header,
+                            }
+                        })
+                        .collect();
+                    let row_box = crate::geometry::PlacedTableRowBox {
+                        rect: PhysicalRect::new(0.0, 0.0, max_width_pt, slice_h),
+                        cells: slice_cells,
+                        rules: table.rules,
+                        col_xs: col_xs.clone(),
+                        is_header,
+                        draw_top_rule: r_idx == 0 && slice_idx == 0,
+                    };
+                    lines.push(LineBox {
+                        line_index: lines.len(),
+                        paragraph_id: Some(paragraph.id),
+                        baseline_y: slice_h,
+                        height: slice_h,
+                        width: max_width_pt,
+                        is_rtl,
+                        table_row: Some(row_box),
+                        ..Default::default()
+                    });
+                }
+            } else {
+                let row_box = crate::geometry::PlacedTableRowBox {
+                    rect: PhysicalRect::new(0.0, 0.0, max_width_pt, row_h),
+                    cells: placed_cells,
+                    rules: table.rules,
+                    col_xs: col_xs.clone(),
+                    is_header,
+                    draw_top_rule: r_idx == 0,
+                };
+                lines.push(LineBox {
+                    line_index: lines.len(),
+                    paragraph_id: Some(paragraph.id),
+                    baseline_y: row_h,
+                    height: row_h,
+                    width: max_width_pt,
+                    is_rtl,
+                    table_row: Some(row_box),
+                    ..Default::default()
+                });
+            }
         }
     }
 

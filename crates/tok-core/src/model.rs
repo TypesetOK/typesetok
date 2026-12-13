@@ -166,6 +166,8 @@ pub struct TableBlock {
     pub merges: Vec<TableCellMerge>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub repeat_header: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub allow_row_split: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
