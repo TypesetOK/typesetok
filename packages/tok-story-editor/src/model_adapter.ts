@@ -5,7 +5,9 @@ import {
   ParagraphStylePatch,
   StoryParagraph,
   TableBlockData,
+  TableCellData,
   TableCellMergeData,
+  TableRowData,
   TextSpan,
   isFormatEmpty,
   normalizeSpans
@@ -288,4 +290,227 @@ export function storyToDoc(
   }
   const blocks = paragraphs.map((p) => paragraphToNode(p, schema));
   return schema.nodes.doc.create(null, blocks);
+}
+
+const paragraphNodeCache = new WeakMap<PMNode, StoryParagraph>();
+
+export function marksToFormat(marks: readonly Mark[]): CharacterFormat {
+  const fmt: CharacterFormat = {};
+  for (const mark of marks) {
+    if (mark.type.name === 'strong') {
+      fmt.fontWeight = mark.attrs.fontWeight ?? 700;
+    } else if (mark.type.name === 'em') {
+      fmt.italic = true;
+    } else if (mark.type.name === 'underline') {
+      fmt.underline = true;
+    } else if (mark.type.name === 'textStyle') {
+      if (mark.attrs.characterStyleId) fmt.characterStyleId = mark.attrs.characterStyleId;
+      if (mark.attrs.fontFamily) fmt.fontFamily = mark.attrs.fontFamily;
+      if (mark.attrs.fontSizePt !== null && mark.attrs.fontSizePt !== undefined) {
+        fmt.fontSizePt = mark.attrs.fontSizePt;
+      }
+      if (mark.attrs.fontScale !== null && mark.attrs.fontScale !== undefined) {
+        fmt.fontScale = mark.attrs.fontScale;
+      }
+      if (mark.attrs.trackingEm !== null && mark.attrs.trackingEm !== undefined) {
+        fmt.trackingEm = mark.attrs.trackingEm;
+      }
+      if (mark.attrs.color) fmt.color = mark.attrs.color;
+    } else if (mark.type.name === 'link') {
+      if (mark.attrs.linkUrl) fmt.linkUrl = mark.attrs.linkUrl;
+      if (mark.attrs.linkMeta) fmt.linkMeta = { ...mark.attrs.linkMeta };
+    }
+  }
+  return fmt;
+}
+
+export function extractTextAndSpans(container: PMNode): { text: string; spans: TextSpan[] } {
+  const textParts: string[] = [];
+  const utf16Spans: Array<{ start: number; end: number; format: CharacterFormat }> = [];
+  let utf16Cursor = 0;
+
+  container.forEach((child) => {
+    if (child.isText && child.text) {
+      const len = child.text.length;
+      textParts.push(child.text);
+      if (child.marks.length > 0) {
+        const fmt = marksToFormat(child.marks);
+        if (!isFormatEmpty(fmt)) {
+          utf16Spans.push({
+            start: utf16Cursor,
+            end: utf16Cursor + len,
+            format: fmt
+          });
+        }
+      }
+      utf16Cursor += len;
+    }
+  });
+
+  const text = textParts.join('');
+  if (utf16Spans.length === 0) {
+    return { text, spans: [] };
+  }
+
+  const map = buildOffsetMap(text);
+  const cpSpans: TextSpan[] = utf16Spans.map((s) => ({
+    start: utf16ToCodepoint(map, s.start),
+    end: utf16ToCodepoint(map, s.end),
+    format: s.format
+  }));
+
+  return {
+    text,
+    spans: normalizeSpans(cpSpans, map.cpLength)
+  };
+}
+
+function extractTableData(tableNode: PMNode): TableBlockData {
+  const rows: TableRowData[] = [];
+  const merges: TableCellMergeData[] = [];
+  const covered = new Set<string>();
+  const colWidths: number[] = [];
+  let hasColWidths = false;
+
+  for (let r = 0; r < tableNode.childCount; r++) {
+    const rowNode = tableNode.child(r);
+    const cells: TableCellData[] = [];
+    let colIdx = 0;
+
+    for (let c = 0; c < rowNode.childCount; c++) {
+      while (covered.has(`${r}:${colIdx}`)) {
+        cells.push({ text: '' });
+        colIdx++;
+      }
+
+      const cellNode = rowNode.child(c);
+      const colspan = Number(cellNode.attrs.colspan) || 1;
+      const rowspan = Number(cellNode.attrs.rowspan) || 1;
+
+      if (colspan > 1 || rowspan > 1) {
+        merges.push({ row: r, col: colIdx, rowSpan: rowspan, colSpan: colspan });
+        for (let rr = r; rr < r + rowspan; rr++) {
+          for (let cc = colIdx; cc < colIdx + colspan; cc++) {
+            if (rr !== r || cc !== colIdx) {
+              covered.add(`${rr}:${cc}`);
+            }
+          }
+        }
+      }
+
+      if (r === 0 && Array.isArray(cellNode.attrs.colwidth) && cellNode.attrs.colwidth.length > 0) {
+        colWidths[colIdx] = cellNode.attrs.colwidth[0];
+        hasColWidths = true;
+      }
+
+      const cellTexts: string[] = [];
+      const cellSpans: TextSpan[] = [];
+      let cpOffset = 0;
+
+      for (let pIdx = 0; pIdx < cellNode.childCount; pIdx++) {
+        const pNode = cellNode.child(pIdx);
+        if (pIdx > 0) {
+          cellTexts.push('\n');
+          cpOffset += 1;
+        }
+        const extracted = extractTextAndSpans(pNode);
+        cellTexts.push(extracted.text);
+        for (const s of extracted.spans) {
+          cellSpans.push({
+            start: s.start + cpOffset,
+            end: s.end + cpOffset,
+            format: s.format
+          });
+        }
+        cpOffset += Array.from(extracted.text).length;
+      }
+
+      const cellData: TableCellData = {
+        text: cellTexts.join('')
+      };
+      if (cellSpans.length > 0) cellData.spans = normalizeSpans(cellSpans, cpOffset);
+      if (cellNode.attrs.alignment) cellData.alignment = cellNode.attrs.alignment;
+
+      cells.push(cellData);
+      colIdx += colspan;
+    }
+
+    while (covered.has(`${r}:${colIdx}`)) {
+      cells.push({ text: '' });
+      colIdx++;
+    }
+
+    const rowData: TableRowData = { cells };
+    if (rowNode.attrs.isHeader) rowData.isHeader = true;
+    rows.push(rowData);
+  }
+
+  const result: TableBlockData = { rows };
+  if (hasColWidths) {
+    result.colWidths = colWidths;
+  } else if (Array.isArray(tableNode.attrs.colWidths)) {
+    result.colWidths = [...tableNode.attrs.colWidths];
+  }
+  if (tableNode.attrs.rules) result.rules = tableNode.attrs.rules;
+  if (merges.length > 0) result.merges = merges;
+  if (tableNode.attrs.repeatHeader) result.repeatHeader = true;
+  return result;
+}
+
+export function nodeToParagraph(node: PMNode): StoryParagraph {
+  const cached = paragraphNodeCache.get(node);
+  if (cached) return cached;
+
+  const base: StoryParagraph = {
+    id: String(node.attrs.id || ''),
+    styleId: String(node.attrs.styleId || 'normal'),
+    text: ''
+  };
+
+  if (node.attrs.patch) {
+    base.patch = { ...(node.attrs.patch as ParagraphStylePatch) };
+  }
+  if (node.attrs.pageBreakBefore) {
+    base.pageBreakBefore = true;
+  }
+
+  const typeName = node.type.name;
+  if (typeName === 'tok_image' && node.attrs.image) {
+    base.image = { ...node.attrs.image };
+  } else if (typeName === 'tok_ornament' && node.attrs.ornament) {
+    base.ornament = { ...node.attrs.ornament };
+  } else if (typeName === 'tok_page_break') {
+    base.isBlankPage = true;
+  } else if (typeName === 'table') {
+    base.table = extractTableData(node);
+  } else {
+    const { text, spans } = extractTextAndSpans(node);
+    base.text = text;
+    if (spans.length > 0) {
+      base.spans = spans;
+    }
+  }
+
+  paragraphNodeCache.set(node, base);
+  return base;
+}
+
+export function docToStory(doc: PMNode): StoryParagraph[] {
+  if (
+    doc.childCount === 1 &&
+    doc.firstChild &&
+    doc.firstChild.type.name === 'paragraph' &&
+    !doc.firstChild.attrs.id &&
+    doc.firstChild.textContent === '' &&
+    !doc.firstChild.attrs.patch &&
+    !doc.firstChild.attrs.pageBreakBefore
+  ) {
+    return [];
+  }
+
+  const out: StoryParagraph[] = new Array(doc.childCount);
+  for (let i = 0; i < doc.childCount; i++) {
+    out[i] = nodeToParagraph(doc.child(i));
+  }
+  return out;
 }
