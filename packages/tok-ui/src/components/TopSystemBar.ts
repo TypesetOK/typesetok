@@ -55,6 +55,7 @@ const MENU_ITEMS: MenuItem[] = [
     labelEn: 'Book Structure',
     children: [
       { labelKey: 'menuMasterPages', action: 'open-master-pages' },
+      { labelKey: 'menuCharacterStyles', action: 'open-character-styles' },
       { labelKey: 'menuToc', action: 'open-toc' },
       { labelKey: 'menuTorahIndex', action: 'open-torah-index' },
       { labelKey: 'menuImageProperties', action: 'open-image-properties' },

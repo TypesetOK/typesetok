@@ -580,6 +580,7 @@ export const strings: Translations = {
   menuMasterPages: { he: 'עמודי אב (Master Pages)...', en: 'Master Pages...' },
   menuImageProperties: { he: 'תמונות ועטיפת טקסט...', en: 'Advanced Image & Text Wrap...' },
   menuTableEditor: { he: 'עורך טבלאות RTL...', en: 'RTL Table Editor...' },
+  menuCharacterStyles: { he: 'עורך סגנונות תו…', en: 'Character Styles…' },
   menuVisualDiff: { he: 'השוואת גרסאות ויזואלית...', en: 'Visual Diff Comparison...' },
   menuExportEpub3: { he: 'ייצוא ל-EPUB3 (ספר דיגיטלי RTL)...', en: 'Export to EPUB3 (RTL Ebook)...' },
   menuOfflineOcr: { he: 'זיהוי טקסט סרוק (OCR עברי/ארמי)...', en: 'Offline Hebrew/Aramaic OCR...' },

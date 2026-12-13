@@ -31,6 +31,7 @@ import { MissingFontsModal } from './components/MissingFontsModal';
 import { readQueuedImportFile } from './services/importFileReader';
 import { CustomFlowModal, CustomFlowData } from './components/CustomFlowModal';
 import { StyleEditorModal } from './components/StyleEditorModal';
+import { CharacterStyleEditorModal } from './components/CharacterStyleEditorModal';
 import { OrnamentsPickerModal } from './components/OrnamentsPickerModal';
 import { TextCleanupModal } from './components/TextCleanupModal';
 import { NakdanModal } from './components/NakdanModal';
@@ -206,6 +207,7 @@ export class TypesetOkApp {
   private batchImportModalInstance?: BatchImportModal;
   private customFlowModalInstance?: CustomFlowModal;
   private styleEditorModalInstance?: StyleEditorModal;
+  private characterStyleEditorModalInstance?: CharacterStyleEditorModal;
   private textCleanupModalInstance?: TextCleanupModal;
   private nakdanModalInstance?: NakdanModal;
   private translateModalInstance?: TranslateModal;
@@ -1924,6 +1926,35 @@ export class TypesetOkApp {
       this.root.appendChild(this.styleEditorModalInstance.element);
     }
     return this.styleEditorModalInstance;
+  }
+
+  private get characterStyleEditorModal(): CharacterStyleEditorModal {
+    if (!this.characterStyleEditorModalInstance) {
+      this.characterStyleEditorModalInstance = new CharacterStyleEditorModal({
+        getCharacterStyles: () => ((this.documentState as any)?.characterStyles || []),
+        onSave: (styles) => {
+          if (!this.documentState) return;
+          (this.documentState as any).characterStyles = styles;
+          this.setDirty(true);
+          this.scheduleRepaginate();
+          this.showToast('סגנונות התו נשמרו בהצלחה');
+        },
+        onApplyToSelection: (style) => {
+          this.storyEditor?.formatSelection({
+            fontFamily: style.fontFamily,
+            fontSizePt: style.fontSizePt,
+            fontWeight: style.fontWeight,
+            italic: style.italic,
+            underline: style.underline,
+            color: style.color
+          });
+          this.setDirty(true);
+          this.scheduleRepaginate();
+        }
+      });
+      this.root.appendChild(this.characterStyleEditorModalInstance.element);
+    }
+    return this.characterStyleEditorModalInstance;
   }
 
   private ensureDocumentStyleSynced(styleId: string): StyleToken | undefined {
@@ -5782,6 +5813,10 @@ export class TypesetOkApp {
       case 'open-table-editor':
       case 'table-editor':
         this.tableEditorModal.show();
+        break;
+      case 'open-character-styles':
+      case 'character-styles':
+        this.characterStyleEditorModal.show();
         break;
       case 'open-visual-diff':
       case 'visual-diff':
