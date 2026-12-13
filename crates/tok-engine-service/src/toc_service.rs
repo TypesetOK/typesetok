@@ -195,3 +195,42 @@ pub fn insert_toc_section(
 
     preview.entries
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generate_toc_preview_extracts_headings_and_ensure_styles_is_idempotent() {
+        let mut doc = DocumentRoot::new("ספר בדיקה");
+        doc.paragraph_styles.push(ParagraphStyle {
+            id: "heading-1".to_string(),
+            name: "כותרת פרק".to_string(),
+            ..ParagraphStyle::default()
+        });
+        let mut flow = Flow::new(FlowId::new("gemara"), FlowType::Main);
+        let mut heading_para =
+            ParagraphNode::new(FractionalIndex::initial(), "heading-1", "פרק א");
+        heading_para.heading_level = Some(tok_core::outline::HierarchyLevel::Volume);
+        flow.add_paragraph(heading_para);
+        flow.add_paragraph(ParagraphNode::new(
+            FractionalIndex::between(Some(&FractionalIndex::initial()), None).unwrap(),
+            "default-body",
+            "גוף הטקסט של הפרק.",
+        ));
+        let mut sec = SectionNode::new("גוף הספר", "default");
+        sec.flows.push(flow);
+        doc.sections.push(sec);
+
+        let cfg = TocConfig::default();
+        let preview = generate_toc_preview(&doc, &cfg);
+        assert_eq!(preview.entries.len(), 1);
+        assert_eq!(preview.entries[0].title, "פרק א");
+        assert_eq!(preview.entries[0].page_number, 1);
+
+        ensure_toc_styles(&mut doc, &cfg);
+        let style_count = doc.paragraph_styles.len();
+        ensure_toc_styles(&mut doc, &cfg);
+        assert_eq!(doc.paragraph_styles.len(), style_count);
+    }
+}
