@@ -2,8 +2,8 @@
  * Platform-agnostic host bridge abstraction for TypesetOK.
  *
  * Isolates all desktop IPC calls behind `TokHostBridge` so UI modules never
- * touch `window.tokIpc` directly. Supports Electron (`ElectronHostAdapter`),
- * standalone browser preview (`WebPreviewAdapter`), and Tauri v2 (`TauriHostAdapter`),
+ * touch host IPC directly. Supports Tauri v2 (`TauriHostAdapter`) and
+ * standalone browser preview (`WebPreviewAdapter`),
  * plus custom adapters injected via `setHostBridge()`.
  */
 
@@ -11,7 +11,7 @@ import { TauriHostAdapter, type TauriRuntimeApi } from './tauriHostAdapter.js';
 
 export { TauriHostAdapter, type TauriRuntimeApi };
 
-export type TokHostKind = 'electron' | 'tauri' | 'web';
+export type TokHostKind = 'tauri' | 'web';
 
 export interface TokHostBootstrap {
   installLanguage?: 'he' | 'en' | null;
@@ -619,288 +619,6 @@ export function readWindowBootstrap(): TokHostBootstrap {
   return out;
 }
 
-export class ElectronHostAdapter implements TokHostBridge {
-  public readonly kind: TokHostKind = 'electron';
-  public readonly isDesktop = true;
-  private readonly raw: Record<string, any>;
-
-  constructor(rawIpc: Record<string, any>) {
-    this.raw = rawIpc;
-  }
-
-  public getBootstrap(): TokHostBootstrap {
-    return { platform: 'electron', ...readWindowBootstrap() };
-  }
-
-  public has(method: keyof TokHostMethods): boolean {
-    return typeof this.raw[method as string] === 'function';
-  }
-
-  private call<T = any>(method: keyof TokHostMethods, ...args: any[]): Promise<T> {
-    const fn = this.raw[method as string];
-    if (typeof fn !== 'function') {
-      return Promise.reject(new Error(`Electron host method unavailable: ${String(method)}`));
-    }
-    return Promise.resolve(fn(...args));
-  }
-
-  public sendCommand(cmd: unknown): Promise<unknown> {
-    return this.call('sendCommand', cmd);
-  }
-  public onEvent(callback: (event: unknown) => void): () => void {
-    return typeof this.raw.onEvent === 'function' ? this.raw.onEvent(callback) : NOOP_UNSUB;
-  }
-  public renderPdfPreview(input: any): Promise<string> {
-    return this.call('renderPdfPreview', input);
-  }
-
-  public renderPdf(input: any, outputPath?: string): Promise<string> {
-    return this.call('renderPdf', input, outputPath);
-  }
-  public renderHtml(input: any, outputPath?: string): Promise<string> {
-    return this.call('renderHtml', input, outputPath);
-  }
-  public getRecentLogs(): Promise<string[]> {
-    return this.call('getRecentLogs');
-  }
-  public openLogsFolder(): Promise<boolean> {
-    return this.call('openLogsFolder');
-  }
-  public cleanOldLogs(days?: number): Promise<number> {
-    return this.call('cleanOldLogs', days);
-  }
-  public setLogRetention(days: number): Promise<void> {
-    return this.call('setLogRetention', days);
-  }
-  public checkForUpdates(): Promise<any> {
-    return this.call('checkForUpdates');
-  }
-  public openReleaseUrl(url?: string): Promise<void> {
-    return this.call('openReleaseUrl', url);
-  }
-  public downloadUpdate(downloadUrl: string, expectedSha256?: string) {
-    return this.call('downloadUpdate', downloadUrl, expectedSha256);
-  }
-  public onUpdateDownloadProgress(callback: (data: TokUpdateDownloadProgress) => void): () => void {
-    return typeof this.raw.onUpdateDownloadProgress === 'function'
-      ? this.raw.onUpdateDownloadProgress(callback)
-      : NOOP_UNSUB;
-  }
-  public applyUpdate(filePath: string, silent?: boolean) {
-    return this.call('applyUpdate', filePath, silent);
-  }
-  public startUpdaterWindow(task: {
-    downloadUrl: string;
-    expectedSha256?: string;
-    fileName?: string;
-    fileSize?: number;
-    latestVersion?: string;
-    theme?: string;
-    direction?: string;
-  }): Promise<void> {
-    return this.call('startUpdaterWindow', task);
-  }
-  public inspectOfflineUpdate(filePath: string): Promise<any> {
-    return this.call('inspectOfflineUpdate', filePath);
-  }
-  public scanUsbUpdates(): Promise<any[]> {
-    return this.call('scanUsbUpdates');
-  }
-  public getPlugins(): Promise<unknown[]> {
-    return this.call('getPlugins');
-  }
-  public togglePlugin(pluginId: string, enabled: boolean): Promise<boolean> {
-    return this.call('togglePlugin', pluginId, enabled);
-  }
-  public openPluginsFolder(): Promise<void> {
-    return this.call('openPluginsFolder');
-  }
-  public reloadPlugins(): Promise<unknown[]> {
-    return this.call('reloadPlugins');
-  }
-  public getPluginSystemStatus() {
-    return this.call('getPluginSystemStatus');
-  }
-  public setPluginSafeMode(enabled: boolean): Promise<boolean> {
-    return this.call('setPluginSafeMode', enabled);
-  }
-  public saveDocument(payload: { document: unknown; filePath: string; assetsFrom?: string }) {
-    return this.call('saveDocument', payload);
-  }
-  public openDocument(filePath: string): Promise<any> {
-    return this.call('openDocument', filePath);
-  }
-  public renameDocumentFile(payload: { oldPath: string; newPath: string }) {
-    return this.call('renameDocumentFile', payload);
-  }
-  public getProjectsDir(): Promise<string> {
-    return this.call('getProjectsDir');
-  }
-  public saveDraftRecovery(snapshot: unknown) {
-    return this.call('saveDraftRecovery', snapshot);
-  }
-  public loadDraftRecovery(): Promise<unknown | null> {
-    return this.call('loadDraftRecovery');
-  }
-  public clearDraftRecovery() {
-    return this.call('clearDraftRecovery');
-  }
-  public typesetDocument(payload: any) {
-    return this.call('typesetDocument', payload);
-  }
-  public runPreflight(payload: any) {
-    return this.call('runPreflight', payload);
-  }
-  public applyPreflightWaivers(reportJson: unknown, waivers: Array<{ code: string; reason: string }>) {
-    return this.call('applyPreflightWaivers', reportJson, waivers);
-  }
-  public inspectFont(fontPath: string) {
-    return this.call('inspectFont', fontPath);
-  }
-  public installFont(fontPath: string) {
-    return this.call('installFont', fontPath);
-  }
-  public listUserFonts() {
-    return this.call('listUserFonts');
-  }
-  public listSystemFonts(): Promise<string[]> {
-    return this.call('listSystemFonts');
-  }
-  public configureHeadingNumbering(config: unknown): Promise<unknown> {
-    return this.call('configureHeadingNumbering', config);
-  }
-  public reorderHeading(payload: { nodeId: string; newParentId?: string; targetIndex: number; config?: unknown }): Promise<unknown> {
-    return this.call('reorderHeading', payload);
-  }
-  public insertHeading(payload: { parentId?: string; targetIndex: number; node: unknown; config?: unknown }): Promise<unknown> {
-    return this.call('insertHeading', payload);
-  }
-  public deleteHeading(payload: { nodeId: string; config?: unknown }): Promise<unknown> {
-    return this.call('deleteHeading', payload);
-  }
-  public recalculateHeadingNumbers(payload?: { outline?: unknown; config?: unknown }): Promise<unknown> {
-    return this.call('recalculateHeadingNumbers', payload);
-  }
-  public insertDedicationSection(docJson: unknown, spec: Record<string, unknown>, insertIndex?: number) {
-    return this.call('insertDedicationSection', docJson, spec, insertIndex);
-  }
-  public insertDividerSection(docJson: unknown, spec: Record<string, unknown>, insertIndex?: number) {
-    return this.call('insertDividerSection', docJson, spec, insertIndex);
-  }
-  public openExternal(url: string): Promise<void> {
-    if (typeof this.raw.openExternal === 'function') {
-      return this.call('openExternal', url);
-    }
-    if (typeof window !== 'undefined' && typeof window.open === 'function') {
-      window.open(url, '_blank', 'noopener,noreferrer');
-    }
-    return Promise.resolve();
-  }
-  public getAppInfo(): Promise<{ version: string; name: string; repoUrl?: string }> {
-    return this.call('getAppInfo');
-  }
-  public showSaveDialog(options?: { defaultPath?: string; filters?: { name: string; extensions: string[] }[] }): Promise<string | null> {
-    return this.call('showSaveDialog', options);
-  }
-  public showOpenDialog(options?: { filters?: { name: string; extensions: string[] }[] }): Promise<string | null> {
-    return this.call('showOpenDialog', options);
-  }
-  public showImportDialog(options?: { filters?: { name: string; extensions: string[] }[] }): Promise<string | null> {
-    return this.call('showImportDialog', options);
-  }
-  public showImportManyDialog(options?: { filters?: { name: string; extensions: string[] }[] }): Promise<string[]> {
-    return typeof this.raw.showImportManyDialog === 'function'
-      ? this.call('showImportManyDialog', options)
-      : Promise.resolve([]);
-  }
-  public showImportFolderDialog(): Promise<string | null> {
-    return typeof this.raw.showImportFolderDialog === 'function'
-      ? this.call('showImportFolderDialog')
-      : Promise.resolve(null);
-  }
-  public scanImportFolder(folderPath: string, recursive = true): Promise<ScannedImportFile[]> {
-    return typeof this.raw.scanImportFolder === 'function'
-      ? this.call('scanImportFolder', folderPath, recursive)
-      : Promise.resolve([]);
-  }
-  public listLocalOrnaments(): Promise<Array<{ id: string; name: string; path: string; format: string; size_bytes: number }>> {
-    return typeof this.raw.listLocalOrnaments === 'function'
-      ? this.call('listLocalOrnaments')
-      : Promise.resolve([]);
-  }
-  public importLocalOrnament(filePath: string): Promise<unknown> {
-    return typeof this.raw.importLocalOrnament === 'function'
-      ? this.call('importLocalOrnament', filePath)
-      : Promise.resolve(null);
-  }
-  public getStartupFile(): Promise<string | null> {
-    return typeof this.raw.getStartupFile === 'function'
-      ? this.call('getStartupFile')
-      : Promise.resolve(this.getBootstrap().startupFile ?? null);
-  }
-  public readImportFile(filePath: string) {
-    return this.call('readImportFile', filePath);
-  }
-  public decompressRaw(dataBase64: string): Promise<string> {
-    return this.call('decompressRaw', dataBase64);
-  }
-  public closeWindow(): Promise<void> {
-    return this.call('closeWindow');
-  }
-  public minimizeWindow(): Promise<void> {
-    return this.call('minimizeWindow');
-  }
-  public maximizeWindow(): Promise<{ success: boolean; isMaximized: boolean }> {
-    return this.call('maximizeWindow');
-  }
-  public isMaximized(): Promise<{ isMaximized: boolean }> {
-    return this.call('isMaximized');
-  }
-  public quitApp(): Promise<void> {
-    return this.call('quitApp');
-  }
-  public onOpenFile(callback: (filePath: string) => void): () => void {
-    return typeof this.raw.onOpenFile === 'function' ? this.raw.onOpenFile(callback) : NOOP_UNSUB;
-  }
-  public readSettings(): Promise<Record<string, string>> {
-    return this.call('readSettings');
-  }
-  public setSetting(key: string, value: string): Promise<{ success: boolean }> {
-    return this.call('setSetting', key, value);
-  }
-  public setSettings(entries: Record<string, string>): Promise<{ success: boolean }> {
-    return this.call('setSettings', entries);
-  }
-  public removeSetting(key: string): Promise<{ success: boolean }> {
-    return this.call('removeSetting', key);
-  }
-  public otzariaGetStatus(checkBridge?: boolean): Promise<OtzariaStatusReport> {
-    return typeof this.raw.otzariaGetStatus === 'function'
-      ? this.call('otzariaGetStatus', checkBridge)
-      : Promise.resolve({
-          status: 'not_installed',
-          canLaunchDeepLink: false,
-          protocolRegistered: false,
-          bridgeReachable: false,
-          diagnostics: ['otzariaGetStatus unavailable on this host'],
-        });
-  }
-  public otzariaOpenLink(uri: string): Promise<void> {
-    return typeof this.raw.otzariaOpenLink === 'function'
-      ? this.call('otzariaOpenLink', uri)
-      : this.openExternal(uri);
-  }
-  public otzariaResolveRef(reference: string): Promise<OtzariaResolveResponse> {
-    return typeof this.raw.otzariaResolveRef === 'function'
-      ? this.call('otzariaResolveRef', reference)
-      : Promise.resolve({ bridgeAvailable: false, matches: [] });
-  }
-  public otzariaBrowsePortable(): Promise<string | null> {
-    return typeof this.raw.otzariaBrowsePortable === 'function'
-      ? this.call('otzariaBrowsePortable')
-      : Promise.resolve(null);
-  }
-}
 
 export class WebPreviewAdapter implements TokHostBridge {
   public readonly kind: TokHostKind = 'web';
@@ -1147,8 +865,6 @@ export class WebPreviewAdapter implements TokHostBridge {
 }
 
 let explicitBridge: TokHostBridge | null = null;
-let cachedElectronRaw: unknown = null;
-let cachedElectronAdapter: ElectronHostAdapter | null = null;
 let cachedTauriRaw: unknown = null;
 let cachedTauriAdapter: TauriHostAdapter | null = null;
 const webPreviewAdapter = new WebPreviewAdapter();
@@ -1166,17 +882,6 @@ export function getHostBridge(): TokHostBridge {
 
   const win = typeof window !== 'undefined' ? (window as any) : undefined;
   const g = typeof globalThis !== 'undefined' ? (globalThis as any) : undefined;
-  const raw = win?.tokIpc ?? g?.tokIpc;
-
-  if (raw && typeof raw === 'object') {
-    if (raw !== cachedElectronRaw || !cachedElectronAdapter) {
-      cachedElectronRaw = raw;
-      cachedElectronAdapter = new ElectronHostAdapter(raw);
-    }
-    cachedTauriRaw = null;
-    cachedTauriAdapter = null;
-    return cachedElectronAdapter;
-  }
 
   const tauriInternals = win?.__TAURI_INTERNALS__ ?? g?.__TAURI_INTERNALS__;
   if (tauriInternals && typeof tauriInternals === 'object' && typeof tauriInternals.invoke === 'function') {
@@ -1184,13 +889,9 @@ export function getHostBridge(): TokHostBridge {
       cachedTauriRaw = tauriInternals;
       cachedTauriAdapter = new TauriHostAdapter();
     }
-    cachedElectronRaw = null;
-    cachedElectronAdapter = null;
     return cachedTauriAdapter;
   }
 
-  cachedElectronRaw = null;
-  cachedElectronAdapter = null;
   cachedTauriRaw = null;
   cachedTauriAdapter = null;
   return webPreviewAdapter;
