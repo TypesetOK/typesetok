@@ -660,6 +660,76 @@ impl Default for DocumentMetadata {
     }
 }
 
+/// Typed view over typography-related flags stored in `DocumentMetadata::document_settings`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DocumentTypographySettings {
+    pub optical_margin_enabled: bool,
+    pub masoretic_typography: bool,
+    pub sidenote_margin_side: crate::notes::SidenoteMarginSide,
+    pub hyphenation_policy: crate::styles::HyphenationPolicy,
+}
+
+impl Default for DocumentTypographySettings {
+    fn default() -> Self {
+        Self {
+            optical_margin_enabled: true,
+            masoretic_typography: true,
+            sidenote_margin_side: crate::notes::SidenoteMarginSide::Outer,
+            hyphenation_policy: crate::styles::HyphenationPolicy::Off,
+        }
+    }
+}
+
+impl DocumentMetadata {
+    /// Extracts typed typography settings from `document_settings` JSON with defaults.
+    pub fn typography_settings(&self) -> DocumentTypographySettings {
+        let mut out = DocumentTypographySettings::default();
+        let Some(ref settings) = self.document_settings else {
+            return out;
+        };
+        if let Some(v) = settings
+            .get("opticalMarginEnabled")
+            .or_else(|| settings.get("optical_margin_enabled"))
+            .and_then(|v| v.as_bool())
+        {
+            out.optical_margin_enabled = v;
+        }
+        if let Some(v) = settings
+            .get("masoreticTypography")
+            .or_else(|| settings.get("masoretic_typography"))
+            .and_then(|v| v.as_bool())
+        {
+            out.masoretic_typography = v;
+        }
+        if let Some(side) = settings
+            .get("sidenoteMarginSide")
+            .or_else(|| settings.get("sidenote_margin_side"))
+            .and_then(|v| v.as_str())
+        {
+            out.sidenote_margin_side = match side.to_ascii_lowercase().as_str() {
+                "spine" | "inner" => crate::notes::SidenoteMarginSide::Inner,
+                "right" => crate::notes::SidenoteMarginSide::Right,
+                "left" => crate::notes::SidenoteMarginSide::Left,
+                _ => crate::notes::SidenoteMarginSide::Outer,
+            };
+        }
+        if let Some(pol) = settings
+            .get("hyphenationPolicy")
+            .or_else(|| settings.get("hyphenation_policy"))
+            .and_then(|v| v.as_str())
+        {
+            out.hyphenation_policy = match pol.to_ascii_lowercase().as_str() {
+                "maqaf" | "maqaf_only" => crate::styles::HyphenationPolicy::MaqafOnly,
+                "morphological" | "morphological_syllabic" => {
+                    crate::styles::HyphenationPolicy::MorphologicalSyllabic
+                }
+                _ => crate::styles::HyphenationPolicy::Off,
+            };
+        }
+        out
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DocumentRoot {
     pub id: NodeId,

@@ -57,6 +57,10 @@ export interface DocumentSettings {
   customTemplateId?: string;
   customTemplateName?: string;
   justification?: HebrewJustificationSettings;
+  sidenoteMarginSide?: 'outer' | 'spine' | 'right' | 'left';
+  opticalMarginEnabled?: boolean;
+  masoreticTypography?: boolean;
+  hyphenationPolicy?: 'off' | 'maqaf' | 'morphological';
   cleanupOptions?: Record<string, unknown>;
 }
 
