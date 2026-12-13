@@ -1245,6 +1245,10 @@ export class ContextualInspector {
         this.callbacks.onFrameChange({ id: this.selectedFrame.id, heightMm: v });
       })
     ));
+    geoCard.appendChild(this.createScrubber(i18n.getLanguage() === 'he' ? 'סיבוב' : 'Rotation', this.selectedFrame.rotationDeg ?? 0, '°', -180, 180, (v) => {
+      this.selectedFrame.rotationDeg = v;
+      this.callbacks.onFrameChange({ id: this.selectedFrame.id, rotationDeg: v });
+    }));
 
     const isLocked = Boolean(this.selectedFrame.isLocked);
     geoCard.appendChild(button(isLocked ? t('inspUnlockFrame') : t('inspLockFrame'), {
@@ -1275,10 +1279,45 @@ export class ContextualInspector {
       this.callbacks.onFrameChange({ id: this.selectedFrame.id, flowId: this.selectedFrame.flowId });
       this.render();
     }));
-    const thread = el('div', 'tok-status-line');
-    thread.appendChild(el('span', undefined, undefined, t('inspThreading')));
-    thread.appendChild(el('span', undefined, { dir: 'ltr', style: 'color:var(--tok-accent-text)' }, this.selectedFrame.nextFrameId || t('inspNone')));
-    flowCard.appendChild(thread);
+    flowCard.appendChild(this.row(
+      this.createScrubber(t('inspColumns'), this.selectedFrame.columns || 1, '', 1, 6, (v) => {
+        const cols = Math.max(1, Math.round(v));
+        this.selectedFrame.columns = cols;
+        this.callbacks.onFrameChange({ id: this.selectedFrame.id, columns: cols });
+      }),
+      this.createScrubber(t('inspColumnGap'), this.selectedFrame.columnGapMm ?? 4, t('unitMm'), 0, 30, (v) => {
+        this.selectedFrame.columnGapMm = v;
+        this.callbacks.onFrameChange({ id: this.selectedFrame.id, columnGapMm: v });
+      })
+    ));
+    const isHeFlow = i18n.getLanguage() === 'he';
+    const threadRow = el('div', undefined, { style: 'display:flex;align-items:center;gap:6px;margin-top:6px' });
+    threadRow.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);white-space:nowrap' }, t('inspThreading')));
+    const nextInput = el('input', 'tok-input', {
+      type: 'text',
+      dir: 'ltr',
+      placeholder: t('inspNone'),
+      style: 'flex:1;min-width:0;height:26px;font-size:12px'
+    }) as HTMLInputElement;
+    nextInput.value = this.selectedFrame.nextFrameId || '';
+    nextInput.addEventListener('change', () => {
+      const val = nextInput.value.trim() || undefined;
+      this.selectedFrame.nextFrameId = val;
+      this.callbacks.onFrameChange({ id: this.selectedFrame.id, nextFrameId: val });
+      this.render();
+    });
+    threadRow.appendChild(nextInput);
+    if (this.selectedFrame.nextFrameId) {
+      threadRow.appendChild(button(isHeFlow ? 'נתק' : 'Unlink', {
+        className: 'tok-btn tok-btn-sm',
+        onClick: () => {
+          this.selectedFrame.nextFrameId = undefined;
+          this.callbacks.onFrameChange({ id: this.selectedFrame.id, nextFrameId: undefined });
+          this.render();
+        }
+      }));
+    }
+    flowCard.appendChild(threadRow);
     c.appendChild(flowCard);
 
     // 3. Insets & vertical alignment
