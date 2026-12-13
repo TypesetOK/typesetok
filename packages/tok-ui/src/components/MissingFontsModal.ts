@@ -61,7 +61,7 @@ export class MissingFontsModal {
     const host = getHostBridge();
     if (host.has('showOpenDialog') && host.has('installFont')) {
       const filePath: string | null = await host.showOpenDialog({
-        filters: [{ name: 'TrueType Fonts (.ttf)', extensions: ['ttf'] }]
+        filters: [{ name: 'Fonts (.ttf, .otf)', extensions: ['ttf', 'otf'] }]
       });
       if (!filePath) return;
       const res = await host.installFont(filePath);
@@ -76,7 +76,7 @@ export class MissingFontsModal {
       }
       const installedName: string = res.report.family_name || missingFamily;
       if (res.base64Data) {
-        this.injectBrowserFontFace(installedName, res.base64Data);
+        this.injectBrowserFontFace(installedName, res.base64Data, filePath.toLowerCase().ends_with('.otf'));
       }
       registerFontFamily(installedName);
       this.substitutions.set(missingFamily, installedName);
@@ -91,15 +91,16 @@ export class MissingFontsModal {
     // Browser fallback without Electron IPC: file picker into @font-face
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.ttf';
+    input.accept = '.ttf,.otf';
     input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) return;
       const bytes = new Uint8Array(await file.arrayBuffer());
       let bin = '';
       for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-      const fam = file.name.replace(/\.ttf$/i, '') || missingFamily;
-      this.injectBrowserFontFace(fam, btoa(bin));
+      const isOtf = /\.otf$/i.test(file.name);
+      const fam = file.name.replace(/\.(ttf|otf)$/i, '') || missingFamily;
+      this.injectBrowserFontFace(fam, btoa(bin), isOtf);
       registerFontFamily(fam);
       this.substitutions.set(missingFamily, fam);
       this.statusByFamily.set(missingFamily, {
@@ -111,13 +112,15 @@ export class MissingFontsModal {
     input.click();
   }
 
-  private injectBrowserFontFace(family: string, base64Ttf: string): void {
+  private injectBrowserFontFace(family: string, base64Data: string, isOtf = false): void {
     try {
       const styleId = `tok-custom-font-${family.replace(/[^a-z0-9_-]/gi, '_')}`;
       if (document.getElementById(styleId)) return;
+      const mime = isOtf ? 'font/otf' : 'font/ttf';
+      const fmt = isOtf ? 'opentype' : 'truetype';
       const style = document.createElement('style');
       style.id = styleId;
-      style.textContent = `@font-face { font-family: '${family.replace(/'/g, "\\'")}'; src: url(data:font/ttf;base64,${base64Ttf}) format('truetype'); font-display: swap; }`;
+      style.textContent = `@font-face { font-family: '${family.replace(/'/g, "\\'")}'; src: url(data:${mime};base64,${base64Data}) format('${fmt}'); font-display: swap; }`;
       document.head.appendChild(style);
     } catch {
       // Ignore in non-DOM tests
