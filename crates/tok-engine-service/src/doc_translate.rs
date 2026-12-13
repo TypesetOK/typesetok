@@ -134,11 +134,22 @@ pub fn translate_docx_file(
         spans: Vec<WtSpan>,
     }
 
+    const MAX_DOCX_ENTRIES: usize = 10_000;
+    const MAX_DOCX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
+    const MAX_DOCX_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+
+    if archive.len() > MAX_DOCX_ENTRIES {
+        return Err(EngineServiceError::Parse(format!(
+            "DOCX archive exceeds max entry limit ({MAX_DOCX_ENTRIES})"
+        )));
+    }
+
     let mut xml_parts: Vec<XmlPart> = Vec::new();
     let mut all_texts: Vec<String> = Vec::new();
+    let mut total_read: u64 = 0;
 
     for i in 0..archive.len() {
-        let mut entry = archive
+        let entry = archive
             .by_index(i)
             .map_err(|e| EngineServiceError::Parse(format!("DOCX entry error: {e}")))?;
         let name = entry
@@ -146,8 +157,24 @@ pub fn translate_docx_file(
             .map_err(|e| EngineServiceError::Parse(format!("DOCX entry name error: {e}")))?
             .to_string();
         if is_translatable_docx_xml(&name) {
-            let mut xml = String::new();
-            entry.read_to_string(&mut xml)?;
+            let mut raw_bytes = Vec::new();
+            entry
+                .take(MAX_DOCX_ENTRY_BYTES + 1)
+                .read_to_end(&mut raw_bytes)?;
+            if raw_bytes.len() as u64 > MAX_DOCX_ENTRY_BYTES {
+                return Err(EngineServiceError::Parse(format!(
+                    "DOCX entry '{name}' exceeds max size limit ({MAX_DOCX_ENTRY_BYTES} bytes)"
+                )));
+            }
+            total_read = total_read.saturating_add(raw_bytes.len() as u64);
+            if total_read > MAX_DOCX_TOTAL_BYTES {
+                return Err(EngineServiceError::Parse(format!(
+                    "DOCX total decompressed size exceeds {MAX_DOCX_TOTAL_BYTES} bytes"
+                )));
+            }
+            let xml = String::from_utf8(raw_bytes).map_err(|e| {
+                EngineServiceError::Parse(format!("DOCX entry '{name}' is not valid UTF-8: {e}"))
+            })?;
             let spans = collect_wt_spans(&xml);
             for sp in &spans {
                 all_texts.push(sp.decoded_text.clone());
@@ -194,7 +221,15 @@ pub fn translate_docx_file(
             fs::create_dir_all(parent)?;
         }
     }
-    let tmp_path = output_path.with_extension("docx.tmp");
+    let unique_suffix = format!(
+        "tok_tmp_{}_{}.docx",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    );
+    let tmp_path = output_path.with_file_name(unique_suffix);
     {
         let out_file = File::create(&tmp_path)?;
         let mut writer = ZipWriter::new(BufWriter::new(out_file));
