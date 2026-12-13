@@ -30,6 +30,8 @@ import { evaluateLiveGrepSpansInUi } from './documentBridge.js';
 export type TemplateType = 'gemara' | 'mikraot' | 'prose' | 'notes' | 'bulletin' | 'blank';
 
 export interface MultiFlowDocumentState {
+  documentId?: string;
+  sectionId?: string;
   title: string;
   templateType: TemplateType;
   flows: {

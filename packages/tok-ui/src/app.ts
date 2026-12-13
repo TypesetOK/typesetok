@@ -72,6 +72,7 @@ import {
   documentStateToDocumentRoot,
   documentRootToDocumentState,
   importResultToDocumentState,
+  resolveParagraphUlid,
   stripHtmlTags
 } from './engine/documentBridge';
 import type { LineRunLookup, LineRunSource } from './engine/lineRuns';
@@ -242,6 +243,7 @@ export class TypesetOkApp {
   private repaginateTimer: ReturnType<typeof setTimeout> | null = null;
   private latestTypesetRequestId = 0;
   private activeTypesetAbortController: AbortController | null = null;
+  private pendingModifiedNodeId: string | null | undefined = undefined;
   private latestPreflightReport: PreflightReport | null = null;
   private documentState: MultiFlowDocumentState = {
     title: 'ספר קריאה וטקסט רציף.tok',
@@ -622,6 +624,7 @@ export class TypesetOkApp {
         const activeEditor = this.inlineStoryEditor || this.storyEditor;
         const sel = activeEditor?.getStorySelection();
         if (activeEditor && sel?.paraId) {
+          this.markModifiedParagraph(sel.paraId);
           activeEditor.setParagraphStyle(sel.paraId, styleId);
           this.setDirty(true);
           this.scheduleRepaginate();
@@ -638,6 +641,10 @@ export class TypesetOkApp {
     const storyScroll = el('div', 'tok-story-scroll');
     this.storyEditor = new StoryEditor(storyScroll);
     const syncStoryToDocument = (paragraphs?: StoryParagraph[]) => {
+      const selParaId = this.storyEditor.getStorySelection()?.paraId;
+      if (selParaId) {
+        this.markModifiedParagraph(selParaId);
+      }
       if (this.activeFlowId) {
         const story = paragraphs || this.storyEditor.getStory();
         this.documentState.flows[this.activeFlowId] = story;
@@ -647,6 +654,10 @@ export class TypesetOkApp {
       this.scheduleRepaginate();
     };
     this.storyEditor.onTextChange(() => {
+      const selParaId = this.storyEditor.getStorySelection()?.paraId;
+      if (selParaId) {
+        this.markModifiedParagraph(selParaId);
+      }
       if (this.activeFlowId) {
         this.setDirty(true);
       }
@@ -4648,6 +4659,14 @@ export class TypesetOkApp {
     this.scheduleRepaginate(delayMs, forceReset);
   }
 
+  private markModifiedParagraph(paraId: string): void {
+    if (this.pendingModifiedNodeId === undefined) {
+      this.pendingModifiedNodeId = paraId;
+    } else if (this.pendingModifiedNodeId !== paraId) {
+      this.pendingModifiedNodeId = null;
+    }
+  }
+
   public scheduleRepaginate(delayMs = 150, forceReset = false): void {
     if (this.repaginateTimer) {
       clearTimeout(this.repaginateTimer);
@@ -4682,11 +4701,17 @@ export class TypesetOkApp {
       if (host.has('typesetDocument')) {
         try {
           const docRoot = documentStateToDocumentRoot(this.documentState);
+          const pendingParaId = this.pendingModifiedNodeId;
+          this.pendingModifiedNodeId = undefined;
+          const modifiedNodeId = !forceReset && typeof pendingParaId === 'string'
+            ? resolveParagraphUlid(this.documentState, pendingParaId)
+            : undefined;
           const res = await host.typesetDocument({
             document: docRoot,
             assetsFrom: this.currentFilePath || undefined,
             withPreflight: false,
             incremental: !forceReset,
+            modifiedNodeId,
             preflightStandard: this.exportPreflight.standard,
             preflightBleed: this.exportPreflight.bleed
           });

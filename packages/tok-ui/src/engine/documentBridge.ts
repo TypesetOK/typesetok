@@ -1301,6 +1301,42 @@ export function createDefaultParagraphStyles(): ParagraphStyleJson[] {
   ];
 }
 
+const stableDocIdCache = new WeakMap<MultiFlowDocumentState, {
+  docId: string;
+  sectionId: string;
+  paraIdMap: Map<string, string>;
+}>();
+
+const globalParaIdMap = new Map<string, string>();
+
+function ensureStableIds(state: MultiFlowDocumentState): {
+  docId: string;
+  sectionId: string;
+  paraIdMap: Map<string, string>;
+} {
+  let entry = stableDocIdCache.get(state);
+  if (!entry) {
+    const docId = isValidUlid(state.documentId) ? state.documentId! : generateCrockfordUlid();
+    const sectionId = isValidUlid(state.sectionId) ? state.sectionId! : generateCrockfordUlid();
+    state.documentId = docId;
+    state.sectionId = sectionId;
+    entry = { docId, sectionId, paraIdMap: globalParaIdMap };
+    stableDocIdCache.set(state, entry);
+  }
+  return entry;
+}
+
+export function resolveParagraphUlid(state: MultiFlowDocumentState, paraId: string): string {
+  if (isValidUlid(paraId)) return paraId;
+  const { paraIdMap } = ensureStableIds(state);
+  let mapped = paraIdMap.get(paraId);
+  if (!mapped) {
+    mapped = generateCrockfordUlid();
+    paraIdMap.set(paraId, mapped);
+  }
+  return mapped;
+}
+
 /**
  * Converts UI `MultiFlowDocumentState` to Rust `DocumentRoot` JSON format.
  */
@@ -1308,6 +1344,7 @@ export function documentStateToDocumentRoot(
   state: MultiFlowDocumentState,
   options?: { author?: string }
 ): DocumentRootJson {
+  const { docId, sectionId } = ensureStableIds(state);
   const isProse = state.templateType === 'prose' || state.templateType === 'blank';
   const isBulletin = state.templateType === 'bulletin';
   const isMikraot = state.templateType === 'mikraot';
@@ -1371,7 +1408,7 @@ export function documentStateToDocumentRoot(
     }
 
     const convertedParas: ParagraphNodeJson[] = paras.map((p, idx) => {
-      const pid = isValidUlid(p.id) ? p.id : generateCrockfordUlid();
+      const pid = p.id ? resolveParagraphUlid(state, p.id) : generateCrockfordUlid();
       if (p.id) nodeIdMap.set(p.id, pid);
       const styleId = p.styleId || (
         flowKey === 'gemara' ? (isProse ? 'normal' : 'style-gemara-main') :
@@ -1614,7 +1651,7 @@ export function documentStateToDocumentRoot(
   }
 
   return {
-    id: generateCrockfordUlid(),
+    id: docId,
     metadata: {
       title: docTitle,
       author: options?.author || state.settings?.author || 'TypesetOK',
@@ -1629,7 +1666,7 @@ export function documentStateToDocumentRoot(
     character_styles: [],
     sections: [
       {
-        id: generateCrockfordUlid(),
+        id: sectionId,
         name: docTitle,
         page_style: 'chapter-first',
         ...(layoutKind ? { layout_kind: layoutKind } : {}),
