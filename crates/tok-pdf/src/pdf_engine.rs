@@ -19,7 +19,8 @@ use crate::image_xobject::{
 use crate::ornament::{BuiltinOrnaments, SvgVectorCompiler};
 use crate::tounicode::ToUnicodeCMap;
 use pdf_writer::types::{
-    CidFontType, ColorSpaceOperand, FontFlags, OutputIntentSubtype, SystemInfo, TrappingStatus,
+    AnnotationType, CidFontType, ColorSpaceOperand, FontFlags, OutputIntentSubtype, SystemInfo,
+    TrappingStatus,
 };
 use pdf_writer::{Content, Date, Filter, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
 use std::collections::BTreeMap;
@@ -35,6 +36,22 @@ pub enum PdfXStandard {
     PdfX4,
     /// Regular PDF 1.6 without any PDF/X conformance claim (screen / office use).
     Plain,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PdfBookmark {
+    pub title: String,
+    pub page_index: usize,
+    pub y_pt: f32,
+    pub level: u8,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PdfLinkAnnotation {
+    pub source_page_index: usize,
+    pub rect: [f32; 4],
+    pub target_page_index: usize,
+    pub target_y_pt: f32,
 }
 
 pub struct PdfExportOptions {
@@ -69,6 +86,10 @@ pub struct PdfExportOptions {
     pub rendering_intent: RenderingIntent,
     /// Optional external `.icc` / `.icm` CMYK output profile bytes overriding `color_profile`.
     pub external_icc_profile: Option<Vec<u8>>,
+    /// Document outline bookmarks written to `/Outlines` in the PDF catalog.
+    pub bookmarks: Vec<PdfBookmark>,
+    /// Internal `/Link` annotations (e.g. TOC entries and cross-references).
+    pub links: Vec<PdfLinkAnnotation>,
 }
 
 impl Default for PdfExportOptions {
@@ -92,6 +113,8 @@ impl Default for PdfExportOptions {
             imposition: None,
             rendering_intent: RenderingIntent::default(),
             external_icc_profile: None,
+            bookmarks: Vec::new(),
+            links: Vec::new(),
         }
     }
 }
@@ -859,8 +882,36 @@ impl PdfPrePressEngine {
                 pdf.stream(content_id, &content);
             }
 
+            let mut page_annot_ids = Vec::new();
+            if !matches!(options.standard, PdfXStandard::PdfX1a2001) {
+                for link in options
+                    .links
+                    .iter()
+                    .filter(|l| l.source_page_index == page_idx)
+                {
+                    if let Some(&target_page_ref) = page_ids.get(link.target_page_index) {
+                        let annot_id = alloc();
+                        let mut annot = pdf.annotation(annot_id);
+                        annot.subtype(AnnotationType::Link);
+                        annot.rect(Rect::new(
+                            link.rect[0],
+                            link.rect[1],
+                            link.rect[2],
+                            link.rect[3],
+                        ));
+                        annot.border(0.0, 0.0, 0.0, None);
+                        annot.a().action_type(pdf_writer::types::ActionType::GoTo).destination().page(target_page_ref).xyz(0.0, link.target_y_pt, None);
+                        annot.finish();
+                        page_annot_ids.push(annot_id);
+                    }
+                }
+            }
+
             let mut page = pdf.page(page_id);
             page.parent(pages_id);
+            if !page_annot_ids.is_empty() {
+                page.annotations(page_annot_ids);
+            }
             let rect = |b: [f32; 4]| Rect::new(b[0], b[1], b[2], b[3]);
             page.media_box(rect(page_boxes.media_box));
             page.bleed_box(rect(page_boxes.bleed_box));
@@ -950,8 +1001,48 @@ impl PdfPrePressEngine {
             None
         };
 
+        // 7b. Document /Outlines (PDF bookmarks)
+        let outlines_id = if !options.bookmarks.is_empty() {
+            let valid_bookmarks: Vec<&PdfBookmark> = options
+                .bookmarks
+                .iter()
+                .filter(|b| b.page_index < page_ids.len())
+                .collect();
+            if valid_bookmarks.is_empty() {
+                None
+            } else {
+                let root_id = alloc();
+                let item_ids: Vec<Ref> = valid_bookmarks.iter().map(|_| alloc()).collect();
+                let mut outline = pdf.outline(root_id);
+                outline.first(*item_ids.first().unwrap());
+                outline.last(*item_ids.last().unwrap());
+                outline.count(item_ids.len() as i32);
+                outline.finish();
+
+                for (i, bm) in valid_bookmarks.iter().enumerate() {
+                    let mut item = pdf.outline_item(item_ids[i]);
+                    item.parent(root_id);
+                    item.title(TextStr(&bm.title));
+                    if i > 0 {
+                        item.prev(item_ids[i - 1]);
+                    }
+                    if i + 1 < item_ids.len() {
+                        item.next(item_ids[i + 1]);
+                    }
+                    item.dest().page(page_ids[bm.page_index]).xyz(0.0, bm.y_pt, None);
+                    item.finish();
+                }
+                Some(root_id)
+            }
+        } else {
+            None
+        };
+
         let mut catalog = pdf.catalog(catalog_id);
         catalog.pages(pages_id);
+        if let Some(oid) = outlines_id {
+            catalog.outlines(oid);
+        }
         if let Some(id) = xmp_id {
             catalog.pair(Name(b"Metadata"), id);
         }
