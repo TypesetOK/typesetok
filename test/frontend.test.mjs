@@ -4657,6 +4657,8 @@ describe('Window under the first word reaches the engine', () => {
     assert.ok(conv.includes('pEl.dataset.hangFirstWordLines = String(patch.hangFirstWordLines)'));
     assert.ok(conv.includes('patch.hangFirstWordLines = n'));
     assert.ok(read('packages/tok-story-editor/src/types.ts').includes('delete p2Patch.hangFirstWordLines'));
+    assert.ok(read('packages/tok-story-editor/src/schema.ts').includes("attrs['data-hang-first-word-lines']"));
+    assert.ok(read('packages/tok-story-editor/src/paste_plugin.ts').includes('delete nextPatch.hangFirstWordLines'));
   });
 
   test('the inspector control is applied to section openers and turns the drop cap off', () => {
@@ -4672,6 +4674,7 @@ describe('Window under the first word reaches the engine', () => {
     const conv = read('packages/tok-story-editor/src/dom_converter.ts');
     assert.ok(conv.includes("pEl.dataset.centerLastLine = patch.centerLastLine ? '1' : '0';"));
     assert.ok(conv.includes("patch.centerLastLine = centerRaw === '1';"));
+    assert.ok(read('packages/tok-story-editor/src/schema.ts').includes("attrs['data-center-last-line']"));
     assert.ok(read('packages/tok-ui/src/app.ts').includes('if (typo.centerLastLine !== undefined) patch.centerLastLine = typo.centerLastLine;'));
   });
 
