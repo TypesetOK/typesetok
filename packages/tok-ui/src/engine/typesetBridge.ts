@@ -93,6 +93,9 @@ export interface TextFrameBox {
   flow_id: string;
   rect: PhysicalRect;
   lines: LineBox[];
+  has_overset?: boolean;
+  overset_lines?: number;
+  overset_chars?: number;
 }
 
 export interface BreakToken {
@@ -516,6 +519,23 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
         return `<div class="tok-line-box tok-line" data-line-index="${line.line_index}"${paraAttr} data-baseline-y="${line.baseline_y}" data-line-height="${line.height}" data-line-width="${line.width}" data-align="${lineAlign}"${isJustifiedLine ? ' data-justify="1"' : ''}${hjAttrs}${fitAttrs} style="position: absolute; top: ${topOffsetPt.toFixed(2)}pt; ${boxBoundsStyle} height: ${lineHPt.toFixed(2)}pt; line-height: ${lineHPt.toFixed(2)}pt; text-align: ${textAlignCss}; ${fontStyle}${colorStyle} direction: ${line.is_rtl ? 'rtl' : 'ltr'}; font-feature-settings: 'kern' 1, 'mark' 1, 'mkmk' 1; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; white-space: nowrap !important; overflow: visible; contain: layout style;">${contentHtml}</div>`;
       }).join('\n');
 
+      let oversetLines = frame.overset_lines ?? 0;
+      let oversetChars = frame.overset_chars ?? 0;
+      let firstOversetParaId = '';
+      for (const line of frame.lines || []) {
+        if (line.baseline_y > heightPt + 1) {
+          oversetLines += 1;
+          oversetChars += (line.text || '').length;
+          if (!firstOversetParaId && line.paragraph_id) {
+            firstOversetParaId = String(line.paragraph_id);
+          }
+        }
+      }
+      const hasOverset = Boolean(frame.has_overset || oversetLines > 0);
+      const oversetAttrs = hasOverset
+        ? ` data-overset="true" data-overset-lines="${oversetLines}" data-overset-chars="${oversetChars}"${firstOversetParaId ? ` data-overset-para-id="${escapeHtml(firstOversetParaId)}"` : ''}`
+        : '';
+
       const emptyNotice = (!frame.lines || frame.lines.length === 0)
         ? `<div class="tok-frame-empty" style="font-size: 10px; color: var(--tok-text-muted); font-style: italic; text-align: center; padding-top: 15px;">[אין טקסט בעמוד זה]</div>`
         : '';
@@ -529,7 +549,7 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
              data-rect-x="${frame.rect.x}"
              data-rect-y="${frame.rect.y}"
              data-rect-w="${frame.rect.width}"
-             data-rect-h="${frame.rect.height}"
+             data-rect-h="${frame.rect.height}"${oversetAttrs}
              style="position: absolute; left: ${leftPt.toFixed(2)}pt; top: ${topPt.toFixed(2)}pt; width: ${widthPt.toFixed(2)}pt; height: ${heightPt.toFixed(2)}pt; overflow: hidden;">
           <div class="tok-frame-inner" style="position: relative; width: 100%; height: 100%;">
             ${separatorRuleHtml}

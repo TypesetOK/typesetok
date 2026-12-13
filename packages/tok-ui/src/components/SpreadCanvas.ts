@@ -1153,6 +1153,44 @@ export class SpreadCanvas {
         fr.dataset.layerId = this.flowToLayerId(flowId);
         this.ensureFrameRect(fr, frameId, flowId);
 
+        const attachOversetBadge = () => {
+          if (fr.querySelector('.tok-overset-badge')) return;
+          const textBox = fr.querySelector<HTMLElement>('.tok-frame-text') || fr;
+          const domOverset = textBox.scrollHeight > textBox.clientHeight + 2;
+          const engineOverset = fr.dataset.overset === 'true';
+          if (!engineOverset && !domOverset) return;
+
+          const linesCount = Number(fr.dataset.oversetLines || 0);
+          const charsCount = Number(fr.dataset.oversetChars || 0);
+          const oversetParaId = fr.dataset.oversetParaId;
+          const isHe = i18n.getLanguage() === 'he';
+          const detail = linesCount > 0
+            ? (isHe ? `${linesCount} שורות (${charsCount} תווים)` : `${linesCount} lines (${charsCount} chars)`)
+            : (isHe ? 'חריגת גובה' : 'content overflow');
+          const tooltip = isHe
+            ? `טקסט חורג מהמסגרת: ${detail} — לחץ לקפיצה לטקסט החורג`
+            : `Overset text: ${detail} — click to jump to overflowing text`;
+
+          const badge = document.createElement('button');
+          badge.type = 'button';
+          badge.className = 'tok-overset-badge';
+          badge.textContent = '+';
+          badge.title = tooltip;
+          badge.setAttribute('aria-label', tooltip);
+          badge.style.cssText = 'position:absolute;bottom:4px;inset-inline-end:4px;width:18px;height:18px;border-radius:3px;background:#DC2626;color:#FFFFFF;border:1px solid #FFFFFF;font-weight:700;font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;z-index:25;box-shadow:0 1px 3px rgba(0,0,0,0.35);padding:0;';
+          badge.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            this.callbacks.onSelectFrameFlow?.(flowId, oversetParaId);
+            this.callbacks.onFrameDoubleClick?.(flowId, oversetParaId, fr);
+          });
+          fr.appendChild(badge);
+        };
+        if (fr.dataset.overset === 'true') {
+          attachOversetBadge();
+        } else {
+          requestAnimationFrame(attachOversetBadge);
+        }
+
         fr.addEventListener('dblclick', (e) => {
           e.stopPropagation();
           const layerId = fr.dataset.layerId || this.flowToLayerId(flowId);
