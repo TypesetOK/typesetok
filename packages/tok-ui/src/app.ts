@@ -791,6 +791,9 @@ export class TypesetOkApp {
       onOpenNakdan: () => {
         this.openNakdanModal();
       },
+      onOpenTorahIndex: () => {
+        this.torahIndexModal.show();
+      },
       onManualMark: (markType) => {
         this.applyManualMark(markType);
       },

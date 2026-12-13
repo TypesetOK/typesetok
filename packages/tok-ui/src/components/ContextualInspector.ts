@@ -61,6 +61,7 @@ export interface InspectorCallbacks {
   onFootnoteApparatusesChange?: (apparatuses: FootnoteApparatusConfigData[]) => void;
   onMultiFlowAnchorsChange?: (anchors: MultiFlowAnchorLink[]) => void;
   onOpenSacredPages?: () => void;
+  onOpenTorahIndex?: () => void;
   onOpenOrnamentsPicker?: () => void;
   onInsertSectionDivider?: (dividerText: string, label: string) => void;
   onApplyTemplate?: (templateId: string) => void;
@@ -1870,37 +1871,46 @@ export class ContextualInspector {
 
     // Sidenotes / Marginalia (מסורת הש״ס / עין משפט / מראי מקומות בצד)
     appCard.appendChild(el('div', 'tok-inspector-sub', { style: 'margin-top:8px;' }, 'הערות צד ומראי מקומות (Sidenotes)'));
+    const currentSidenoteSide = this.documentSettings.sidenoteMarginSide || 'outer';
     appCard.appendChild(selectField('מיקום הערות צד בשוליים', [
       { value: 'outer', label: 'שוליים חיצוניים (ברירת מחדל)' },
       { value: 'spine', label: 'שולי השדרה (פנימיים)' },
       { value: 'right', label: 'צד ימין קבוע' },
       { value: 'left', label: 'צד שמאל קבוע' }
-    ], 'outer', (side) => {
-      this.callbacks.onDocumentChange({
-        cleanupOptions: { ...(this.documentSettings.cleanupOptions || {}), sidenoteMarginSide: side }
-      });
+    ], currentSidenoteSide, (side) => {
+      const typedSide = side as 'outer' | 'spine' | 'right' | 'left';
+      this.documentSettings.sidenoteMarginSide = typedSide;
+      this.callbacks.onDocumentChange({ sidenoteMarginSide: typedSide });
     }));
 
     c.appendChild(appCard);
 
-    // Sacred Engine Tools (torah_index, tanakh/masoretic, optical_margin)
+    // Sacred Engine Tools (torah_index, tanakh/masoretic, optical_margin, hyphenation)
     const toolsCard = this.createCard('כלי קודש וטיפוגרפיה מתקדמת');
-    toolsCard.appendChild(switchRow('יישור שוליים אופטי (Optical Margin)', true, (v) => {
-      this.callbacks.onDocumentChange({
-        cleanupOptions: { ...(this.documentSettings.cleanupOptions || {}), opticalMarginEnabled: v }
-      });
+    const opticalEnabled = this.documentSettings.opticalMarginEnabled ?? true;
+    toolsCard.appendChild(switchRow('יישור שוליים אופטי (Optical Margin)', opticalEnabled, (v) => {
+      this.documentSettings.opticalMarginEnabled = v;
+      this.callbacks.onDocumentChange({ opticalMarginEnabled: v });
     }, { description: 'תליית גרשיים וסימני פיסוק מעבר לקו השוליים ליישור חזותי מושלם' }));
-    toolsCard.appendChild(switchRow('טעמי מקרא וניקוד מסורתי (Masoretic)', true, (v) => {
-      this.callbacks.onDocumentChange({
-        cleanupOptions: { ...(this.documentSettings.cleanupOptions || {}), masoreticTypography: v }
-      });
+    const masoreticEnabled = this.documentSettings.masoreticTypography ?? true;
+    toolsCard.appendChild(switchRow('טעמי מקרא וניקוד מסורתי (Masoretic)', masoreticEnabled, (v) => {
+      this.documentSettings.masoreticTypography = v;
+      this.callbacks.onDocumentChange({ masoreticTypography: v });
     }, { description: 'דיוק OpenType mark/mkmk ונו״ן הפוכה (U+05C6) בפסוקי תנ״ך' }));
+    const currentHyphenPolicy = this.documentSettings.hyphenationPolicy || 'off';
+    toolsCard.appendChild(selectField('מדיניות מיקוף (Hyphenation)', [
+      { value: 'off', label: 'כבוי' },
+      { value: 'maqaf', label: 'מקף בלבד (U+05BE / U+00AD)' },
+      { value: 'morphological', label: 'מיקוף מורפולוגי-הברתי (עברי + לועזי)' }
+    ], currentHyphenPolicy, (val) => {
+      const policy = val as 'off' | 'maqaf' | 'morphological';
+      this.documentSettings.hyphenationPolicy = policy;
+      this.callbacks.onDocumentChange({ hyphenationPolicy: policy });
+    }));
     toolsCard.appendChild(button('חלץ מפתחות תורניים אוטומטיים (Torah Index)', {
       className: 'tok-btn tok-btn-secondary tok-btn-block tok-btn-sm',
       onClick: () => {
-        this.callbacks.onDocumentChange({
-          cleanupOptions: { ...(this.documentSettings.cleanupOptions || {}), buildTorahIndex: Date.now() }
-        });
+        this.callbacks.onOpenTorahIndex?.();
       }
     }));
     c.appendChild(toolsCard);
