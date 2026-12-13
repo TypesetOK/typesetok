@@ -5266,25 +5266,20 @@ export class TypesetOkApp {
   private previewRestoreTemplate: TemplateType | null = null;
 
   private applyGuidedModeVisibility(mode: 'steps' | 'settings'): void {
-    const isGuided = mode === 'steps';
     document.documentElement.dataset.guidedMode = mode;
-    if (this.currentWorkspaceMode === 'typesetting') {
-      this.structureBar.element.style.display = isGuided ? 'none' : '';
-    }
+    this.structureBar.element.style.display = '';
   }
 
   public setWorkspaceMode(mode: WorkspaceMode): void {
     this.currentWorkspaceMode = mode;
     document.documentElement.dataset.workspaceMode = mode;
     this.topBar?.setWorkspaceMode(mode);
+    this.structureBar.element.style.display = '';
     if (mode === 'writing') {
       this.inspector.element.style.display = 'none';
-      this.structureBar.element.style.display = 'none';
       this.setViewMode('story');
       this.topBar?.setViewMode('story');
     } else {
-      const isGuided = this.inspector?.getPanelMode() === 'steps';
-      this.structureBar.element.style.display = isGuided ? 'none' : '';
       this.inspector.element.style.display = '';
       const nextView: ViewMode = this.currentViewMode === 'split' ? 'split' : 'canvas';
       this.setViewMode(nextView);
