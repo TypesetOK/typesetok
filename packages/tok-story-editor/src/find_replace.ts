@@ -110,18 +110,31 @@ export function findAllInParagraphs(
     }
 
     const sourceChars = Array.from(searchSource);
+    // Map each UTF-16 code unit boundary in searchSource to its Unicode codepoint index
+    const utf16ToCharIdx = new Int32Array(searchSource.length + 1);
+    {
+      let u16 = 0;
+      for (let ci = 0; ci < sourceChars.length; ci++) {
+        utf16ToCharIdx[u16] = ci;
+        u16 += sourceChars[ci].length;
+      }
+      utf16ToCharIdx[searchSource.length] = sourceChars.length;
+    }
+
     let searchFrom = 0;
 
-    while (searchFrom <= sourceChars.length - queryLen) {
+    while (searchFrom <= searchSource.length - targetQuery.length) {
       const foundIdx = searchSource.indexOf(targetQuery, searchFrom);
       if (foundIdx === -1) break;
+
+      const foundCharIdx = utf16ToCharIdx[foundIdx];
 
       // Check whole word boundary if requested
       let isWordValid = true;
       if (wholeWord) {
-        const charBefore = foundIdx > 0 ? sourceChars[foundIdx - 1] : ' ';
+        const charBefore = foundCharIdx > 0 ? sourceChars[foundCharIdx - 1] : ' ';
         const charAfter =
-          foundIdx + queryLen < sourceChars.length ? sourceChars[foundIdx + queryLen] : ' ';
+          foundCharIdx + queryLen < sourceChars.length ? sourceChars[foundCharIdx + queryLen] : ' ';
         const isBeforeWord = /[\p{L}\p{N}]/u.test(charBefore);
         const isAfterWord = /[\p{L}\p{N}]/u.test(charAfter);
         if (isBeforeWord || isAfterWord) {
@@ -134,8 +147,8 @@ export function findAllInParagraphs(
         let origEnd: number;
 
         if (ignoreNiqqud) {
-          origStart = mapped.origIndices[foundIdx];
-          const lastCharIndex = foundIdx + queryLen - 1;
+          origStart = mapped.origIndices[foundCharIdx];
+          const lastCharIndex = foundCharIdx + queryLen - 1;
           const origLastChar = mapped.origIndices[lastCharIndex];
 
           // Include any combining marks directly following the last character
@@ -145,8 +158,8 @@ export function findAllInParagraphs(
           }
           origEnd = endIdx;
         } else {
-          origStart = foundIdx;
-          origEnd = foundIdx + queryLen;
+          origStart = foundCharIdx;
+          origEnd = foundCharIdx + queryLen;
         }
 
         const matchedText = mapped.chars.slice(origStart, origEnd).join('');
@@ -159,7 +172,7 @@ export function findAllInParagraphs(
         });
       }
 
-      searchFrom = foundIdx + 1;
+      searchFrom = foundIdx + (sourceChars[foundCharIdx]?.length || 1);
     }
   }
 
