@@ -53,10 +53,7 @@ impl StoryFrameGraph {
                         id
                     )));
                 }
-                cur = self
-                    .nodes
-                    .get(id)
-                    .and_then(|n| n.next_frame_id.as_deref());
+                cur = self.nodes.get(id).and_then(|n| n.next_frame_id.as_deref());
             }
         }
         Ok(())

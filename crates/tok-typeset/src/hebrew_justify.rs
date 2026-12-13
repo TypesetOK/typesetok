@@ -368,7 +368,8 @@ impl HebrewJustifier {
         if natural <= 0.0 || target_width_pt <= 0.0 {
             return 1.0;
         }
-        let scale = (target_width_pt / natural).clamp(min_scale.clamp(0.90, 1.0), max_scale.clamp(1.0, 1.10));
+        let scale = (target_width_pt / natural)
+            .clamp(min_scale.clamp(0.90, 1.0), max_scale.clamp(1.0, 1.10));
         if (scale - 1.0).abs() < 0.0005 {
             return 1.0;
         }

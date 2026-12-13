@@ -209,8 +209,7 @@ mod tests {
             ..ParagraphStyle::default()
         });
         let mut flow = Flow::new(FlowId::new("gemara"), FlowType::Main);
-        let mut heading_para =
-            ParagraphNode::new(FractionalIndex::initial(), "heading-1", "פרק א");
+        let mut heading_para = ParagraphNode::new(FractionalIndex::initial(), "heading-1", "פרק א");
         heading_para.heading_level = Some(tok_core::outline::HierarchyLevel::Volume);
         flow.add_paragraph(heading_para);
         flow.add_paragraph(ParagraphNode::new(

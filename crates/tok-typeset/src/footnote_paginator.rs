@@ -217,7 +217,9 @@ impl DynamicFootnotePaginator {
                         let same_para_placed = placed
                             .iter()
                             .rev()
-                            .take_while(|pl| pl.paragraph_id == line.paragraph_id && line.paragraph_id.is_some())
+                            .take_while(|pl| {
+                                pl.paragraph_id == line.paragraph_id && line.paragraph_id.is_some()
+                            })
                             .count();
                         if same_para_placed > 0 && same_para_placed < orphans_min {
                             for _ in 0..same_para_placed {

@@ -27,10 +27,6 @@ pub use anchor::{AnchorBias, SemanticRange, TextAnchor};
 pub use dependency::DocumentDependencyTracker;
 pub use error::ModelError;
 pub use frame_graph::{FrameRectPt, LinkedFrameNode, StoryFrameGraph};
-pub use revisions::{
-    accept_revision, reject_revision, EditorComment, RevisionKind, RevisionMark,
-    TrackChangesViewMode,
-};
 pub use header::{
     FootnoteApparatusConfig, HeaderExtractionRule, HeaderFolioPosition, HeaderSpreadSide,
     NotePlacement, RunningHeaderConfig,
@@ -53,6 +49,10 @@ pub use outline::{
 };
 pub use overrides::{LayoutLockOverrides, PageBreakMode};
 pub use reference::{CrossReferenceNode, CrossReferenceRegistry, ReferenceKind, ReferenceTarget};
+pub use revisions::{
+    accept_revision, reject_revision, EditorComment, RevisionKind, RevisionMark,
+    TrackChangesViewMode,
+};
 pub use spans::{
     insert_range, is_canonical, normalize_spans, remove_range, spans_in_range, TextSpan,
 };

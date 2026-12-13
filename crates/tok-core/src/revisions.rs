@@ -99,8 +99,16 @@ pub fn accept_revision(
         let s = rev.start.min(total);
         let e = rev.end.min(total);
         if s < e {
-            let sb = text.char_indices().nth(s).map(|(b, _)| b).unwrap_or(text.len());
-            let eb = text.char_indices().nth(e).map(|(b, _)| b).unwrap_or(text.len());
+            let sb = text
+                .char_indices()
+                .nth(s)
+                .map(|(b, _)| b)
+                .unwrap_or(text.len());
+            let eb = text
+                .char_indices()
+                .nth(e)
+                .map(|(b, _)| b)
+                .unwrap_or(text.len());
             text.replace_range(sb..eb, "");
         }
     }
@@ -123,8 +131,16 @@ pub fn reject_revision(
             let s = rev.start.min(total);
             let e = rev.end.min(total);
             if s < e {
-                let sb = text.char_indices().nth(s).map(|(b, _)| b).unwrap_or(text.len());
-                let eb = text.char_indices().nth(e).map(|(b, _)| b).unwrap_or(text.len());
+                let sb = text
+                    .char_indices()
+                    .nth(s)
+                    .map(|(b, _)| b)
+                    .unwrap_or(text.len());
+                let eb = text
+                    .char_indices()
+                    .nth(e)
+                    .map(|(b, _)| b)
+                    .unwrap_or(text.len());
                 text.replace_range(sb..eb, "");
             }
         }
@@ -132,7 +148,11 @@ pub fn reject_revision(
             if let Some(old_text) = rev.old_value {
                 let total = text.chars().count();
                 let s = rev.start.min(total);
-                let sb = text.char_indices().nth(s).map(|(b, _)| b).unwrap_or(text.len());
+                let sb = text
+                    .char_indices()
+                    .nth(s)
+                    .map(|(b, _)| b)
+                    .unwrap_or(text.len());
                 text.insert_str(sb, &old_text);
             }
         }

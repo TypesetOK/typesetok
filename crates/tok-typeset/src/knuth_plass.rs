@@ -978,15 +978,15 @@ impl<'a> BreakContext<'a> {
                 } else {
                     0.0
                 };
-                let (stretch, shrink) = if let Some((min_sc, max_sc)) = self.profile.hz_glyph_scaling
-                {
-                    (
-                        base_stretch + sum_w * f64::from((max_sc - 1.0).max(0.0)),
-                        base_shrink + sum_w * f64::from((1.0 - min_sc).max(0.0)),
-                    )
-                } else {
-                    (base_stretch, base_shrink)
-                };
+                let (stretch, shrink) =
+                    if let Some((min_sc, max_sc)) = self.profile.hz_glyph_scaling {
+                        (
+                            base_stretch + sum_w * f64::from((max_sc - 1.0).max(0.0)),
+                            base_shrink + sum_w * f64::from((1.0 - min_sc).max(0.0)),
+                        )
+                    } else {
+                        (base_stretch, base_shrink)
+                    };
                 let target = base_target + protrusion_bonus;
                 let natural = sum_w + penalty_width;
                 let delta = target - natural;

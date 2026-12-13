@@ -306,17 +306,20 @@ pub struct StyleResolutionCache {
 }
 
 impl StyleResolutionCache {
-    pub fn build(
-        paragraph_styles: &[ParagraphStyle],
-        character_styles: &[CharacterStyle],
-    ) -> Self {
+    pub fn build(paragraph_styles: &[ParagraphStyle], character_styles: &[CharacterStyle]) -> Self {
         let mut p_map = std::collections::HashMap::with_capacity(paragraph_styles.len());
         for s in paragraph_styles {
-            p_map.insert(s.id.clone(), Self::resolve_paragraph_style(s.id.as_str(), paragraph_styles));
+            p_map.insert(
+                s.id.clone(),
+                Self::resolve_paragraph_style(s.id.as_str(), paragraph_styles),
+            );
         }
         let mut c_map = std::collections::HashMap::with_capacity(character_styles.len());
         for s in character_styles {
-            c_map.insert(s.id.clone(), Self::resolve_character_style(s.id.as_str(), character_styles));
+            c_map.insert(
+                s.id.clone(),
+                Self::resolve_character_style(s.id.as_str(), character_styles),
+            );
         }
         Self {
             paragraph_styles: p_map,
@@ -1186,7 +1189,8 @@ static GREP_REGEX_CACHE: std::sync::OnceLock<
 > = std::sync::OnceLock::new();
 
 fn get_cached_regex(pattern: &str) -> Option<std::sync::Arc<regex::Regex>> {
-    let lock = GREP_REGEX_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let lock =
+        GREP_REGEX_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
     if let Ok(guard) = lock.lock() {
         if let Some(re) = guard.get(pattern) {
             return Some(std::sync::Arc::clone(re));
@@ -1212,7 +1216,10 @@ pub fn evaluate_nested_styles(
         return Vec::new();
     }
     let mut out = Vec::new();
-    for rule in rules.iter().filter(|r| r.enabled && !r.delimiter.is_empty()) {
+    for rule in rules
+        .iter()
+        .filter(|r| r.enabled && !r.delimiter.is_empty())
+    {
         let Some(cstyle) = char_styles.iter().find(|s| s.id == rule.character_style_id) else {
             continue;
         };
@@ -1230,7 +1237,8 @@ pub fn evaluate_nested_styles(
                     if in_word {
                         words += 1;
                         if words == target_count {
-                            found_end_byte = Some(if rule.inclusive { b + ch.len_utf8() } else { b });
+                            found_end_byte =
+                                Some(if rule.inclusive { b + ch.len_utf8() } else { b });
                             break;
                         }
                         in_word = false;

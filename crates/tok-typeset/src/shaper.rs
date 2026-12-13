@@ -80,7 +80,10 @@ impl TextShaper {
     }
 
     /// Detects dominant OpenType script and language tag from `text`.
-    pub fn detect_script_and_language(text: &str, is_rtl: bool) -> (rustybuzz::Script, rustybuzz::Language) {
+    pub fn detect_script_and_language(
+        text: &str,
+        is_rtl: bool,
+    ) -> (rustybuzz::Script, rustybuzz::Language) {
         let mut has_hebrew = false;
         let mut has_arabic = false;
         let mut has_latin = false;
@@ -98,22 +101,26 @@ impl TextShaper {
         if has_hebrew {
             (
                 rustybuzz::script::HEBREW,
-                rustybuzz::Language::from_str("he").unwrap_or_else(|_| rustybuzz::Language::from_str("HEB").unwrap()),
+                rustybuzz::Language::from_str("he")
+                    .unwrap_or_else(|_| rustybuzz::Language::from_str("HEB").unwrap()),
             )
         } else if has_arabic {
             (
                 rustybuzz::script::ARABIC,
-                rustybuzz::Language::from_str("ar").unwrap_or_else(|_| rustybuzz::Language::from_str("ARA").unwrap()),
+                rustybuzz::Language::from_str("ar")
+                    .unwrap_or_else(|_| rustybuzz::Language::from_str("ARA").unwrap()),
             )
         } else if has_latin || !is_rtl {
             (
                 rustybuzz::script::LATIN,
-                rustybuzz::Language::from_str("en").unwrap_or_else(|_| rustybuzz::Language::from_str("ENG").unwrap()),
+                rustybuzz::Language::from_str("en")
+                    .unwrap_or_else(|_| rustybuzz::Language::from_str("ENG").unwrap()),
             )
         } else {
             (
                 rustybuzz::script::HEBREW,
-                rustybuzz::Language::from_str("he").unwrap_or_else(|_| rustybuzz::Language::from_str("HEB").unwrap()),
+                rustybuzz::Language::from_str("he")
+                    .unwrap_or_else(|_| rustybuzz::Language::from_str("HEB").unwrap()),
             )
         }
     }

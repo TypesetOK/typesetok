@@ -55,7 +55,10 @@ fn xycut_segments_two_columns_cleanly() {
     );
     let has_left = regions.iter().any(|r| r.bbox.center_x() < 0.45);
     let has_right = regions.iter().any(|r| r.bbox.center_x() > 0.55);
-    assert!(has_left && has_right, "must separate left and right columns");
+    assert!(
+        has_left && has_right,
+        "must separate left and right columns"
+    );
 }
 
 #[test]

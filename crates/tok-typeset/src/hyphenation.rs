@@ -345,8 +345,12 @@ mod tests {
         assert!(is_protected_sacred_or_acronym("אלוהים"));
         assert!(is_protected_sacred_or_acronym("באלהים"));
         assert!(is_protected_sacred_or_acronym("רש״י"));
-        assert!(find_hyphenation_points("רש״י", HyphenationPolicy::MorphologicalSyllabic).is_empty());
-        assert!(find_hyphenation_points("אֱלֹהִים", HyphenationPolicy::MorphologicalSyllabic).is_empty());
+        assert!(
+            find_hyphenation_points("רש״י", HyphenationPolicy::MorphologicalSyllabic).is_empty()
+        );
+        assert!(
+            find_hyphenation_points("אֱלֹהִים", HyphenationPolicy::MorphologicalSyllabic).is_empty()
+        );
     }
 
     #[test]
@@ -363,10 +367,13 @@ mod tests {
     fn latin_soft_hyphen_and_syllabic_patterns_work() {
         let soft = "inter\u{00AD}national";
         let pts = find_hyphenation_points(soft, HyphenationPolicy::MaqafOnly);
-        assert!(pts.iter().any(|p| p.needs_hyphen_glyph && p.byte_offset == "inter\u{00AD}".len()));
+        assert!(pts
+            .iter()
+            .any(|p| p.needs_hyphen_glyph && p.byte_offset == "inter\u{00AD}".len()));
 
         let morph = find_hyphenation_points("typography", HyphenationPolicy::MorphologicalSyllabic);
         assert!(!morph.is_empty());
-        assert!(morph.iter().all(|p| soft.is_char_boundary(p.byte_offset) || "typography".is_char_boundary(p.byte_offset)));
+        assert!(morph.iter().all(|p| soft.is_char_boundary(p.byte_offset)
+            || "typography".is_char_boundary(p.byte_offset)));
     }
 }

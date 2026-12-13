@@ -66,7 +66,11 @@ impl<'a> PluginSnapshot<'a> {
         self.capabilities.contains(cap)
     }
 
-    pub fn builder(&self, plugin_id: impl Into<String>, description: impl Into<String>) -> TransactionBuilder {
+    pub fn builder(
+        &self,
+        plugin_id: impl Into<String>,
+        description: impl Into<String>,
+    ) -> TransactionBuilder {
         TransactionBuilder::new(plugin_id, self.capabilities.to_vec(), description)
     }
 }
