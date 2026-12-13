@@ -163,3 +163,33 @@ impl TokLogger {
         removed
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logger_writes_reads_and_ignores_non_log_files_on_cleanup() {
+        let dir = std::env::temp_dir().join(format!("tok_logger_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let logger = TokLogger::new(&dir);
+
+        logger.info("hello world");
+        logger.warn("warning msg");
+        logger.error("error msg");
+
+        let recent = logger.get_recent_logs(2);
+        assert_eq!(recent.len(), 2);
+        assert!(recent[0].contains("[WARN] warning msg"));
+        assert!(recent[1].contains("[ERROR] error msg"));
+
+        // Non-.log files must never be removed by clean_old_logs
+        let keep_file = logger.logs_dir().join("notes.txt");
+        fs::write(&keep_file, "keep").unwrap();
+        let removed = logger.clean_old_logs(Some(1));
+        assert_eq!(removed, 0);
+        assert!(keep_file.exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
