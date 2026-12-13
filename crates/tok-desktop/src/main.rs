@@ -43,11 +43,17 @@ fn find_startup_action_arg() -> Option<String> {
         .find_map(|arg| jumplist::parse_jump_action_arg(&arg))
 }
 
-fn initial_window_bg(settings: &std::collections::BTreeMap<String, String>) -> tauri::window::Color {
+fn initial_window_bg(
+    settings: &std::collections::BTreeMap<String, String>,
+) -> tauri::window::Color {
     let is_dark = settings
         .get("tok_theme_settings")
         .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
-        .and_then(|v| v.get("paletteId").and_then(|p| p.as_str()).map(|s| s.to_string()))
+        .and_then(|v| {
+            v.get("paletteId")
+                .and_then(|p| p.as_str())
+                .map(|s| s.to_string())
+        })
         .is_some_and(|p| p == "dark" || p == "midnight" || p == "obsidian");
     if is_dark {
         tauri::window::Color(0x18, 0x16, 0x13, 255)
