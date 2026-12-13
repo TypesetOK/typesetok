@@ -255,10 +255,12 @@ impl PathPolicy {
 
     pub fn authorize_path(&mut self, path: &Path) {
         let norm = normalize_path(path);
-        if let Some(parent) = norm.parent() {
-            self.authorized_dirs.insert(parent.to_path_buf());
-        }
         self.authorized_paths.insert(norm);
+    }
+
+    pub fn authorize_dir(&mut self, path: &Path) {
+        let norm = normalize_path(path);
+        self.authorized_dirs.insert(norm);
     }
 
     pub fn authorize_update_path(&mut self, path: &Path) {
@@ -271,10 +273,8 @@ impl PathPolicy {
         if norm.starts_with(&self.projects_dir) || self.authorized_paths.contains(&norm) {
             return Ok(norm);
         }
-        if let Some(parent) = norm.parent() {
-            if self.authorized_dirs.contains(parent) {
-                return Ok(norm);
-            }
+        if self.authorized_dirs.iter().any(|dir| norm.starts_with(dir)) {
+            return Ok(norm);
         }
         Err(format!("Access denied for path: {}", path.display()))
     }
@@ -451,10 +451,15 @@ mod tests {
         assert!(policy.assert_authorized(&inside_file).is_ok());
 
         let outside_file = outside.join("secret.tok");
+        let sibling_file = outside.join("other.tok");
         assert!(policy.assert_authorized(&outside_file).is_err());
 
         policy.authorize_path(&outside_file);
         assert!(policy.assert_authorized(&outside_file).is_ok());
+        assert!(policy.assert_authorized(&sibling_file).is_err());
+
+        policy.authorize_dir(&outside);
+        assert!(policy.assert_authorized(&sibling_file).is_ok());
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -27,7 +27,6 @@ fn is_allowed_origin(origin: &str) -> bool {
     lower == "http://tauri.localhost"
         || lower == "https://tauri.localhost"
         || lower == "tauri://localhost"
-        || lower == "null"
         || lower.starts_with("http://localhost:")
         || lower == "http://localhost"
         || lower.starts_with("http://127.0.0.1:")
@@ -123,16 +122,18 @@ pub fn handle_tok_asset_protocol<R: tauri::Runtime>(
     request: Request<Vec<u8>>,
     responder: UriSchemeResponder,
 ) {
-    if let Some(origin) = request
+    let request_origin = request
         .headers()
         .get("origin")
         .and_then(|v| v.to_str().ok())
-    {
+        .map(str::to_string);
+    if let Some(ref origin) = request_origin {
         if !is_allowed_origin(origin) {
             responder.respond(empty_response(StatusCode::FORBIDDEN));
             return;
         }
     }
+    let allow_origin = request_origin.unwrap_or_else(|| "http://tauri.localhost".to_string());
 
     let app: AppHandle<R> = ctx.app_handle().clone();
     let uri_path = request.uri().path().to_string();
@@ -155,7 +156,7 @@ pub fn handle_tok_asset_protocol<R: tauri::Runtime>(
                         .header(CONTENT_TYPE, "application/pdf")
                         .header("Content-Disposition", "inline; filename=\"preview.pdf\"")
                         .header("Cache-Control", "no-store")
-                        .header("Access-Control-Allow-Origin", "*")
+                        .header("Access-Control-Allow-Origin", &allow_origin)
                         .body(bytes)
                         .unwrap_or_else(|_| empty_response(StatusCode::INTERNAL_SERVER_ERROR));
                     responder.respond(resp);
@@ -172,7 +173,7 @@ pub fn handle_tok_asset_protocol<R: tauri::Runtime>(
                         .status(StatusCode::OK)
                         .header(CONTENT_TYPE, mime)
                         .header("Cache-Control", "private, max-age=3600")
-                        .header("Access-Control-Allow-Origin", "*")
+                        .header("Access-Control-Allow-Origin", &allow_origin)
                         .body(bytes)
                         .unwrap_or_else(|_| empty_response(StatusCode::INTERNAL_SERVER_ERROR));
                     responder.respond(resp);

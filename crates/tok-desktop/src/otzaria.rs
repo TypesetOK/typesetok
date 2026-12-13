@@ -381,9 +381,69 @@ pub fn detect_otzaria_status(
     }
 }
 
+pub fn validate_bridge_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Ok(DEFAULT_OTZARIA_BRIDGE_URL.to_string());
+    }
+    let rest = trimmed
+        .strip_prefix("http://")
+        .ok_or_else(|| "Otzaria bridge URL must use http:// on loopback".to_string())?;
+    if rest.contains('/') || rest.contains('?') || rest.contains('#') || rest.contains('@') {
+        return Err("Otzaria bridge URL must not include path, query, or userinfo".to_string());
+    }
+    let (host, port_opt) = match rest.split_once(':') {
+        Some((h, p)) => (h, Some(p)),
+        None => (rest, None),
+    };
+    if !host.eq_ignore_ascii_case("127.0.0.1") && !host.eq_ignore_ascii_case("localhost") {
+        return Err("Otzaria bridge URL must target localhost or 127.0.0.1".to_string());
+    }
+    if let Some(port) = port_opt {
+        let parsed: u16 = port
+            .parse()
+            .map_err(|_| "Otzaria bridge URL has invalid port".to_string())?;
+        if parsed == 0 {
+            return Err("Otzaria bridge URL port must be non-zero".to_string());
+        }
+    }
+    Ok(trimmed.to_string())
+}
+
+pub fn validate_portable_exe_path(raw: &str) -> Result<PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Otzaria portable path is empty".to_string());
+    }
+    let path = PathBuf::from(trimmed);
+    if !path.is_absolute() {
+        return Err("Otzaria portable path must be absolute".to_string());
+    }
+    let canon = std::fs::canonicalize(&path)
+        .map_err(|e| format!("Invalid Otzaria portable path: {e}"))?;
+    if !canon.is_file() {
+        return Err("Otzaria portable path is not a file".to_string());
+    }
+    #[cfg(windows)]
+    {
+        let is_exe = canon
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+        if !is_exe {
+            return Err("Otzaria portable executable must be a .exe file".to_string());
+        }
+    }
+    Ok(canon)
+}
+
 pub async fn probe_bridge_async(base_url: &str) -> bool {
-    let health_url = format!("{}/health", base_url.trim_end_matches('/'));
+    let Ok(safe_base) = validate_bridge_url(base_url) else {
+        return false;
+    };
+    let health_url = format!("{}/health", safe_base);
     let Ok(client) = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_millis(400))
         .build()
     else {
@@ -413,7 +473,8 @@ pub fn launch_otzaria_deep_link(
             .map_err(|e| format!("Failed to open Otzaria deep link: {}", e)),
         OtzariaInstallStatus::InstalledProtocolMissing => {
             if let Some(exe) = report.executable_path {
-                Command::new(&exe)
+                let safe_exe = validate_portable_exe_path(&exe)?;
+                Command::new(&safe_exe)
                     .arg(&validated.uri)
                     .spawn()
                     .map(|_| ())
@@ -447,14 +508,24 @@ pub async fn resolve_reference_via_bridge(
         };
     }
 
-    let base = bridge_url
+    let raw_base = bridge_url
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or(DEFAULT_OTZARIA_BRIDGE_URL)
-        .trim_end_matches('/');
+        .unwrap_or(DEFAULT_OTZARIA_BRIDGE_URL);
+    let base = match validate_bridge_url(raw_base) {
+        Ok(b) => b,
+        Err(e) => {
+            return OtzariaResolveResponse {
+                bridge_available: false,
+                matches: Vec::new(),
+                error: Some(e),
+            };
+        }
+    };
     let endpoint = format!("{}/api/resolve-ref", base);
 
     let client = match reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_millis(1200))
         .build()
     {
