@@ -131,7 +131,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Build Tauri frontend bundle
         run: npm ci && npm run bundle:ui:tauri
@@ -180,7 +180,7 @@ jobs:
         run: cargo build -p tok-cli
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
       - name: Install dependencies
         run: npm install
       - name: Build TypeScript packages & UI bundle

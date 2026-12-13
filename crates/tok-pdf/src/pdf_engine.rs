@@ -2222,8 +2222,8 @@ mod tests {
             "Must embed GRACoL 2013 OutputIntent info"
         );
         assert!(
-            s.contains("(Custom)") && !s.contains("CGATS TR 016") && !s.contains("color.org"),
-            "The approximation profile must declare a custom, not a registered, condition"
+            s.contains("CGATS TR 016") && s.contains("http://www.color.org"),
+            "Builtin GRACoL 2013 profile must declare CGATS TR 016 and color.org registry"
         );
         assert!(
             s.contains("/Metadata") && s.contains("<pdfxid:GTS_PDFXVersion>PDF/X-4<"),
