@@ -763,7 +763,7 @@ export class SpreadCanvas {
   private buildStageCapsule(): void {
     this.capsuleEl = el('div', 'tok-stage-capsule', {
       role: 'toolbar',
-      'aria-label': 'כלים מהירים לעריכה'
+      'aria-label': t('capsuleToolbarLabel')
     });
 
     const preventStealFocus = (node: HTMLElement) => {
@@ -788,12 +788,12 @@ export class SpreadCanvas {
       return btn;
     };
 
-    addCapsuleBtn('הערה', () => {
+    addCapsuleBtn(t('capsuleNote'), () => {
       closePopover();
       this.callbacks.onInsertFootnote?.();
     });
 
-    addCapsuleBtn('תו', (btn) => {
+    addCapsuleBtn(t('capsuleChar'), (btn) => {
       if (this.capsulePopover?.dataset.kind === 'char') {
         closePopover();
         return;

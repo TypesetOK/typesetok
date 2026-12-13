@@ -48,7 +48,7 @@ export class StyleEditorModal {
     } else {
       this.draft = {
         id: `style-custom-${Date.now().toString(36)}`,
-        name: i18n.getLanguage() === 'he' ? 'סגנון מותאם אישית' : 'Custom Style',
+        name: t('styleCustomDefaultName'),
         fontFamily: 'Frank Ruhl Libre',
         fontSizePt: 13,
         fontWeight: FONT_WEIGHT_REGULAR,

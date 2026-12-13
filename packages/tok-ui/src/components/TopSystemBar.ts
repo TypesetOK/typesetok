@@ -282,10 +282,10 @@ export class TopSystemBar {
     start.appendChild(menuBtn);
 
     const wsModes: { id: WorkspaceMode; label: string }[] = [
-      { id: 'writing', label: 'כתיבה' },
-      { id: 'typesetting', label: 'עימוד' }
+      { id: 'writing', label: t('wsModeWriting') },
+      { id: 'typesetting', label: t('wsModeTypesetting') }
     ];
-    const wsGroup = el('div', 'tok-seg tok-seg-compact', { role: 'group', 'aria-label': 'מצב עבודה (F6)', 'data-tour': 'workspace-modes' });
+    const wsGroup = el('div', 'tok-seg tok-seg-compact', { role: 'group', 'aria-label': t('wsModeGroupLabel'), 'data-tour': 'workspace-modes' });
     for (const wm of wsModes) {
       const wb = el('button', 'tok-seg-btn', {
         type: 'button',
@@ -308,8 +308,8 @@ export class TopSystemBar {
       type: 'button',
       'aria-pressed': String(this.currentMode === 'split'),
       'data-view-split': 'true',
-      title: 'תצוגה מפוצלת (כתיבה + עימוד)'
-    }, 'מפוצל');
+      title: t('wsModeSplitTitle')
+    }, t('wsModeSplit'));
     splitBtn.addEventListener('click', () => {
       const next: ViewMode = this.currentMode === 'split' ? (this.workspaceMode === 'writing' ? 'story' : 'canvas') : 'split';
       this.currentMode = next;
