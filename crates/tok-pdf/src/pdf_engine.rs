@@ -846,11 +846,10 @@ impl PdfPrePressEngine {
         }
 
         // 5. Pages and Content Streams
-        let mut page_ids = Vec::with_capacity(iter_pages.len());
-        for p_box in iter_pages {
-            let page_id = alloc();
+        let page_ids: Vec<Ref> = (0..iter_pages.len()).map(|_| alloc()).collect();
+        for (page_idx, p_box) in iter_pages.iter().enumerate() {
+            let page_id = page_ids[page_idx];
             let content_id = alloc();
-            page_ids.push(page_id);
 
             let page_boxes = PrePressPageBoxes::new(
                 p_box.dimensions.width,
@@ -903,7 +902,12 @@ impl PdfPrePressEngine {
                             link.rect[3],
                         ));
                         annot.border(0.0, 0.0, 0.0, None);
-                        annot.a().action_type(pdf_writer::types::ActionType::GoTo).destination().page(target_page_ref).xyz(0.0, link.target_y_pt, None);
+                        annot
+                            .action()
+                            .action_type(pdf_writer::types::ActionType::GoTo)
+                            .destination()
+                            .page(target_page_ref)
+                            .xyz(0.0, link.target_y_pt, None);
                         annot.finish();
                         page_annot_ids.push(annot_id);
                     }
@@ -1032,7 +1036,9 @@ impl PdfPrePressEngine {
                     if i + 1 < item_ids.len() {
                         item.next(item_ids[i + 1]);
                     }
-                    item.dest().page(page_ids[bm.page_index]).xyz(0.0, bm.y_pt, None);
+                    item.dest()
+                        .page(page_ids[bm.page_index])
+                        .xyz(0.0, bm.y_pt, None);
                     item.finish();
                 }
                 Some(root_id)
@@ -1062,7 +1068,10 @@ impl PdfPrePressEngine {
                 desc.to_string()
             }
         } else {
-            options.color_profile.output_condition_identifier().to_string()
+            options
+                .color_profile
+                .output_condition_identifier()
+                .to_string()
         };
         intent.output_condition_identifier(TextStr(&cond_id));
         if options.external_icc_profile.is_none() && options.output_condition_identifier.is_none() {
@@ -1413,13 +1422,27 @@ impl PdfPrePressEngine {
                                 let gx = cell_origin_x + g.x;
                                 if c_writer.pen.is_none() {
                                     let shear = if g.italic { 0.2125 } else { 0.0 };
-                                    content.set_text_matrix([1.0, 0.0, shear, 1.0, gx, cell_base_y]);
+                                    content.set_text_matrix([
+                                        1.0,
+                                        0.0,
+                                        shear,
+                                        1.0,
+                                        gx,
+                                        cell_base_y,
+                                    ]);
                                     c_writer.pen = Some(gx);
                                     c_italic = g.italic;
                                 } else if g.italic != c_italic {
                                     c_writer.flush(&mut content);
                                     let shear = if g.italic { 0.2125 } else { 0.0 };
-                                    content.set_text_matrix([1.0, 0.0, shear, 1.0, gx, cell_base_y]);
+                                    content.set_text_matrix([
+                                        1.0,
+                                        0.0,
+                                        shear,
+                                        1.0,
+                                        gx,
+                                        cell_base_y,
+                                    ]);
                                     c_writer.pen = Some(gx);
                                     c_italic = g.italic;
                                 }

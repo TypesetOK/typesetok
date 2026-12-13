@@ -192,7 +192,14 @@ impl TypesettingEngineConfig {
 
         let typo = root.metadata.typography_settings();
         config.optical_margin_enabled = typo.optical_margin_enabled;
-        config.masoretic_typography.enabled = typo.masoretic_typography;
+        if !typo.masoretic_typography {
+            config.masoretic_typography.enable_contextual_alternates = false;
+            config
+                .masoretic_typography
+                .enable_rare_cantillation_alternates = false;
+            config.masoretic_typography.enable_poetic_accents_emet = false;
+            config.masoretic_typography.enable_inverted_nun_feature = false;
+        }
         config.sidenote_margin_side = typo.sidenote_margin_side;
         config.hyphenation_policy = typo.hyphenation_policy;
 
@@ -467,7 +474,7 @@ impl TypesettingEngine {
             .cloned()
             .or_else(|| base_style.and_then(|s| s.last_line_constraint.clone()));
 
-        let hyphen_policy = paragraph
+        let _hyphen_policy = paragraph
             .style_patches
             .iter()
             .filter_map(|p| p.hyphenation_policy)
@@ -714,15 +721,11 @@ impl TypesettingEngine {
         let pad_x = 4.0_f32;
         let pad_y = 2.5_f32;
 
-        let mut built_rows: Vec<(
-            f32,
-            Vec<(usize, crate::geometry::PlacedTableCellBox)>,
-            bool,
-        )> = Vec::with_capacity(table.rows.len());
+        type BuiltTableRow = (f32, Vec<(usize, crate::geometry::PlacedTableCellBox)>, bool);
+        let mut built_rows: Vec<BuiltTableRow> = Vec::with_capacity(table.rows.len());
 
         for (r_idx, row) in table.rows.iter().enumerate() {
-            let mut cell_boxes: Vec<(usize, f32, f32, Vec<LineBox>)> =
-                Vec::with_capacity(num_cols);
+            let mut cell_boxes: Vec<(usize, f32, f32, Vec<LineBox>)> = Vec::with_capacity(num_cols);
             let mut max_cell_h = line_height_pt.max(font_size_pt * 1.2);
 
             for (c_idx, cell) in row.cells.iter().enumerate() {
@@ -739,7 +742,10 @@ impl TypesettingEngine {
                 if covered_by_merge {
                     continue;
                 }
-                let merge_opt = table.merges.iter().find(|m| m.row == r_idx && m.col == c_idx);
+                let merge_opt = table
+                    .merges
+                    .iter()
+                    .find(|m| m.row == r_idx && m.col == c_idx);
                 let col_span = merge_opt
                     .map(|m| m.col_span.max(1))
                     .unwrap_or(1)
@@ -834,7 +840,11 @@ impl TypesettingEngine {
                 })
                 .collect();
 
-            let max_sub_lines = placed_cells.iter().map(|c| c.lines.len()).max().unwrap_or(0);
+            let max_sub_lines = placed_cells
+                .iter()
+                .map(|c| c.lines.len())
+                .max()
+                .unwrap_or(0);
             if table.allow_row_split && !has_multi_row_span && max_sub_lines > 1 {
                 for slice_idx in 0..max_sub_lines {
                     let mut slice_h = line_height_pt;
@@ -1462,8 +1472,10 @@ impl TypesettingEngine {
                     });
                 } else {
                     let mut seg_start = 0usize;
-                    let mut split_points: Vec<(usize, Option<crate::hyphenation::HyphenationPoint>)> =
-                        hyph_pts.iter().map(|&p| (p.byte_offset, Some(p))).collect();
+                    let mut split_points: Vec<(
+                        usize,
+                        Option<crate::hyphenation::HyphenationPoint>,
+                    )> = hyph_pts.iter().map(|&p| (p.byte_offset, Some(p))).collect();
                     split_points.push((run_text.len(), None));
 
                     for (seg_end, pt_opt) in split_points {
@@ -1482,7 +1494,8 @@ impl TypesettingEngine {
                             g.cluster += (run_start + seg_start) as u32;
                             g.y_offset += baseline_shift;
                         }
-                        let resolved_family_owned = shaper.family_of(choice).map(ToString::to_string);
+                        let resolved_family_owned =
+                            shaper.family_of(choice).map(ToString::to_string);
                         let seg_meta = ItemMeta {
                             level,
                             font: font_slot(&mut fonts, resolved_family_owned.as_deref()),
@@ -1959,9 +1972,10 @@ impl TypesettingEngine {
         if let Some(ref list) = paragraph.list {
             if let Some(first_line) = result_lines.first_mut() {
                 let marker = match list.kind {
-                    tok_core::model::ListKind::Bullet => {
-                        list.custom_bullet.clone().unwrap_or_else(|| "•".to_string())
-                    }
+                    tok_core::model::ListKind::Bullet => list
+                        .custom_bullet
+                        .clone()
+                        .unwrap_or_else(|| "•".to_string()),
                     tok_core::model::ListKind::Decimal => format!("{}.", list.item_index.max(1)),
                     tok_core::model::ListKind::HebrewLetters
                     | tok_core::model::ListKind::HebrewGematria => {
@@ -2244,7 +2258,7 @@ impl TypesettingEngine {
 
             for (idx, np) in note_paras.iter().enumerate() {
                 let marker = app.format_marker(idx + 1);
-                let mut prefixed = np.clone();
+                let mut prefixed = (*np).clone();
                 prefixed.text = format!("{} {}", marker, np.text);
                 let mut nl = self.typeset_paragraph_shaped_with_style(
                     &prefixed,
@@ -2259,24 +2273,33 @@ impl TypesettingEngine {
 
             let mut cur_y = 0.0_f32;
             let mut page_lines: Vec<LineBox> = Vec::new();
-            let mut flush_page = |lines_buf: Vec<LineBox>, pages_out: &mut Vec<PageLayoutBox>| {
+            let flush_page = |lines_buf: Vec<LineBox>, pages_out: &mut Vec<PageLayoutBox>| {
                 let page_idx = pages_out.len();
-                let side = if page_idx % 2 == 0 {
+                let side = if page_idx.is_multiple_of(2) {
                     SpreadSide::Recto
                 } else {
                     SpreadSide::Verso
                 };
                 let rect = self.content_rect_for_side(side);
                 let frame = TextFrameBox {
-                    id: tok_core::id::NodeId::new(),
+                    frame_id: format!("frame_{}_{}", page_idx + 1, flow_id),
                     flow_id: flow_id.to_string(),
                     rect,
                     lines: lines_buf,
                 };
-                let mut p = PageLayoutBox::new(page_idx, side);
-                p.page_number_gematria =
-                    crate::gematria::GematriaEngine::to_hebrew_numeral(page_idx + 1);
-                p.frames.push(frame);
+                let gem = crate::gematria::GematriaEngine::to_hebrew_numeral(page_idx + 1);
+                let p = PageLayoutBox::new(
+                    page_idx,
+                    gem,
+                    PhysicalRect::new(
+                        0.0,
+                        0.0,
+                        self.config.page_width_pt,
+                        self.config.page_height_pt,
+                    ),
+                    vec![frame],
+                    None,
+                );
                 pages_out.push(p);
             };
 
@@ -2399,10 +2422,8 @@ impl TypesettingEngine {
 
                     if overlaps_zone {
                         if let Some(para) = pid_opt.and_then(|pid| para_map.get(&pid).copied()) {
-                            let base_style = doc
-                                .paragraph_styles
-                                .iter()
-                                .find(|s| s.id == para.style_id);
+                            let base_style =
+                                doc.paragraph_styles.iter().find(|s| s.id == para.style_id);
                             let eff = para.effective_style(&doc.paragraph_styles);
                             let line_h = eff.line_height_pt.max(1.0);
                             let start_y = slice[0].baseline_y - line_h;
@@ -2441,18 +2462,18 @@ impl TypesettingEngine {
                                 widths,
                                 offsets,
                                 repeat_last: true,
-                                last_line_constraint: crate::knuth_plass::LastLineConstraint::default(),
+                                last_line_constraint:
+                                    crate::knuth_plass::LastLineConstraint::default(),
                             };
-                            let family = self.font_manager.face_for(&eff.font_family, eff.font_weight);
+                            let family = self
+                                .font_manager
+                                .face_for(&eff.font_family, eff.font_weight);
                             let session = self.font_manager.session(&family);
-                            let is_rtl = doc.metadata.progression == tok_core::styles::Progression::Rtl;
                             let rebroken = Self::typeset_with_session_shaped_full(
                                 &session,
                                 para,
                                 base_style,
-                                &doc.character_styles,
                                 &profile,
-                                is_rtl,
                                 eff.font_size_pt,
                                 eff.line_height_pt,
                                 Some(&self.config.masoretic_typography),

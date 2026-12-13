@@ -4665,6 +4665,7 @@ dependencies = [
  "tok-pdf",
  "tok-storage",
  "tok-typeset",
+ "windows",
  "windows-sys 0.61.2",
  "winreg",
  "zip",

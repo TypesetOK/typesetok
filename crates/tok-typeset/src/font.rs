@@ -196,12 +196,22 @@ impl FontData {
 
         let outline_kind = if face.tables().glyf.is_some() {
             FontOutlineKind::TrueType
-        } else if face.raw_face().table(ttf_parser::Tag::from_bytes(b"CFF ")).is_some() {
+        } else if face
+            .raw_face()
+            .table(ttf_parser::Tag::from_bytes(b"CFF "))
+            .is_some()
+        {
             FontOutlineKind::Cff
-        } else if face.raw_face().table(ttf_parser::Tag::from_bytes(b"CFF2")).is_some() {
+        } else if face
+            .raw_face()
+            .table(ttf_parser::Tag::from_bytes(b"CFF2"))
+            .is_some()
+        {
             FontOutlineKind::Cff2
         } else {
-            return Err("Failed to parse font: missing 'glyf', 'CFF ', or 'CFF2' outline table".to_string());
+            return Err(
+                "Failed to parse font: missing 'glyf', 'CFF ', or 'CFF2' outline table".to_string(),
+            );
         };
 
         Ok(Self {
@@ -255,9 +265,17 @@ impl FontData {
         }
         let outline_kind = if face.tables().glyf.is_some() {
             FontOutlineKind::TrueType
-        } else if face.raw_face().table(ttf_parser::Tag::from_bytes(b"CFF ")).is_some() {
+        } else if face
+            .raw_face()
+            .table(ttf_parser::Tag::from_bytes(b"CFF "))
+            .is_some()
+        {
             FontOutlineKind::Cff
-        } else if face.raw_face().table(ttf_parser::Tag::from_bytes(b"CFF2")).is_some() {
+        } else if face
+            .raw_face()
+            .table(ttf_parser::Tag::from_bytes(b"CFF2"))
+            .is_some()
+        {
             FontOutlineKind::Cff2
         } else {
             return Err(FontLoadError::InvalidFontBinary(
@@ -328,9 +346,8 @@ impl FontData {
                 }
             })
             .unwrap_or(0);
-        let is_italic = face.is_italic()
-            || (os2_fs_selection & 0x0201) != 0
-            || (head_mac_style & 0x0002) != 0;
+        let is_italic =
+            face.is_italic() || (os2_fs_selection & 0x0201) != 0 || (head_mac_style & 0x0002) != 0;
 
         let mut heb_hits = 0usize;
         for cp in 0x05D0u32..=0x05EAu32 {
@@ -776,9 +793,7 @@ impl FontManager {
                         .file_stem()
                         .and_then(|s| s.to_str())
                         .unwrap_or("SystemFont");
-                    for (mut font_data, report) in
-                        FontData::validate_collection(&bytes, fallback)
-                    {
+                    for (mut font_data, report) in FontData::validate_collection(&bytes, fallback) {
                         let base_family = report.family_name.clone();
                         let mut face_key = base_family.clone();
                         if report.is_bold && !face_key.ends_with(BOLD_SUFFIX) {
