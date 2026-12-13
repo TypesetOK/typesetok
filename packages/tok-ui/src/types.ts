@@ -193,6 +193,9 @@ export interface HebrewJustificationSettings {
   tier2OheltaremMaxStretch: number; // e.g. 120%
   tier2OheltaremLetters: string[]; // ['א', 'ה', 'ל', 'ת', 'ר', 'ם']
   tier3MicroTrackingRange: number; // ±2%
+  tier2MaxStretchPercent?: number;
+  tier3MicroTrackingMax?: number;
+  tier2Letters?: string[];
 }
 
 export interface TypographySettings {
