@@ -329,3 +329,44 @@ pub fn find_hyphenation_points(word: &str, policy: HyphenationPolicy) -> Vec<Hyp
         find_latin_hyphenation_points(word, policy)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn off_policy_and_empty_return_no_points() {
+        assert!(find_hyphenation_points("בראשית", HyphenationPolicy::Off).is_empty());
+        assert!(find_hyphenation_points("", HyphenationPolicy::MorphologicalSyllabic).is_empty());
+    }
+
+    #[test]
+    fn sacred_names_and_acronyms_are_never_hyphenated() {
+        assert!(is_protected_sacred_or_acronym("אלוהים"));
+        assert!(is_protected_sacred_or_acronym("באלהים"));
+        assert!(is_protected_sacred_or_acronym("רש״י"));
+        assert!(find_hyphenation_points("רש״י", HyphenationPolicy::MorphologicalSyllabic).is_empty());
+        assert!(find_hyphenation_points("אֱלֹהִים", HyphenationPolicy::MorphologicalSyllabic).is_empty());
+    }
+
+    #[test]
+    fn maqaf_only_splits_after_maqaf_and_never_splits_combining_marks() {
+        let word = "וַיְהִי־אוֹר";
+        let pts = find_hyphenation_points(word, HyphenationPolicy::MaqafOnly);
+        assert_eq!(pts.len(), 1);
+        assert!(!pts[0].needs_hyphen_glyph);
+        assert_eq!(&word[..pts[0].byte_offset], "וַיְהִי־");
+        assert_eq!(&word[pts[0].byte_offset..], "אוֹר");
+    }
+
+    #[test]
+    fn latin_soft_hyphen_and_syllabic_patterns_work() {
+        let soft = "inter\u{00AD}national";
+        let pts = find_hyphenation_points(soft, HyphenationPolicy::MaqafOnly);
+        assert!(pts.iter().any(|p| p.needs_hyphen_glyph && p.byte_offset == "inter\u{00AD}".len()));
+
+        let morph = find_hyphenation_points("typography", HyphenationPolicy::MorphologicalSyllabic);
+        assert!(!morph.is_empty());
+        assert!(morph.iter().all(|p| soft.is_char_boundary(p.byte_offset) || "typography".is_char_boundary(p.byte_offset)));
+    }
+}
