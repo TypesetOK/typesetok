@@ -5,6 +5,14 @@ import { el, icon, iconButton, button } from '../ui';
 import { groupIntoSpreads, isRectoPage, isRightHandPage } from './SpreadCanvas';
 import { FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR } from '../fonts';
 
+export interface OutlineHeadingItem {
+  id: string;
+  title: string;
+  numberLabel?: string;
+  depth: number;
+  targetParagraphId?: string;
+}
+
 export interface StructureBarCallbacks {
   onSelectPage: (pageIndex: number) => void;
   onAddPage: () => void;
@@ -22,9 +30,14 @@ export interface StructureBarCallbacks {
   /** The side panel was opened or closed from the rail. */
   onPanelToggle?: (open: boolean) => void;
   onActiveTabChange?: (tab: TabId, open: boolean) => void;
+  onSelectHeading?: (item: OutlineHeadingItem) => void;
+  onInsertHeading?: () => void;
+  onDeleteHeading?: (nodeId: string) => void;
+  onReorderHeading?: (nodeId: string, newIndex: number) => void;
+  onRecalculateHeadings?: () => void;
 }
 
-type TabId = 'pages' | 'flows' | 'styles' | 'layers';
+type TabId = 'pages' | 'flows' | 'styles' | 'outline' | 'layers';
 
 /** Mini drawing of a page sheet with header rule and text frame boundaries. */
 function pageThumbDrawing(_rightHandPage: boolean): string {
@@ -90,6 +103,7 @@ export class StructureBar {
   private panelOpen = true;
   private activePageIndex = 0;
   private activeFlowId = 'gemara';
+  private outlineHeadings: OutlineHeadingItem[] = [];
   private activeStyleId: string | null = null;
   private pages: PageThumbnailItem[] = [];
   /** Miniatures are drawn only for thumbnails that scroll into view (books can have hundreds of pages). */
@@ -251,6 +265,11 @@ export class StructureBar {
     if (this.activeTab === 'layers') this.renderPanel();
   }
 
+  public setOutlineHeadings(items: OutlineHeadingItem[]): void {
+    this.outlineHeadings = items;
+    if (this.activeTab === 'outline') this.renderPanel();
+  }
+
   public setLayerLocked(layerId: string, locked: boolean): void {
     const layer = this.layers.find((l) => l.id === layerId);
     if (!layer) return;
@@ -285,6 +304,7 @@ export class StructureBar {
       { id: 'pages', label: t('sidebarPages'), icon: 'pages' },
       { id: 'flows', label: t('sidebarFlows'), icon: 'flows' },
       { id: 'styles', label: t('sidebarStyles'), icon: 'typography' },
+      { id: 'outline', label: i18n.getLanguage() === 'he' ? 'כותרות' : 'Outline', icon: 'list' },
       { id: 'layers', label: t('sidebarLayers'), icon: 'layers' }
     ];
     for (const tab of tabs) {
@@ -350,6 +370,7 @@ export class StructureBar {
       pages: t('sidebarPages'),
       flows: t('structureFlowsTitle'),
       styles: t('structureStylesTitle'),
+      outline: i18n.getLanguage() === 'he' ? 'עץ כותרות ומספור' : 'Heading Outline',
       layers: t('structureLayersTitle')
     };
     this.panel.setAttribute('aria-label', titles[this.activeTab]);
@@ -378,6 +399,15 @@ export class StructureBar {
         : undefined;
       this.panel.appendChild(this.panelHeader(titles.styles, visibleStyles.length, addStyleBtn));
       this.renderStylesView(body);
+    } else if (this.activeTab === 'outline') {
+      const addHeadingBtn = this.callbacks.onInsertHeading
+        ? iconButton('plus', i18n.getLanguage() === 'he' ? 'הוסף כותרת' : 'Add Heading', () => this.callbacks.onInsertHeading?.(), {
+            size: 16,
+            attrs: { style: 'width:28px;height:28px' }
+          })
+        : undefined;
+      this.panel.appendChild(this.panelHeader(titles.outline, this.outlineHeadings.length, addHeadingBtn));
+      this.renderOutlineView(body);
     } else {
       this.panel.appendChild(this.panelHeader(titles.layers, this.layers.length));
       this.renderLayersView(body);
@@ -564,6 +594,45 @@ export class StructureBar {
         ? 'לחץ על סגנון להחלה על הפסקה הפעילה, על העיפרון לעריכת הגדרות הסגנון, או על ✓ להחלה על כל התזרים.'
         : 'Click a style to apply to the active paragraph, the pencil to edit its properties, or ✓ to apply to the entire flow.'
     ));
+  }
+
+  private renderOutlineView(container: HTMLElement): void {
+    const isEn = i18n.getLanguage() === 'en';
+    if (this.callbacks.onRecalculateHeadings) {
+      const recalc = button(isEn ? 'Recalculate numbering' : 'חשב מספור מחדש', {
+        className: 'tok-btn tok-btn-secondary tok-btn-block tok-btn-sm',
+        onClick: () => this.callbacks.onRecalculateHeadings?.()
+      });
+      recalc.style.marginBottom = '8px';
+      container.appendChild(recalc);
+    }
+    if (this.outlineHeadings.length === 0) {
+      container.appendChild(
+        el('div', 'tok-list-sub', { style: 'padding:12px;text-align:center;' }, isEn ? 'No headings in outline yet.' : 'אין כותרות בעץ המסמך עדיין.')
+      );
+      return;
+    }
+    this.outlineHeadings.forEach((h, idx) => {
+      const row = el('div', 'tok-list-row', {
+        style: `padding-inline-start:${8 + h.depth * 14}px;display:flex;align-items:center;gap:6px;`
+      });
+      const label = h.numberLabel ? `${h.numberLabel}: ${h.title}` : h.title;
+      const titleBtn = el('button', 'tok-list-main', {
+        type: 'button',
+        style: 'background:none;border:0;text-align:start;cursor:pointer;flex:1;padding:0;color:inherit;'
+      });
+      titleBtn.appendChild(el('span', 'tok-list-title', undefined, label));
+      titleBtn.addEventListener('click', () => this.callbacks.onSelectHeading?.(h));
+      row.appendChild(titleBtn);
+
+      if (this.callbacks.onReorderHeading && idx > 0) {
+        row.appendChild(iconButton('arrowUp', isEn ? 'Move up' : 'העלה', () => this.callbacks.onReorderHeading?.(h.id, idx - 1), { size: 13 }));
+      }
+      if (this.callbacks.onDeleteHeading) {
+        row.appendChild(iconButton('trash', isEn ? 'Delete' : 'מחק', () => this.callbacks.onDeleteHeading?.(h.id), { size: 13 }));
+      }
+      container.appendChild(row);
+    });
   }
 
   private renderLayersView(container: HTMLElement): void {

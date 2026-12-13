@@ -435,6 +435,53 @@ export class TypesetOkApp {
       onEditStyle: (style) => this.styleEditorModal.show(style, this.structureBar.getFlows(), false, this.activeFlowId || 'gemara'),
       onCreateStyle: () => this.styleEditorModal.show(null, this.structureBar.getFlows(), true, this.activeFlowId || 'gemara'),
       onApplyStyleToFlow: (styleId, flowId) => this.applyStyleToEntireFlow(styleId, flowId),
+      onSelectHeading: (item) => {
+        if (item.targetParagraphId) {
+          this.storyEditor?.focusParagraph?.(item.targetParagraphId);
+        }
+      },
+      onInsertHeading: async () => {
+        if (this.host.has('insertHeading')) {
+          try {
+            const res = await this.host.insertHeading({ title: 'פרק חדש', level: 'Perek' });
+            this.syncOutlineFromResponse(res);
+            this.showToast('נוספה כותרת חדשה לעץ');
+          } catch (e) {
+            this.showToast(String(e));
+          }
+        }
+      },
+      onDeleteHeading: async (nodeId) => {
+        if (this.host.has('deleteHeading')) {
+          try {
+            const res = await this.host.deleteHeading({ nodeId });
+            this.syncOutlineFromResponse(res);
+          } catch (e) {
+            this.showToast(String(e));
+          }
+        }
+      },
+      onReorderHeading: async (nodeId, newIndex) => {
+        if (this.host.has('reorderHeading')) {
+          try {
+            const res = await this.host.reorderHeading({ nodeId, newIndex });
+            this.syncOutlineFromResponse(res);
+          } catch (e) {
+            this.showToast(String(e));
+          }
+        }
+      },
+      onRecalculateHeadings: async () => {
+        if (this.host.has('recalculateHeadingNumbers')) {
+          try {
+            const res = await this.host.recalculateHeadingNumbers();
+            this.syncOutlineFromResponse(res);
+            this.showToast('מספור הכותרות חושב מחדש');
+          } catch (e) {
+            this.showToast(String(e));
+          }
+        }
+      },
       onToggleLayer: (layerId, visible) => {
         this.canvas?.setLayerVisibility(layerId, visible);
         this.showToast(tf('toastLayerToggled', { name: layerId, state: t(visible ? 'appLayerShown' : 'appLayerHidden') }));
@@ -1552,6 +1599,26 @@ export class TypesetOkApp {
       this.root.appendChild(this.userGuideModalInstance.element);
     }
     return this.userGuideModalInstance;
+  }
+
+  private syncOutlineFromResponse(res: any): void {
+    const outline = res?.outline;
+    if (!outline || !Array.isArray(outline.root_nodes)) return;
+    const flat: Array<{ id: string; title: string; numberLabel?: string; depth: number; targetParagraphId?: string }> = [];
+    const walk = (nodes: any[], depth: number) => {
+      for (const n of nodes) {
+        flat.push({
+          id: String(n.id),
+          title: String(n.title || ''),
+          numberLabel: n.number_label || undefined,
+          depth,
+          targetParagraphId: n.target_paragraph_id ? String(n.target_paragraph_id) : undefined,
+        });
+        if (Array.isArray(n.children)) walk(n.children, depth + 1);
+      }
+    };
+    walk(outline.root_nodes, 0);
+    this.structureBar.setOutlineHeadings(flat);
   }
 
   private get preflightModal(): PreflightModal {
