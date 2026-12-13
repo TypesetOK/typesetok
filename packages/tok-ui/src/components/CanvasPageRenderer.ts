@@ -73,11 +73,13 @@ export class CanvasPageRenderer {
 
     const dpr = typeof window !== 'undefined' ? Math.max(1, window.devicePixelRatio || 1) : 1;
     const scale = PT_TO_PX * dpr;
-    this.resize(page.width_pt, page.height_pt);
+    const pageWidth = page.dimensions.width;
+    const pageHeight = page.dimensions.height;
+    this.resize(pageWidth, pageHeight);
 
     ctx.save();
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    ctx.clearRect(0, 0, page.width_pt, page.height_pt);
+    ctx.clearRect(0, 0, pageWidth, pageHeight);
 
     // Draw running header
     if (page.running_header && !page.running_header.suppressed) {
@@ -87,11 +89,11 @@ export class CanvasPageRenderer {
       const headerY = Math.max(18, (page.running_header.height_pt || 24) * 0.75);
       if (page.running_header.text) {
         ctx.textAlign = 'center';
-        ctx.fillText(page.running_header.text, page.width_pt * 0.5, headerY);
+        ctx.fillText(page.running_header.text, pageWidth * 0.5, headerY);
       }
       if (page.running_header.folio_text) {
         ctx.textAlign = page.running_header.is_recto ? 'left' : 'right';
-        const folioX = page.running_header.is_recto ? 36 : page.width_pt - 36;
+        const folioX = page.running_header.is_recto ? 36 : pageWidth - 36;
         ctx.fillText(page.running_header.folio_text, folioX, headerY);
       }
     }
@@ -101,25 +103,14 @@ export class CanvasPageRenderer {
       this.renderFrame(ctx, frame);
     }
 
-    // Draw footnote separator if present
-    if (page.footnote_separator) {
-      const sep = page.footnote_separator;
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = Math.max(0.5, sep.thickness_pt || 0.75);
-      ctx.beginPath();
-      ctx.moveTo(sep.x, sep.y);
-      ctx.lineTo(sep.x + sep.width, sep.y);
-      ctx.stroke();
-    }
-
     // Draw column rules
     if (page.column_rules) {
       ctx.strokeStyle = '#cbd5e1';
       ctx.lineWidth = 0.6;
-      for (const rule of page.column_rules) {
+      for (const [x1, y1, x2, y2] of page.column_rules) {
         ctx.beginPath();
-        ctx.moveTo(rule.x, rule.y);
-        ctx.lineTo(rule.x, rule.y + rule.height);
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
         ctx.stroke();
       }
     }
