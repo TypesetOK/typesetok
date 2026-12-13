@@ -16,6 +16,7 @@ export type TokHostKind = 'tauri' | 'web';
 export interface TokHostBootstrap {
   installLanguage?: 'he' | 'en' | null;
   startupFile?: string | null;
+  startupAction?: string | null;
   settings?: Record<string, string>;
   platform?: TokHostKind;
   capabilities?: (keyof TokHostMethods)[];
@@ -230,6 +231,7 @@ export interface TokHostMethods {
   listLocalOrnaments?: () => Promise<Array<{ id: string; name: string; path: string; format: string; size_bytes: number }>>;
   importLocalOrnament?: (filePath: string) => Promise<unknown>;
   getStartupFile: () => Promise<string | null>;
+  getStartupAction?: () => Promise<string | null>;
   readImportFile: (filePath: string) => Promise<{
     fileName: string;
     filePath: string;
@@ -602,6 +604,9 @@ export function readWindowBootstrap(): TokHostBootstrap {
   if (typeof raw.startupFile === 'string' || raw.startupFile === null) {
     out.startupFile = raw.startupFile;
   }
+  if (typeof raw.startupAction === 'string' || raw.startupAction === null) {
+    out.startupAction = raw.startupAction;
+  }
   if (raw.settings && typeof raw.settings === 'object' && !Array.isArray(raw.settings)) {
     const clean: Record<string, string> = {};
     for (const [k, v] of Object.entries(raw.settings)) {
@@ -812,6 +817,9 @@ export class WebPreviewAdapter implements TokHostBridge {
   }
   public getStartupFile(): Promise<string | null> {
     return Promise.resolve(this.getBootstrap().startupFile ?? null);
+  }
+  public getStartupAction(): Promise<string | null> {
+    return Promise.resolve(this.getBootstrap().startupAction ?? null);
   }
   public readImportFile() {
     return this.unavailable<any>('readImportFile');

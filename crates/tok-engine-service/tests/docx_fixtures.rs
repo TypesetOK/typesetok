@@ -218,3 +218,85 @@ pub fn fixture_full_features_docx() -> Vec<u8> {
         ("word/media/sample.png", TINY_PNG_BYTES),
     ])
 }
+
+/// Fixture 6: Word-fidelity details — theme fonts, page break inside a paragraph,
+/// empty lines, symbol icons, hidden text, complex-script bold, logical alignment
+/// in bidi paragraphs, contextual spacing, and a picture between text runs.
+pub fn fixture_word_fidelity_docx() -> Vec<u8> {
+    let doc_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+            xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+            xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+            xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+  <w:body>
+    <w:p>
+      <w:pPr><w:bidi/><w:jc w:val="left"/></w:pPr>
+      <w:r><w:t>פסקה ראשונה</w:t><w:br w:type="page"/><w:t>אחרי השבירה</w:t></w:r>
+    </w:p>
+    <w:p/>
+    <w:p><w:pPr><w:bidi/></w:pPr></w:p>
+    <w:p>
+      <w:pPr><w:bidi/></w:pPr>
+      <w:r><w:t xml:space="preserve">טקסט עם סמל </w:t></w:r>
+      <w:r><w:sym w:font="Wingdings" w:char="F04A"/></w:r>
+      <w:r><w:rPr><w:vanish/></w:rPr><w:t>מוסתר</w:t></w:r>
+      <w:r><w:rPr><w:b/><w:bCs w:val="0"/></w:rPr><w:t xml:space="preserve"> לא מודגש</w:t></w:r>
+    </w:p>
+    <w:p><w:pPr><w:pStyle w:val="TightList"/><w:bidi/></w:pPr><w:r><w:t>פריט א</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="TightList"/><w:bidi/></w:pPr><w:r><w:t>פריט ב</w:t></w:r></w:p>
+    <w:p>
+      <w:pPr><w:bidi/><w:jc w:val="center"/></w:pPr>
+      <w:r><w:t>לפני התמונה</w:t></w:r>
+      <w:r>
+        <w:drawing>
+          <wp:inline>
+            <wp:extent cx="914400" cy="914400"/>
+            <wp:docPr id="1" name="Pic1"/>
+            <a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rIdImg1"/></pic:blipFill></pic:pic></a:graphicData></a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+      <w:r><w:t>אחרי התמונה</w:t></w:r>
+    </w:p>
+    <w:sectPr><w:bidi/></w:sectPr>
+  </w:body>
+</w:document>"#;
+
+    let styles_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault><w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi" w:cstheme="minorBidi"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault>
+    <w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault>
+  </w:docDefaults>
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
+  <w:style w:type="paragraph" w:styleId="TightList">
+    <w:name w:val="Tight List"/>
+    <w:basedOn w:val="Normal"/>
+    <w:pPr><w:spacing w:before="120" w:after="120"/><w:contextualSpacing/></w:pPr>
+  </w:style>
+</w:styles>"#;
+
+    let theme_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Office Theme">
+  <a:themeElements>
+    <a:fontScheme name="Office">
+      <a:majorFont><a:latin typeface="Calibri Light"/><a:ea typeface=""/><a:cs typeface=""/><a:font script="Hebr" typeface="Times New Roman"/></a:majorFont>
+      <a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/><a:font script="Hebr" typeface="David"/></a:minorFont>
+    </a:fontScheme>
+  </a:themeElements>
+</a:theme>"#;
+
+    let rels_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rIdImg1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/icon.png"/>
+</Relationships>"#;
+
+    build_docx_zip(&[
+        ("word/document.xml", doc_xml.as_bytes()),
+        ("word/styles.xml", styles_xml.as_bytes()),
+        ("word/theme/theme1.xml", theme_xml.as_bytes()),
+        ("word/_rels/document.xml.rels", rels_xml.as_bytes()),
+        ("word/media/icon.png", TINY_PNG_BYTES),
+    ])
+}

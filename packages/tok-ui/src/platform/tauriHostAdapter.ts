@@ -93,6 +93,7 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'listLocalOrnaments',
   'importLocalOrnament',
   'getStartupFile',
+  'getStartupAction',
   'readImportFile',
   'importDocxFile',
   'decompressRaw',
@@ -487,6 +488,12 @@ export class TauriHostAdapter implements TokHostBridge {
       return Promise.resolve(this.getBootstrap().startupFile ?? null);
     }
     return this.invokeCmd('tok_get_startup_file');
+  }
+  public getStartupAction(): Promise<string | null> {
+    if (!this.has('getStartupAction')) {
+      return Promise.resolve(this.getBootstrap().startupAction ?? null);
+    }
+    return this.invokeCmd('tok_get_startup_action');
   }
   public readImportFile(filePath: string): Promise<{
     fileName: string;

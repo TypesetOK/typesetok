@@ -5,11 +5,12 @@ mod docx_fixtures;
 use docx_fixtures::{
     build_docx_zip, fixture_full_features_docx, fixture_hebrew_numbering_docx,
     fixture_hebrew_rtl_docx, fixture_styles_inheritance_docx, fixture_table_merges_docx,
+    fixture_word_fidelity_docx,
 };
 use tok_core::model::FlowType;
 use tok_core::normalizer::HebrewNormalizer;
 use tok_core::overrides::PageBreakMode;
-use tok_core::styles::Progression;
+use tok_core::styles::{Progression, TextAlignment};
 use tok_engine_service::{import_docx_bytes, DocxImportError, DocxImportOptions};
 use tok_typeset::engine::{TypesettingEngine, TypesettingEngineConfig};
 
@@ -154,4 +155,77 @@ fn rejects_corrupt_zip_and_empty_document() {
         &DocxImportOptions::default(),
     );
     assert!(matches!(empty_res, Err(DocxImportError::EmptyDocument)));
+}
+
+#[test]
+fn keeps_word_layout_details_breaks_blank_lines_symbols_and_theme_fonts() {
+    let bytes = fixture_word_fidelity_docx();
+    let out = import_docx_bytes(&bytes, Some("fidelity.docx"), &DocxImportOptions::default())
+        .expect("import should succeed");
+    let paras = &out.document.sections[0].main_flow().unwrap().paragraphs;
+    let texts: Vec<&str> = paras.iter().map(|p| p.text.as_str()).collect();
+
+    // A page break inside a paragraph splits it at the break.
+    assert!(paras[0].text.contains("ראשונה"), "{texts:?}");
+    assert!(!paras[0].text.contains("השבירה"), "{texts:?}");
+    assert!(!paras[0]
+        .overrides
+        .as_ref()
+        .is_some_and(|o| o.force_page_break_before));
+    assert!(paras[1].text.contains("השבירה"), "{texts:?}");
+    assert!(paras[1]
+        .overrides
+        .as_ref()
+        .is_some_and(|o| o.force_page_break_before));
+
+    // `jc="left"` in a bidi paragraph is the leading (right) edge.
+    assert_eq!(
+        paras[0].style_patches[0].alignment,
+        Some(TextAlignment::Right)
+    );
+
+    // Two empty paragraphs (12pt, single spacing) become space before the next paragraph.
+    let sym_para = &paras[2];
+    assert!(sym_para.text.contains("סמל"), "{texts:?}");
+    let space = sym_para.style_patches[0].space_before_pt.unwrap_or(0.0);
+    assert!((space - 28.8).abs() < 0.2, "space before = {space}");
+
+    // Symbol icons keep their symbol font; hidden text is dropped.
+    assert!(sym_para.text.contains('\u{F04A}'));
+    assert!(sym_para
+        .spans
+        .iter()
+        .any(|s| s.format.font_family.as_deref() == Some("Wingdings")));
+    assert!(!sym_para.text.contains("מוסתר"));
+
+    // Hebrew text follows `w:bCs` (off) even though `w:b` is on.
+    assert!(sym_para
+        .spans
+        .iter()
+        .any(|s| s.format.font_weight == Some(400)));
+    assert!(!sym_para
+        .spans
+        .iter()
+        .any(|s| s.format.font_weight == Some(700)));
+
+    // Theme fonts (`w:cstheme="minorBidi"`) resolve through theme1.xml.
+    assert!(sym_para
+        .spans
+        .iter()
+        .any(|s| s.format.font_family.as_deref() == Some("David")));
+    assert!(out.report.referenced_fonts.iter().any(|f| f == "David"));
+
+    // Contextual spacing removes the space between paragraphs of the same style.
+    assert!(paras[3].text.contains("פריט א"), "{texts:?}");
+    assert!(paras[4].text.contains("פריט ב"), "{texts:?}");
+    assert_eq!(paras[3].style_patches[0].space_after_pt, Some(0.0));
+    assert_eq!(paras[4].style_patches[0].space_before_pt, Some(0.0));
+    assert_eq!(paras[3].style_patches[0].space_before_pt, Some(6.0));
+
+    // A picture between runs stays between them and keeps the paragraph alignment.
+    assert!(paras[5].text.contains("לפני"), "{texts:?}");
+    let img = paras[6].image.as_ref().expect("picture paragraph");
+    assert_eq!(img.alignment, TextAlignment::Center);
+    assert!(paras[7].text.contains("אחרי"), "{texts:?}");
+    assert_eq!(paras.len(), 8, "{texts:?}");
 }

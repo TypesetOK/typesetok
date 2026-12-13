@@ -11,7 +11,7 @@ use super::numbering::{NumberingRegistry, NumberingState};
 use super::sections::extract_header_footer_text;
 use super::settings::DocxSettings;
 use super::styles::{
-    map_style_id_to_tok, merge_para_props, merge_run_props, StyleKind, StyleSheet,
+    map_style_id_to_tok, merge_para_props, merge_run_props, StyleKind, StyleSheet, ThemeFonts,
 };
 use super::{DocxImportError, DocxImportOptions, DocxImportOutput, ImportReport, ImportWarning};
 use std::collections::{BTreeSet, HashMap};
@@ -19,8 +19,8 @@ use tok_core::anchor::TextAnchor;
 use tok_core::header::{HeaderExtractionRule, HeaderFolioPosition, RunningHeaderConfig};
 use tok_core::id::{FractionalIndex, NodeId};
 use tok_core::model::{
-    DocumentRoot, Flow, FlowId, FlowType, ParagraphNode, TableBlock, TableCell, TableCellMerge,
-    TableRow, TableRules,
+    DocumentRoot, Flow, FlowId, FlowType, ImageAttachment, ParagraphNode, TableBlock, TableCell,
+    TableCellMerge, TableRow, TableRules,
 };
 use tok_core::multi_flow_anchor::{AnchorDefinition, CommentaryLink, MultiFlowAnchorMap};
 use tok_core::numbering::{GematriaPunctuation, NumberingFormatter, NumberingScheme};
@@ -41,8 +41,12 @@ fn parse_hex_color(hex: &str) -> Option<Color> {
     Some(Color::Rgb { r, g, b })
 }
 
-fn map_alignment(al: IrAlignment, is_rtl: bool) -> TextAlignment {
+/// Maps `w:jc`. In bidi paragraphs Word stores `left`/`right` logically
+/// (`left` = leading edge = right side), so they are exchanged when `swap_left_right`.
+fn map_alignment(al: IrAlignment, is_rtl: bool, swap_left_right: bool) -> TextAlignment {
     match al {
+        IrAlignment::Left if swap_left_right => TextAlignment::Right,
+        IrAlignment::Right if swap_left_right => TextAlignment::Left,
         IrAlignment::Left => TextAlignment::Left,
         IrAlignment::Right => TextAlignment::Right,
         IrAlignment::Center => TextAlignment::Center,
@@ -68,6 +72,7 @@ fn map_run_props_to_char_format(
     props: &IrRunProps,
     is_rtl: bool,
     link: Option<&IrLinkTarget>,
+    theme: &ThemeFonts,
     referenced_fonts: &mut BTreeSet<String>,
 ) -> CharacterFormat {
     let mut fmt = CharacterFormat::default();
@@ -76,18 +81,11 @@ fn map_run_props_to_char_format(
         fmt.character_style_id = Some(sid.clone());
     }
 
+    let (latin_font, cs_font) = theme.run_fonts(props);
     let font = if is_rtl {
-        props
-            .font_cs
-            .as_ref()
-            .or(props.font_ascii.as_ref())
-            .or(props.font_h_ansi.as_ref())
+        cs_font.as_ref().or(latin_font.as_ref())
     } else {
-        props
-            .font_ascii
-            .as_ref()
-            .or(props.font_h_ansi.as_ref())
-            .or(props.font_cs.as_ref())
+        latin_font.as_ref().or(cs_font.as_ref())
     };
     if let Some(f) = font {
         let trimmed = f.trim();
@@ -106,10 +104,21 @@ fn map_run_props_to_char_format(
         fmt.font_size_pt = Some(pt);
     }
 
-    if let Some(b) = props.bold {
+    // Hebrew/Arabic text follows the complex-script toggles (`w:bCs`, `w:iCs`).
+    let bold = if is_rtl {
+        props.bold_cs.or(props.bold)
+    } else {
+        props.bold.or(props.bold_cs)
+    };
+    let italic = if is_rtl {
+        props.italic_cs.or(props.italic)
+    } else {
+        props.italic.or(props.italic_cs)
+    };
+    if let Some(b) = bold {
         fmt.font_weight = Some(if b { 700 } else { 400 });
     }
-    if let Some(i) = props.italic {
+    if let Some(i) = italic {
         fmt.italic = Some(i);
     }
     if let Some(u) = props.underline {
@@ -154,14 +163,32 @@ fn map_run_props_to_char_format(
     fmt
 }
 
+/// Space Word applies for `w:beforeAutospacing` / `w:afterAutospacing`.
+const AUTO_SPACING_PT: f32 = 14.0;
+
+/// Line height (pt) of a paragraph: Word's single line is ~1.2 × the font size.
+fn line_height_for(props: &super::ir::IrParaProps, font_size: f32) -> f32 {
+    let lh = match (props.line_val, props.line_rule.unwrap_or(IrLineRule::Auto)) {
+        (Some(v), IrLineRule::Exact) => v / 20.0,
+        (Some(v), IrLineRule::AtLeast) => (v / 20.0).max(font_size * 1.2),
+        (Some(v), IrLineRule::Auto) => font_size * 1.2 * (v / 240.0).clamp(0.8, 3.0),
+        (None, _) => font_size * 1.2,
+    };
+    (lh * 10.0).round() / 10.0
+}
+
 fn build_style_patch(
     props: &super::ir::IrParaProps,
     base_font_size: f32,
     is_rtl: bool,
+    swap_left_right: bool,
 ) -> (StylePatch, Option<LayoutLockOverrides>) {
     let mut patch = StylePatch::default();
     if let Some(al) = props.alignment {
-        patch.alignment = Some(map_alignment(al, is_rtl));
+        patch.alignment = Some(map_alignment(al, is_rtl, swap_left_right));
+    } else if props.bidi == Some(true) {
+        // Word's default alignment is the leading edge.
+        patch.alignment = Some(TextAlignment::Right);
     }
     if let Some(b) = props.bidi {
         patch.direction = Some(if b {
@@ -181,21 +208,18 @@ fn build_style_patch(
     } else if let Some(h) = props.hanging_indent_pt {
         patch.first_line_indent_pt = Some(-h);
     }
-    if let Some(v) = props.space_before_pt {
+    if props.before_autospacing == Some(true) {
+        patch.space_before_pt = Some(AUTO_SPACING_PT);
+    } else if let Some(v) = props.space_before_pt {
         patch.space_before_pt = Some(v);
     }
-    if let Some(v) = props.space_after_pt {
+    if props.after_autospacing == Some(true) {
+        patch.space_after_pt = Some(AUTO_SPACING_PT);
+    } else if let Some(v) = props.space_after_pt {
         patch.space_after_pt = Some(v);
     }
-    if let Some(line_val) = props.line_val {
-        let lh = match props.line_rule.unwrap_or(IrLineRule::Auto) {
-            IrLineRule::Exact | IrLineRule::AtLeast => (line_val / 20.0 * 10.0).round() / 10.0,
-            IrLineRule::Auto => {
-                let mult = (line_val / 240.0).clamp(0.8, 3.0);
-                ((base_font_size * 1.2 * mult) * 10.0).round() / 10.0
-            }
-        };
-        patch.line_height_pt = Some(lh);
+    if props.line_val.is_some() {
+        patch.line_height_pt = Some(line_height_for(props, base_font_size));
     }
 
     let mut overrides = LayoutLockOverrides::default();
@@ -245,6 +269,177 @@ pub(crate) fn detect_lang_and_dir(
     (lang, dir)
 }
 
+/// Result of mapping one Word paragraph: the story nodes it produced plus the
+/// cross-paragraph effects the document loop must apply.
+pub(crate) struct ParaMapResult {
+    pub nodes: Vec<ParagraphNode>,
+    /// Height (pt) of a Word paragraph without content (empty line), carried
+    /// as extra space before the next emitted paragraph.
+    pub blank_height_pt: Option<f32>,
+    /// The next emitted paragraph must start on a new page (page break at the end
+    /// of this paragraph, page break in an empty paragraph, or a section break).
+    pub break_after: bool,
+    /// Style key for `w:contextualSpacing` comparisons.
+    pub style_key: String,
+    pub contextual_spacing: bool,
+}
+
+/// A run of text between page breaks / pictures inside one Word paragraph.
+struct TextSegment {
+    text: String,
+    spans: Vec<TextSpan>,
+    notes: Vec<(NodeId, String)>,
+    break_before: bool,
+}
+
+impl TextSegment {
+    fn new(break_before: bool) -> Self {
+        Self {
+            text: String::new(),
+            spans: Vec::new(),
+            notes: Vec::new(),
+            break_before,
+        }
+    }
+}
+
+enum ParaItem {
+    Text(TextSegment),
+    Image(Box<ImageAttachment>),
+}
+
+fn mark_page_break(node: &mut ParagraphNode) {
+    let ov = node
+        .overrides
+        .get_or_insert_with(LayoutLockOverrides::default);
+    ov.force_page_break_before = true;
+    ov.page_break_mode = PageBreakMode::Page;
+}
+
+/// Adds `extra_pt` to the paragraph's space before (keeping any explicit value).
+pub(crate) fn add_space_before(node: &mut ParagraphNode, extra_pt: f32) {
+    if extra_pt <= 0.0 {
+        return;
+    }
+    if node.style_patches.is_empty() {
+        node.style_patches.push(StylePatch::default());
+    }
+    let patch = &mut node.style_patches[0];
+    let current = patch.space_before_pt.unwrap_or(0.0);
+    patch.space_before_pt = Some(((current + extra_pt) * 10.0).round() / 10.0);
+}
+
+fn set_space(node: &mut ParagraphNode, before: Option<f32>, after: Option<f32>) {
+    if node.style_patches.is_empty() {
+        node.style_patches.push(StylePatch::default());
+    }
+    let patch = &mut node.style_patches[0];
+    if before.is_some() {
+        patch.space_before_pt = before;
+    }
+    if after.is_some() {
+        patch.space_after_pt = after;
+    }
+}
+
+pub(crate) fn zero_space_before(node: &mut ParagraphNode) {
+    set_space(node, Some(0.0), None);
+}
+
+pub(crate) fn zero_space_after(node: &mut ParagraphNode) {
+    set_space(node, None, Some(0.0));
+}
+
+pub(crate) fn force_page_break(node: &mut ParagraphNode) {
+    mark_page_break(node);
+}
+
+/// Splits text into Latin-letter parts and other parts, so each part can use the
+/// properties of its script (`w:ascii`/`w:sz`/`w:b` vs `w:cs`/`w:szCs`/`w:bCs`).
+fn split_by_script(text: &str) -> Vec<(String, bool)> {
+    let mut parts: Vec<(String, bool)> = Vec::new();
+    for ch in text.chars() {
+        let latin = ch.is_ascii_alphabetic() || ('\u{00C0}'..='\u{024F}').contains(&ch);
+        match parts.last_mut() {
+            Some((buf, is_latin)) if *is_latin == latin => buf.push(ch),
+            _ => parts.push((ch.to_string(), latin)),
+        }
+    }
+    parts
+}
+
+fn contains_complex_script(text: &str) -> bool {
+    contains_hebrew(text)
+        || text.chars().any(|c| {
+            ('\u{0600}'..='\u{06FF}').contains(&c) || ('\u{FB1D}'..='\u{FB4F}').contains(&c)
+        })
+}
+
+/// Appends a run's text with its resolved formatting. Returns the largest font
+/// size used, or `None` when the run is hidden (`w:vanish`) or empty.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn push_run_text(
+    out_text: &mut String,
+    out_spans: &mut Vec<TextSpan>,
+    run_text: &str,
+    eff: &IrRunProps,
+    para_rtl: bool,
+    link: Option<&IrLinkTarget>,
+    theme: &ThemeFonts,
+    referenced_fonts: &mut BTreeSet<String>,
+) -> Option<f32> {
+    if run_text.is_empty() || eff.vanish == Some(true) {
+        return None;
+    }
+    let mut max_size: Option<f32> = None;
+    for (part, is_latin) in split_by_script(run_text) {
+        let complex = if is_latin {
+            eff.cs == Some(true)
+        } else if contains_complex_script(&part) {
+            true
+        } else {
+            eff.cs == Some(true) || eff.rtl.unwrap_or(para_rtl)
+        };
+        let fmt = map_run_props_to_char_format(eff, complex, link, theme, referenced_fonts);
+        if let Some(sz) = fmt.font_size_pt {
+            let scaled = sz * fmt.font_scale.unwrap_or(1.0);
+            max_size = Some(max_size.map_or(scaled, |m: f32| m.max(scaled)));
+        }
+        let piece = if eff.caps == Some(true) && is_latin {
+            part.to_uppercase()
+        } else {
+            part
+        };
+        let s = out_text.chars().count();
+        out_text.push_str(&piece);
+        let e = out_text.chars().count();
+        if fmt.is_empty() || e <= s {
+            continue;
+        }
+        match out_spans.last_mut() {
+            Some(prev) if prev.end == s && prev.format == fmt => prev.end = e,
+            _ => out_spans.push(TextSpan::new(s, e, fmt)),
+        }
+    }
+    max_size.or(Some(0.0))
+}
+
+/// Trims surrounding whitespace and shifts spans to the trimmed text.
+fn trim_segment(text: &str, spans: Vec<TextSpan>) -> (String, Vec<TextSpan>) {
+    let lead = text.chars().take_while(|c| c.is_whitespace()).count();
+    let trimmed = text.trim().to_string();
+    let len = trimmed.chars().count();
+    let shifted = spans
+        .into_iter()
+        .filter_map(|mut sp| {
+            sp.start = sp.start.saturating_sub(lead).min(len);
+            sp.end = sp.end.saturating_sub(lead).min(len);
+            (sp.end > sp.start).then_some(sp)
+        })
+        .collect();
+    (trimmed, shifted)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn map_ir_paragraph(
     para: &IrParagraph,
@@ -263,7 +458,7 @@ pub(crate) fn map_ir_paragraph(
     footnote_seq: &mut usize,
     link_count: &mut usize,
     primary_flow_id: &FlowId,
-) -> Vec<ParagraphNode> {
+) -> ParaMapResult {
     let mut eff_p = sheet.effective_p_props(para.props.style_id.as_deref());
     merge_para_props(&mut eff_p, &para.props);
 
@@ -273,11 +468,19 @@ pub(crate) fn map_ir_paragraph(
         .as_deref()
         .map(|id| map_style_id_to_tok(id, style_def.map(|s| s.name.as_str())))
         .unwrap_or_else(|| "default-body".to_string());
+    let style_key = eff_p.style_id.clone().unwrap_or_default();
+    let contextual_spacing = eff_p.contextual_spacing == Some(true);
 
-    let mut text = String::new();
-    let mut spans: Vec<TextSpan> = Vec::new();
-    let mut pending_images = Vec::new();
-    let mut has_page_break = false;
+    let para_is_rtl = eff_p.bidi.unwrap_or(true);
+    let base_r = sheet.effective_r_props(eff_p.style_id.as_deref(), None);
+    let base_font_sz = base_r
+        .font_size_cs_pt
+        .or(base_r.font_size_pt)
+        .unwrap_or(11.0);
+
+    let mut items: Vec<ParaItem> = Vec::new();
+    let mut seg = TextSegment::new(false);
+    let mut max_run_sz: f32 = 0.0;
 
     if let Some(ref num_id) = eff_p.num_id {
         if num_id != "0" {
@@ -289,9 +492,9 @@ pub(crate) fn map_ir_paragraph(
             }
             let prefix = format!("{marker} ");
             let end_c = marker.chars().count();
-            text.push_str(&prefix);
+            seg.text.push_str(&prefix);
             if end_c > 0 {
-                spans.push(TextSpan::new(
+                seg.spans.push(TextSpan::new(
                     0,
                     end_c,
                     CharacterFormat {
@@ -303,26 +506,26 @@ pub(crate) fn map_ir_paragraph(
         }
     }
 
-    let base_r = sheet.effective_r_props(eff_p.style_id.as_deref(), None);
-    let para_is_rtl = eff_p.bidi.unwrap_or(true);
-    let base_font_sz = base_r
-        .font_size_cs_pt
-        .or(base_r.font_size_pt)
-        .unwrap_or(11.0);
-    let (patch, mut overrides) = build_style_patch(&eff_p, base_font_sz, para_is_rtl);
-
-    let mut pending_note_anchors: Vec<(NodeId, String)> = Vec::new();
-
     for inline in &para.inlines {
         match inline {
             IrInline::PageBreak => {
-                has_page_break = true;
+                // Text after the break starts a new page; text before it stays.
+                items.push(ParaItem::Text(std::mem::replace(
+                    &mut seg,
+                    TextSegment::new(true),
+                )));
             }
             IrInline::Image(img_ref) => {
                 if let Some(att) =
                     resolve_image_attachment(img_ref, pkg, extracted_assets, warnings)
                 {
-                    pending_images.push(att);
+                    // Keep the picture at its position inside the paragraph; a page
+                    // break right before it carries over to the picture.
+                    items.push(ParaItem::Text(std::mem::replace(
+                        &mut seg,
+                        TextSegment::new(false),
+                    )));
+                    items.push(ParaItem::Image(Box::new(att)));
                 }
             }
             IrInline::NoteRef {
@@ -340,10 +543,10 @@ pub(crate) fn map_ir_paragraph(
                     )
                 };
                 let marker = format!("[{label}]");
-                let start = text.chars().count();
-                text.push_str(&marker);
-                let end = text.chars().count();
-                spans.push(TextSpan::new(
+                let start = seg.text.chars().count();
+                seg.text.push_str(&marker);
+                let end = seg.text.chars().count();
+                seg.spans.push(TextSpan::new(
                     start,
                     end,
                     CharacterFormat {
@@ -373,6 +576,9 @@ pub(crate) fn map_ir_paragraph(
                         if pi > 0 && !note_text.ends_with(' ') {
                             note_text.push(' ');
                         }
+                        let mut note_p = sheet.effective_p_props(np.props.style_id.as_deref());
+                        merge_para_props(&mut note_p, &np.props);
+                        let note_rtl = note_p.bidi.unwrap_or(true);
                         for ninl in &np.inlines {
                             if let IrInline::Text {
                                 text: nt,
@@ -385,19 +591,16 @@ pub(crate) fn map_ir_paragraph(
                                     nrp.style_id.as_deref(),
                                 );
                                 merge_run_props(&mut eff_nr, nrp);
-                                let run_rtl = eff_nr.rtl.unwrap_or_else(|| contains_hebrew(nt));
-                                let fmt = map_run_props_to_char_format(
+                                push_run_text(
+                                    &mut note_text,
+                                    &mut note_spans,
+                                    nt,
                                     &eff_nr,
-                                    run_rtl,
+                                    note_rtl,
                                     nlink.as_ref(),
+                                    &sheet.theme,
                                     referenced_fonts,
                                 );
-                                let s = note_text.chars().count();
-                                note_text.push_str(nt);
-                                let e = note_text.chars().count();
-                                if !fmt.is_empty() && e > s {
-                                    note_spans.push(TextSpan::new(s, e, fmt));
-                                }
                             }
                         }
                     }
@@ -405,10 +608,10 @@ pub(crate) fn map_ir_paragraph(
                     let fn_node = ParagraphNode::new(
                         FractionalIndex::new(format!("{fn_idx:06}")),
                         "style-footnotes",
-                        &note_text,
+                        note_text.trim_end(),
                     )
                     .with_spans(note_spans);
-                    pending_note_anchors.push((fn_node.id, label));
+                    seg.notes.push((fn_node.id, label));
                     emitted_footnotes.push(fn_node);
                 }
             }
@@ -417,84 +620,154 @@ pub(crate) fn map_ir_paragraph(
                 props: rp,
                 link,
             } => {
-                if rt.is_empty() {
-                    continue;
-                }
                 let mut eff_r =
                     sheet.effective_r_props(eff_p.style_id.as_deref(), rp.style_id.as_deref());
                 merge_run_props(&mut eff_r, rp);
-                let run_rtl = eff_r.rtl.unwrap_or_else(|| contains_hebrew(rt));
-                let fmt =
-                    map_run_props_to_char_format(&eff_r, run_rtl, link.as_ref(), referenced_fonts);
-                if link.is_some() {
-                    *link_count += 1;
-                }
-                let s = text.chars().count();
-                text.push_str(rt);
-                let e = text.chars().count();
-                if !fmt.is_empty() && e > s {
-                    spans.push(TextSpan::new(s, e, fmt));
+                let used = push_run_text(
+                    &mut seg.text,
+                    &mut seg.spans,
+                    rt,
+                    &eff_r,
+                    para_is_rtl,
+                    link.as_ref(),
+                    &sheet.theme,
+                    referenced_fonts,
+                );
+                if let Some(sz) = used {
+                    max_run_sz = max_run_sz.max(sz);
+                    if link.is_some() {
+                        *link_count += 1;
+                    }
                 }
             }
         }
     }
+    items.push(ParaItem::Text(seg));
 
-    if has_page_break {
-        let ov = overrides.get_or_insert_with(LayoutLockOverrides::default);
-        ov.force_page_break_before = true;
-        ov.page_break_mode = PageBreakMode::Page;
-    }
+    // Word sizes an auto-spaced line by the largest font on it.
+    let line_font_sz = if max_run_sz > 0.0 {
+        max_run_sz
+    } else {
+        base_font_sz
+    };
+    let swap_left_right = eff_p.bidi == Some(true);
+    let (patch, overrides) = build_style_patch(&eff_p, line_font_sz, para_is_rtl, swap_left_right);
 
-    let mut out = Vec::new();
-    let trimmed = text.trim();
-    if !trimmed.is_empty() || has_page_break {
-        let mut node = ParagraphNode::new(
-            FractionalIndex::new(format!("{:06}", *idx_counter)),
-            tok_style_id,
-            trimmed,
-        )
-        .with_spans(spans);
-        *idx_counter += 1;
-        if !patch.is_empty() {
-            node = node.with_patch(patch);
-        }
-        if let Some(ov) = overrides {
-            node = node.with_overrides(ov);
-        }
-        for (fn_id, label) in pending_note_anchors {
-            let anchor_id = format!("anc_{}_{}", node.id, fn_id);
-            anchors.register_anchor(
-                AnchorDefinition::new(
-                    anchor_id.clone(),
-                    primary_flow_id.clone(),
-                    node.id,
-                    TextAnchor::start_of(node.id),
+    let mut nodes: Vec<ParagraphNode> = Vec::new();
+    let mut pending_break = false;
+    for item in items {
+        match item {
+            ParaItem::Text(segment) => {
+                if segment.break_before {
+                    pending_break = true;
+                }
+                let (trimmed, spans) = trim_segment(&segment.text, segment.spans);
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let mut node = ParagraphNode::new(
+                    FractionalIndex::new(format!("{:06}", *idx_counter)),
+                    tok_style_id.clone(),
+                    &trimmed,
                 )
-                .with_label(label),
-            );
-            anchors.link_commentary(CommentaryLink::new(FlowId::new("notes"), fn_id, anchor_id));
-        }
-        if let Some(first_img) = pending_images.first().cloned() {
-            if trimmed.is_empty() {
-                node = node.with_image(first_img);
-                pending_images.remove(0);
+                .with_spans(spans);
+                *idx_counter += 1;
+                if !patch.is_empty() {
+                    node = node.with_patch(patch.clone());
+                }
+                if let Some(ref ov) = overrides {
+                    let mut ov = ov.clone();
+                    if !nodes.is_empty() {
+                        // `w:pageBreakBefore` applies to the first part only.
+                        ov.force_page_break_before = false;
+                        ov.page_break_mode = PageBreakMode::default();
+                    }
+                    node = node.with_overrides(ov);
+                }
+                if pending_break {
+                    mark_page_break(&mut node);
+                    pending_break = false;
+                }
+                for (fn_id, label) in segment.notes {
+                    let anchor_id = format!("anc_{}_{}", node.id, fn_id);
+                    anchors.register_anchor(
+                        AnchorDefinition::new(
+                            anchor_id.clone(),
+                            primary_flow_id.clone(),
+                            node.id,
+                            TextAnchor::start_of(node.id),
+                        )
+                        .with_label(label),
+                    );
+                    anchors.link_commentary(CommentaryLink::new(
+                        FlowId::new("notes"),
+                        fn_id,
+                        anchor_id,
+                    ));
+                }
+                nodes.push(node);
+            }
+            ParaItem::Image(mut img) => {
+                img.alignment = match (patch.alignment, eff_p.bidi) {
+                    (Some(al), _) => al,
+                    (None, Some(false)) => TextAlignment::Left,
+                    (None, _) => img.alignment,
+                };
+                let img_patch = StylePatch {
+                    alignment: Some(img.alignment),
+                    direction: patch.direction,
+                    space_before_pt: patch.space_before_pt,
+                    space_after_pt: patch.space_after_pt,
+                    ..Default::default()
+                };
+                let mut img_node = ParagraphNode::new(
+                    FractionalIndex::new(format!("{:06}", *idx_counter)),
+                    "default-body",
+                    "",
+                )
+                .with_image(*img)
+                .with_patch(img_patch);
+                *idx_counter += 1;
+                if pending_break || (nodes.is_empty() && eff_p.page_break_before == Some(true)) {
+                    mark_page_break(&mut img_node);
+                    pending_break = false;
+                }
+                nodes.push(img_node);
             }
         }
-        out.push(node);
     }
 
-    for img in pending_images {
-        let img_node = ParagraphNode::new(
-            FractionalIndex::new(format!("{:06}", *idx_counter)),
-            "default-body",
-            "",
-        )
-        .with_image(img);
-        *idx_counter += 1;
-        out.push(img_node);
+    let mut break_after = pending_break;
+    let mut blank_height_pt = None;
+    if nodes.is_empty() {
+        if eff_p.page_break_before == Some(true) {
+            break_after = true;
+        } else if !break_after {
+            let line = line_height_for(&eff_p, base_font_sz);
+            let before = if eff_p.before_autospacing == Some(true) {
+                AUTO_SPACING_PT
+            } else {
+                eff_p.space_before_pt.unwrap_or(0.0)
+            };
+            let after = if eff_p.after_autospacing == Some(true) {
+                AUTO_SPACING_PT
+            } else {
+                eff_p.space_after_pt.unwrap_or(0.0)
+            };
+            blank_height_pt = Some(before + line + after);
+        }
+    }
+    if para.props.section_break_new_page == Some(true) {
+        break_after = true;
     }
 
-    out
+    ParaMapResult {
+        nodes,
+        blank_height_pt,
+        break_after,
+        style_key,
+        contextual_spacing,
+    }
 }
 
 fn map_ir_table(
@@ -573,19 +846,17 @@ fn map_ir_table(
                                     rp.style_id.as_deref(),
                                 );
                                 merge_run_props(&mut eff_r, rp);
-                                let run_rtl = eff_r.rtl.unwrap_or_else(|| contains_hebrew(rt));
-                                let fmt = map_run_props_to_char_format(
+                                let cell_rtl = p.props.bidi.unwrap_or(true);
+                                push_run_text(
+                                    &mut p_text,
+                                    &mut p_spans,
+                                    rt,
                                     &eff_r,
-                                    run_rtl,
+                                    cell_rtl,
                                     link.as_ref(),
+                                    &sheet.theme,
                                     referenced_fonts,
                                 );
-                                let s = p_text.chars().count();
-                                p_text.push_str(rt);
-                                let e = p_text.chars().count();
-                                if !fmt.is_empty() && e > s {
-                                    p_spans.push(TextSpan::new(s, e, fmt));
-                                }
                             }
                         }
                         if !p_text.is_empty() {
@@ -616,7 +887,7 @@ fn map_ir_table(
 
             let alignment = ir_cell
                 .alignment
-                .map(|al| map_alignment(al, tbl.bidi_visual.unwrap_or(true)));
+                .map(|al| map_alignment(al, tbl.bidi_visual.unwrap_or(true), false));
             cells.push(TableCell {
                 text: cell_text,
                 spans: cell_spans,
@@ -658,6 +929,9 @@ fn map_ir_table(
     }
 }
 
+/// Upper bound for vertical space carried from consecutive empty paragraphs.
+const MAX_CARRIED_BLANK_SPACE_PT: f32 = 400.0;
+
 /// Converts [`IrDocument`] and package metadata into [`DocxImportOutput`].
 #[allow(clippy::too_many_arguments)]
 pub fn map_ir_to_document(
@@ -693,10 +967,16 @@ pub fn map_ir_to_document(
     let mut link_count = 0usize;
     let primary_flow_id = FlowId::main();
 
+    // Cross-paragraph state: page breaks and empty-line space waiting for the
+    // next emitted paragraph, and the previous paragraph for contextual spacing.
+    let mut pending_break = false;
+    let mut pending_space_pt = 0.0f32;
+    let mut prev_para: Option<(String, bool)> = None;
+
     for blk in &ir_doc.blocks {
         match blk {
             IrBlock::Paragraph(p) => {
-                let nodes = map_ir_paragraph(
+                let result = map_ir_paragraph(
                     p,
                     &mut idx_counter,
                     sheet,
@@ -714,7 +994,47 @@ pub fn map_ir_to_document(
                     &mut link_count,
                     &primary_flow_id,
                 );
-                main_paras.extend(nodes);
+                let ParaMapResult {
+                    mut nodes,
+                    blank_height_pt,
+                    break_after,
+                    style_key,
+                    contextual_spacing,
+                } = result;
+                if nodes.is_empty() {
+                    if let Some(h) = blank_height_pt {
+                        pending_space_pt = (pending_space_pt + h).min(MAX_CARRIED_BLANK_SPACE_PT);
+                    }
+                } else {
+                    let first = &mut nodes[0];
+                    if pending_break {
+                        force_page_break(first);
+                    } else if pending_space_pt > 0.0 {
+                        add_space_before(first, pending_space_pt);
+                    }
+                    pending_space_pt = 0.0;
+                    pending_break = false;
+
+                    // `w:contextualSpacing`: no space between paragraphs of the same style.
+                    if let Some((ref prev_key, prev_contextual)) = prev_para {
+                        if *prev_key == style_key {
+                            if contextual_spacing {
+                                zero_space_before(&mut nodes[0]);
+                            }
+                            if prev_contextual {
+                                if let Some(prev_node) = main_paras.last_mut() {
+                                    zero_space_after(prev_node);
+                                }
+                            }
+                        }
+                    }
+                    prev_para = Some((style_key, contextual_spacing));
+                    main_paras.extend(nodes);
+                }
+                if break_after {
+                    pending_break = true;
+                    pending_space_pt = 0.0;
+                }
             }
             IrBlock::Table(t) => {
                 let tbl_block = map_ir_table(t, sheet, &mut warnings, &mut referenced_fonts);
@@ -725,6 +1045,14 @@ pub fn map_ir_to_document(
                         "",
                     );
                     p.table = Some(tbl_block);
+                    if pending_break {
+                        force_page_break(&mut p);
+                    } else if pending_space_pt > 0.0 {
+                        add_space_before(&mut p, pending_space_pt);
+                    }
+                    pending_break = false;
+                    pending_space_pt = 0.0;
+                    prev_para = None;
                     main_paras.push(p);
                     idx_counter += 1;
                     table_count += 1;
@@ -748,19 +1076,17 @@ pub fn map_ir_to_document(
                         name: st.name.clone(),
                         ..Default::default()
                     };
-                    if let Some(f) = st
-                        .r_props
-                        .font_cs
-                        .as_ref()
-                        .or(st.r_props.font_ascii.as_ref())
-                    {
-                        ps.font_family = f.clone();
+                    let mut r_props = sheet.default_r_props.clone();
+                    merge_run_props(&mut r_props, &st.r_props);
+                    let (latin_font, cs_font) = sheet.theme.run_fonts(&r_props);
+                    if let Some(f) = cs_font.or(latin_font).filter(|f| !f.trim().is_empty()) {
                         referenced_fonts.insert(f.clone());
+                        ps.font_family = f;
                     }
-                    if let Some(sz) = st.r_props.font_size_cs_pt.or(st.r_props.font_size_pt) {
+                    if let Some(sz) = r_props.font_size_cs_pt.or(r_props.font_size_pt) {
                         ps.font_size_pt = sz;
                     }
-                    if let Some(b) = st.r_props.bold {
+                    if let Some(b) = r_props.bold_cs.or(r_props.bold) {
                         ps.font_weight = if b { 700 } else { 400 };
                     }
                     doc.paragraph_styles.push(ps);
@@ -768,14 +1094,11 @@ pub fn map_ir_to_document(
             }
             StyleKind::Character if !doc.character_styles.iter().any(|cs| cs.id == st.id) => {
                 let mut cs = CharacterStyle::new(st.id.clone(), st.name.clone());
-                cs.font_family = st
-                    .r_props
-                    .font_cs
-                    .clone()
-                    .or_else(|| st.r_props.font_ascii.clone());
+                let (latin_font, cs_font) = sheet.theme.run_fonts(&st.r_props);
+                cs.font_family = cs_font.or(latin_font);
                 cs.font_size_pt = st.r_props.font_size_cs_pt.or(st.r_props.font_size_pt);
-                cs.bold = st.r_props.bold;
-                cs.italic = st.r_props.italic;
+                cs.bold = st.r_props.bold_cs.or(st.r_props.bold);
+                cs.italic = st.r_props.italic_cs.or(st.r_props.italic);
                 doc.character_styles.push(cs);
             }
             _ => {}

@@ -33,6 +33,8 @@ pub struct DocxPackage {
     pub endnotes_xml: Option<String>,
     pub settings_xml: Option<String>,
     pub core_props_xml: Option<String>,
+    /// `word/theme/theme1.xml` (theme fonts referenced by `w:asciiTheme` / `w:cstheme`).
+    pub theme_xml: Option<String>,
     pub headers: HashMap<String, String>,
     pub footers: HashMap<String, String>,
     pub media: HashMap<String, Vec<u8>>,
@@ -217,6 +219,7 @@ pub fn read_docx_bytes(bytes: &[u8]) -> Result<DocxPackage, DocxImportError> {
             || lower == "word/endnotes.xml"
             || lower == "word/settings.xml"
             || lower == "docprops/core.xml"
+            || (lower.starts_with("word/theme/") && lower.ends_with(".xml"))
             || (lower.starts_with("word/header") && lower.ends_with(".xml"))
             || (lower.starts_with("word/footer") && lower.ends_with(".xml"))
             || lower.ends_with(".rels");
@@ -252,6 +255,11 @@ pub fn read_docx_bytes(bytes: &[u8]) -> Result<DocxPackage, DocxImportError> {
             pkg.settings_xml = Some(xml);
         } else if lower == "docprops/core.xml" {
             pkg.core_props_xml = Some(xml);
+        } else if lower.starts_with("word/theme/") && lower.ends_with(".xml") {
+            // The main document theme is theme1.xml; keep it over any other theme part.
+            if pkg.theme_xml.is_none() || lower == "word/theme/theme1.xml" {
+                pkg.theme_xml = Some(xml);
+            }
         } else if lower.starts_with("word/header") && lower.ends_with(".xml") {
             pkg.headers.insert(name, xml);
         } else if lower.starts_with("word/footer") && lower.ends_with(".xml") {

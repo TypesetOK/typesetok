@@ -279,7 +279,29 @@ fn handle_run_empty<R: BufRead>(
     out: &mut Vec<IrInline>,
 ) {
     match local {
-        "tab" => text_buf.push('\t'),
+        "tab" | "ptab" => text_buf.push('\t'),
+        "sym" => {
+            // Symbol-font characters (Wingdings, Symbol, ...) used as icons and bullets.
+            let code = attr_val(reader, e, "char")
+                .and_then(|c| u32::from_str_radix(c.trim(), 16).ok())
+                .and_then(char::from_u32);
+            if let Some(ch) = code {
+                flush_text(text_buf, props, link, out);
+                let mut sym_props = props.clone();
+                if let Some(font) = attr_val(reader, e, "font").filter(|f| !f.trim().is_empty()) {
+                    sym_props.font_ascii = Some(font.clone());
+                    sym_props.font_h_ansi = Some(font.clone());
+                    sym_props.font_cs = Some(font);
+                    sym_props.font_ascii_theme = None;
+                    sym_props.font_cs_theme = None;
+                }
+                out.push(IrInline::Text {
+                    text: ch.to_string(),
+                    props: sym_props,
+                    link: link.clone(),
+                });
+            }
+        }
         "br" | "cr" => {
             if attr_val(reader, e, "type").as_deref() == Some("page") {
                 flush_text(text_buf, props, link, out);
@@ -539,6 +561,11 @@ pub fn parse_document_body(
                 }
                 _ => {}
             },
+            // An empty `<w:p/>` still occupies a line in Word; keep it so the
+            // mapper can preserve the vertical space.
+            Ok(Event::Empty(ref e)) if e.local_name().as_ref() == "p" => {
+                blocks.push(IrBlock::Paragraph(Box::default()));
+            }
             Ok(Event::Eof) => break,
             Err(e) => {
                 return Err(DocxImportError::XmlParse {

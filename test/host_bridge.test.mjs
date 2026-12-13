@@ -280,7 +280,7 @@ describe('Phase 0 Host Bridge & Persistent Settings', () => {
     const mainRs = fs.readFileSync(path.join(rootDir, 'crates/tok-desktop/src/main.rs'), 'utf8');
     const adapterTs = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/platform/tauriHostAdapter.ts'), 'utf8');
 
-    for (const cmd of ['tok_read_settings', 'tok_set_setting', 'tok_set_settings', 'tok_remove_setting']) {
+    for (const cmd of ['tok_read_settings', 'tok_set_setting', 'tok_set_settings', 'tok_remove_setting', 'tok_get_startup_action']) {
       assert.ok(commandsRs.includes(cmd), `commands.rs must handle ${cmd}`);
       assert.ok(adapterTs.includes(cmd), `tauriHostAdapter.ts must invoke ${cmd}`);
     }
