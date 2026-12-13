@@ -364,6 +364,8 @@ export class TauriHostAdapter implements TokHostBridge {
           withPreflight?: boolean;
           incremental?: boolean;
           modifiedNodeId?: string;
+          viewportPage?: number;
+          viewportRadius?: number;
           /** Export format id ('pdfx1a' | 'pdfx4' | 'pdf') the print check is evaluated against. */
           preflightStandard?: string;
           preflightBleed?: boolean;

@@ -4712,6 +4712,8 @@ export class TypesetOkApp {
             withPreflight: false,
             incremental: !forceReset,
             modifiedNodeId,
+            viewportPage: this.activePageIndex,
+            viewportRadius: 3,
             preflightStandard: this.exportPreflight.standard,
             preflightBleed: this.exportPreflight.bleed
           });

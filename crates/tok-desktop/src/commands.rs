@@ -105,6 +105,10 @@ pub struct TypesetPayload {
     pub with_preflight: Option<bool>,
     pub incremental: Option<bool>,
     pub modified_node_id: Option<tok_core::NodeId>,
+    /// Active 0-based viewport page index for filtering off-screen glyph arrays.
+    pub viewport_page: Option<usize>,
+    /// Number of pages around `viewport_page` to keep full glyph arrays for (default 3).
+    pub viewport_radius: Option<usize>,
     /// Export format id (`pdfx1a`, `pdfx4`, `pdf`) the print check is evaluated against.
     pub preflight_standard: Option<String>,
     /// Whether the print check assumes bleed (the export dialog's bleed switch).
@@ -742,6 +746,8 @@ pub async fn tok_typeset_document(
     let with_preflight = payload.with_preflight.unwrap_or(true);
     let incremental = payload.incremental.unwrap_or(true);
     let modified_node_id = payload.modified_node_id;
+    let viewport_page = payload.viewport_page;
+    let viewport_radius = payload.viewport_radius.unwrap_or(3);
     let pf_req = PreflightRequest::from_ui_options(
         payload.preflight_standard.as_deref(),
         payload.preflight_bleed,
@@ -754,7 +760,7 @@ pub async fn tok_typeset_document(
             .lock()
             .map_err(|_| "WorkspaceSession lock poisoned".to_string())?;
         guard.set_preflight_request(pf_req);
-        let out = guard
+        let mut out = guard
             .typeset_json_or_path_with_mode(
                 doc_json.as_deref(),
                 input_path.as_deref(),
@@ -765,6 +771,19 @@ pub async fn tok_typeset_document(
                 modified_node_id,
             )
             .map_err(|e| e.to_string())?;
+        if let Some(center) = viewport_page {
+            let min_p = center.saturating_sub(viewport_radius);
+            let max_p = center.saturating_add(viewport_radius);
+            for (idx, page) in out.pages.iter_mut().enumerate() {
+                if idx < min_p || idx > max_p {
+                    for frame in &mut page.frames {
+                        for line in &mut frame.lines {
+                            line.glyphs.clear();
+                        }
+                    }
+                }
+            }
+        }
         let pages = serde_json::to_value(out.pages).map_err(|e| e.to_string())?;
         let preflight = out
             .preflight

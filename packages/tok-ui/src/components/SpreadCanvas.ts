@@ -1,5 +1,5 @@
 import { drawLineGuides } from './baselineGuides';
-import { PageDescriptor, PageDomVirtualizer, computeActiveWindow } from 'tok-viewer';
+import { PageDescriptor, computeActiveWindow } from 'tok-viewer';
 import { SelectionMode, TextFrameData, createDefaultPageNumbering } from '../types';
 import type { PageNumberingSettings } from '../types';
 import { formatPageNumber } from '../gematria';
@@ -164,7 +164,6 @@ export class SpreadCanvas {
   private lockedFrameIds: Set<string> = new Set();
   private activeInlineEditEl: HTMLElement | null = null;
   private activeInlineEditFrame: HTMLElement | null = null;
-  private virtualizer: PageDomVirtualizer;
   private layerVisibility: Record<string, boolean> = {
     'text-main': true,
     'text-commentary': true,
@@ -197,9 +196,6 @@ export class SpreadCanvas {
     this.element = el('div', 'tok-canvas-shell');
     this.scroller = el('main', 'tok-canvas-container', { dir: 'rtl', tabindex: '-1' });
     this.element.appendChild(this.scroller);
-
-    const virtualizerHost = el('div', 'tok-virtualizer-host', { 'aria-hidden': 'true', style: 'display:none;' });
-    this.virtualizer = new PageDomVirtualizer(virtualizerHost);
 
     this.renderContainer();
     this.bindEvents();
@@ -257,12 +253,7 @@ export class SpreadCanvas {
       this.onWindowPointerUp = null;
     }
     this.sheetEntries.clear();
-    this.virtualizer.destroy();
     this.element.remove();
-  }
-
-  public getVirtualizer(): PageDomVirtualizer {
-    return this.virtualizer;
   }
 
   public getActiveWindow(): { start: number; end: number } {
@@ -304,8 +295,6 @@ export class SpreadCanvas {
     }
     this.activePageIndex = activeIndex;
     this.lastReportedPage = activeIndex;
-    this.virtualizer.setPages(pages);
-    this.virtualizer.updateActiveWindow(activeIndex);
     this.renderSpreads();
     // After layout: fit the first spread to the window once, then reveal the active page.
     requestAnimationFrame(() => {
@@ -336,7 +325,6 @@ export class SpreadCanvas {
 
   public scrollToPage(pageIndex: number): void {
     this.activePageIndex = pageIndex;
-    this.virtualizer.updateActiveWindow(pageIndex);
     this.syncActiveVirtualWindow();
     // While the smooth scroll runs, the pages it passes must not be reported; the
     // target is reported right away and tracking resumes once scrolling settles.
@@ -2098,7 +2086,6 @@ export class SpreadCanvas {
         if (page === null || page === this.lastReportedPage) return;
         this.lastReportedPage = page;
         this.activePageIndex = page;
-        this.virtualizer.updateActiveWindow(page);
         this.syncActiveVirtualWindow();
         this.callbacks.onPageChange(page);
       });

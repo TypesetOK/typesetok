@@ -110,6 +110,7 @@ pub struct LineBox {
     pub height: f32,
     pub width: f32,
     /// Glyphs in visual (left-to-right) order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub glyphs: Vec<GlyphBox>,
     /// Line text in logical order.
     pub text: String,
