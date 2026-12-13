@@ -65,6 +65,29 @@ pub struct VariableLineLayout {
     pub start_x: f32,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct HebrewJustificationParams {
+    pub min_space_ratio: f32,
+    pub max_space_ratio: f32,
+    pub allow_ahalterm_stretch: bool,
+    pub max_ahalterm_stretch: f32,
+    pub max_tracking_em: f32,
+    pub allowed_letters: Option<Vec<char>>,
+}
+
+impl Default for HebrewJustificationParams {
+    fn default() -> Self {
+        Self {
+            min_space_ratio: MIN_SPACE_RATIO,
+            max_space_ratio: MAX_SPACE_RATIO,
+            allow_ahalterm_stretch: true,
+            max_ahalterm_stretch: MAX_AHALTERM_GLYPH_STRETCH,
+            max_tracking_em: MAX_TRACKING_EM,
+            allowed_letters: None,
+        }
+    }
+}
+
 pub struct HebrewJustifier;
 
 impl HebrewJustifier {
@@ -81,6 +104,15 @@ impl HebrewJustifier {
         stretch_per_ahalterm_pt: f32,
         g: &PositionedGlyph,
     ) -> f32 {
+        Self::glyph_stretch_with_max(tier, stretch_per_ahalterm_pt, g, MAX_AHALTERM_GLYPH_STRETCH)
+    }
+
+    pub fn glyph_stretch_with_max(
+        tier: JustificationTier,
+        stretch_per_ahalterm_pt: f32,
+        g: &PositionedGlyph,
+        max_stretch: f32,
+    ) -> f32 {
         if tier != JustificationTier::Tier2AhaltermStretch
             || !stretch_per_ahalterm_pt.is_finite()
             || stretch_per_ahalterm_pt <= 0.0
@@ -93,7 +125,7 @@ impl HebrewJustifier {
         if natural <= 0.0 {
             return 0.0;
         }
-        (stretch_per_ahalterm_pt / natural).min(MAX_AHALTERM_GLYPH_STRETCH)
+        (stretch_per_ahalterm_pt / natural).min(max_stretch.max(0.0))
     }
 
     fn is_space(g: &PositionedGlyph) -> bool {
@@ -126,11 +158,31 @@ impl HebrewJustifier {
     /// Like [`Self::justify_line`], but `allow_ahalterm_stretch = false` skips Tier 2
     /// (letter widening) so only word spacing and micro-tracking are used.
     pub fn justify_line_opts(
-        mut glyphs: Vec<PositionedGlyph>,
+        glyphs: Vec<PositionedGlyph>,
         target_width_pt: f32,
         font_size_pt: f32,
         is_last_line_of_para: bool,
         allow_ahalterm_stretch: bool,
+    ) -> JustifiedLine {
+        let params = HebrewJustificationParams {
+            allow_ahalterm_stretch,
+            ..HebrewJustificationParams::default()
+        };
+        Self::justify_line_with_params(
+            glyphs,
+            target_width_pt,
+            font_size_pt,
+            is_last_line_of_para,
+            &params,
+        )
+    }
+
+    pub fn justify_line_with_params(
+        mut glyphs: Vec<PositionedGlyph>,
+        target_width_pt: f32,
+        font_size_pt: f32,
+        is_last_line_of_para: bool,
+        params: &HebrewJustificationParams,
     ) -> JustifiedLine {
         // Last line of paragraph is not justified to margin in standard Hebrew typography
         if is_last_line_of_para || glyphs.is_empty() {
@@ -153,11 +205,16 @@ impl HebrewJustifier {
         // -------------------------------------------------------------
         // Tier 1: Try inter-word spacing adjustment [80% .. 130%]
         // -------------------------------------------------------------
+        let min_space = params.min_space_ratio.clamp(0.4, 1.0);
+        let max_space = params.max_space_ratio.clamp(1.0, 2.5);
+        let max_stretch = params.max_ahalterm_stretch.clamp(0.0, 0.5);
+        let max_tracking_em = params.max_tracking_em.clamp(0.0, 0.2);
+
         let mut space_multiplier = 1.0;
         let mut remaining_deficit = deficit;
         if total_space_width > 0.0 {
             let ratio = (total_space_width + deficit) / total_space_width;
-            if (MIN_SPACE_RATIO..=MAX_SPACE_RATIO).contains(&ratio) {
+            if (min_space..=max_space).contains(&ratio) {
                 // Proportional scaling keeps every space inside the limits.
                 Self::scale_spaces(&mut glyphs, ratio);
                 return JustifiedLine {
@@ -169,7 +226,7 @@ impl HebrewJustifier {
                 };
             }
             // Take spaces to their limit, then fall through.
-            space_multiplier = ratio.clamp(MIN_SPACE_RATIO, MAX_SPACE_RATIO);
+            space_multiplier = ratio.clamp(min_space, max_space);
             Self::scale_spaces(&mut glyphs, space_multiplier);
             remaining_deficit = deficit - total_space_width * (space_multiplier - 1.0);
         }
@@ -178,21 +235,25 @@ impl HebrewJustifier {
         // Tier 2: Ahalterm Letter Stretching (אהלתר"ם) - widening only
         // -------------------------------------------------------------
         let is_stretchable = |g: &PositionedGlyph| {
-            g.x_advance > 0.0 && g.character.is_some_and(Self::is_ahalterm_letter)
+            g.x_advance > 0.0
+                && g.character.is_some_and(|ch| {
+                    if let Some(ref allowed) = params.allowed_letters {
+                        allowed.contains(&ch)
+                    } else {
+                        Self::is_ahalterm_letter(ch)
+                    }
+                })
         };
         let ahalterm_count = glyphs.iter().filter(|g| is_stretchable(g)).count();
 
-        if allow_ahalterm_stretch && ahalterm_count > 0 && remaining_deficit > 0.0 {
-            // Cap per-letter stretch to a visually pleasing limit (MAX_AHALTERM_GLYPH_STRETCH
-            // of the narrowest Ahalterm letter's natural width) so the glyph shape and its
-            // advance stay balanced without leaving awkward blank gaps.
+        if params.allow_ahalterm_stretch && ahalterm_count > 0 && remaining_deficit > 0.0 {
             let min_natural = glyphs
                 .iter()
                 .filter(|g| is_stretchable(g))
                 .map(|g| g.x_advance)
                 .fold(f32::INFINITY, f32::min);
             let max_per_letter = if min_natural.is_finite() && min_natural > 0.0 {
-                min_natural * MAX_AHALTERM_GLYPH_STRETCH
+                min_natural * max_stretch
             } else {
                 0.0
             };
@@ -208,11 +269,11 @@ impl HebrewJustifier {
             // If a deficit remains after the visual stretch cap, absorb as much as possible
             // via Tier 3 micro-tracking, and distribute any tiny remainder across spaces.
             let mut micro_tracking_pt = 0.0;
-            if remaining_deficit > 0.1 && font_size_pt > 0.0 {
+            if remaining_deficit > 0.1 && font_size_pt > 0.0 && max_tracking_em > 0.0 {
                 let is_tracked = |g: &PositionedGlyph| g.x_advance > 0.0 && !Self::is_space(g);
                 let tracked_count = glyphs.iter().filter(|g| is_tracked(g)).count();
                 if tracked_count > 1 {
-                    let max_tracking_per_glyph = font_size_pt * MAX_TRACKING_EM;
+                    let max_tracking_per_glyph = font_size_pt * max_tracking_em;
                     let tracking = (remaining_deficit / (tracked_count as f32))
                         .clamp(0.0, max_tracking_per_glyph);
                     for g in glyphs.iter_mut().filter(|g| is_tracked(g)) {
@@ -242,13 +303,13 @@ impl HebrewJustifier {
         }
 
         // -------------------------------------------------------------
-        // Tier 3: Micro-tracking fallback (±2% of em)
+        // Tier 3: Micro-tracking fallback
         // -------------------------------------------------------------
         // Letters only: spaces already sit at their Tier 1 limit.
         let is_tracked = |g: &PositionedGlyph| g.x_advance > 0.0 && !Self::is_space(g);
         let tracked_count = glyphs.iter().filter(|g| is_tracked(g)).count();
-        if tracked_count > 1 && font_size_pt > 0.0 {
-            let max_tracking_per_glyph = font_size_pt * MAX_TRACKING_EM;
+        if tracked_count > 1 && font_size_pt > 0.0 && max_tracking_em > 0.0 {
+            let max_tracking_per_glyph = font_size_pt * max_tracking_em;
             let tracking_needed = (remaining_deficit / (tracked_count as f32))
                 .clamp(-max_tracking_per_glyph, max_tracking_per_glyph);
 

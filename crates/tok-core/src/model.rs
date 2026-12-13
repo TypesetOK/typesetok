@@ -764,6 +764,47 @@ impl DocumentMetadata {
         }
         out
     }
+
+    /// Extracts Hebrew 3-tier justification parameters from `document_settings["justification"]`.
+    pub fn justification_settings(&self) -> (f32, f32, bool, f32, f32, Option<Vec<char>>) {
+        let mut min_space = 0.80_f32;
+        let mut max_space = 1.30_f32;
+        let mut allow_stretch = true;
+        let mut max_stretch = 0.15_f32;
+        let mut max_tracking_em = 0.02_f32;
+        let mut letters: Option<Vec<char>> = None;
+
+        if let Some(j) = self
+            .document_settings
+            .as_ref()
+            .and_then(|s| s.get("justification"))
+        {
+            if let Some(v) = j.get("tier1WordSpacingMin").and_then(|x| x.as_f64()) {
+                min_space = (v as f32 / 100.0).clamp(0.4, 1.0);
+            }
+            if let Some(v) = j.get("tier1WordSpacingMax").and_then(|x| x.as_f64()) {
+                max_space = (v as f32 / 100.0).clamp(1.0, 2.5);
+            }
+            if let Some(v) = j.get("tier2OheltaremEnabled").and_then(|x| x.as_bool()) {
+                allow_stretch = v;
+            }
+            if let Some(v) = j.get("tier2MaxStretchPercent").and_then(|x| x.as_f64()) {
+                max_stretch = (v as f32 / 100.0).clamp(0.0, 0.5);
+            }
+            if let Some(v) = j.get("tier3MicroTrackingMax").and_then(|x| x.as_f64()) {
+                max_tracking_em = (v as f32 / 100.0).clamp(0.0, 0.2);
+            }
+            if let Some(arr) = j.get("tier2Letters").and_then(|x| x.as_array()) {
+                let parsed: Vec<char> = arr
+                    .iter()
+                    .filter_map(|v| v.as_str())
+                    .filter_map(|s| s.chars().next())
+                    .collect();
+                letters = Some(parsed);
+            }
+        }
+        (min_space, max_space, allow_stretch, max_stretch, max_tracking_em, letters)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -763,6 +763,12 @@ export class TypesetOkApp {
         if (typo.centerLastLine !== undefined) patch.centerLastLine = typo.centerLastLine;
         if (typo.justification !== undefined) {
           patch.ahaltermStretch = typo.justification.tier2OheltaremEnabled ? 'AutoVariable' : 'Off';
+          if (this.documentState?.settings) {
+            this.documentState.settings.justification = {
+              ...(this.documentState.settings.justification || {}),
+              ...typo.justification
+            };
+          }
         }
         if (Object.keys(patch).length > 0) {
           // A drop cap and a window under the first word are two ways to open a

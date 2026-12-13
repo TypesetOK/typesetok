@@ -13,7 +13,7 @@ use crate::geometry::{
     BreakToken, GlyphBox, LineBox, PageLayoutBox, PhysicalRect, PlacedImageBox, PlacedOrnamentBox,
     TextFrameBox, VisualLineRun, UNKNOWN_FONT,
 };
-use crate::hebrew_justify::HebrewJustifier;
+use crate::hebrew_justify::{HebrewJustificationParams, HebrewJustifier};
 use crate::knuth_plass::{KnuthPlassBreaker, LayoutItem, MeasureProfile};
 use crate::layout_classifier::DocumentClassifier;
 use crate::layout_family::LayoutFamily;
@@ -1841,13 +1841,23 @@ impl TypesettingEngine {
                     protrusion,
                 );
 
+            let (min_sp, max_sp, doc_stretch, max_stretch, max_track, doc_letters) =
+                doc.metadata.justification_settings();
+            let just_params = HebrewJustificationParams {
+                min_space_ratio: min_sp,
+                max_space_ratio: max_sp,
+                allow_ahalterm_stretch: allow_ahalterm_stretch && doc_stretch,
+                max_ahalterm_stretch: max_stretch,
+                max_tracking_em: max_track,
+                allowed_letters: doc_letters,
+            };
             let mut justified = if is_justified_line {
-                HebrewJustifier::justify_line_opts(
+                HebrewJustifier::justify_line_with_params(
                     line_glyphs,
                     justified_target,
                     font_size,
                     false,
-                    allow_ahalterm_stretch,
+                    &just_params,
                 )
             } else {
                 HebrewJustifier::justify_line(line_glyphs, target_w, font_size, true)
