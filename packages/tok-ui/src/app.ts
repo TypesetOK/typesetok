@@ -193,6 +193,7 @@ export class TypesetOkApp {
   private userGuideModalInstance?: UserGuideModal;
   private textStatsModalInstance?: TextStatsModal;
   private preflightModalInstance?: PreflightModal;
+  private preflightWaivers: Array<{ code: string; reason: string }> = [];
   private pdfPreviewModalInstance?: PdfPreviewModal;
   private pdfPreviewRequestId = 0;
   private preflightReturnToExport = false;
@@ -1553,6 +1554,50 @@ export class TypesetOkApp {
             this.setWorkspaceMode('normal');
           }
           this.canvas?.scrollToPage(pageIndex);
+        },
+        onWaiveIssue: async (code, reason) => {
+          if (!this.preflightWaivers.some((w) => w.code === code)) {
+            this.preflightWaivers.push({ code, reason: reason ?? '' });
+          }
+          if (this.latestPreflightReport && this.host.has('applyPreflightWaivers')) {
+            try {
+              const updated = await this.host.applyPreflightWaivers(
+                this.latestPreflightReport,
+                this.preflightWaivers
+              );
+              if (updated && typeof updated === 'object') {
+                this.latestPreflightReport = updated as any;
+                this.preflightModalInstance?.update(this.latestPreflightReport);
+              }
+            } catch {
+              // Keep local UI waiver state even if host call fails.
+            }
+          }
+        },
+        onAutoFixIssue: (issue) => {
+          if (issue.check_id === 'geometry') {
+            this.documentState.documentSettings.cleanupOptions = {
+              ...(this.documentState.documentSettings.cleanupOptions ?? {}),
+              bleedMm: 3,
+            } as any;
+            this.setDirty(true);
+            this.scheduleRepaginate();
+            this.showToast('שוליי חיתוך (Bleed) עודכנו ל-3 מ"מ');
+          } else if (issue.check_id === 'columns') {
+            this.scheduleRepaginate();
+            this.showToast('מאזן עמודות מחדש...');
+          } else if (issue.check_id === 'fonts') {
+            this.preflightModalInstance?.hide();
+            this.openFontManager();
+          } else if (issue.page_number != null && issue.page_number > 0) {
+            if (this.currentViewMode === 'story') {
+              this.setWorkspaceMode('normal');
+            }
+            this.canvas?.scrollToPage(issue.page_number - 1);
+            this.preflightModalInstance?.hide();
+          } else {
+            this.showToast(issue.suggestion_he || issue.suggestion || issue.message_he || issue.message);
+          }
         },
         onClose: () => {
           // Opened from the export dialog: go back to it.

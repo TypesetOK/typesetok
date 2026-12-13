@@ -331,6 +331,7 @@ pub const SUPPORTED_CAPABILITIES: &[&str] = &[
     "clearDraftRecovery",
     "typesetDocument",
     "runPreflight",
+    "applyPreflightWaivers",
     "inspectFont",
     "installFont",
     "listUserFonts",

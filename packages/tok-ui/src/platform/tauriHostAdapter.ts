@@ -68,6 +68,7 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'clearDraftRecovery',
   'typesetDocument',
   'runPreflight',
+  'applyPreflightWaivers',
   'inspectFont',
   'installFont',
   'listUserFonts',
@@ -366,6 +367,12 @@ export class TauriHostAdapter implements TokHostBridge {
     bleed?: boolean;
   }): Promise<{ success: boolean; report?: unknown; error?: string }> {
     return this.invokeCmd('tok_run_preflight', { payload });
+  }
+  public applyPreflightWaivers(
+    reportJson: unknown,
+    waivers: Array<{ code: string; reason: string }>
+  ): Promise<unknown> {
+    return this.invokeCmd('tok_apply_preflight_waivers', { reportJson, waivers });
   }
 
   // Font Inspection, Installation & System Discovery

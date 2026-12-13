@@ -167,6 +167,10 @@ export interface TokHostMethods {
     standard?: string;
     bleed?: boolean;
   }) => Promise<{ success: boolean; report?: unknown; error?: string }>;
+  applyPreflightWaivers: (
+    reportJson: unknown,
+    waivers: Array<{ code: string; reason: string }>
+  ) => Promise<unknown>;
 
   // Font Inspection, Installation & System Discovery
   inspectFont: (fontPath: string) => Promise<{ valid: boolean; error?: string; message?: string; report?: any }>;
@@ -737,6 +741,9 @@ export class ElectronHostAdapter implements TokHostBridge {
   public runPreflight(payload: any) {
     return this.call('runPreflight', payload);
   }
+  public applyPreflightWaivers(reportJson: unknown, waivers: Array<{ code: string; reason: string }>) {
+    return this.call('applyPreflightWaivers', reportJson, waivers);
+  }
   public inspectFont(fontPath: string) {
     return this.call('inspectFont', fontPath);
   }
@@ -997,6 +1004,9 @@ export class WebPreviewAdapter implements TokHostBridge {
   }
   public runPreflight() {
     return this.unavailable<any>('runPreflight');
+  }
+  public applyPreflightWaivers() {
+    return this.unavailable<any>('applyPreflightWaivers');
   }
   public inspectFont() {
     return this.unavailable<any>('inspectFont');
