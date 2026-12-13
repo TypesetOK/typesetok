@@ -103,6 +103,8 @@ pub struct TypesetPayload {
     pub input_path: Option<String>,
     pub assets_from: Option<String>,
     pub with_preflight: Option<bool>,
+    pub incremental: Option<bool>,
+    pub modified_node_id: Option<tok_core::NodeId>,
     /// Export format id (`pdfx1a`, `pdfx4`, `pdf`) the print check is evaluated against.
     pub preflight_standard: Option<String>,
     /// Whether the print check assumes bleed (the export dialog's bleed switch).
@@ -199,12 +201,25 @@ fn trigger_jumplist_refresh(snapshot: BTreeMap<String, String>, install_lang: Op
     crate::jumplist::refresh_jump_list_async(snapshot, install_lang);
 }
 
+fn validate_setting_entry(key: &str, value: &str) -> Result<(), String> {
+    match key {
+        "otzaria_bridge_url" if !value.trim().is_empty() => {
+            crate::otzaria::validate_bridge_url(value).map(|_| ())
+        }
+        "otzaria_portable_path" if !value.trim().is_empty() => {
+            crate::otzaria::validate_portable_exe_path(value).map(|_| ())
+        }
+        _ => Ok(()),
+    }
+}
+
 #[tauri::command]
 pub fn tok_set_setting(
     state: State<'_, AppState>,
     key: String,
     value: String,
 ) -> Result<SuccessResponse, String> {
+    validate_setting_entry(&key, &value)?;
     let mut guard = state
         .settings
         .lock()
@@ -222,6 +237,9 @@ pub fn tok_set_settings(
     state: State<'_, AppState>,
     entries: BTreeMap<String, String>,
 ) -> Result<SuccessResponse, String> {
+    for (k, v) in &entries {
+        validate_setting_entry(k, v)?;
+    }
     let mut guard = state
         .settings
         .lock()
@@ -364,7 +382,7 @@ pub async fn tok_show_open_dialog(
             .paths
             .lock()
             .map_err(|_| "PathPolicy lock poisoned".to_string())?;
-        guard.authorize_path(&path);
+        guard.authorize_dir(&path);
         Ok(Some(path.to_string_lossy().into_owned()))
     } else {
         Ok(None)
@@ -483,7 +501,7 @@ pub async fn tok_show_import_folder_dialog(
             .paths
             .lock()
             .map_err(|_| "PathPolicy lock poisoned".to_string())?;
-        guard.authorize_path(&path);
+        guard.authorize_dir(&path);
         Ok(Some(path.to_string_lossy().into_owned()))
     } else {
         Ok(None)
@@ -634,7 +652,7 @@ pub async fn tok_show_save_dialog(
             .paths
             .lock()
             .map_err(|_| "PathPolicy lock poisoned".to_string())?;
-        guard.authorize_path(&path);
+        guard.authorize_dir(&path);
         Ok(Some(path.to_string_lossy().into_owned()))
     } else {
         Ok(None)
@@ -722,6 +740,8 @@ pub async fn tok_typeset_document(
         return Err("Either document or inputPath must be provided for typesetting".to_string());
     }
     let with_preflight = payload.with_preflight.unwrap_or(true);
+    let incremental = payload.incremental.unwrap_or(true);
+    let modified_node_id = payload.modified_node_id;
     let pf_req = PreflightRequest::from_ui_options(
         payload.preflight_standard.as_deref(),
         payload.preflight_bleed,
@@ -735,12 +755,14 @@ pub async fn tok_typeset_document(
             .map_err(|_| "WorkspaceSession lock poisoned".to_string())?;
         guard.set_preflight_request(pf_req);
         let out = guard
-            .typeset_json_or_path(
+            .typeset_json_or_path_with_mode(
                 doc_json.as_deref(),
                 input_path.as_deref(),
                 fonts_dir.as_deref(),
                 assets_from.as_deref(),
                 with_preflight,
+                incremental,
+                modified_node_id,
             )
             .map_err(|e| e.to_string())?;
         let pages = serde_json::to_value(out.pages).map_err(|e| e.to_string())?;
@@ -886,10 +908,11 @@ pub async fn tok_render_pdf_preview(
     .await
     .map_err(|e| e.to_string())??;
 
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
     if let Ok(mut preview_guard) = state.latest_pdf_preview.lock() {
-        *preview_guard = Some(bytes.clone());
+        *preview_guard = Some(bytes);
     }
-    Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
+    Ok(encoded)
 }
 
 #[tauri::command]
@@ -1096,7 +1119,14 @@ pub async fn tok_read_import_file(
                 resolved.display()
             ));
         }
+        const MAX_IMPORT_FILE_BYTES: u64 = 128 * 1024 * 1024;
         let meta = fs::metadata(&resolved).map_err(|e| e.to_string())?;
+        if meta.len() > MAX_IMPORT_FILE_BYTES {
+            return Err(format!(
+                "Import file exceeds maximum allowed size of {} MB",
+                MAX_IMPORT_FILE_BYTES / (1024 * 1024)
+            ));
+        }
         let bytes = fs::read(&resolved).map_err(|e| e.to_string())?;
         let ext = resolved
             .extension()
@@ -1674,14 +1704,16 @@ pub fn tok_send_command(state: State<'_, AppState>, cmd: Value) -> Result<Value,
 
 #[tauri::command]
 pub async fn analyze_page_layout(
+    state: State<'_, AppState>,
     file_path: String,
     start_page: Option<usize>,
     end_page: Option<usize>,
 ) -> Result<Value, String> {
+    let resolved = authorize_read_path(&state, &file_path)?;
     let start = start_page.unwrap_or(1).max(1);
     let end = end_page.unwrap_or(10).max(start);
     tauri::async_runtime::spawn_blocking(move || {
-        tok_engine_service::recommend_layout_from_file(&file_path, start, end)
+        tok_engine_service::recommend_layout_from_file(&resolved, start, end)
             .map_err(|e| e.to_string())
             .and_then(|rec| serde_json::to_value(rec).map_err(|e| e.to_string()))
     })

@@ -623,7 +623,13 @@ export class TypesetOkApp {
       this.scheduleWordCountUpdate();
       this.scheduleRepaginate();
     };
-    this.storyEditor.onTextChange(() => syncStoryToDocument());
+    this.storyEditor.onTextChange(() => {
+      if (this.activeFlowId) {
+        this.setDirty(true);
+      }
+      this.scheduleWordCountUpdate();
+      this.scheduleRepaginate();
+    });
     this.storyEditor.onStoryChange((paras) => syncStoryToDocument(paras));
     this.attachOtzariaEditorHandlers(this.storyEditor);
     void otzariaService.refreshStatus(false);
@@ -4504,6 +4510,8 @@ export class TypesetOkApp {
           const res = await host.typesetDocument({
             document: docRoot,
             assetsFrom: this.currentFilePath || undefined,
+            withPreflight: false,
+            incremental: !forceReset,
             preflightStandard: this.exportPreflight.standard,
             preflightBleed: this.exportPreflight.bleed
           });
@@ -5953,7 +5961,7 @@ export class TypesetOkApp {
     }
     this.autosaveTimer = setTimeout(() => {
       this.triggerAutosave();
-    }, 2500);
+    }, 8000);
   }
 
   public async triggerAutosave(): Promise<void> {

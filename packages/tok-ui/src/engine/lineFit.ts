@@ -129,37 +129,50 @@ function applyLetters(line: HTMLElement, letters: number[][]): void {
   }
 }
 
-function fitLine(line: HTMLElement): void {
-  resetLine(line);
-  const targetPt = Number(line.dataset.lineWidth);
-  if (!Number.isFinite(targetPt) || targetPt <= 0) return;
-
-  const spaces = parseList(line.dataset.sp);
-  if (spaces.length > 0) applySpaces(line, spaces);
-  const letters = parseList(line.dataset.ah);
-  if (letters.length > 0) applyLetters(line, letters);
-
-  // Residual: micro-tracking or sub-point differences in font metrics.
-  const fontPx = parseFloat(getComputedStyle(line).fontSize) || 12;
-  const residual = targetPt * PT_TO_PX - naturalWidthPx(line);
-  if (!Number.isFinite(residual) || Math.abs(residual) < 0.3) return;
-  const loose = textNodes(line)
-    .filter((n) => !n.parentElement?.closest('span.tok-sp, span.tok-ah'))
-    .reduce((n, node) => n + [...node.data].filter((ch) => ch !== ' ' && !IS_MARK.test(ch)).length, 0);
-  if (loose < 2) return;
-  const limit = MAX_RESIDUAL_EM * fontPx;
-  const each = Math.max(-limit, Math.min(limit, residual / loose));
-  line.style.letterSpacing = `${each.toFixed(3)}px`;
-}
-
 /** Fits every justified line below `root` (a page body) to the widths the engine computed. */
 export function fitJustifiedLines(root: HTMLElement): void {
-  const lines = root.querySelectorAll<HTMLElement>('.tok-line-box[data-justify="1"]');
-  lines.forEach((line) => {
+  const lines = Array.from(root.querySelectorAll<HTMLElement>('.tok-line-box[data-justify="1"]'));
+  if (lines.length === 0) return;
+
+  // Phase 1 (DOM writes): reset and insert space/ahalterms boxes without reading layout.
+  const prepared: Array<{ line: HTMLElement; targetPt: number }> = [];
+  for (const line of lines) {
     try {
-      fitLine(line);
+      resetLine(line);
+      const targetPt = Number(line.dataset.lineWidth);
+      if (!Number.isFinite(targetPt) || targetPt <= 0) continue;
+
+      const spaces = parseList(line.dataset.sp);
+      if (spaces.length > 0) applySpaces(line, spaces);
+      const letters = parseList(line.dataset.ah);
+      if (letters.length > 0) applyLetters(line, letters);
+      prepared.push({ line, targetPt });
+    } catch {
+      /* a line that cannot be prepared is left as the browser painted it */
+    }
+  }
+
+  // Phase 2 (DOM reads): measure all lines in a single layout pass.
+  const pendingWrites: Array<{ line: HTMLElement; letterSpacing: string }> = [];
+  for (const { line, targetPt } of prepared) {
+    try {
+      const fontPx = parseFloat(getComputedStyle(line).fontSize) || 12;
+      const residual = targetPt * PT_TO_PX - naturalWidthPx(line);
+      if (!Number.isFinite(residual) || Math.abs(residual) < 0.3) continue;
+      const loose = textNodes(line)
+        .filter((n) => !n.parentElement?.closest('span.tok-sp, span.tok-ah'))
+        .reduce((n, node) => n + [...node.data].filter((ch) => ch !== ' ' && !IS_MARK.test(ch)).length, 0);
+      if (loose < 2) continue;
+      const limit = MAX_RESIDUAL_EM * fontPx;
+      const each = Math.max(-limit, Math.min(limit, residual / loose));
+      pendingWrites.push({ line, letterSpacing: `${each.toFixed(3)}px` });
     } catch {
       /* a line that cannot be measured is left as the browser painted it */
     }
-  });
+  }
+
+  // Phase 3 (DOM writes): apply residual letter-spacing.
+  for (const { line, letterSpacing } of pendingWrites) {
+    line.style.letterSpacing = letterSpacing;
+  }
 }
