@@ -1042,7 +1042,7 @@ export class TypesetOkApp {
       { id: 'modes', sel: '[data-tour="workspace-modes"]', titleKey: 'tourStepModesTitle', bodyKey: 'tourStepModesBody' },
       { id: 'palette', sel: '[data-tour="command-palette"]', titleKey: 'tourStepPaletteTitle', bodyKey: 'tourStepPaletteBody' },
       { id: 'preflight', sel: '[data-tour="preflight"]', titleKey: 'tourStepPreflightTitle', bodyKey: 'tourStepPreflightBody' },
-      { id: 'cleanup', sel: '[data-tour="file-menu"]', titleKey: 'tourStepCleanupTitle', bodyKey: 'tourStepCleanupBody' },
+      { id: 'cleanup', titleKey: 'tourStepCleanupTitle', bodyKey: 'tourStepCleanupBody' },
       { id: 'export', sel: '[data-tour="export"]', titleKey: 'tourStepExportTitle', bodyKey: 'tourStepExportBody' },
       { id: 'menu', sel: '[data-tour="file-menu"]', titleKey: 'tourStepMenuTitle', bodyKey: 'tourStepMenuBody' },
       { id: 'done', titleKey: 'tourStepDoneTitle', bodyKey: 'tourStepDoneBody' }

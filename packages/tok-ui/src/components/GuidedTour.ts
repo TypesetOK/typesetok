@@ -161,7 +161,6 @@ export class GuidedTour {
       this.autoTimer = null;
       if (this.hasSeen() || this.open) return;
       if (this.canAutoStart && !this.canAutoStart()) return;
-      this.markSeen();
       this.start();
     }, delayMs);
   }
@@ -334,7 +333,7 @@ export class GuidedTour {
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      this.close(true);
+      this.close(false);
       return;
     }
 
