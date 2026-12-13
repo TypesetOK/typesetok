@@ -1659,7 +1659,23 @@ export function documentStateToDocumentRoot(
       primary_language: 'he',
       schema_version: '1.0',
       document_settings: state.settings
-        ? { ...state.settings, templateType: state.templateType }
+        ? {
+            ...state.settings,
+            templateType: state.templateType,
+            ...(state.settings.justification
+              ? {
+                  justification: {
+                    ...state.settings.justification,
+                    tier2MaxStretchPercent: Math.max(
+                      0,
+                      (state.settings.justification.tier2OheltaremMaxStretch ?? 120) - 100
+                    ),
+                    tier3MicroTrackingMax: state.settings.justification.tier3MicroTrackingRange ?? 2,
+                    tier2Letters: [...(state.settings.justification.tier2OheltaremLetters || [])]
+                  }
+                }
+              : {})
+          }
         : ({ templateType: state.templateType } as DocumentSettings)
     },
     paragraph_styles: defaultStyles,

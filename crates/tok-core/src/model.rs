@@ -812,11 +812,23 @@ impl DocumentMetadata {
             }
             if let Some(v) = j.get("tier2MaxStretchPercent").and_then(|x| x.as_f64()) {
                 max_stretch = (v as f32 / 100.0).clamp(0.0, 0.5);
+            } else if let Some(v) = j.get("tier2OheltaremMaxStretch").and_then(|x| x.as_f64()) {
+                // UI expresses total width percentage (100..180, e.g. 120 = +20% stretch)
+                let delta = if v >= 100.0 { v - 100.0 } else { v };
+                max_stretch = (delta as f32 / 100.0).clamp(0.0, 0.8);
             }
-            if let Some(v) = j.get("tier3MicroTrackingMax").and_then(|x| x.as_f64()) {
+            if let Some(v) = j
+                .get("tier3MicroTrackingMax")
+                .or_else(|| j.get("tier3MicroTrackingRange"))
+                .and_then(|x| x.as_f64())
+            {
                 max_tracking_em = (v as f32 / 100.0).clamp(0.0, 0.2);
             }
-            if let Some(arr) = j.get("tier2Letters").and_then(|x| x.as_array()) {
+            if let Some(arr) = j
+                .get("tier2Letters")
+                .or_else(|| j.get("tier2OheltaremLetters"))
+                .and_then(|x| x.as_array())
+            {
                 let parsed: Vec<char> = arr
                     .iter()
                     .filter_map(|v| v.as_str())
