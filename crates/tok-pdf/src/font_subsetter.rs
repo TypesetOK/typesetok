@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone)]
 pub struct SubsetFontResult {
     pub subset_bytes: Vec<u8>,
+    pub is_cff: bool,
     /// `ABCDEF+PostScriptName`, as required for embedded subsets (ISO 32000 9.6.4).
     pub font_name: String,
     pub upem: u16,
@@ -58,12 +59,21 @@ fn postscript_name(face: &ttf_parser::Face) -> String {
 pub struct FontSubsetter;
 
 impl FontSubsetter {
-    /// Subsets the provided TrueType font data for the given set of glyph IDs and Unicode mappings.
+    /// Subsets the provided TrueType/OpenType font data (face 0) for the given glyph IDs and Unicode mappings.
     pub fn create_subset(
         font_data: &[u8],
         glyph_char_pairs: &[(u16, Option<char>)],
     ) -> Result<SubsetFontResult, String> {
-        let face = ttf_parser::Face::parse(font_data, 0)
+        Self::create_subset_at(font_data, 0, glyph_char_pairs)
+    }
+
+    /// Subsets the provided TrueType/OpenType font data at `face_index` (supporting `.ttc` and CFF `.otf`).
+    pub fn create_subset_at(
+        font_data: &[u8],
+        face_index: u32,
+        glyph_char_pairs: &[(u16, Option<char>)],
+    ) -> Result<SubsetFontResult, String> {
+        let face = ttf_parser::Face::parse(font_data, face_index)
             .map_err(|e| format!("Failed to parse font for subsetting: {}", e))?;
 
         let upem = face.units_per_em();
@@ -71,6 +81,9 @@ impl FontSubsetter {
             return Err("Failed to parse font for subsetting: unitsPerEm is zero".to_string());
         }
         let scale = 1000.0 / upem as f32;
+        let is_cff = face.tables().glyf.is_none()
+            && (face.raw_face().table(ttf_parser::Tag::from_bytes(b"CFF ")).is_some()
+                || face.raw_face().table(ttf_parser::Tag::from_bytes(b"CFF2")).is_some());
 
         let num_glyphs = face.number_of_glyphs();
         let mut remapper = subsetter::GlyphRemapper::new();
@@ -80,8 +93,21 @@ impl FontSubsetter {
             }
         }
 
-        let subset_bytes = subsetter::subset(font_data, 0, &remapper)
+        let subset_sfnt = subsetter::subset(font_data, face_index, &remapper)
             .map_err(|e| format!("Font subsetting failed: {}", e))?;
+
+        let subset_bytes = if is_cff {
+            let sub_face = ttf_parser::Face::parse(&subset_sfnt, 0)
+                .map_err(|e| format!("Failed to parse subsetted CFF SFNT: {}", e))?;
+            sub_face
+                .raw_face()
+                .table(ttf_parser::Tag::from_bytes(b"CFF "))
+                .or_else(|| sub_face.raw_face().table(ttf_parser::Tag::from_bytes(b"CFF2")))
+                .map(|b| b.to_vec())
+                .unwrap_or(subset_sfnt)
+        } else {
+            subset_sfnt
+        };
 
         let total_cids = remapper.num_gids() as usize;
         let mut gid_to_cid = BTreeMap::new();
@@ -122,6 +148,7 @@ impl FontSubsetter {
 
         Ok(SubsetFontResult {
             subset_bytes,
+            is_cff,
             font_name,
             upem,
             ascender_1000: face.ascender() as f32 * scale,
