@@ -306,7 +306,31 @@ impl FontData {
 
         let weight = face.weight().to_number();
         let is_bold = weight >= 600 || face.is_bold();
-        let is_italic = face.is_italic();
+        let os2_fs_selection = face
+            .raw_face()
+            .table(ttf_parser::Tag::from_bytes(b"OS/2"))
+            .and_then(|tbl| {
+                if tbl.len() >= 64 {
+                    Some(u16::from_be_bytes([tbl[62], tbl[63]]))
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(0);
+        let head_mac_style = face
+            .raw_face()
+            .table(ttf_parser::Tag::from_bytes(b"head"))
+            .and_then(|tbl| {
+                if tbl.len() >= 46 {
+                    Some(u16::from_be_bytes([tbl[44], tbl[45]]))
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(0);
+        let is_italic = face.is_italic()
+            || (os2_fs_selection & 0x0201) != 0
+            || (head_mac_style & 0x0002) != 0;
 
         let mut heb_hits = 0usize;
         for cp in 0x05D0u32..=0x05EAu32 {
@@ -439,6 +463,10 @@ impl<'a> ShapingSession<'a> {
         self.manager.face_for(family, weight)
     }
 
+    pub fn face_for_style(&self, family: &str, weight: u16, is_italic: bool) -> (String, bool) {
+        self.manager.face_for_style(family, weight, is_italic)
+    }
+
     fn missing_glyphs(face: &Face<'_>, text: &str) -> usize {
         text.chars()
             .filter(|c| !c.is_whitespace() && !c.is_control())
@@ -555,8 +583,8 @@ impl<'a> ShapingSession<'a> {
 pub struct FontManager {
     // BTreeMap: lookups that fall back to "any font" must be deterministic.
     fonts: BTreeMap<String, Arc<FontData>>,
-    /// family -> weight -> registered face (see [`FontManager::face_for`]).
-    weights: BTreeMap<String, BTreeMap<u16, String>>,
+    /// family -> (is_italic, weight) -> registered face (see [`FontManager::face_for_style`]).
+    weights: BTreeMap<String, BTreeMap<(bool, u16), String>>,
     default_hebrew_family: String,
     fallback_families: Vec<String>,
     /// Families/faces loaded from external TTF files or `.tok` packages.
@@ -630,15 +658,17 @@ impl FontManager {
     ) -> Result<FontInspectionReport, FontLoadError> {
         let (font_data, report) = FontData::validate_and_inspect(&bytes, fallback_family)?;
         let base_family = report.family_name.clone();
-        let face_key = if report.is_bold && !base_family.ends_with(" Bold") {
-            format!("{} Bold", base_family)
-        } else {
-            base_family.clone()
-        };
+        let mut face_key = base_family.clone();
+        if report.is_bold && !face_key.ends_with(BOLD_SUFFIX) {
+            face_key.push_str(BOLD_SUFFIX);
+        }
+        if report.is_italic && !face_key.ends_with(" Italic") {
+            face_key.push_str(" Italic");
+        }
         let mut stored = font_data;
         stored.family_name = face_key.clone();
         self.fonts.insert(face_key.clone(), Arc::new(stored));
-        self.register_weight(&base_family, report.weight, &face_key);
+        self.register_face(&base_family, report.weight, report.is_italic, &face_key);
         if !self.fonts.contains_key(&base_family) {
             if let Some(arc) = self.fonts.get(&face_key).cloned() {
                 self.fonts.insert(base_family.clone(), arc);
@@ -750,11 +780,13 @@ impl FontManager {
                         FontData::validate_collection(&bytes, fallback)
                     {
                         let base_family = report.family_name.clone();
-                        let face_key = if report.is_bold && !base_family.ends_with(BOLD_SUFFIX) {
-                            format!("{base_family}{BOLD_SUFFIX}")
-                        } else {
-                            base_family.clone()
-                        };
+                        let mut face_key = base_family.clone();
+                        if report.is_bold && !face_key.ends_with(BOLD_SUFFIX) {
+                            face_key.push_str(BOLD_SUFFIX);
+                        }
+                        if report.is_italic && !face_key.ends_with(" Italic") {
+                            face_key.push_str(" Italic");
+                        }
                         font_data.family_name = face_key.clone();
                         out.push((
                             base_family,
@@ -776,7 +808,7 @@ impl FontManager {
                     .entry(face_key.clone())
                     .or_insert_with(|| report.clone());
             }
-            self.register_weight(base_family, *weight, face_key);
+            self.register_face(base_family, *weight, report.is_italic, face_key);
             if !self.fonts.contains_key(base_family) {
                 self.fonts.insert(base_family.clone(), Arc::clone(font_arc));
                 self.inspection_reports
@@ -971,31 +1003,55 @@ impl FontManager {
     /// Registers `face` (a registered family name) as `family` at `weight`.
     /// A family's own regular face is weight 400 unless registered otherwise.
     pub fn register_weight(&mut self, family: &str, weight: u16, face: &str) {
+        self.register_face(family, weight, false, face);
+    }
+
+    pub fn register_face(&mut self, family: &str, weight: u16, is_italic: bool, face: &str) {
         self.weights
             .entry(family.to_string())
             .or_default()
-            .insert(weight, face.to_string());
+            .insert((is_italic, weight), face.to_string());
     }
 
-    /// The registered face to shape `family` at `weight` with: aliases and the
-    /// default are resolved first, then the closest weight is chosen as CSS
-    /// does (up to 500: lighter first, then heavier; above: heavier first).
+    /// The registered face to shape `family` at `weight` (upright).
     pub fn face_for(&self, family: &str, weight: u16) -> String {
+        self.face_for_style(family, weight, false).0
+    }
+
+    /// The registered face to shape `family` at `(weight, is_italic)`.
+    /// Returns `(face_name, matched_true_italic)`. When `is_italic` is requested
+    /// but no italic face is registered for `family`, falls back to the upright face
+    /// and returns `matched_true_italic = false` so the PDF renderer can synthesize slant.
+    pub fn face_for_style(&self, family: &str, weight: u16, is_italic: bool) -> (String, bool) {
         let Some(font) = self.font_ref(family) else {
-            return family.to_string();
+            return (family.to_string(), false);
         };
         let base = font.family_name.as_str();
         let Some(faces) = self.weights.get(base) else {
-            return base.to_string();
+            return (base.to_string(), false);
         };
-        let lighter = || faces.range(..=weight).next_back();
-        let heavier = || faces.range(weight..).next();
-        let chosen = if weight <= 500 {
-            lighter().or_else(heavier)
-        } else {
-            heavier().or_else(lighter)
+        let pick_for_italic = |italic_flag: bool| -> Option<String> {
+            let lighter = faces
+                .range((italic_flag, 0)..=(italic_flag, weight))
+                .next_back();
+            let heavier = faces
+                .range((italic_flag, weight)..=(italic_flag, u16::MAX))
+                .next();
+            let chosen = if weight <= 500 {
+                lighter.or(heavier)
+            } else {
+                heavier.or(lighter)
+            };
+            chosen.map(|(_, face)| face.clone())
         };
-        chosen.map_or_else(|| base.to_string(), |(_, face)| face.clone())
+
+        if is_italic {
+            if let Some(face) = pick_for_italic(true) {
+                return (face, true);
+            }
+        }
+        let upright = pick_for_italic(false).unwrap_or_else(|| base.to_string());
+        (upright, false)
     }
 
     /// Exact lookup of a registered family or alias (with case-insensitive fallback), without default fallback.
