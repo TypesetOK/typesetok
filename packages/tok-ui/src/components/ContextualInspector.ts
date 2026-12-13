@@ -19,7 +19,6 @@ import { IconName } from '../icons';
 import { t, tf, i18n } from '../i18n';
 import { el, icon, button, iconButton, switchRow, segmented, selectField } from '../ui';
 import { DOCUMENT_FONTS, DEFAULT_DOCUMENT_FONT, FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR, getAvailableFonts, onFontsChanged } from '../fonts';
-import { UpdatesBellButton } from '../updates/UpdatesBellButton';
 
 /**
  * Parses a scrubber field such as "11.5 pt", "-3 מ"מ" or "12,5". Returns null when no
@@ -499,7 +498,7 @@ export class ContextualInspector {
     }
 
     this.element.classList.remove('tok-collapsed');
-    this.element.classList.remove('tok-insp-no-rail');
+    this.element.classList.toggle('tok-insp-no-rail', this.panelMode === 'steps');
 
     const mainCol = el('div', 'tok-inspector-main');
 
@@ -596,9 +595,11 @@ export class ContextualInspector {
     }
     body.appendChild(el('div', 'tok-insp-spacer'));
 
-    // 4. Fixed Tool Rail (always docked alongside the panel)
+    // 4. Fixed Tool Rail (only in advanced settings mode)
     this.element.appendChild(mainCol);
-    this.element.appendChild(this.buildRail(false));
+    if (this.panelMode === 'settings') {
+      this.element.appendChild(this.buildRail(false));
+    }
 
     if (this.savedScrollTop > 0) {
       body.scrollTop = this.savedScrollTop;
@@ -865,6 +866,7 @@ export class ContextualInspector {
           this.panelMode = 'settings';
           this.activeTab = 'typography';
           this.render();
+          this.callbacks.onPanelModeChange?.('settings');
         }
       }));
     } else if (stepNum === 6) {
@@ -874,6 +876,7 @@ export class ContextualInspector {
           this.panelMode = 'settings';
           this.activeTab = 'advanced';
           this.render();
+          this.callbacks.onPanelModeChange?.('settings');
         }
       }));
     } else if (stepNum === 7) {
@@ -895,6 +898,7 @@ export class ContextualInspector {
           this.panelMode = 'settings';
           this.activeTab = 'numbering';
           this.render();
+          this.callbacks.onPanelModeChange?.('settings');
         }
       }));
     }
@@ -913,6 +917,10 @@ export class ContextualInspector {
       expandBtn.appendChild(icon(i18n.getDirection() === 'rtl' ? 'chevronRight' : 'chevronLeft', 16));
       expandBtn.addEventListener('click', () => this.toggleCollapse());
       rail.appendChild(expandBtn);
+    }
+
+    if (this.panelMode === 'steps') {
+      return rail;
     }
 
     const tabs: { id: InspectorTab; label: string; icon: IconName }[] = [
@@ -947,27 +955,6 @@ export class ContextualInspector {
       rail.appendChild(btn);
     }
 
-    if (true) {
-      rail.appendChild(el('span', 'tok-rail-spacer'));
-      if (this.callbacks.onOpenWhatsNew) {
-        const bell = new UpdatesBellButton({
-          onClick: () => this.callbacks.onOpenWhatsNew?.(),
-          size: 16,
-          className: 'tok-btn tok-btn-ghost tok-insp-whatsnew-btn'
-        });
-        rail.appendChild(bell.element);
-      }
-      if (this.callbacks.onOpenSettings) {
-        const settingsBtn = el('button', 'tok-btn tok-btn-ghost tok-insp-settings-btn', {
-          type: 'button',
-          title: t('sidebarSettings'),
-          'aria-label': t('sidebarSettings')
-        });
-        settingsBtn.appendChild(icon('settings', 16));
-        settingsBtn.addEventListener('click', () => this.callbacks.onOpenSettings?.());
-        rail.appendChild(settingsBtn);
-      }
-    }
     return rail;
   }
 

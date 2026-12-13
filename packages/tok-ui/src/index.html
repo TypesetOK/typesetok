@@ -682,7 +682,7 @@
       position: relative;
     }
     .tok-inspector-bar.tok-insp-no-rail {
-      width: calc(var(--tok-inspector-width) + 60px); min-width: calc(var(--tok-inspector-width) + 60px);
+      width: var(--tok-inspector-width); min-width: var(--tok-inspector-width);
     }
     .tok-inspector-main {
       flex: 1; min-width: 0; min-height: 0; height: 100%;
@@ -2301,6 +2301,14 @@
       border-radius: 999px; box-shadow: var(--tok-shadow-float);
       backdrop-filter: blur(8px); user-select: none; white-space: nowrap;
     }
+    .tok-stage-drag-handle {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 14px; height: 22px; color: var(--tok-text-muted);
+      cursor: grab; flex: none; opacity: 0.7;
+    }
+    .tok-stage-drag-handle:hover { opacity: 1; color: var(--tok-text-primary); }
+    .tok-stage-bar.is-dragging .tok-stage-drag-handle,
+    .tok-stage-drag-handle:active { cursor: grabbing; }
     .tok-stage-page-nav { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--tok-text-secondary); }
     .tok-stage-page-input {
       width: 44px; height: 22px; text-align: center; font-size: 12px; font-weight: 600;
@@ -2536,6 +2544,10 @@
       .tok-status-bar .tok-guided-hide {
         display: none !important;
       }
+    }
+    :root[data-guided-mode="steps"] .tok-guided-hide,
+    :root[data-guided-mode="steps"] .tok-structure {
+      display: none !important;
     }
   </style>
 </head>

@@ -343,7 +343,11 @@ pub fn detect_otzaria_status(
         if protocol_target_valid || resolved_exe.is_some() {
             OtzariaInstallStatus::Available
         } else {
-            OtzariaInstallStatus::ProtocolBroken
+            diagnostics.push(
+                "Stale otzaria:// protocol registration ignored because Otzaria is not installed"
+                    .to_string(),
+            );
+            OtzariaInstallStatus::NotInstalled
         }
     } else if resolved_exe.is_some() {
         diagnostics.push(

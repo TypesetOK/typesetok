@@ -715,12 +715,20 @@ export class SpreadCanvas {
     // Floating Editing Capsule at top center of the stage
     this.buildStageCapsule();
 
-    // Floating Stage Bar centered at bottom of the stage
+    // Floating Stage Bar centered at bottom of the stage (draggable)
     this.zoomHud = el('div', 'tok-stage-bar', {
       role: 'toolbar',
       'aria-label': 'סרגל במה תחתון',
       'data-tour': 'stage-bar'
     });
+
+    const dragHandle = el('span', 'tok-stage-drag-handle', {
+      title: 'גרור להזזת הסרגל (לחיצה כפולה לאיפוס)',
+      'aria-label': 'גרור להזזת הסרגל'
+    });
+    dragHandle.appendChild(icon('grip', 12));
+    this.zoomHud.appendChild(dragHandle);
+    this.enableStageBarDrag(this.zoomHud, dragHandle);
 
     const prevPageBtn = iconButton('chevronRight', 'עמוד קודם', () => {
       if (this.activePageIndex > 0) this.scrollToPage(this.activePageIndex - 1);
@@ -819,6 +827,73 @@ export class SpreadCanvas {
     }
 
     this.element.appendChild(this.zoomHud);
+  }
+
+  private enableStageBarDrag(bar: HTMLElement, handle: HTMLElement): void {
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let origLeft = 0;
+    let origTop = 0;
+
+    const resetPos = () => {
+      bar.style.left = '';
+      bar.style.top = '';
+      bar.style.bottom = '';
+      bar.style.transform = '';
+    };
+
+    handle.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      resetPos();
+    });
+
+    bar.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const target = e.target as HTMLElement | null;
+      const onHandle = Boolean(target?.closest('.tok-stage-drag-handle'));
+      const onInteractive = Boolean(target?.closest('button, input, select, a'));
+      if (!onHandle && onInteractive) return;
+
+      const stageRect = this.element.getBoundingClientRect();
+      const barRect = bar.getBoundingClientRect();
+      if (stageRect.width === 0 || stageRect.height === 0) return;
+
+      dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      origLeft = barRect.left - stageRect.left;
+      origTop = barRect.top - stageRect.top;
+
+      bar.style.left = `${origLeft}px`;
+      bar.style.top = `${origTop}px`;
+      bar.style.bottom = 'auto';
+      bar.style.transform = 'none';
+      bar.classList.add('is-dragging');
+      bar.setPointerCapture?.(e.pointerId);
+      e.preventDefault();
+    });
+
+    bar.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const stageRect = this.element.getBoundingClientRect();
+      const barRect = bar.getBoundingClientRect();
+      const maxLeft = Math.max(0, stageRect.width - barRect.width);
+      const maxTop = Math.max(0, stageRect.height - barRect.height);
+      const nextLeft = Math.min(maxLeft, Math.max(0, origLeft + (e.clientX - startX)));
+      const nextTop = Math.min(maxTop, Math.max(0, origTop + (e.clientY - startY)));
+      bar.style.left = `${nextLeft}px`;
+      bar.style.top = `${nextTop}px`;
+    });
+
+    const stopDrag = (e: PointerEvent) => {
+      if (!dragging) return;
+      dragging = false;
+      bar.classList.remove('is-dragging');
+      bar.releasePointerCapture?.(e.pointerId);
+    };
+    bar.addEventListener('pointerup', stopDrag);
+    bar.addEventListener('pointercancel', stopDrag);
   }
 
   private buildStageCapsule(): void {
@@ -1167,7 +1242,7 @@ export class SpreadCanvas {
       sheet.style.padding = '0';
       sheet.classList.add('tok-page-engine-layout', 'tok-page-canvas-mode');
       const box = page.layoutBox as PageLayoutBox;
-      const renderer = new CanvasPageRenderer(box.width_pt, box.height_pt);
+      const renderer = new CanvasPageRenderer(box.dimensions.width, box.dimensions.height);
       const [surfaceCanvas, overlayCanvas] = renderer.getElements();
       sheet.appendChild(surfaceCanvas);
       sheet.appendChild(overlayCanvas);

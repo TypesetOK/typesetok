@@ -160,10 +160,15 @@ export class TopSystemBar {
 
   public setWorkspaceMode(mode: WorkspaceMode): void {
     this.workspaceMode = mode;
+    const isSplit = this.currentMode === 'split';
     this.element.querySelectorAll<HTMLButtonElement>('[data-workspace-mode]').forEach((b) => {
-      const on = b.dataset.workspaceMode === mode;
+      const on = !isSplit && b.dataset.workspaceMode === mode;
       b.setAttribute('aria-pressed', String(on));
     });
+    const splitBtn = this.element.querySelector<HTMLButtonElement>('[data-view-split]');
+    if (splitBtn) {
+      splitBtn.setAttribute('aria-pressed', String(isSplit));
+    }
   }
 
   /** Current page shown next to the document name (e.g. "דף ב׳ ע״ב"). */
@@ -328,12 +333,18 @@ export class TopSystemBar {
     for (const wm of wsModes) {
       const wb = el('button', 'tok-seg-btn', {
         type: 'button',
-        'aria-pressed': String(this.workspaceMode === wm.id),
+        'aria-pressed': String(this.currentMode !== 'split' && this.workspaceMode === wm.id),
         'data-workspace-mode': wm.id,
         'aria-keyshortcuts': 'F6',
         title: `${wm.label} (F6)`
       }, wm.label);
       wb.addEventListener('click', () => {
+        if (this.currentMode === 'split') {
+          const next: ViewMode = wm.id === 'writing' ? 'story' : 'canvas';
+          this.setViewMode(next);
+          this.callbacks.onViewModeChange(next);
+          return;
+        }
         this.setWorkspaceMode(wm.id);
         this.callbacks.onWorkspaceModeChange?.(wm.id);
       });
@@ -347,8 +358,7 @@ export class TopSystemBar {
     }, t('wsModeSplit'));
     splitBtn.addEventListener('click', () => {
       const next: ViewMode = this.currentMode === 'split' ? (this.workspaceMode === 'writing' ? 'story' : 'canvas') : 'split';
-      this.currentMode = next;
-      splitBtn.setAttribute('aria-pressed', String(next === 'split'));
+      this.setViewMode(next);
       this.callbacks.onViewModeChange(next);
     });
     wsGroup.appendChild(splitBtn);

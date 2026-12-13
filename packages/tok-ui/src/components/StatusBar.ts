@@ -330,19 +330,6 @@ export class StatusBar {
     });
     this.element.appendChild(this.zoomSelect);
 
-    if (this.callbacks.onExportPdf) {
-      const exportBtn = button(t('topBarExportPdf'), {
-        className: 'tok-btn tok-btn-primary tok-btn-sm tok-status-export-btn',
-        icon: 'export',
-        attrs: { 'data-tour': 'export', 'aria-keyshortcuts': 'Control+E', title: `${t('topBarExportPdf')} (Ctrl+E)` },
-        onClick: () => this.callbacks.onExportPdf?.()
-      });
-      exportBtn.style.height = '24px';
-      exportBtn.style.padding = '0 10px';
-      exportBtn.style.fontSize = '12px';
-      this.element.appendChild(exportBtn);
-    }
-
     // Far left (end in RTL): What's New next to Settings, then Settings at far left
     if (this.callbacks.onOpenWhatsNew) {
       this.whatsNewBell = new UpdatesBellButton({

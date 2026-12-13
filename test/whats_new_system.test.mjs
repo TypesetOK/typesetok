@@ -287,9 +287,9 @@ describe("What's New System - Full Test Suite", () => {
       assert.ok(modalSrc.includes('markVersionAsSeen'), 'Must mark version as seen on hide');
     });
 
-    test('Left sidebar includes unread bell button and TopSystemBar includes quick menu entry', () => {
-      const inspSrc = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/components/ContextualInspector.ts'), 'utf8');
-      assert.ok(inspSrc.includes('UpdatesBellButton'), 'Left sidebar must use UpdatesBellButton');
+    test('StatusBar includes unread bell button and TopSystemBar includes quick menu entry', () => {
+      const statusSrc = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/components/StatusBar.ts'), 'utf8');
+      assert.ok(statusSrc.includes('UpdatesBellButton'), 'StatusBar must use UpdatesBellButton');
       const barSrc = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/components/TopSystemBar.ts'), 'utf8');
       assert.ok(barSrc.includes('menuWhatsNew'), 'Must declare menuWhatsNew quick action');
       assert.ok(barSrc.includes('open-whats-new'), 'Must dispatch open-whats-new action');
