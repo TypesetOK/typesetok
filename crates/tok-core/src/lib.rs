@@ -26,7 +26,7 @@ pub use dependency::DocumentDependencyTracker;
 pub use error::ModelError;
 pub use header::{
     FootnoteApparatusConfig, HeaderExtractionRule, HeaderFolioPosition, HeaderSpreadSide,
-    RunningHeaderConfig,
+    NotePlacement, RunningHeaderConfig,
 };
 pub use id::{FractionalIndex, NodeId, Ulid};
 pub use model::{

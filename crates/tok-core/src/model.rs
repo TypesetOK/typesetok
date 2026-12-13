@@ -192,6 +192,37 @@ pub struct OrnamentRef {
     pub placement: OrnamentPlacement,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ListKind {
+    #[default]
+    Bullet,
+    Decimal,
+    HebrewLetters,
+    HebrewGematria,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ListMetadata {
+    pub kind: ListKind,
+    #[serde(default)]
+    pub level: u8,
+    #[serde(default = "default_one_usize")]
+    pub item_index: usize,
+    #[serde(default = "default_list_indent_pt")]
+    pub indent_pt: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_bullet: Option<String>,
+}
+
+fn default_one_usize() -> usize {
+    1
+}
+
+fn default_list_indent_pt() -> f32 {
+    18.0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParagraphNode {
     pub id: NodeId,
@@ -220,6 +251,8 @@ pub struct ParagraphNode {
     pub inline_notes: Vec<crate::notes::InlineNote>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sidenotes: Vec<crate::notes::Sidenote>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<ListMetadata>,
 }
 
 impl ParagraphNode {
@@ -241,6 +274,7 @@ impl ParagraphNode {
             ornament: None,
             inline_notes: Vec::new(),
             sidenotes: Vec::new(),
+            list: None,
         }
     }
 
