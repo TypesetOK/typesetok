@@ -152,6 +152,8 @@ export class TypesetOkApp {
   private topBar!: TopSystemBar;
   private structureBar!: StructureBar;
   private canvas!: SpreadCanvas;
+  private splitBookCanvas?: SpreadCanvas;
+  private splitBookActive = false;
   private inspector!: ContextualInspector;
   private statusBar!: StatusBar;
   private guidedTour!: GuidedTour;
@@ -572,6 +574,9 @@ export class TypesetOkApp {
           this.setDirty(true);
           this.scheduleRepaginate();
         }
+      },
+      onToggleSplitBook: () => {
+        this.toggleSplitBookView();
       },
       onZoomChange: (z) => this.statusBar?.updateStats({ zoom: z }),
       onSelectFrameFlow: (flowId, paraId) => this.handleCanvasFrameSelect(flowId, paraId),
@@ -1114,6 +1119,32 @@ export class TypesetOkApp {
 
     // Global keyboard shortcuts supporting Hebrew & English layouts
     this.bindKeyboardShortcuts();
+  }
+
+  private toggleSplitBookView(): void {
+    this.splitBookActive = !this.splitBookActive;
+    this.canvas?.setSplitBookActive(this.splitBookActive);
+    if (!this.splitBookActive) {
+      if (this.splitBookCanvas) {
+        this.splitBookCanvas.element.style.display = 'none';
+      }
+      return;
+    }
+    if (!this.splitBookCanvas) {
+      this.splitBookCanvas = new SpreadCanvas({
+        onSelectionModeChange: () => {},
+        onRequestActionHud: () => {},
+        onDismissActionHud: () => {},
+        onPageChange: () => {},
+        onSelectFrameFlow: (flowId, paraId) => this.handleCanvasFrameSelect(flowId, paraId)
+      });
+      this.splitBookCanvas.element.style.borderInlineStart = '2px solid var(--tok-border-strong)';
+      this.splitBookCanvas.element.style.flex = '1';
+      this.canvas.element.parentElement?.insertBefore(this.splitBookCanvas.element, this.canvas.element.nextSibling);
+    }
+    this.splitBookCanvas.element.style.display = 'flex';
+    const targetIdx = this.pages.length > 1 ? Math.min(this.pages.length - 1, this.activePageIndex + 1) : 0;
+    this.splitBookCanvas.setPages(this.pages, targetIdx);
   }
 
   private createSidebarResizer(cssVar: string, minPx: number, maxPx: number, isStartSide: boolean): HTMLElement {
@@ -4728,6 +4759,9 @@ export class TypesetOkApp {
       this.inspector?.setMultiFlowContext(this.documentState.flows, this.documentState.multiFlowAnchors || []);
       this.canvas.setPages(newPages, this.activePageIndex);
       this.canvas.setFrameOverrides((this.documentState as any).frameOverrides);
+      if (this.splitBookActive && this.splitBookCanvas) {
+        this.splitBookCanvas.setPages(newPages, this.splitBookCanvas.getActivePageIndex?.() ?? 0);
+      }
       this.refreshThumbnails();
       if (forceReset || this.activePageIndex >= newPages.length) {
         this.updatePageStats(0);

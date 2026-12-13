@@ -1,5 +1,6 @@
 import { ModalController } from './ModalController';
 import { el, button, iconButton, selectField, switchRow } from '../ui';
+import { i18n } from '../i18n';
 
 export interface MasterPageItem {
   id: string;
@@ -41,6 +42,10 @@ export class MasterPagesModal {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-master-pages-overlay');
     this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: false, docked: true });
+    i18n.onChange(() => {
+      this.element.dir = i18n.getDirection();
+      if (this.isVisible) this.render();
+    });
   }
 
   public show(): void {
@@ -81,7 +86,7 @@ export class MasterPagesModal {
     }));
     this.selectedIdx = 0;
     this.isVisible = true;
-    this.element.dir = 'rtl';
+    this.element.dir = i18n.getDirection();
     this.render();
     this.element.classList.add('tok-open');
     this.modal.opened();
@@ -129,19 +134,20 @@ export class MasterPagesModal {
       style:
         'display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--tok-border-subtle);',
     });
+    const isHe = i18n.getLanguage() === 'he';
     head.appendChild(
       el(
         'h2',
         undefined,
         { 'data-modal-title': 'true', style: 'margin:0;font-size:17px;font-weight:700;' },
-        'עמודי אב (Master Pages)'
+        isHe ? 'עמודי אב (Master Pages)' : 'Master Pages'
       )
     );
-    head.appendChild(iconButton('close', 'סגור', () => this.hide(), { size: 16 }));
+    head.appendChild(iconButton('close', isHe ? 'סגור' : 'Close', () => this.hide(), { size: 16 }));
     dialog.appendChild(head);
 
     const body = el('div', 'tok-modal-form', {
-      dir: 'rtl',
+      dir: i18n.getDirection(),
       style: 'padding:16px 20px;display:grid;grid-template-columns:220px 1fr;gap:16px;max-height:74vh;overflow:auto;',
     });
 

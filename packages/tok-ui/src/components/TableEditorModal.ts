@@ -1,5 +1,6 @@
 import { ModalController } from './ModalController';
 import { el, button, iconButton, selectField } from '../ui';
+import { i18n } from '../i18n';
 
 export interface TableCellData {
   text: string;
@@ -46,6 +47,10 @@ export class TableEditorModal {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-table-editor-overlay');
     this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
+    i18n.onChange(() => {
+      this.element.dir = i18n.getDirection();
+      if (this.isVisible) this.render();
+    });
   }
 
   private createEmptyTable(): TableBlockData {
@@ -73,7 +78,7 @@ export class TableEditorModal {
     this.selStart = { r: 0, c: 0 };
     this.selEnd = { r: 0, c: 0 };
     this.isVisible = true;
-    this.element.dir = 'rtl';
+    this.element.dir = i18n.getDirection();
     this.render();
     this.element.classList.add('tok-open');
     this.modal.opened();
@@ -157,7 +162,7 @@ export class TableEditorModal {
     dialog.appendChild(head);
 
     const body = el('div', 'tok-modal-form', {
-      dir: 'rtl',
+      dir: i18n.getDirection(),
       style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;max-height:76vh;overflow:auto;',
     });
 
@@ -198,7 +203,7 @@ export class TableEditorModal {
     );
 
     const tableEl = el('table', undefined, {
-      dir: 'rtl',
+      dir: i18n.getDirection(),
       style: 'width:100%;border-collapse:collapse;background:var(--tok-bg-surface-2);',
     });
 

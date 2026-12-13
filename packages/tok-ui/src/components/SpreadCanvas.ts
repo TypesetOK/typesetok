@@ -115,6 +115,8 @@ export interface SpreadCanvasCallbacks {
   onMarginsDragChange?: (margins: CanvasMargins, commit: boolean) => void;
   /** User dragged or resized a text frame on the canvas. */
   onFrameGeometryChange?: (geometry: TextFrameData, commit: boolean) => void;
+  /** User toggled Split Book View to inspect two locations in the same book side by side. */
+  onToggleSplitBook?: () => void;
 }
 
 export class SpreadCanvas {
@@ -395,6 +397,13 @@ export class SpreadCanvas {
   private stagePageInput!: HTMLInputElement;
   private stageTotalEl!: HTMLElement;
   private stageViewBtns: Map<StageViewMode, HTMLButtonElement> = new Map();
+  private splitBookBtn?: HTMLButtonElement;
+
+  public setSplitBookActive(active: boolean): void {
+    if (this.splitBookBtn) {
+      this.splitBookBtn.setAttribute('aria-pressed', String(active));
+    }
+  }
   private capsuleEl!: HTMLElement;
   private capsulePopover: HTMLElement | null = null;
 
@@ -781,6 +790,17 @@ export class SpreadCanvas {
       viewGroup.appendChild(vb);
     }
     this.zoomHud.appendChild(viewGroup);
+
+    if (this.callbacks.onToggleSplitBook) {
+      const splitBookBtn = el('button', 'tok-seg-btn tok-guided-hide', {
+        type: 'button',
+        'aria-pressed': 'false',
+        title: i18n.getLanguage() === 'he' ? 'פיצול תצוגת ספר (שני מיקומים במקביל)' : 'Split Book View (two locations side by side)'
+      }, i18n.getLanguage() === 'he' ? 'פיצול ספר' : 'Split Book') as HTMLButtonElement;
+      splitBookBtn.addEventListener('click', () => this.callbacks.onToggleSplitBook?.());
+      this.splitBookBtn = splitBookBtn;
+      this.zoomHud.appendChild(splitBookBtn);
+    }
 
     this.element.appendChild(this.zoomHud);
   }

@@ -1,5 +1,6 @@
 import { ModalController } from './ModalController';
 import { el, button, iconButton, selectField } from '../ui';
+import { i18n } from '../i18n';
 
 export interface ImageWrapSettings {
   wrapMode: 'Inline' | 'WrapAround' | 'WrapLeft' | 'WrapRight' | 'TopAndBottom';
@@ -36,13 +37,17 @@ export class ImagePropertiesModal {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-image-props-overlay');
     this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
+    i18n.onChange(() => {
+      this.element.dir = i18n.getDirection();
+      if (this.isVisible) this.render();
+    });
   }
 
   public show(): void {
     this.images = this.callbacks.getImagesList();
     this.selectedIdx = 0;
     this.isVisible = true;
-    this.element.dir = 'rtl';
+    this.element.dir = i18n.getDirection();
     this.render();
     this.element.classList.add('tok-open');
     this.modal.opened();
@@ -79,7 +84,7 @@ export class ImagePropertiesModal {
     dialog.appendChild(head);
 
     const body = el('div', 'tok-modal-form', {
-      dir: 'rtl',
+      dir: i18n.getDirection(),
       style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;max-height:74vh;overflow:auto;',
     });
 

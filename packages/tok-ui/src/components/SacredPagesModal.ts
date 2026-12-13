@@ -1,5 +1,6 @@
 import { ModalController } from './ModalController';
 import { el, button, iconButton, selectField, switchRow } from '../ui';
+import { i18n } from '../i18n';
 
 export interface SacredPagesCallbacks {
   onInsertDedication: (spec: {
@@ -42,11 +43,15 @@ export class SacredPagesModal {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-sacred-pages-overlay');
     this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
+    i18n.onChange(() => {
+      this.element.dir = i18n.getDirection();
+      if (this.isVisible) this.render();
+    });
   }
 
   public show(): void {
     this.isVisible = true;
-    this.element.dir = 'rtl';
+    this.element.dir = i18n.getDirection();
     this.render();
     this.element.classList.add('tok-open');
     this.modal.opened();
@@ -73,7 +78,7 @@ export class SacredPagesModal {
     head.appendChild(iconButton('close', 'סגור', () => this.hide(), { size: 16 }));
     dialog.appendChild(head);
 
-    const body = el('div', 'tok-modal-form', { dir: 'rtl', style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;' });
+    const body = el('div', 'tok-modal-form', { dir: i18n.getDirection(), style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;' });
 
     const tabs = el('div', 'tok-seg tok-seg-compact');
     const bDed = el('button', 'tok-seg-btn', { type: 'button', 'aria-pressed': String(this.mode === 'dedication') }, 'דף הקדשה / עילוי נשמת');
