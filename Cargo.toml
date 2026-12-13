@@ -57,7 +57,7 @@ tok-layout-analyzer = { path = "crates/tok-layout-analyzer" }
 [profile.release]
 lto = "thin"
 codegen-units = 1
-strip = true
+strip = "debuginfo"
 
 [profile.dev]
 debug = "line-tables-only"

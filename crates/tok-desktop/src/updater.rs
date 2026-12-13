@@ -541,7 +541,6 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
     }
 }
 
-#[allow(dead_code)]
 pub fn verify_ed25519_file_signature(
     file_path: &Path,
     sig_bytes_raw: &[u8],
@@ -1175,40 +1174,101 @@ pub fn scan_usb_roots(roots: &[PathBuf], current_version: &str) -> Vec<OfflineUp
     candidates
 }
 
-#[cfg(windows)]
-fn ps_single_quote(path: &Path) -> String {
-    path.to_string_lossy().replace('\'', "''")
+fn decode_ed25519_pubkey(raw: &str) -> Result<[u8; 32], String> {
+    let trimmed = raw.trim();
+    if trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let mut out = [0u8; 32];
+        for i in 0..32 {
+            out[i] = u8::from_str_radix(&trimmed[i * 2..i * 2 + 2], 16)
+                .map_err(|e| format!("Invalid hex public key: {e}"))?;
+        }
+        return Ok(out);
+    }
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(trimmed)
+        .map_err(|e| format!("Invalid base64 public key: {e}"))?;
+    decoded
+        .try_into()
+        .map_err(|_| "Ed25519 public key must be 32 bytes".to_string())
+}
+
+fn verify_offline_update_signature_if_configured(file_path: &Path) -> Result<(), String> {
+    let Some(pubkey_raw) = option_env!("TOK_UPDATER_PUBKEY") else {
+        return Ok(());
+    };
+    if pubkey_raw.trim().is_empty() {
+        return Ok(());
+    }
+    let pubkey = decode_ed25519_pubkey(pubkey_raw)?;
+    let sig_path = PathBuf::from(format!("{}.sig", file_path.display()));
+    if !sig_path.is_file() {
+        return Err("קובץ החתימה (.sig) חסר עבור קובץ העדכון".to_string());
+    }
+    let sig_bytes = fs::read(&sig_path).map_err(|e| format!("שגיאה בקריאת קובץ החתימה: {e}"))?;
+    if verify_ed25519_file_signature(file_path, &sig_bytes, &pubkey)? {
+        Ok(())
+    } else {
+        Err("חתימת העדכון (Ed25519) אינה תקינה".to_string())
+    }
 }
 
 #[cfg(windows)]
-fn spawn_hidden_powershell_script(script_name: &str, script_body: &str) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+fn copy_dir_replace_locked(src: &Path, dst: &Path) -> Result<(), String> {
+    fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+    for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        if src_path.is_dir() {
+            copy_dir_replace_locked(&src_path, &dst_path)?;
+        } else {
+            if dst_path.exists() {
+                let backup = dst_path.with_extension(format!(
+                    "{}.tok_old",
+                    dst_path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .unwrap_or("bin")
+                ));
+                let _ = fs::remove_file(&backup);
+                // Windows allows renaming a running .exe/.dll while it is mapped in memory.
+                if let Err(rename_err) = fs::rename(&dst_path, &backup) {
+                    if fs::copy(&src_path, &dst_path).is_err() {
+                        return Err(format!(
+                            "Failed replacing {}: {rename_err}",
+                            dst_path.display()
+                        ));
+                    }
+                    continue;
+                }
+            }
+            fs::copy(&src_path, &dst_path).map_err(|e| {
+                format!(
+                    "Failed copying {} to {}: {e}",
+                    src_path.display(),
+                    dst_path.display()
+                )
+            })?;
+        }
+    }
+    Ok(())
+}
 
-    let script_path =
-        std::env::temp_dir().join(format!("{script_name}_{}.ps1", std::process::id()));
-    let mut file = File::create(&script_path).map_err(|e| e.to_string())?;
-    // Write UTF-8 with BOM so Windows PowerShell 5.1 reads non-ASCII paths accurately.
-    file.write_all(&[0xEF, 0xBB, 0xBF])
-        .and_then(|_| file.write_all(script_body.as_bytes()))
-        .and_then(|_| file.flush())
-        .map_err(|e| e.to_string())?;
-
-    Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-WindowStyle",
-            "Hidden",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-        ])
-        .arg(&script_path)
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+#[cfg(windows)]
+fn cleanup_stale_update_backups(dir: &Path) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file()
+                && path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("tok_old"))
+            {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
 }
 
 fn extract_portable_zip_to_staging(zip_path: &Path, staging_dir: &Path) -> Result<(), String> {
@@ -1326,6 +1386,7 @@ fn apply_portable_zip(zip_path: &Path) -> ApplyUpdateResult {
         };
     };
 
+    cleanup_stale_update_backups(target_dir);
     let staging_dir = zip_path
         .parent()
         .unwrap_or(target_dir)
@@ -1337,38 +1398,25 @@ fn apply_portable_zip(zip_path: &Path) -> ApplyUpdateResult {
         };
     }
 
-    let script = format!(
-        "$ErrorActionPreference = 'Stop'\n\
-         $pidToWait = {pid}\n\
-         try {{\n\
-           $proc = Get-Process -Id $pidToWait -ErrorAction SilentlyContinue\n\
-           if ($proc) {{ $proc.WaitForExit(15000) | Out-Null }}\n\
-         }} catch {{}}\n\
-         Start-Sleep -Milliseconds 300\n\
-         Copy-Item -Path '{staging}\\*' -Destination '{target}' -Recurse -Force\n\
-         Remove-Item -Path '{staging}' -Recurse -Force -ErrorAction SilentlyContinue\n\
-         Remove-Item -Path '{zip}' -Force -ErrorAction SilentlyContinue\n\
-         Start-Process -FilePath '{exe}'\n\
-         Remove-Item -Path $PSCommandPath -Force -ErrorAction SilentlyContinue\n",
-        pid = std::process::id(),
-        staging = ps_single_quote(&staging_dir),
-        target = ps_single_quote(target_dir),
-        zip = ps_single_quote(zip_path),
-        exe = ps_single_quote(&current_exe),
-    );
+    if let Err(e) = copy_dir_replace_locked(&staging_dir, target_dir) {
+        let _ = fs::remove_dir_all(&staging_dir);
+        return ApplyUpdateResult {
+            success: false,
+            error: Some(e),
+        };
+    }
+    let _ = fs::remove_dir_all(&staging_dir);
+    let _ = fs::remove_file(zip_path);
 
-    match spawn_hidden_powershell_script("tok_portable_update", &script) {
-        Ok(()) => ApplyUpdateResult {
+    match Command::new(&current_exe).spawn() {
+        Ok(_) => ApplyUpdateResult {
             success: true,
             error: None,
         },
-        Err(e) => {
-            let _ = fs::remove_dir_all(&staging_dir);
-            ApplyUpdateResult {
-                success: false,
-                error: Some(e),
-            }
-        }
+        Err(e) => ApplyUpdateResult {
+            success: false,
+            error: Some(format!("העדכון הועתק, אך הפעלת הגרסה החדשה נכשלה: {e}")),
+        },
     }
 }
 
@@ -1387,6 +1435,12 @@ pub fn apply_installer(file_path: &Path, silent: bool) -> ApplyUpdateResult {
             error: Some("קובץ ההתקנה לא נמצא".to_string()),
         };
     }
+    if let Err(e) = verify_offline_update_signature_if_configured(file_path) {
+        return ApplyUpdateResult {
+            success: false,
+            error: Some(e),
+        };
+    }
     if file_path
         .extension()
         .and_then(|ext| ext.to_str())
@@ -1395,49 +1449,13 @@ pub fn apply_installer(file_path: &Path, silent: bool) -> ApplyUpdateResult {
         return apply_portable_zip(file_path);
     }
 
-    if silent {
-        #[cfg(windows)]
-        {
-            let Ok(current_exe) = std::env::current_exe() else {
-                return ApplyUpdateResult {
-                    success: false,
-                    error: Some("לא ניתן לאתר את נתיב ההפעלה של התוכנה".to_string()),
-                };
-            };
-            let script = format!(
-                "$pidToWait = {pid}\n\
-                 try {{\n\
-                   $proc = Get-Process -Id $pidToWait -ErrorAction SilentlyContinue\n\
-                   if ($proc) {{ $proc.WaitForExit(15000) | Out-Null }}\n\
-                 }} catch {{}}\n\
-                 Start-Sleep -Milliseconds 300\n\
-                 $p = Start-Process -FilePath '{installer}' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru\n\
-                 if ($p -and $p.ExitCode -eq 0) {{\n\
-                   Start-Process -FilePath '{exe}'\n\
-                 }}\n\
-                 Remove-Item -Path $PSCommandPath -Force -ErrorAction SilentlyContinue\n",
-                pid = std::process::id(),
-                installer = ps_single_quote(file_path),
-                exe = ps_single_quote(&current_exe),
-            );
-            return match spawn_hidden_powershell_script("tok_installer_update", &script) {
-                Ok(()) => ApplyUpdateResult {
-                    success: true,
-                    error: None,
-                },
-                Err(e) => ApplyUpdateResult {
-                    success: false,
-                    error: Some(e),
-                },
-            };
-        }
-    }
-
     let mut cmd = Command::new(file_path);
     if silent {
         cmd.arg("/VERYSILENT")
             .arg("/SUPPRESSMSGBOXES")
-            .arg("/NORESTART");
+            .arg("/NORESTART")
+            .arg("/CLOSEAPPLICATIONS")
+            .arg("/RESTARTAPPLICATIONS");
     }
     match cmd.spawn() {
         Ok(_) => ApplyUpdateResult {

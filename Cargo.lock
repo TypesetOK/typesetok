@@ -4615,6 +4615,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
+ "tauri-winres",
  "tok-core",
  "tok-engine-service",
  "tok-ipc",
@@ -4720,6 +4721,7 @@ version = "0.57.6"
 dependencies = [
  "miniz_oxide 0.9.1",
  "pdf-writer",
+ "rayon",
  "serde",
  "subsetter",
  "thiserror 1.0.69",
