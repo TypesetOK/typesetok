@@ -54,6 +54,8 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'inspectOfflineUpdate',
   'scanUsbUpdates',
   'getPlugins',
+  'listPrepressPlugins',
+  'runPrepressPlugins',
   'togglePlugin',
   'openPluginsFolder',
   'reloadPlugins',
@@ -295,6 +297,12 @@ export class TauriHostAdapter implements TokHostBridge {
   // Plugins
   public getPlugins(): Promise<unknown[]> {
     return this.invokeCmd('tok_get_plugins');
+  }
+  public listPrepressPlugins(): Promise<unknown[]> {
+    return this.invokeCmd('tok_list_prepress_plugins');
+  }
+  public runPrepressPlugins(docJson: unknown): Promise<{ document: unknown; transactionsCount: number }> {
+    return this.invokeCmd('tok_run_prepress_plugins', { docJson });
   }
   public togglePlugin(pluginId: string, enabled: boolean): Promise<boolean> {
     return this.invokeCmd('tok_toggle_plugin', { pluginId, enabled });

@@ -1195,6 +1195,28 @@ pub fn tok_get_plugins(state: State<'_, AppState>) -> Result<Vec<LoadedPlugin>, 
 }
 
 #[tauri::command]
+pub fn tok_list_prepress_plugins(state: State<'_, AppState>) -> Result<Value, String> {
+    let session = state.session.lock().map_err(|e| e.to_string())?;
+    let list = session.plugin_host().list_plugins();
+    serde_json::to_value(list).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn tok_run_prepress_plugins(
+    state: State<'_, AppState>,
+    doc_json: Value,
+) -> Result<Value, String> {
+    let mut root: tok_core::model::DocumentRoot =
+        serde_json::from_value(doc_json).map_err(|e| e.to_string())?;
+    let session = state.session.lock().map_err(|e| e.to_string())?;
+    let txs = session.plugin_host().run_before_typeset(&mut root);
+    Ok(json!({
+        "document": root,
+        "transactionsCount": txs.len(),
+    }))
+}
+
+#[tauri::command]
 pub fn tok_reload_plugins(state: State<'_, AppState>) -> Result<Vec<LoadedPlugin>, String> {
     let guard = state
         .plugins

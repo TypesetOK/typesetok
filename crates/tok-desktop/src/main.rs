@@ -269,6 +269,8 @@ fn main() {
             commands::tok_load_draft_recovery,
             commands::tok_clear_draft_recovery,
             commands::tok_get_plugins,
+            commands::tok_list_prepress_plugins,
+            commands::tok_run_prepress_plugins,
             commands::tok_reload_plugins,
             commands::tok_toggle_plugin,
             commands::tok_open_plugins_folder,

@@ -317,6 +317,8 @@ pub const SUPPORTED_CAPABILITIES: &[&str] = &[
     "inspectOfflineUpdate",
     "scanUsbUpdates",
     "getPlugins",
+    "listPrepressPlugins",
+    "runPrepressPlugins",
     "togglePlugin",
     "openPluginsFolder",
     "reloadPlugins",

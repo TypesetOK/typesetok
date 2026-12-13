@@ -121,6 +121,8 @@ export interface TokHostMethods {
 
   // Plugins
   getPlugins: () => Promise<unknown[]>;
+  listPrepressPlugins: () => Promise<unknown[]>;
+  runPrepressPlugins: (docJson: unknown) => Promise<{ document: unknown; transactionsCount: number }>;
   togglePlugin: (pluginId: string, enabled: boolean) => Promise<boolean>;
   openPluginsFolder: () => Promise<void>;
   reloadPlugins: () => Promise<unknown[]>;
@@ -691,6 +693,12 @@ export class WebPreviewAdapter implements TokHostBridge {
   }
   public getPlugins(): Promise<unknown[]> {
     return Promise.resolve([]);
+  }
+  public listPrepressPlugins(): Promise<unknown[]> {
+    return Promise.resolve([]);
+  }
+  public runPrepressPlugins(): Promise<{ document: unknown; transactionsCount: number }> {
+    return this.unavailable('runPrepressPlugins');
   }
   public togglePlugin(): Promise<boolean> {
     return Promise.resolve(false);
