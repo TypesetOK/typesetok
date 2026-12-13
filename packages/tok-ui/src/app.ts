@@ -1396,8 +1396,8 @@ export class TypesetOkApp {
         return;
       }
 
-      // Ctrl+I: Import Document
-      if (!e.shiftKey && (code === 'KeyI' || key === 'i' || key === 'ן')) {
+      // Ctrl+Shift+I: Import Document (works everywhere without colliding with Ctrl+I italic)
+      if (e.shiftKey && (code === 'KeyI' || key === 'i' || key === 'ן')) {
         e.preventDefault();
         this.handleSystemAction('import-document');
         return;
@@ -1419,6 +1419,13 @@ export class TypesetOkApp {
 
       // Don't hijack typing or input editing
       if (isInput) return;
+
+      // Ctrl+I: Import Document (outside text inputs so Ctrl+I italic works in editors)
+      if (!e.shiftKey && (code === 'KeyI' || key === 'i' || key === 'ן')) {
+        e.preventDefault();
+        this.handleSystemAction('import-document');
+        return;
+      }
 
       // Undo / Redo outside text inputs
       if (code === 'KeyZ' || key === 'z' || key === 'ז') {

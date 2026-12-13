@@ -94,6 +94,7 @@ export function createKeymapPlugins(): Plugin[] {
 
           if (code === 'KeyI' || key === 'i' || key === 'ן') {
             e.preventDefault();
+            e.stopPropagation();
             return toggleMark(storySchema.marks.em)(view.state, view.dispatch);
           }
 
