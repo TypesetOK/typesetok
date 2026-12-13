@@ -289,6 +289,11 @@ export function renderLineText(text: string, isDropCap = false): string {
  * Uses exact text positions, line heights, baselines, paragraph IDs,
  * and page dimensions calculated by the Rust typesetting engine.
  */
+function renderPlacedImageInner(assetPath: string, dpi: number): string {
+  const safePath = escapeHtml(assetPath);
+  return `<img src="${safePath}" alt="${safePath}" style="width: 100%; height: 100%; object-fit: contain; display: block;" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';" /><span style="display: none; font-size: 7pt; color: #475569; direction: ltr; text-align: center; padding: 2pt; width: 100%; height: 100%; align-items: center; justify-content: center; border: 0.5pt dashed rgba(100,116,139,0.55); background: rgba(148,163,184,0.08); box-sizing: border-box;">${safePath} (${dpi} DPI)</span>`;
+}
+
 export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineRunLookup): PageDescriptor[] {
   if (!Array.isArray(pages) || pages.length === 0) {
     return [];
@@ -414,7 +419,7 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
           const dpi = Math.round(Math.min(img.effective_dpi_x, img.effective_dpi_y));
           const lowDpiClass = dpi > 0 && dpi < 300 ? ' tok-low-dpi' : '';
           const paraAttr = line.paragraph_id ? ` data-para-id="${escapeHtml(String(line.paragraph_id))}"` : '';
-          return `<div class="tok-line-box tok-placed-image tok-inline-image${lowDpiClass}" data-line-index="${line.line_index}"${paraAttr} data-asset-path="${escapeHtml(img.asset_path)}" data-dpi="${dpi}" style="position: absolute; top: ${imgTop.toFixed(2)}pt; left: ${img.rect.x.toFixed(2)}pt; width: ${img.rect.width.toFixed(2)}pt; height: ${img.rect.height.toFixed(2)}pt; border: 0.5pt dashed rgba(100,116,139,0.55); background: rgba(148,163,184,0.08); display: flex; align-items: center; justify-content: center; overflow: hidden; box-sizing: border-box;"><span style="font-size: 7pt; color: #475569; direction: ltr; text-align: center; padding: 2pt;">${escapeHtml(img.asset_path)} (${dpi} DPI)</span></div>`;
+          return `<div class="tok-line-box tok-placed-image tok-inline-image${lowDpiClass}" data-line-index="${line.line_index}"${paraAttr} data-asset-path="${escapeHtml(img.asset_path)}" data-dpi="${dpi}" style="position: absolute; top: ${imgTop.toFixed(2)}pt; left: ${img.rect.x.toFixed(2)}pt; width: ${img.rect.width.toFixed(2)}pt; height: ${img.rect.height.toFixed(2)}pt; overflow: hidden; box-sizing: border-box;">${renderPlacedImageInner(img.asset_path, dpi)}</div>`;
         }
         let boxLeft = line.x_offset || 0;
         let boxRight = widthPt;
@@ -589,7 +594,7 @@ const BUILTIN_ORNAMENT_SVGS: Record<string, string> = {
       .map((img) => {
         const dpi = Math.round(Math.min(img.effective_dpi_x, img.effective_dpi_y));
         const lowDpiClass = dpi > 0 && dpi < 300 ? ' tok-low-dpi' : '';
-        return `<div class="tok-placed-image${lowDpiClass}" data-asset-path="${escapeHtml(img.asset_path)}" data-dpi="${dpi}" style="position: absolute; left: ${img.rect.x.toFixed(2)}pt; top: ${img.rect.y.toFixed(2)}pt; width: ${img.rect.width.toFixed(2)}pt; height: ${img.rect.height.toFixed(2)}pt; border: 0.5pt dashed rgba(100,116,139,0.55); background: rgba(148,163,184,0.08); display: flex; align-items: center; justify-content: center; overflow: hidden; box-sizing: border-box; pointer-events: none;"><span style="font-size: 7pt; color: #475569; direction: ltr; text-align: center; padding: 2pt;">${escapeHtml(img.asset_path)} (${dpi} DPI)</span></div>`;
+        return `<div class="tok-placed-image${lowDpiClass}" data-asset-path="${escapeHtml(img.asset_path)}" data-dpi="${dpi}" style="position: absolute; left: ${img.rect.x.toFixed(2)}pt; top: ${img.rect.y.toFixed(2)}pt; width: ${img.rect.width.toFixed(2)}pt; height: ${img.rect.height.toFixed(2)}pt; overflow: hidden; box-sizing: border-box; pointer-events: none;">${renderPlacedImageInner(img.asset_path, dpi)}</div>`;
       })
       .join('\n');
 
@@ -604,10 +609,22 @@ const BUILTIN_ORNAMENT_SVGS: Record<string, string> = {
       .join('\n');
 
     const rh = pageBox.running_header;
-    const runningHeaderHtml =
-      rh && !rh.suppressed && rh.text && rh.text.trim().length > 0
-        ? `<div class="tok-running-header" data-layer-id="decorations" data-recto="${rh.is_recto ? 'true' : 'false'}" style="position: absolute; top: 10pt; left: 48pt; right: 48pt; height: ${Math.max(12, rh.height_pt || 14).toFixed(2)}pt; line-height: ${Math.max(12, rh.height_pt || 14).toFixed(2)}pt; text-align: center; font-family: ${ENGINE_FONT_STACK}; font-size: 9pt; color: var(--tok-ink-soft, #444); direction: rtl; pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 0.4pt solid rgba(40,40,40,0.22);">${escapeHtml(rh.text)}</div>`
-        : '';
+    let runningHeaderHtml = '';
+    if (rh && !rh.suppressed && ((rh.text && rh.text.trim().length > 0) || (rh.folio_text && rh.folio_position !== 'Omit'))) {
+      const rhH = Math.max(12, rh.height_pt || 14).toFixed(2);
+      const folio = rh.folio_position !== 'Omit' && rh.folio_text ? rh.folio_text.trim() : '';
+      const headerText = (rh.text || '').trim();
+      const pos = rh.folio_position || 'OuterMargin';
+      if (!folio || pos === 'Centered') {
+        const combined = folio && headerText ? `${headerText} · ${folio}` : (headerText || folio);
+        runningHeaderHtml = `<div class="tok-running-header" data-layer-id="decorations" data-recto="${rh.is_recto ? 'true' : 'false'}" style="position: absolute; top: 10pt; left: 48pt; right: 48pt; height: ${rhH}pt; line-height: ${rhH}pt; text-align: center; font-family: ${ENGINE_FONT_STACK}; font-size: 9pt; color: var(--tok-ink-soft, #444); direction: rtl; pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 0.4pt solid rgba(40,40,40,0.22);">${escapeHtml(combined)}</div>`;
+      } else {
+        const folioOnLeft = (pos === 'OuterMargin' && rh.is_recto) || (pos === 'InnerSpine' && !rh.is_recto);
+        const leftSlot = folioOnLeft ? `<span class="tok-rh-folio" style="flex:0 0 auto;">${escapeHtml(folio)}</span>` : '<span style="flex:0 0 auto;"></span>';
+        const rightSlot = !folioOnLeft ? `<span class="tok-rh-folio" style="flex:0 0 auto;">${escapeHtml(folio)}</span>` : '<span style="flex:0 0 auto;"></span>';
+        runningHeaderHtml = `<div class="tok-running-header" data-layer-id="decorations" data-recto="${rh.is_recto ? 'true' : 'false'}" style="position: absolute; top: 10pt; left: 48pt; right: 48pt; height: ${rhH}pt; line-height: ${rhH}pt; display: flex; align-items: center; justify-content: space-between; gap: 8pt; font-family: ${ENGINE_FONT_STACK}; font-size: 9pt; color: var(--tok-ink-soft, #444); direction: ltr; pointer-events: none; border-bottom: 0.4pt solid rgba(40,40,40,0.22);">${leftSlot}<span class="tok-rh-text" dir="rtl" style="flex:1;min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(headerText)}</span>${rightSlot}</div>`;
+      }
+    }
 
     const htmlContent = `
       <div class="tok-page-layout-rust" data-page-index="${pageIndex}" style="position: relative; width: 100%; height: 100%; overflow: hidden;">
