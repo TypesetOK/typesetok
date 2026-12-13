@@ -13,7 +13,7 @@
 use crate::shaper::{ShapedRun, TextShaper};
 use rustybuzz::Face;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
@@ -422,6 +422,7 @@ impl FontData {
             face_index,
             outline_kind,
             metrics,
+            glyph_coverage: Arc::new(std::sync::RwLock::new(HashMap::new())),
         };
         Ok((font_data, report))
     }
