@@ -1,5 +1,7 @@
 import { Schema, NodeSpec, MarkSpec, DOMOutputSpec } from 'prosemirror-model';
 import {
+  ImageAttachmentData,
+  OrnamentRefData,
   ParagraphStylePatch,
   ReferenceLinkMeta
 } from './types.js';
@@ -236,6 +238,139 @@ const baseNodes: Record<string, NodeSpec> = {
   },
   text: {
     group: 'inline'
+  },
+  tok_image: {
+    group: 'block',
+    atom: true,
+    selectable: true,
+    draggable: true,
+    attrs: {
+      id: { default: '' },
+      styleId: { default: 'normal' },
+      patch: { default: null as ParagraphStylePatch | null },
+      pageBreakBefore: { default: false },
+      image: { default: null as ImageAttachmentData | null }
+    },
+    parseDOM: [
+      {
+        tag: 'figure[data-tok-image]',
+        getAttrs(dom) {
+          const el = dom as HTMLElement;
+          let image: ImageAttachmentData | null = null;
+          if (el.dataset?.tokImage) {
+            try {
+              image = JSON.parse(el.dataset.tokImage);
+            } catch {
+              image = null;
+            }
+          }
+          return {
+            id: el.dataset?.paraId || '',
+            styleId: el.dataset?.styleId || 'normal',
+            patch: extractPatchFromDomElement(el),
+            pageBreakBefore: el.dataset?.pageBreakBefore === '1',
+            image
+          };
+        }
+      }
+    ],
+    toDOM(node): DOMOutputSpec {
+      const image = node.attrs.image as ImageAttachmentData | null;
+      const label = image?.caption || image?.altText || image?.assetPath || 'Image';
+      const attrs: Record<string, string> = {
+        class: 'tok-image-block',
+        contenteditable: 'false',
+        'data-tok-image': JSON.stringify(image || {})
+      };
+      if (node.attrs.id) attrs['data-para-id'] = String(node.attrs.id);
+      if (node.attrs.styleId) attrs['data-style-id'] = String(node.attrs.styleId);
+      if (node.attrs.pageBreakBefore) attrs['data-page-break-before'] = '1';
+      return ['figure', attrs, ['span', { class: 'tok-block-badge' }, label]];
+    }
+  },
+  tok_ornament: {
+    group: 'block',
+    atom: true,
+    selectable: true,
+    draggable: true,
+    attrs: {
+      id: { default: '' },
+      styleId: { default: 'normal' },
+      patch: { default: null as ParagraphStylePatch | null },
+      pageBreakBefore: { default: false },
+      ornament: { default: null as OrnamentRefData | null }
+    },
+    parseDOM: [
+      {
+        tag: 'div[data-tok-ornament]',
+        getAttrs(dom) {
+          const el = dom as HTMLElement;
+          let ornament: OrnamentRefData | null = null;
+          if (el.dataset?.tokOrnament) {
+            try {
+              ornament = JSON.parse(el.dataset.tokOrnament);
+            } catch {
+              ornament = null;
+            }
+          }
+          return {
+            id: el.dataset?.paraId || '',
+            styleId: el.dataset?.styleId || 'normal',
+            patch: extractPatchFromDomElement(el),
+            pageBreakBefore: el.dataset?.pageBreakBefore === '1',
+            ornament
+          };
+        }
+      }
+    ],
+    toDOM(node): DOMOutputSpec {
+      const ornament = node.attrs.ornament as OrnamentRefData | null;
+      const attrs: Record<string, string> = {
+        class: 'tok-ornament-block',
+        contenteditable: 'false',
+        'data-tok-ornament': JSON.stringify(ornament || {})
+      };
+      if (node.attrs.id) attrs['data-para-id'] = String(node.attrs.id);
+      if (node.attrs.styleId) attrs['data-style-id'] = String(node.attrs.styleId);
+      if (node.attrs.pageBreakBefore) attrs['data-page-break-before'] = '1';
+      return ['div', attrs, ['span', { class: 'tok-block-badge' }, ornament?.ornamentId || 'Ornament']];
+    }
+  },
+  tok_page_break: {
+    group: 'block',
+    atom: true,
+    selectable: true,
+    attrs: {
+      id: { default: '' },
+      styleId: { default: 'normal' },
+      patch: { default: null as ParagraphStylePatch | null },
+      pageBreakBefore: { default: false }
+    },
+    parseDOM: [
+      {
+        tag: 'div[data-tok-page-break]',
+        getAttrs(dom) {
+          const el = dom as HTMLElement;
+          return {
+            id: el.dataset?.paraId || '',
+            styleId: el.dataset?.styleId || 'normal',
+            patch: extractPatchFromDomElement(el),
+            pageBreakBefore: el.dataset?.pageBreakBefore === '1'
+          };
+        }
+      }
+    ],
+    toDOM(node): DOMOutputSpec {
+      const attrs: Record<string, string> = {
+        class: 'tok-page-break-block',
+        contenteditable: 'false',
+        'data-tok-page-break': '1'
+      };
+      if (node.attrs.id) attrs['data-para-id'] = String(node.attrs.id);
+      if (node.attrs.styleId) attrs['data-style-id'] = String(node.attrs.styleId);
+      if (node.attrs.pageBreakBefore) attrs['data-page-break-before'] = '1';
+      return ['div', attrs, ['span', { class: 'tok-block-badge' }, '---']];
+    }
   }
 };
 
