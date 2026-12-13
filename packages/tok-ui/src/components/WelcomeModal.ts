@@ -1,5 +1,6 @@
 import { t, tf, i18n } from '../i18n';
 import { el, icon, iconButton, button, appIcon } from '../ui';
+import { toHebrewGematria } from '../gematria';
 import { confirmDialog } from './ConfirmDialog';
 import { ModalController } from './ModalController';
 import { fillAppVersion } from '../appInfo';
@@ -63,6 +64,9 @@ export class WelcomeModal {
   private modal: ModalController;
   private query = '';
   private shelf: HTMLElement | null = null;
+  private clockTimer: ReturnType<typeof setInterval> | null = null;
+  private clockTimeEl: HTMLElement | null = null;
+  private clockDateEl: HTMLElement | null = null;
 
   constructor(callbacks: WelcomeModalCallbacks) {
     this.callbacks = callbacks;
@@ -124,6 +128,10 @@ export class WelcomeModal {
   }
 
   public hide(): void {
+    if (this.clockTimer) {
+      clearInterval(this.clockTimer);
+      this.clockTimer = null;
+    }
     if (!this.isVisible) return;
     this.isVisible = false;
     this.element.classList.remove('tok-open');
@@ -139,6 +147,34 @@ export class WelcomeModal {
     }
     this.hide();
     this.callbacks.onClose();
+  }
+
+  private updateClock(): void {
+    if (!this.clockTimeEl || !this.clockDateEl) return;
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    this.clockTimeEl.textContent = `${hh}:${mm}`;
+    try {
+      const weekday = new Intl.DateTimeFormat('he-IL', { weekday: 'long' }).format(now);
+      const parts = new Intl.DateTimeFormat('he-IL-u-ca-hebrew', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }).formatToParts(now);
+      const dayNum = Number(parts.find((p) => p.type === 'day')?.value || 0);
+      const monthName = parts.find((p) => p.type === 'month')?.value || '';
+      const yearNum = Number(parts.find((p) => p.type === 'year')?.value || 0);
+      if (dayNum > 0 && monthName && yearNum > 0) {
+        const dayHeb = toHebrewGematria(dayNum);
+        const yearHeb = toHebrewGematria(yearNum % 1000);
+        this.clockDateEl.textContent = `${weekday}, ${dayHeb} ב${monthName} ${yearHeb}`;
+        return;
+      }
+    } catch {
+      // Fallback to standard locale date
+    }
+    this.clockDateEl.textContent = now.toLocaleDateString('he-IL');
   }
 
   private render(): void {
@@ -232,6 +268,16 @@ export class WelcomeModal {
 
     body.appendChild(card);
     this.element.appendChild(body);
+
+    const clockWrap = el('div', 'tok-welcome-clock', { 'aria-hidden': 'true' });
+    this.clockTimeEl = el('div', 'tok-welcome-clock-time');
+    this.clockDateEl = el('div', 'tok-welcome-clock-date');
+    clockWrap.appendChild(this.clockTimeEl);
+    clockWrap.appendChild(this.clockDateEl);
+    this.element.appendChild(clockWrap);
+    this.updateClock();
+    if (this.clockTimer) clearInterval(this.clockTimer);
+    this.clockTimer = setInterval(() => this.updateClock(), 15_000);
 
     // ---- Footer: user guide, version, settings and about ----
     const foot = el('footer', 'tok-welcome-foot');

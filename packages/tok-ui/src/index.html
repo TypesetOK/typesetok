@@ -1067,7 +1067,37 @@
     [dir="rtl"] .tok-welcome-top { padding: 0 16px 0 0; }
     .tok-welcome-top * { -webkit-app-region: no-drag; }
     .tok-welcome-top .tok-grow { flex: 1; -webkit-app-region: drag; }
-    .tok-welcome-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; justify-content: center; padding: 36px 56px; }
+    .tok-welcome-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; justify-content: center; padding: 36px 56px; position: relative; z-index: 2; }
+    .tok-welcome-clock {
+      position: absolute;
+      left: 32px;
+      top: 72%;
+      transform: translateY(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      pointer-events: none;
+      user-select: none;
+      color: var(--tok-text-secondary);
+      z-index: 1;
+    }
+    .tok-welcome-clock-time {
+      font-size: 28px;
+      font-weight: 700;
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+      color: var(--tok-text-primary);
+      letter-spacing: -0.02em;
+    }
+    .tok-welcome-clock-date {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--tok-text-secondary);
+    }
+    @media (max-width: 1180px) {
+      .tok-welcome-clock { display: none; }
+    }
     .tok-welcome-card { width: 100%; max-width: 1040px; display: flex; flex-direction: column; gap: 22px; }
     .tok-shelf-corner { display: flex; align-items: center; gap: 16px; margin-inline-end: 8px; font-size: 13px; }
     .tok-shelf-head { display: flex; align-items: center; justify-content: center; gap: 12px; text-align: center; padding-top: 12px; }
