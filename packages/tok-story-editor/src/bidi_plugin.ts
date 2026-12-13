@@ -1,6 +1,7 @@
 import { Node as PMNode } from 'prosemirror-model';
-import { Plugin, PluginKey } from 'prosemirror-state';
+import { EditorState, Plugin, PluginKey, Transaction } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
+import { ParagraphStylePatch } from './types.js';
 
 export const bidiPluginKey = new PluginKey<DecorationSet>('tokBidiIsolation');
 
@@ -41,7 +42,40 @@ function buildAllLtrDecorations(doc: PMNode): DecorationSet {
   return DecorationSet.create(doc, decos);
 }
 
+export function setParagraphsDirection(
+  state: EditorState,
+  dispatch: ((tr: Transaction) => void) | undefined,
+  direction: 'Rtl' | 'Ltr'
+): boolean {
+  const { from, to } = state.selection;
+  const tr = state.tr;
+  let changed = false;
+
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    if (node.type.name === 'paragraph') {
+      const currentPatch = (node.attrs.patch as ParagraphStylePatch | null) || {};
+      if (currentPatch.direction !== direction) {
+        tr.setNodeMarkup(pos, undefined, {
+          ...node.attrs,
+          patch: { ...currentPatch, direction }
+        });
+        changed = true;
+      }
+      return false;
+    }
+    return true;
+  });
+
+  if (changed && dispatch) {
+    dispatch(tr);
+  }
+  return changed;
+}
+
 export function createBidiPlugin(): Plugin<DecorationSet> {
+  let lastCtrlSide: 'left' | 'right' | null = null;
+  let lastShiftSide: 'left' | 'right' | null = null;
+
   return new Plugin<DecorationSet>({
     key: bidiPluginKey,
     state: {
@@ -91,6 +125,42 @@ export function createBidiPlugin(): Plugin<DecorationSet> {
     props: {
       decorations(state) {
         return bidiPluginKey.getState(state);
+      },
+      handleDOMEvents: {
+        keyup(_view, e) {
+          if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
+            lastCtrlSide = null;
+          } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+            lastShiftSide = null;
+          }
+          return false;
+        }
+      },
+      handleKeyDown(view, e) {
+        if (e.code === 'ControlLeft') lastCtrlSide = 'left';
+        else if (e.code === 'ControlRight') lastCtrlSide = 'right';
+        else if (e.code === 'ShiftLeft') lastShiftSide = 'left';
+        else if (e.code === 'ShiftRight') lastShiftSide = 'right';
+
+        if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey) {
+          const isRightCombo =
+            (e.code === 'ShiftRight' && lastCtrlSide === 'right') ||
+            (e.code === 'ControlRight' && lastShiftSide === 'right');
+          if (isRightCombo) {
+            e.preventDefault();
+            return setParagraphsDirection(view.state, view.dispatch, 'Rtl');
+          }
+
+          const isLeftCombo =
+            (e.code === 'ShiftLeft' && lastCtrlSide === 'left') ||
+            (e.code === 'ControlLeft' && lastShiftSide === 'left');
+          if (isLeftCombo) {
+            e.preventDefault();
+            return setParagraphsDirection(view.state, view.dispatch, 'Ltr');
+          }
+        }
+
+        return false;
       }
     }
   });
