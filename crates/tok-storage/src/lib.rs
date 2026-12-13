@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn test_migration_future_major_version() {
-        let result = MigrationPipeline::validate_version("2.0.0");
+        let result = MigrationPipeline::validate_version("3.0.0");
         assert!(result.is_err(), "Future major version must be rejected");
     }
 
@@ -201,23 +201,34 @@ mod tests {
 
     #[test]
     fn migration_reads_the_version_from_document_metadata() {
-        // DocumentRoot writes "1.0" by default; it must load.
-        let current = serde_json::to_value(DocumentRoot::new("Doc")).unwrap();
+        // A document already at CURRENT_SCHEMA_VERSION passes through unchanged.
+        let current = document_json_with_version(CURRENT_SCHEMA_VERSION);
         let migrated = MigrationPipeline::migrate_document_json(current.clone()).unwrap();
         assert_eq!(
             migrated, current,
             "a current document passes through unchanged"
         );
 
+        // DocumentRoot writes "1.0" by default; it must load and upgrade to CURRENT_SCHEMA_VERSION.
+        let legacy = serde_json::to_value(DocumentRoot::new("Doc")).unwrap();
+        let upgraded = MigrationPipeline::migrate_document_json(legacy).unwrap();
+        assert_eq!(
+            upgraded["metadata"]["schema_version"],
+            serde_json::json!(CURRENT_SCHEMA_VERSION)
+        );
+
         // A newer major version in metadata used to be ignored (only a top-level key was read).
         assert!(
-            MigrationPipeline::migrate_document_json(document_json_with_version("2.0")).is_err()
+            MigrationPipeline::migrate_document_json(document_json_with_version("3.0")).is_err()
         );
         assert!(
-            MigrationPipeline::migrate_document_json(document_json_with_version("2.0.0")).is_err()
+            MigrationPipeline::migrate_document_json(document_json_with_version("3.0.0")).is_err()
         );
         assert!(
             MigrationPipeline::migrate_document_json(document_json_with_version("1.4")).is_ok()
+        );
+        assert!(
+            MigrationPipeline::migrate_document_json(document_json_with_version("2.0")).is_ok()
         );
         assert!(
             MigrationPipeline::migrate_document_json(document_json_with_version("x.y")).is_err()
