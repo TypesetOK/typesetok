@@ -93,16 +93,14 @@ pub fn strip_typescript_types(ts_source: &str) -> String {
     let mut out = ts_source.to_string();
 
     // Remove `import type ...;` lines
-    let re_import_type = RE_IMPORT_TYPE
-        .get_or_init(|| Regex::new(r"(?m)^\s*import\s+type\s+[^;]+;\s*$").unwrap());
+    let re_import_type =
+        RE_IMPORT_TYPE.get_or_init(|| Regex::new(r"(?m)^\s*import\s+type\s+[^;]+;\s*$").unwrap());
     out = re_import_type.replace_all(&out, "").into_owned();
 
     // Remove `export type ...;` and `export interface ... { ... }`
     let re_type_alias = RE_TYPE_ALIAS.get_or_init(|| {
-        Regex::new(
-            r"(?m)^\s*(?:export\s+)?type\s+[A-Za-z_$][\w$]*\s*(?:<[^>]*>)?\s*=\s*[^;]+;\s*$",
-        )
-        .unwrap()
+        Regex::new(r"(?m)^\s*(?:export\s+)?type\s+[A-Za-z_$][\w$]*\s*(?:<[^>]*>)?\s*=\s*[^;]+;\s*$")
+            .unwrap()
     });
     out = re_type_alias.replace_all(&out, "").into_owned();
 
@@ -112,8 +110,8 @@ pub fn strip_typescript_types(ts_source: &str) -> String {
     out = re_interface.replace_all(&out, "").into_owned();
 
     // Strip `export ` keyword if plugin uses `export function activate` / `export function deactivate`
-    let re_export_fn =
-        RE_EXPORT_FN.get_or_init(|| Regex::new(r"(?m)^\s*export\s+(async\s+)?function\s+").unwrap());
+    let re_export_fn = RE_EXPORT_FN
+        .get_or_init(|| Regex::new(r"(?m)^\s*export\s+(async\s+)?function\s+").unwrap());
     out = re_export_fn.replace_all(&out, "${1}function ").into_owned();
 
     // Strip parameter & return type annotations on function signatures and arrow functions:

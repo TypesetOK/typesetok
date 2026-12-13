@@ -825,7 +825,14 @@ impl DocumentMetadata {
                 letters = Some(parsed);
             }
         }
-        (min_space, max_space, allow_stretch, max_stretch, max_tracking_em, letters)
+        (
+            min_space,
+            max_space,
+            allow_stretch,
+            max_stretch,
+            max_tracking_em,
+            letters,
+        )
     }
 }
 

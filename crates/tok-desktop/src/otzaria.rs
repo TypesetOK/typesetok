@@ -419,8 +419,8 @@ pub fn validate_portable_exe_path(raw: &str) -> Result<PathBuf, String> {
     if !path.is_absolute() {
         return Err("Otzaria portable path must be absolute".to_string());
     }
-    let canon = std::fs::canonicalize(&path)
-        .map_err(|e| format!("Invalid Otzaria portable path: {e}"))?;
+    let canon =
+        std::fs::canonicalize(&path).map_err(|e| format!("Invalid Otzaria portable path: {e}"))?;
     if !canon.is_file() {
         return Err("Otzaria portable path is not a file".to_string());
     }
