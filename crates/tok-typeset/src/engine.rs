@@ -467,6 +467,14 @@ impl TypesettingEngine {
             .cloned()
             .or_else(|| base_style.and_then(|s| s.last_line_constraint.clone()));
 
+        let hyphen_policy = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.hyphenation_policy)
+            .next_back()
+            .or_else(|| base_style.and_then(|s| s.hyphenation_policy))
+            .unwrap_or(tok_core::styles::HyphenationPolicy::Off);
+
         let mut effective_profile = profile.clone();
         if !effective_profile.last_line_constraint.is_active() {
             if let Some(ref llc_cfg) = llc_opt {
@@ -1055,6 +1063,14 @@ impl TypesettingEngine {
             .cloned()
             .or_else(|| base_style.and_then(|s| s.last_line_constraint.clone()));
 
+        let hyphen_policy = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.hyphenation_policy)
+            .next_back()
+            .or_else(|| base_style.and_then(|s| s.hyphenation_policy))
+            .unwrap_or(tok_core::styles::HyphenationPolicy::Off);
+
         let mut effective_profile = profile.clone();
         if !effective_profile.last_line_constraint.is_active() {
             if let Some(ref llc_cfg) = llc_opt {
@@ -1322,44 +1338,109 @@ impl TypesettingEngine {
                         .or_insert_with_key(|fam| session.sibling(fam)),
                     _ => session,
                 };
-                let (mut run, choice) = shaper.shape_with_features(
-                    run_text,
-                    run_font_size,
-                    level % 2 == 1,
-                    &extra_features,
-                );
-                let tracking_pt = tracking_em * run_font_size;
-                if tracking_pt.abs() > 0.0001 {
-                    let mut added_w = 0.0_f32;
-                    for g in &mut run.glyphs {
-                        if g.x_advance > 0.0 {
-                            let delta = tracking_pt.max(-g.x_advance * 0.5);
-                            g.x_advance += delta;
-                            added_w += delta;
+                let hyph_pts = if hyphen_policy != tok_core::styles::HyphenationPolicy::Off
+                    && !run_text.contains(LINE_BREAK)
+                {
+                    crate::hyphenation::find_hyphenation_points(run_text, hyphen_policy)
+                } else {
+                    Vec::new()
+                };
+
+                if hyph_pts.is_empty() {
+                    let (mut run, choice) = shaper.shape_with_features(
+                        run_text,
+                        run_font_size,
+                        level % 2 == 1,
+                        &extra_features,
+                    );
+                    let tracking_pt = tracking_em * run_font_size;
+                    if tracking_pt.abs() > 0.0001 {
+                        let mut added_w = 0.0_f32;
+                        for g in &mut run.glyphs {
+                            if g.x_advance > 0.0 {
+                                let delta = tracking_pt.max(-g.x_advance * 0.5);
+                                g.x_advance += delta;
+                                added_w += delta;
+                            }
                         }
+                        run.total_width_pt = (run.total_width_pt + added_w).max(0.0);
                     }
-                    run.total_width_pt = (run.total_width_pt + added_w).max(0.0);
+                    for g in &mut run.glyphs {
+                        g.cluster += run_start as u32;
+                        g.y_offset += baseline_shift;
+                    }
+                    let resolved_family_owned = shaper.family_of(choice).map(ToString::to_string);
+                    items.push(LayoutItem::Box {
+                        width: run.total_width_pt,
+                        text: text[run_start..run_end].to_string(),
+                        glyphs: run.glyphs,
+                    });
+                    meta.push(ItemMeta {
+                        level,
+                        font: font_slot(&mut fonts, resolved_family_owned.as_deref()),
+                        offset: run_start as u32,
+                        font_size: run_font_size,
+                        color_index: run_color_index,
+                        underline: run_underline,
+                        italic: synthetic_italic,
+                        font_weight: run_weight,
+                    });
+                } else {
+                    let mut seg_start = 0usize;
+                    let mut split_points: Vec<(usize, Option<crate::hyphenation::HyphenationPoint>)> =
+                        hyph_pts.iter().map(|&p| (p.byte_offset, Some(p))).collect();
+                    split_points.push((run_text.len(), None));
+
+                    for (seg_end, pt_opt) in split_points {
+                        if seg_end <= seg_start {
+                            continue;
+                        }
+                        let raw_seg = &run_text[seg_start..seg_end];
+                        let clean_seg = raw_seg.trim_end_matches('\u{00AD}');
+                        let (mut run, choice) = shaper.shape_with_features(
+                            clean_seg,
+                            run_font_size,
+                            level % 2 == 1,
+                            &extra_features,
+                        );
+                        for g in &mut run.glyphs {
+                            g.cluster += (run_start + seg_start) as u32;
+                            g.y_offset += baseline_shift;
+                        }
+                        let resolved_family_owned = shaper.family_of(choice).map(ToString::to_string);
+                        let seg_meta = ItemMeta {
+                            level,
+                            font: font_slot(&mut fonts, resolved_family_owned.as_deref()),
+                            offset: (run_start + seg_start) as u32,
+                            font_size: run_font_size,
+                            color_index: run_color_index,
+                            underline: run_underline,
+                            italic: synthetic_italic,
+                            font_weight: run_weight,
+                        };
+                        items.push(LayoutItem::Box {
+                            width: run.total_width_pt,
+                            text: clean_seg.to_string(),
+                            glyphs: run.glyphs,
+                        });
+                        meta.push(seg_meta);
+
+                        if let Some(pt) = pt_opt {
+                            let hyph_w = if pt.needs_hyphen_glyph {
+                                shaper.shape("-", run_font_size, false).0.total_width_pt
+                            } else {
+                                0.0
+                            };
+                            items.push(LayoutItem::Penalty {
+                                width: hyph_w,
+                                penalty: pt.penalty,
+                                flagged: true,
+                            });
+                            meta.push(seg_meta);
+                        }
+                        seg_start = seg_end;
+                    }
                 }
-                for g in &mut run.glyphs {
-                    g.cluster += run_start as u32;
-                    g.y_offset += baseline_shift;
-                }
-                let resolved_family_owned = shaper.family_of(choice).map(ToString::to_string);
-                items.push(LayoutItem::Box {
-                    width: run.total_width_pt,
-                    text: text[run_start..run_end].to_string(),
-                    glyphs: run.glyphs,
-                });
-                meta.push(ItemMeta {
-                    level,
-                    font: font_slot(&mut fonts, resolved_family_owned.as_deref()),
-                    offset: run_start as u32,
-                    font_size: run_font_size,
-                    color_index: run_color_index,
-                    underline: run_underline,
-                    italic: synthetic_italic,
-                    font_weight: run_weight,
-                });
                 run_start = run_end;
             }
         };
