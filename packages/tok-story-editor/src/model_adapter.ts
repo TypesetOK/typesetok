@@ -1,9 +1,11 @@
 import { Mark, Node as PMNode, Schema } from 'prosemirror-model';
+import { NodeSelection, Selection, TextSelection } from 'prosemirror-state';
 import { storySchema } from './schema.js';
 import {
   CharacterFormat,
   ParagraphStylePatch,
   StoryParagraph,
+  StorySelection,
   TableBlockData,
   TableCellData,
   TableCellMergeData,
@@ -513,4 +515,107 @@ export function docToStory(doc: PMNode): StoryParagraph[] {
     out[i] = nodeToParagraph(doc.child(i));
   }
   return out;
+}
+
+export interface ParagraphNodeMatch {
+  node: PMNode;
+  pos: number;
+  index: number;
+}
+
+export function findParagraphNodePos(doc: PMNode, paraId: string): ParagraphNodeMatch | null {
+  if (!paraId) return null;
+  let found: ParagraphNodeMatch | null = null;
+  doc.forEach((node, pos, index) => {
+    if (!found && node.attrs.id === paraId) {
+      found = { node, pos, index };
+    }
+  });
+  return found;
+}
+
+function getTopLevelBlockOffset(doc: PMNode, absPos: number): { paraId: string; offset: number } | null {
+  const $pos = doc.resolve(Math.max(0, Math.min(doc.content.size, absPos)));
+  if ($pos.depth === 0) {
+    const node = $pos.nodeAfter || $pos.nodeBefore;
+    if (!node || !node.attrs.id) return null;
+    return { paraId: String(node.attrs.id), offset: 0 };
+  }
+
+  const topNode = $pos.node(1);
+  const paraId = String(topNode.attrs.id || '');
+  if (!paraId) return null;
+
+  if (topNode.type.name === 'paragraph') {
+    const blockStart = $pos.start(1);
+    const utf16Offset = Math.max(0, $pos.pos - blockStart);
+    const map = buildOffsetMap(topNode.textContent);
+    return {
+      paraId,
+      offset: utf16ToCodepoint(map, utf16Offset)
+    };
+  }
+
+  return { paraId, offset: 0 };
+}
+
+export function pmSelectionToStorySelection(
+  doc: PMNode,
+  selection: Selection
+): StorySelection | null {
+  const anchorInfo = getTopLevelBlockOffset(doc, selection.anchor);
+  const focusInfo = getTopLevelBlockOffset(doc, selection.head);
+  if (!anchorInfo || !focusInfo) return null;
+
+  const isCollapsed = selection.empty;
+  const isSinglePara = anchorInfo.paraId === focusInfo.paraId;
+  const start = isSinglePara ? Math.min(anchorInfo.offset, focusInfo.offset) : anchorInfo.offset;
+  const end = isSinglePara ? Math.max(anchorInfo.offset, focusInfo.offset) : anchorInfo.offset;
+
+  return {
+    paraId: anchorInfo.paraId,
+    start,
+    end,
+    isCollapsed,
+    anchorParaId: anchorInfo.paraId,
+    anchorOffset: anchorInfo.offset,
+    focusParaId: focusInfo.paraId,
+    focusOffset: focusInfo.offset
+  };
+}
+
+function resolveBlockPmPos(match: ParagraphNodeMatch, cpOffset: number): number {
+  if (match.node.type.name !== 'paragraph') {
+    return match.pos;
+  }
+  const map = buildOffsetMap(match.node.textContent);
+  const utf16 = codepointToUtf16(map, cpOffset);
+  return match.pos + 1 + Math.max(0, Math.min(match.node.content.size, utf16));
+}
+
+export function storySelectionToPmSelection(
+  doc: PMNode,
+  sel: StorySelection
+): Selection | null {
+  const aId = sel.anchorParaId || sel.paraId;
+  const fId = sel.focusParaId || sel.paraId;
+  const aOff = sel.anchorOffset !== undefined ? sel.anchorOffset : sel.start;
+  const fOff = sel.focusOffset !== undefined ? sel.focusOffset : sel.end;
+
+  const anchorMatch = findParagraphNodePos(doc, aId);
+  const focusMatch = findParagraphNodePos(doc, fId);
+  if (!anchorMatch || !focusMatch) return null;
+
+  if (anchorMatch.node.isAtom && anchorMatch === focusMatch) {
+    return NodeSelection.create(doc, anchorMatch.pos);
+  }
+
+  const anchorPos = resolveBlockPmPos(anchorMatch, aOff);
+  const focusPos = resolveBlockPmPos(focusMatch, fOff);
+
+  try {
+    return TextSelection.create(doc, anchorPos, focusPos);
+  } catch {
+    return Selection.near(doc.resolve(anchorPos));
+  }
 }
