@@ -109,7 +109,7 @@
 
       /* Layout */
       --tok-top-bar-height:   52px;
-      --tok-titlebar-height:  38px;
+      --tok-titlebar-height:  36px;
       --tok-status-height:    28px;
       --tok-rail-width:       68px;
       --tok-structure-width:  236px;
@@ -303,7 +303,7 @@
       display: flex; flex-direction: column; flex: none; position: relative; z-index: 50;
     }
     .tok-studio-titlebar {
-      height: var(--tok-top-bar-height, 50px); flex: none;
+      height: var(--tok-titlebar-height, 36px); flex: none;
       display: flex; align-items: center; gap: 8px; padding: 0 0 0 12px;
       background: var(--tok-bg-app); border-bottom: 1px solid var(--tok-border-subtle);
       user-select: none; -webkit-app-region: drag;
@@ -378,7 +378,7 @@
       display: flex; align-items: center; height: 100%; margin-inline-start: auto; flex: none;
     }
     .tok-win-btn {
-      width: 48px; height: 100%; min-height: var(--tok-top-bar-height, 50px); display: inline-flex; align-items: center; justify-content: center;
+      width: 42px; height: 100%; min-height: var(--tok-titlebar-height, 36px); display: inline-flex; align-items: center; justify-content: center;
       border: none; background: transparent; color: var(--tok-text-secondary); cursor: pointer;
       transition: background 0.1s, color 0.1s;
     }
@@ -1063,7 +1063,7 @@
     /* Welcome / start screen (full window) */
     .tok-welcome-overlay { position: fixed; inset: 0; z-index: 8000; display: none; flex-direction: column; background: var(--tok-bg-app); color: var(--tok-text-primary); animation: tokFade 0.15s ease-out; }
     .tok-welcome-overlay.tok-open { display: flex; }
-    .tok-welcome-top { height: var(--tok-top-bar-height); flex: none; display: flex; align-items: center; gap: 10px; padding: 0 0 0 16px; border-bottom: 1px solid var(--tok-border-subtle); user-select: none; -webkit-app-region: drag; }
+    .tok-welcome-top { height: var(--tok-titlebar-height, 36px); flex: none; display: flex; align-items: center; gap: 10px; padding: 0 0 0 16px; border-bottom: 1px solid var(--tok-border-subtle); user-select: none; -webkit-app-region: drag; }
     [dir="rtl"] .tok-welcome-top { padding: 0 16px 0 0; }
     .tok-welcome-top * { -webkit-app-region: no-drag; }
     .tok-welcome-top .tok-grow { flex: 1; -webkit-app-region: drag; }
