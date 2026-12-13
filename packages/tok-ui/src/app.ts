@@ -37,6 +37,7 @@ import { NakdanModal } from './components/NakdanModal';
 import { TranslateModal, TranslateParagraphUpdate } from './components/TranslateModal';
 import { TocModal } from './components/TocModal';
 import { TorahIndexModal } from './components/TorahIndexModal';
+import { SacredPagesModal } from './components/SacredPagesModal';
 import { OtzariaVerifyModal } from './components/OtzariaVerifyModal';
 import { MasterPagesModal } from './components/MasterPagesModal';
 import { ImagePropertiesModal } from './components/ImagePropertiesModal';
@@ -158,6 +159,7 @@ export class TypesetOkApp {
   private storyEditor!: StoryEditor;
   private inlineStoryEditor: StoryEditor | null = null;
   private inlineEditFlowId: string | null = null;
+  private inlineSyncTimer: ReturnType<typeof setTimeout> | null = null;
   private inlineOutsideClickHandler: ((e: MouseEvent) => void) | null = null;
   private storyContainer!: HTMLElement;
   private storyHeader!: HTMLElement;
@@ -193,6 +195,7 @@ export class TypesetOkApp {
   private userGuideModalInstance?: UserGuideModal;
   private textStatsModalInstance?: TextStatsModal;
   private preflightModalInstance?: PreflightModal;
+  private preflightWaivers: Array<{ code: string; reason: string }> = [];
   private pdfPreviewModalInstance?: PdfPreviewModal;
   private pdfPreviewRequestId = 0;
   private preflightReturnToExport = false;
@@ -208,6 +211,7 @@ export class TypesetOkApp {
   private translateModalInstance?: TranslateModal;
   private tocModalInstance?: TocModal;
   private torahIndexModalInstance?: TorahIndexModal;
+  private sacredPagesModalInstance?: SacredPagesModal;
   private otzariaVerifyModalInstance?: OtzariaVerifyModal;
   private masterPagesModalInstance?: MasterPagesModal;
   private imagePropertiesModalInstance?: ImagePropertiesModal;
@@ -435,6 +439,60 @@ export class TypesetOkApp {
       onEditStyle: (style) => this.styleEditorModal.show(style, this.structureBar.getFlows(), false, this.activeFlowId || 'gemara'),
       onCreateStyle: () => this.styleEditorModal.show(null, this.structureBar.getFlows(), true, this.activeFlowId || 'gemara'),
       onApplyStyleToFlow: (styleId, flowId) => this.applyStyleToEntireFlow(styleId, flowId),
+      onSelectHeading: (item) => {
+        if (item.targetParagraphId) {
+          this.storyEditor?.focusParagraph?.(item.targetParagraphId);
+        }
+      },
+      onInsertHeading: async () => {
+        const host = getHostBridge();
+        if (host.has('insertHeading')) {
+          try {
+            const res = await host.insertHeading({
+              targetIndex: 0,
+              node: { id: `heading-${Date.now().toString(36)}`, title: 'פרק חדש', level: 'Perek', children: [] }
+            });
+            this.syncOutlineFromResponse(res);
+            this.showToast('נוספה כותרת חדשה לעץ');
+          } catch (e) {
+            this.showToast(String(e));
+          }
+        }
+      },
+      onDeleteHeading: async (nodeId) => {
+        const host = getHostBridge();
+        if (host.has('deleteHeading')) {
+          try {
+            const res = await host.deleteHeading({ nodeId });
+            this.syncOutlineFromResponse(res);
+          } catch (e) {
+            this.showToast(String(e));
+          }
+        }
+      },
+      onReorderHeading: async (nodeId, newIndex) => {
+        const host = getHostBridge();
+        if (host.has('reorderHeading')) {
+          try {
+            const res = await host.reorderHeading({ nodeId, targetIndex: newIndex });
+            this.syncOutlineFromResponse(res);
+          } catch (e) {
+            this.showToast(String(e));
+          }
+        }
+      },
+      onRecalculateHeadings: async () => {
+        const host = getHostBridge();
+        if (host.has('recalculateHeadingNumbers')) {
+          try {
+            const res = await host.recalculateHeadingNumbers();
+            this.syncOutlineFromResponse(res);
+            this.showToast('מספור הכותרות חושב מחדש');
+          } catch (e) {
+            this.showToast(String(e));
+          }
+        }
+      },
       onToggleLayer: (layerId, visible) => {
         this.canvas?.setLayerVisibility(layerId, visible);
         this.showToast(tf('toastLayerToggled', { name: layerId, state: t(visible ? 'appLayerShown' : 'appLayerHidden') }));
@@ -456,6 +514,12 @@ export class TypesetOkApp {
         this.inspector.setMode(mode, frameData);
       },
       onRequestActionHud: (x, y, initialValues) => {
+        const isFullscreen = Boolean(document.fullscreenElement);
+        const inspectorHidden = this.inspector?.element.style.display === 'none';
+        if (!isFullscreen && !inspectorHidden) {
+          this.actionHud.hide();
+          return;
+        }
         const flowId = this.lastCanvasTarget?.flowId || this.activeFlowId || 'gemara';
         const paraId = this.lastCanvasTarget?.paraId;
         const flowParas = this.documentState?.flows?.[flowId] || [];
@@ -485,6 +549,17 @@ export class TypesetOkApp {
       },
       onPageChange: (idx) => {
         this.updatePageStats(idx);
+      },
+      onMarginsDragChange: (margins, commit) => {
+        this.documentState.settings = {
+          ...(this.documentState.settings || this.inspector.getDocumentSettings()),
+          ...margins,
+        };
+        if (commit) {
+          this.inspector?.setDocumentSettings?.(this.documentState.settings);
+          this.setDirty(true);
+          this.scheduleRepaginate();
+        }
       },
       onZoomChange: (z) => this.statusBar?.updateStats({ zoom: z }),
       onSelectFrameFlow: (flowId, paraId) => this.handleCanvasFrameSelect(flowId, paraId),
@@ -797,6 +872,12 @@ export class TypesetOkApp {
       },
       onOpenNakdan: () => {
         this.openNakdanModal();
+      },
+      onOpenTorahIndex: () => {
+        this.torahIndexModal.show();
+      },
+      onOpenSacredPages: () => {
+        this.sacredPagesModal.show();
       },
       onManualMark: (markType) => {
         this.applyManualMark(markType);
@@ -1184,9 +1265,8 @@ export class TypesetOkApp {
       if (e.key === 'F6') {
         e.preventDefault();
         if (this.hasOpenDocument) {
-          const order: WorkspaceMode[] = ['writing', 'normal', 'typesetting'];
-          const idx = order.indexOf(this.currentWorkspaceMode);
-          const nextMode = order[(idx + 1) % order.length];
+          const nextMode: WorkspaceMode =
+            this.currentWorkspaceMode === 'writing' ? 'typesetting' : 'writing';
           this.setWorkspaceMode(nextMode);
         }
         return;
@@ -1569,14 +1649,82 @@ export class TypesetOkApp {
     return this.userGuideModalInstance;
   }
 
+  private syncOutlineFromResponse(res: any): void {
+    const outline = res?.outline;
+    if (!outline || !Array.isArray(outline.root_nodes)) return;
+    const flat: Array<{ id: string; title: string; numberLabel?: string; depth: number; targetParagraphId?: string }> = [];
+    const walk = (nodes: any[], depth: number) => {
+      for (const n of nodes) {
+        flat.push({
+          id: String(n.id),
+          title: String(n.title || ''),
+          numberLabel: n.number_label || undefined,
+          depth,
+          targetParagraphId: n.target_paragraph_id ? String(n.target_paragraph_id) : undefined,
+        });
+        if (Array.isArray(n.children)) walk(n.children, depth + 1);
+      }
+    };
+    walk(outline.root_nodes, 0);
+    this.structureBar.setOutlineHeadings(flat);
+  }
+
   private get preflightModal(): PreflightModal {
     if (!this.preflightModalInstance) {
       this.preflightModalInstance = new PreflightModal({
         onJumpToPage: (pageIndex) => {
           if (this.currentViewMode === 'story') {
-            this.setWorkspaceMode('normal');
+            this.setWorkspaceMode('typesetting');
           }
           this.canvas?.scrollToPage(pageIndex);
+        },
+        onWaiveIssue: async (code, reason) => {
+          if (!this.preflightWaivers.some((w) => w.code === code)) {
+            this.preflightWaivers.push({ code, reason: reason ?? '' });
+          }
+          const host = getHostBridge();
+          if (this.latestPreflightReport && host.has('applyPreflightWaivers')) {
+            try {
+              const updated = await host.applyPreflightWaivers(
+                this.latestPreflightReport,
+                this.preflightWaivers
+              );
+              if (updated && typeof updated === 'object') {
+                this.latestPreflightReport = updated as any;
+                this.preflightModalInstance?.update(this.latestPreflightReport);
+              }
+            } catch {
+              // Keep local UI waiver state even if host call fails.
+            }
+          }
+        },
+        onAutoFixIssue: (issue) => {
+          if (issue.check_id === 'geometry') {
+            if (!this.documentState.settings) {
+              this.documentState.settings = { ...this.inspector.getDocumentSettings() };
+            }
+            this.documentState.settings.cleanupOptions = {
+              ...(this.documentState.settings.cleanupOptions ?? {}),
+              bleedMm: 3,
+            } as any;
+            this.setDirty(true);
+            this.scheduleRepaginate();
+            this.showToast('שוליי חיתוך (Bleed) עודכנו ל-3 מ"מ');
+          } else if (issue.check_id === 'columns') {
+            this.scheduleRepaginate();
+            this.showToast('מאזן עמודות מחדש...');
+          } else if (issue.check_id === 'fonts') {
+            this.preflightModalInstance?.hide();
+            this.settingsModal.show('fonts');
+          } else if (issue.page_number != null && issue.page_number > 0) {
+            if (this.currentViewMode === 'story') {
+              this.setWorkspaceMode('typesetting');
+            }
+            this.canvas?.scrollToPage(issue.page_number - 1);
+            this.preflightModalInstance?.hide();
+          } else {
+            this.showToast(issue.suggestion_he || issue.suggestion || issue.message_he || issue.message);
+          }
         },
         onClose: () => {
           // Opened from the export dialog: go back to it.
@@ -1949,8 +2097,8 @@ export class TypesetOkApp {
           }
         },
         onJumpToParagraph: (paraId) => {
-          if (this.currentWorkspaceMode === 'typesetting') {
-            this.setWorkspaceMode('normal');
+          if (this.currentWorkspaceMode === 'typesetting' && this.currentViewMode === 'canvas') {
+            this.setViewMode('split');
           }
           const elTarget = this.storyEditor?.getElement().querySelector<HTMLElement>(`[data-para-id="${paraId}"]`);
           elTarget?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2028,6 +2176,72 @@ export class TypesetOkApp {
       this.root.appendChild(this.torahIndexModalInstance.element);
     }
     return this.torahIndexModalInstance;
+  }
+
+  private get sacredPagesModal(): SacredPagesModal {
+    if (!this.sacredPagesModalInstance) {
+      this.sacredPagesModalInstance = new SacredPagesModal({
+        onInsertDedication: async (spec) => {
+          const flowId = this.activeFlowId || 'gemara';
+          const host = getHostBridge();
+          if (host.has('insertDedicationSection')) {
+            try {
+              const docRoot = documentStateToDocumentRoot(this.documentState);
+              await host.insertDedicationSection(docRoot, spec, 0);
+            } catch {
+              // Fallback to local flow insertion below if backend document payload fails.
+            }
+          }
+          const lines = [spec.heading, spec.honoree, spec.parents_line, spec.date_line, ...spec.body_lines]
+            .map((l) => l.trim())
+            .filter(Boolean);
+          if (!this.documentState.flows[flowId]) {
+            this.documentState.flows[flowId] = [];
+          }
+          const paras = lines.map((line) =>
+            createStoryParagraph(line, 'default-body', undefined, { alignment: 'Center' })
+          );
+          if (paras.length > 0) {
+            this.documentState.flows[flowId] = [...paras, ...this.documentState.flows[flowId]];
+            this.storyEditor.loadStory(this.documentState.flows[flowId]);
+            this.setDirty(true);
+            this.scheduleRepaginate();
+          }
+          this.showToast(`נוסף דף הקדשה: ${spec.heading}`);
+        },
+        onInsertDivider: async (spec) => {
+          const flowId = this.activeFlowId || 'gemara';
+          const host = getHostBridge();
+          if (host.has('insertDividerSection')) {
+            try {
+              const docRoot = documentStateToDocumentRoot(this.documentState);
+              await host.insertDividerSection(docRoot, spec, undefined);
+            } catch {
+              // Fallback to local flow insertion below if backend document payload fails.
+            }
+          }
+          const lines = [spec.title, spec.subtitle].map((l) => l.trim()).filter(Boolean);
+          if (!this.documentState.flows[flowId]) {
+            this.documentState.flows[flowId] = [];
+          }
+          const paras = lines.map((line, i) =>
+            createStoryParagraph(line, i === 0 ? 'heading-1' : 'default-body', undefined, {
+              alignment: 'Center',
+              breakBefore: i === 0 ? 'NextPage' : undefined,
+            } as any)
+          );
+          if (paras.length > 0) {
+            this.documentState.flows[flowId] = [...this.documentState.flows[flowId], ...paras];
+            this.storyEditor.loadStory(this.documentState.flows[flowId]);
+            this.setDirty(true);
+            this.scheduleRepaginate();
+          }
+          this.showToast(`נוסף דף חוצץ: ${spec.title}`);
+        },
+      });
+      this.root.appendChild(this.sacredPagesModalInstance.element);
+    }
+    return this.sacredPagesModalInstance;
   }
 
   private get otzariaVerifyModal(): OtzariaVerifyModal {
@@ -2767,7 +2981,14 @@ export class TypesetOkApp {
       const story = updated || editor.getStory();
       this.documentState.flows[this.inlineEditFlowId] = story;
       if (this.inlineEditFlowId === this.activeFlowId && this.storyEditor) {
-        this.storyEditor.loadStory(story, false);
+        if (this.inlineSyncTimer) clearTimeout(this.inlineSyncTimer);
+        const targetFlow = this.inlineEditFlowId;
+        this.inlineSyncTimer = setTimeout(() => {
+          this.inlineSyncTimer = null;
+          if (targetFlow === this.activeFlowId && this.storyEditor) {
+            this.storyEditor.loadStory(this.documentState.flows[targetFlow] || story, false);
+          }
+        }, 250);
       }
       this.setDirty(true);
       this.scheduleWordCountUpdate();
@@ -3125,8 +3346,8 @@ export class TypesetOkApp {
       'aria-label': 'ניקוי עיצוב תווים (Ctrl+\\)',
       style: 'min-width:24px;height:24px;padding:0;font-size:11px;font-weight:600;'
     }, 'Tx');
-    clearFmtBtn.addEventListener('click', () => {
-      this.storyEditor.clearFormattingSelection();
+    clearFmtBtn.addEventListener('click', (e: MouseEvent) => {
+      this.storyEditor.clearFormattingSelection(e.shiftKey);
       this.updateFormattingToolbarState();
       this.syncAndScheduleRepaginate();
     });
@@ -5159,15 +5380,15 @@ export class TypesetOkApp {
     this.showToast(tf('toastTemplateSwitched', { name }));
   }
 
-  private currentWorkspaceMode: WorkspaceMode = 'normal';
+  private currentWorkspaceMode: WorkspaceMode = 'typesetting';
   private previewRestoreTemplate: TemplateType | null = null;
 
   private applyGuidedModeVisibility(mode: 'steps' | 'settings'): void {
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.guidedMode = mode;
     }
-    this.structureBar.element.style.display = 'flex';
-    this.inspector.element.style.display = 'flex';
+    this.structureBar.element.style.display = '';
+    this.inspector.element.style.display = '';
   }
 
   public setWorkspaceMode(mode: WorkspaceMode): void {
@@ -5175,14 +5396,17 @@ export class TypesetOkApp {
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.workspaceMode = mode;
     }
-    this.structureBar.element.style.display = 'flex';
-    this.inspector.element.style.display = 'flex';
+    this.topBar?.setWorkspaceMode(mode);
+    this.structureBar.element.style.display = '';
     if (mode === 'writing') {
+      this.inspector.element.style.display = 'none';
       this.setViewMode('story');
-    } else if (mode === 'typesetting') {
-      this.setViewMode('canvas');
+      this.topBar?.setViewMode('story');
     } else {
-      this.setViewMode('split');
+      this.inspector.element.style.display = '';
+      const nextView: ViewMode = this.currentViewMode === 'split' ? 'split' : 'canvas';
+      this.setViewMode(nextView);
+      this.topBar?.setViewMode(nextView);
     }
   }
 
@@ -5190,7 +5414,7 @@ export class TypesetOkApp {
     const wasSplit = this.currentViewMode === 'split';
     this.currentViewMode = mode;
     const syncedWorkspace: WorkspaceMode =
-      mode === 'story' ? 'writing' : mode === 'canvas' ? 'typesetting' : 'normal';
+      mode === 'story' ? 'writing' : 'typesetting';
     this.currentWorkspaceMode = syncedWorkspace;
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.workspaceMode = syncedWorkspace;
@@ -5198,7 +5422,7 @@ export class TypesetOkApp {
     this.topBar?.setViewMode(mode);
     this.topBar?.setWorkspaceMode(syncedWorkspace);
     this.structureBar.element.style.display = 'flex';
-    this.inspector.element.style.display = 'flex';
+    this.inspector.element.style.display = mode === 'story' ? 'none' : '';
     this.workbench.classList.toggle('tok-split', mode === 'split');
     this.canvas.element.style.display = mode === 'story' ? 'none' : 'flex';
     this.storyContainer.style.display = mode === 'canvas' ? 'none' : 'flex';

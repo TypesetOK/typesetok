@@ -76,6 +76,15 @@ impl Default for RunningHeaderConfig {
 }
 
 /// Apparatus and footnote configuration for large multi-stream books.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NotePlacement {
+    #[default]
+    FootOfPage,
+    EndOfSection,
+    EndOfBook,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FootnoteApparatusConfig {
     #[serde(default = "default_footnote_id")]
@@ -108,6 +117,8 @@ pub struct FootnoteApparatusConfig {
     pub font_size_pt: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line_height_pt: Option<f32>,
+    #[serde(default)]
+    pub placement: NotePlacement,
 }
 
 fn default_footnote_id() -> String {
@@ -146,6 +157,7 @@ impl Default for FootnoteApparatusConfig {
             font_family: None,
             font_size_pt: None,
             line_height_pt: None,
+            placement: NotePlacement::FootOfPage,
         }
     }
 }

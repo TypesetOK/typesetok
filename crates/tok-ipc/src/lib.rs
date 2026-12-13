@@ -1,9 +1,10 @@
-//! `tok-ipc` - Zero-Copy Binary IPC Framing Protocol for TypesetOK (TOK).
+//! `tok-ipc` - Zero-Copy Binary IPC Framing Protocol for TypesetOK (TOK) CLI & Worker processes.
 //!
 //! # Architecture & Role in the Workspace
 //!
-//! TypesetOK uses a dual-channel communication model between the Electron/TypeScript desktop shell
-//! and the native Rust typesetting & pre-press engine:
+//! `tok-ipc` is used exclusively by headless CLI/Worker processes (`tok-cli`, `tok-worker`).
+//! The Tauri desktop application (`tok-desktop`) communicates directly with `tok-engine-service`
+//! in-process and does not use `tok-ipc`.
 //!
 //! 1. **Length-Prefixed Binary IPC Protocol (`tok-ipc`)**:
 //!    Provides [`MessageFramer`], [`IpcCommand`], and [`IpcEvent`] for low-latency streaming

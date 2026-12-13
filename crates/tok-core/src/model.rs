@@ -166,6 +166,8 @@ pub struct TableBlock {
     pub merges: Vec<TableCellMerge>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub repeat_header: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub allow_row_split: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -188,6 +190,37 @@ pub struct OrnamentRef {
     pub color: Option<crate::styles::Color>,
     #[serde(default)]
     pub placement: OrnamentPlacement,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ListKind {
+    #[default]
+    Bullet,
+    Decimal,
+    HebrewLetters,
+    HebrewGematria,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ListMetadata {
+    pub kind: ListKind,
+    #[serde(default)]
+    pub level: u8,
+    #[serde(default = "default_one_usize")]
+    pub item_index: usize,
+    #[serde(default = "default_list_indent_pt")]
+    pub indent_pt: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_bullet: Option<String>,
+}
+
+fn default_one_usize() -> usize {
+    1
+}
+
+fn default_list_indent_pt() -> f32 {
+    18.0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -218,6 +251,8 @@ pub struct ParagraphNode {
     pub inline_notes: Vec<crate::notes::InlineNote>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sidenotes: Vec<crate::notes::Sidenote>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<ListMetadata>,
 }
 
 impl ParagraphNode {
@@ -239,6 +274,7 @@ impl ParagraphNode {
             ornament: None,
             inline_notes: Vec::new(),
             sidenotes: Vec::new(),
+            list: None,
         }
     }
 
@@ -657,6 +693,76 @@ impl Default for DocumentMetadata {
             schema_version: "1.0".to_string(),
             document_settings: None,
         }
+    }
+}
+
+/// Typed view over typography-related flags stored in `DocumentMetadata::document_settings`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DocumentTypographySettings {
+    pub optical_margin_enabled: bool,
+    pub masoretic_typography: bool,
+    pub sidenote_margin_side: crate::notes::SidenoteMarginSide,
+    pub hyphenation_policy: crate::styles::HyphenationPolicy,
+}
+
+impl Default for DocumentTypographySettings {
+    fn default() -> Self {
+        Self {
+            optical_margin_enabled: true,
+            masoretic_typography: true,
+            sidenote_margin_side: crate::notes::SidenoteMarginSide::Outer,
+            hyphenation_policy: crate::styles::HyphenationPolicy::Off,
+        }
+    }
+}
+
+impl DocumentMetadata {
+    /// Extracts typed typography settings from `document_settings` JSON with defaults.
+    pub fn typography_settings(&self) -> DocumentTypographySettings {
+        let mut out = DocumentTypographySettings::default();
+        let Some(ref settings) = self.document_settings else {
+            return out;
+        };
+        if let Some(v) = settings
+            .get("opticalMarginEnabled")
+            .or_else(|| settings.get("optical_margin_enabled"))
+            .and_then(|v| v.as_bool())
+        {
+            out.optical_margin_enabled = v;
+        }
+        if let Some(v) = settings
+            .get("masoreticTypography")
+            .or_else(|| settings.get("masoretic_typography"))
+            .and_then(|v| v.as_bool())
+        {
+            out.masoretic_typography = v;
+        }
+        if let Some(side) = settings
+            .get("sidenoteMarginSide")
+            .or_else(|| settings.get("sidenote_margin_side"))
+            .and_then(|v| v.as_str())
+        {
+            out.sidenote_margin_side = match side.to_ascii_lowercase().as_str() {
+                "spine" | "inner" => crate::notes::SidenoteMarginSide::Inner,
+                "right" => crate::notes::SidenoteMarginSide::Right,
+                "left" => crate::notes::SidenoteMarginSide::Left,
+                _ => crate::notes::SidenoteMarginSide::Outer,
+            };
+        }
+        if let Some(pol) = settings
+            .get("hyphenationPolicy")
+            .or_else(|| settings.get("hyphenation_policy"))
+            .and_then(|v| v.as_str())
+        {
+            out.hyphenation_policy = match pol.to_ascii_lowercase().as_str() {
+                "maqaf" | "maqaf_only" => crate::styles::HyphenationPolicy::MaqafOnly,
+                "morphological" | "morphological_syllabic" => {
+                    crate::styles::HyphenationPolicy::MorphologicalSyllabic
+                }
+                _ => crate::styles::HyphenationPolicy::Off,
+            };
+        }
+        out
     }
 }
 

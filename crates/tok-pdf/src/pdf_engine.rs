@@ -19,7 +19,8 @@ use crate::image_xobject::{
 use crate::ornament::{BuiltinOrnaments, SvgVectorCompiler};
 use crate::tounicode::ToUnicodeCMap;
 use pdf_writer::types::{
-    CidFontType, ColorSpaceOperand, FontFlags, OutputIntentSubtype, SystemInfo, TrappingStatus,
+    AnnotationType, CidFontType, ColorSpaceOperand, FontFlags, OutputIntentSubtype, SystemInfo,
+    TrappingStatus,
 };
 use pdf_writer::{Content, Date, Filter, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
 use std::collections::BTreeMap;
@@ -35,6 +36,22 @@ pub enum PdfXStandard {
     PdfX4,
     /// Regular PDF 1.6 without any PDF/X conformance claim (screen / office use).
     Plain,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PdfBookmark {
+    pub title: String,
+    pub page_index: usize,
+    pub y_pt: f32,
+    pub level: u8,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PdfLinkAnnotation {
+    pub source_page_index: usize,
+    pub rect: [f32; 4],
+    pub target_page_index: usize,
+    pub target_y_pt: f32,
 }
 
 pub struct PdfExportOptions {
@@ -69,6 +86,12 @@ pub struct PdfExportOptions {
     pub rendering_intent: RenderingIntent,
     /// Optional external `.icc` / `.icm` CMYK output profile bytes overriding `color_profile`.
     pub external_icc_profile: Option<Vec<u8>>,
+    /// Explicit OutputConditionIdentifier override (falls back to `color_profile` registry ID).
+    pub output_condition_identifier: Option<String>,
+    /// Document outline bookmarks written to `/Outlines` in the PDF catalog.
+    pub bookmarks: Vec<PdfBookmark>,
+    /// Internal `/Link` annotations (e.g. TOC entries and cross-references).
+    pub links: Vec<PdfLinkAnnotation>,
 }
 
 impl Default for PdfExportOptions {
@@ -92,6 +115,9 @@ impl Default for PdfExportOptions {
             imposition: None,
             rendering_intent: RenderingIntent::default(),
             external_icc_profile: None,
+            output_condition_identifier: None,
+            bookmarks: Vec::new(),
+            links: Vec::new(),
         }
     }
 }
@@ -859,8 +885,36 @@ impl PdfPrePressEngine {
                 pdf.stream(content_id, &content);
             }
 
+            let mut page_annot_ids = Vec::new();
+            if !matches!(options.standard, PdfXStandard::PdfX1a2001) {
+                for link in options
+                    .links
+                    .iter()
+                    .filter(|l| l.source_page_index == page_idx)
+                {
+                    if let Some(&target_page_ref) = page_ids.get(link.target_page_index) {
+                        let annot_id = alloc();
+                        let mut annot = pdf.annotation(annot_id);
+                        annot.subtype(AnnotationType::Link);
+                        annot.rect(Rect::new(
+                            link.rect[0],
+                            link.rect[1],
+                            link.rect[2],
+                            link.rect[3],
+                        ));
+                        annot.border(0.0, 0.0, 0.0, None);
+                        annot.a().action_type(pdf_writer::types::ActionType::GoTo).destination().page(target_page_ref).xyz(0.0, link.target_y_pt, None);
+                        annot.finish();
+                        page_annot_ids.push(annot_id);
+                    }
+                }
+            }
+
             let mut page = pdf.page(page_id);
             page.parent(pages_id);
+            if !page_annot_ids.is_empty() {
+                page.annotations(page_annot_ids);
+            }
             let rect = |b: [f32; 4]| Rect::new(b[0], b[1], b[2], b[3]);
             page.media_box(rect(page_boxes.media_box));
             page.bleed_box(rect(page_boxes.bleed_box));
@@ -950,18 +1004,70 @@ impl PdfPrePressEngine {
             None
         };
 
+        // 7b. Document /Outlines (PDF bookmarks)
+        let outlines_id = if !options.bookmarks.is_empty() {
+            let valid_bookmarks: Vec<&PdfBookmark> = options
+                .bookmarks
+                .iter()
+                .filter(|b| b.page_index < page_ids.len())
+                .collect();
+            if valid_bookmarks.is_empty() {
+                None
+            } else {
+                let root_id = alloc();
+                let item_ids: Vec<Ref> = valid_bookmarks.iter().map(|_| alloc()).collect();
+                let mut outline = pdf.outline(root_id);
+                outline.first(*item_ids.first().unwrap());
+                outline.last(*item_ids.last().unwrap());
+                outline.count(item_ids.len() as i32);
+                outline.finish();
+
+                for (i, bm) in valid_bookmarks.iter().enumerate() {
+                    let mut item = pdf.outline_item(item_ids[i]);
+                    item.parent(root_id);
+                    item.title(TextStr(&bm.title));
+                    if i > 0 {
+                        item.prev(item_ids[i - 1]);
+                    }
+                    if i + 1 < item_ids.len() {
+                        item.next(item_ids[i + 1]);
+                    }
+                    item.dest().page(page_ids[bm.page_index]).xyz(0.0, bm.y_pt, None);
+                    item.finish();
+                }
+                Some(root_id)
+            }
+        } else {
+            None
+        };
+
         let mut catalog = pdf.catalog(catalog_id);
         catalog.pages(pages_id);
+        if let Some(oid) = outlines_id {
+            catalog.outlines(oid);
+        }
         if let Some(id) = xmp_id {
             catalog.pair(Name(b"Metadata"), id);
         }
         let mut catalog_intents = catalog.output_intents();
         let mut intent = catalog_intents.push();
         intent.subtype(OutputIntentSubtype::PDFX);
-        // The embedded profile is a generic approximation, not the characterisation of the
-        // registered press condition it is modelled on. PDF/X allows a custom output condition
-        // when the profile is embedded, so declare one instead of a registered identifier.
-        intent.output_condition_identifier(TextStr("Custom"));
+        let cond_id: String = if let Some(ref custom_id) = options.output_condition_identifier {
+            custom_id.clone()
+        } else if options.external_icc_profile.is_some() {
+            let desc = target_icc.description().trim();
+            if desc.is_empty() {
+                "Custom".to_string()
+            } else {
+                desc.to_string()
+            }
+        } else {
+            options.color_profile.output_condition_identifier().to_string()
+        };
+        intent.output_condition_identifier(TextStr(&cond_id));
+        if options.external_icc_profile.is_none() && options.output_condition_identifier.is_none() {
+            intent.registry_name(TextStr(options.color_profile.registry_name()));
+        }
         intent.info(TextStr(&intent_info));
         intent.dest_output_profile(icc_profile_id);
         intent.finish();
@@ -978,17 +1084,25 @@ impl PdfPrePressEngine {
         let [type0_font_id, cid_font_id, descriptor_id, font_file_id, tounicode_id] = ids;
         let base_font = Name(subset.font_name.as_bytes());
 
-        // FontFile2 Stream
+        // FontFile2 (TrueType) or FontFile3 /CIDFontType0C (OpenType CFF) Stream
         if compress {
             let compressed_font =
                 miniz_oxide::deflate::compress_to_vec_zlib(&subset.subset_bytes, 6);
             let mut font_stream = pdf.stream(font_file_id, &compressed_font);
             font_stream.filter(Filter::FlateDecode);
-            font_stream.pair(Name(b"Length1"), subset.subset_bytes.len() as i32);
+            if subset.is_cff {
+                font_stream.pair(Name(b"Subtype"), Name(b"CIDFontType0C"));
+            } else {
+                font_stream.pair(Name(b"Length1"), subset.subset_bytes.len() as i32);
+            }
             font_stream.finish();
         } else {
             let mut font_stream = pdf.stream(font_file_id, &subset.subset_bytes);
-            font_stream.pair(Name(b"Length1"), subset.subset_bytes.len() as i32);
+            if subset.is_cff {
+                font_stream.pair(Name(b"Subtype"), Name(b"CIDFontType0C"));
+            } else {
+                font_stream.pair(Name(b"Length1"), subset.subset_bytes.len() as i32);
+            }
             font_stream.finish();
         }
 
@@ -1007,12 +1121,20 @@ impl PdfPrePressEngine {
         descriptor.descent(subset.descender_1000);
         descriptor.cap_height(subset.cap_height_1000);
         descriptor.stem_v(80.0);
-        descriptor.font_file2(font_file_id);
+        if subset.is_cff {
+            descriptor.font_file3(font_file_id);
+        } else {
+            descriptor.font_file2(font_file_id);
+        }
         descriptor.finish();
 
         // CIDFont (Descendant Font)
         let mut cid_font = pdf.cid_font(cid_font_id);
-        cid_font.subtype(CidFontType::Type2);
+        cid_font.subtype(if subset.is_cff {
+            CidFontType::Type0
+        } else {
+            CidFontType::Type2
+        });
         cid_font.base_font(base_font);
         cid_font.system_info(SystemInfo {
             registry: Str(b"Adobe"),
@@ -1024,7 +1146,9 @@ impl PdfPrePressEngine {
         cid_font
             .widths()
             .consecutive(0, subset.cid_widths_1000.iter().copied());
-        cid_font.cid_to_gid_map_predefined(Name(b"Identity"));
+        if !subset.is_cff {
+            cid_font.cid_to_gid_map_predefined(Name(b"Identity"));
+        }
         cid_font.finish();
 
         // /ToUnicode CMap Stream
@@ -1265,6 +1389,7 @@ impl PdfPrePressEngine {
                             content.begin_text();
                             let mut c_writer = LineTextWriter::default();
                             let mut c_fake_bold = false;
+                            let mut c_italic = false;
                             for g in &cell_line.glyphs {
                                 let Some((slot, gid)) = glyph_target(
                                     cell_line,
@@ -1287,8 +1412,16 @@ impl PdfPrePressEngine {
                                 }
                                 let gx = cell_origin_x + g.x;
                                 if c_writer.pen.is_none() {
-                                    content.set_text_matrix([1.0, 0.0, 0.0, 1.0, gx, cell_base_y]);
+                                    let shear = if g.italic { 0.2125 } else { 0.0 };
+                                    content.set_text_matrix([1.0, 0.0, shear, 1.0, gx, cell_base_y]);
                                     c_writer.pen = Some(gx);
+                                    c_italic = g.italic;
+                                } else if g.italic != c_italic {
+                                    c_writer.flush(&mut content);
+                                    let shear = if g.italic { 0.2125 } else { 0.0 };
+                                    content.set_text_matrix([1.0, 0.0, shear, 1.0, gx, cell_base_y]);
+                                    c_writer.pen = Some(gx);
+                                    c_italic = g.italic;
                                 }
                                 let glyph_color = cell_line.color_of(g).unwrap_or(&default_black);
                                 if *glyph_color != active_fill {
@@ -1393,6 +1526,7 @@ impl PdfPrePressEngine {
                 // not need a matrix per glyph.
                 let mut underlines: Vec<(f32, f32, f32, f32, Color)> = Vec::new();
                 let mut active_fake_bold = false;
+                let mut active_italic = false;
                 content.begin_text();
                 let mut writer = LineTextWriter::default();
                 for g in &line.glyphs {
@@ -1413,8 +1547,16 @@ impl PdfPrePressEngine {
                     }
                     let gx = origin_x + frame.rect.x + g.x;
                     if writer.pen.is_none() {
-                        content.set_text_matrix([1.0, 0.0, 0.0, 1.0, gx, base_y]);
+                        let shear = if g.italic { 0.2125 } else { 0.0 };
+                        content.set_text_matrix([1.0, 0.0, shear, 1.0, gx, base_y]);
                         writer.pen = Some(gx);
+                        active_italic = g.italic;
+                    } else if g.italic != active_italic {
+                        writer.flush(&mut content);
+                        let shear = if g.italic { 0.2125 } else { 0.0 };
+                        content.set_text_matrix([1.0, 0.0, shear, 1.0, gx, base_y]);
+                        writer.pen = Some(gx);
+                        active_italic = g.italic;
                     }
                     let glyph_color = line.color_of(g).unwrap_or(&default_black);
                     if *glyph_color != active_fill {

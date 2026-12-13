@@ -54,6 +54,8 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'inspectOfflineUpdate',
   'scanUsbUpdates',
   'getPlugins',
+  'listPrepressPlugins',
+  'runPrepressPlugins',
   'togglePlugin',
   'openPluginsFolder',
   'reloadPlugins',
@@ -68,6 +70,7 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'clearDraftRecovery',
   'typesetDocument',
   'runPreflight',
+  'applyPreflightWaivers',
   'inspectFont',
   'installFont',
   'listUserFonts',
@@ -77,6 +80,8 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'insertHeading',
   'deleteHeading',
   'recalculateHeadingNumbers',
+  'insertDedicationSection',
+  'insertDividerSection',
   'openExternal',
   'getAppInfo',
   'showSaveDialog',
@@ -294,6 +299,12 @@ export class TauriHostAdapter implements TokHostBridge {
   public getPlugins(): Promise<unknown[]> {
     return this.invokeCmd('tok_get_plugins');
   }
+  public listPrepressPlugins(): Promise<unknown[]> {
+    return this.invokeCmd('tok_list_prepress_plugins');
+  }
+  public runPrepressPlugins(docJson: unknown): Promise<{ document: unknown; transactionsCount: number }> {
+    return this.invokeCmd('tok_run_prepress_plugins', { docJson });
+  }
   public togglePlugin(pluginId: string, enabled: boolean): Promise<boolean> {
     return this.invokeCmd('tok_toggle_plugin', { pluginId, enabled });
   }
@@ -368,6 +379,12 @@ export class TauriHostAdapter implements TokHostBridge {
   }): Promise<{ success: boolean; report?: unknown; error?: string }> {
     return this.invokeCmd('tok_run_preflight', { payload });
   }
+  public applyPreflightWaivers(
+    reportJson: unknown,
+    waivers: Array<{ code: string; reason: string }>
+  ): Promise<unknown> {
+    return this.invokeCmd('tok_apply_preflight_waivers', { reportJson, waivers });
+  }
 
   // Font Inspection, Installation & System Discovery
   public inspectFont(fontPath: string): Promise<{ valid: boolean; error?: string; message?: string; report?: any }> {
@@ -410,6 +427,20 @@ export class TauriHostAdapter implements TokHostBridge {
   }
   public recalculateHeadingNumbers(payload?: { outline?: unknown; config?: unknown }): Promise<unknown> {
     return this.invokeCmd('tok_recalculate_heading_numbers', { payload });
+  }
+  public insertDedicationSection(
+    docJson: unknown,
+    spec: Record<string, unknown>,
+    insertIndex?: number
+  ): Promise<unknown> {
+    return this.invokeCmd('tok_insert_dedication_section', { docJson, spec, insertIndex });
+  }
+  public insertDividerSection(
+    docJson: unknown,
+    spec: Record<string, unknown>,
+    insertIndex?: number
+  ): Promise<unknown> {
+    return this.invokeCmd('tok_insert_divider_section', { docJson, spec, insertIndex });
   }
 
   // System & Utilities

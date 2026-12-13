@@ -61,6 +61,7 @@ export interface InspectorCallbacks {
   onFootnoteApparatusesChange?: (apparatuses: FootnoteApparatusConfigData[]) => void;
   onMultiFlowAnchorsChange?: (anchors: MultiFlowAnchorLink[]) => void;
   onOpenSacredPages?: () => void;
+  onOpenTorahIndex?: () => void;
   onOpenOrnamentsPicker?: () => void;
   onInsertSectionDivider?: (dividerText: string, label: string) => void;
   onApplyTemplate?: (templateId: string) => void;
@@ -82,6 +83,7 @@ export class ContextualInspector {
   private panelMode: InspectorPanelMode = 'settings';
   private completedWizardSteps: Set<number> = new Set();
   private activeTemplateId = 'prose';
+  private renderedStructureSig = '';
   private hoverPreviewTimer: ReturnType<typeof setTimeout> | null = null;
   private activeScrubbers = 0;
   private pendingExternalRender = false;
@@ -261,6 +263,11 @@ export class ContextualInspector {
     // Rebuilding the whole panel when nothing changed or while interacting can freeze or drop focus.
     const sig = JSON.stringify([mode, this.selectedFrame, this.typographySettings]);
     if (sig === this.lastModeSig) return;
+    const structSig = JSON.stringify([this.panelMode, this.activeTab, this.mode, this.isCollapsed, this.wizardStep]);
+    if (structSig === this.renderedStructureSig && this.patchVisibleFieldValues()) {
+      this.lastModeSig = sig;
+      return;
+    }
     this.lastModeSig = sig;
     this.renderFromExternalUpdate();
   }
@@ -286,6 +293,10 @@ export class ContextualInspector {
       };
     }
     if (this.mode === 'zero' || this.mode === 'text-edit') {
+      const structSig = JSON.stringify([this.panelMode, this.activeTab, this.mode, this.isCollapsed, this.wizardStep]);
+      if (structSig === this.renderedStructureSig && this.patchVisibleFieldValues()) {
+        return;
+      }
       this.renderFromExternalUpdate();
     }
   }
@@ -423,7 +434,33 @@ export class ContextualInspector {
 
   private lastModeSig = '';
 
+  private patchVisibleFieldValues(): boolean {
+    const body = this.element.querySelector<HTMLElement>('.tok-inspector-body');
+    if (!body) return false;
+    const setScrubber = (key: string, val: number, unit: string) => {
+      const inp = body.querySelector<HTMLInputElement>(`[data-focus-key="${key}"]`);
+      if (inp && document.activeElement !== inp) {
+        inp.value = formatScrubberValue(val, unit);
+      }
+    };
+    setScrubber('margin-top', this.documentSettings.marginTopMm, 'מ"מ');
+    setScrubber('margin-bottom', this.documentSettings.marginBottomMm, 'מ"מ');
+    setScrubber('margin-inside', this.documentSettings.marginInsideMm, 'מ"מ');
+    setScrubber('margin-outside', this.documentSettings.marginOutsideMm, 'מ"מ');
+    setScrubber('font-size', this.typographySettings.fontSizePt, 'pt');
+    setScrubber('line-height', this.typographySettings.lineHeightPt, 'pt');
+    return true;
+  }
+
   private render(): void {
+    this.lastModeSig = '';
+    this.renderedStructureSig = JSON.stringify([
+      this.panelMode,
+      this.activeTab,
+      this.mode,
+      this.isCollapsed,
+      this.wizardStep,
+    ]);
     const prevBody = this.element.querySelector<HTMLElement>('.tok-inspector-body');
     if (prevBody) {
       this.savedScrollTop = prevBody.scrollTop;
@@ -1935,39 +1972,48 @@ export class ContextualInspector {
       })
     ));
 
-    // Sidenotes / Marginalia (מסורת הש״ס / עין משפט / מראי מקומות בצד)
-    appCard.appendChild(el('div', 'tok-inspector-sub', { style: 'margin-top:8px;' }, 'הערות צד ומראי מקומות (Sidenotes)'));
-    appCard.appendChild(selectField('מיקום הערות צד בשוליים', [
-      { value: 'outer', label: 'שוליים חיצוניים (ברירת מחדל)' },
-      { value: 'spine', label: 'שולי השדרה (פנימיים)' },
-      { value: 'right', label: 'צד ימין קבוע' },
-      { value: 'left', label: 'צד שמאל קבוע' }
-    ], 'outer', (side) => {
-      this.callbacks.onDocumentChange({
-        cleanupOptions: { ...(this.documentSettings.cleanupOptions || {}), sidenoteMarginSide: side }
-      });
+    // Sidenotes / Marginalia
+    appCard.appendChild(el('div', 'tok-inspector-sub', { style: 'margin-top:8px;' }, t('inspSidenotesSub')));
+    const currentSidenoteSide = this.documentSettings.sidenoteMarginSide || 'outer';
+    appCard.appendChild(selectField(t('inspSidenotesSide'), [
+      { value: 'outer', label: t('inspSidenotesOuter') },
+      { value: 'spine', label: t('inspSidenotesSpine') },
+      { value: 'right', label: t('inspSidenotesRight') },
+      { value: 'left', label: t('inspSidenotesLeft') }
+    ], currentSidenoteSide, (side) => {
+      const typedSide = side as 'outer' | 'spine' | 'right' | 'left';
+      this.documentSettings.sidenoteMarginSide = typedSide;
+      this.callbacks.onDocumentChange({ sidenoteMarginSide: typedSide });
     }));
 
     c.appendChild(appCard);
 
-    // Sacred Engine Tools (torah_index, tanakh/masoretic, optical_margin)
-    const toolsCard = this.createCard('כלי קודש וטיפוגרפיה מתקדמת');
-    toolsCard.appendChild(switchRow('יישור שוליים אופטי (Optical Margin)', true, (v) => {
-      this.callbacks.onDocumentChange({
-        cleanupOptions: { ...(this.documentSettings.cleanupOptions || {}), opticalMarginEnabled: v }
-      });
-    }, { description: 'תליית גרשיים וסימני פיסוק מעבר לקו השוליים ליישור חזותי מושלם' }));
-    toolsCard.appendChild(switchRow('טעמי מקרא וניקוד מסורתי (Masoretic)', true, (v) => {
-      this.callbacks.onDocumentChange({
-        cleanupOptions: { ...(this.documentSettings.cleanupOptions || {}), masoreticTypography: v }
-      });
-    }, { description: 'דיוק OpenType mark/mkmk ונו״ן הפוכה (U+05C6) בפסוקי תנ״ך' }));
-    toolsCard.appendChild(button('חלץ מפתחות תורניים אוטומטיים (Torah Index)', {
+    // Sacred Engine Tools (torah_index, tanakh/masoretic, optical_margin, hyphenation)
+    const toolsCard = this.createCard(t('inspSacredToolsTitle'));
+    const opticalEnabled = this.documentSettings.opticalMarginEnabled ?? true;
+    toolsCard.appendChild(switchRow(t('inspOpticalMargin'), opticalEnabled, (v) => {
+      this.documentSettings.opticalMarginEnabled = v;
+      this.callbacks.onDocumentChange({ opticalMarginEnabled: v });
+    }, { description: t('inspOpticalMarginDesc') }));
+    const masoreticEnabled = this.documentSettings.masoreticTypography ?? true;
+    toolsCard.appendChild(switchRow(t('inspMasoretic'), masoreticEnabled, (v) => {
+      this.documentSettings.masoreticTypography = v;
+      this.callbacks.onDocumentChange({ masoreticTypography: v });
+    }, { description: t('inspMasoreticDesc') }));
+    const currentHyphenPolicy = this.documentSettings.hyphenationPolicy || 'off';
+    toolsCard.appendChild(selectField(t('inspHyphenPolicy'), [
+      { value: 'off', label: t('inspHyphenOff') },
+      { value: 'maqaf', label: t('inspHyphenMaqaf') },
+      { value: 'morphological', label: t('inspHyphenMorph') }
+    ], currentHyphenPolicy, (val) => {
+      const policy = val as 'off' | 'maqaf' | 'morphological';
+      this.documentSettings.hyphenationPolicy = policy;
+      this.callbacks.onDocumentChange({ hyphenationPolicy: policy });
+    }));
+    toolsCard.appendChild(button(t('inspBuildTorahIndex'), {
       className: 'tok-btn tok-btn-secondary tok-btn-block tok-btn-sm',
       onClick: () => {
-        this.callbacks.onDocumentChange({
-          cleanupOptions: { ...(this.documentSettings.cleanupOptions || {}), buildTorahIndex: Date.now() }
-        });
+        this.callbacks.onOpenTorahIndex?.();
       }
     }));
     c.appendChild(toolsCard);

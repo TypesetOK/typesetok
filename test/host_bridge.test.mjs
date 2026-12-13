@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import {
   getHostBridge,
   setHostBridge,
-  ElectronHostAdapter,
   TauriHostAdapter,
   WebPreviewAdapter,
 } from '../packages/tok-ui/dist/platform/hostBridge.js';
@@ -78,42 +77,6 @@ describe('Phase 0 Host Bridge & Persistent Settings', () => {
     await assert.rejects(() => bridge.renderPdf({}), /Desktop host unavailable/);
   });
 
-  test('2. ElectronHostAdapter dynamically wraps window.tokIpc and reports method availability', async () => {
-    let pingArg = null;
-    globalThis.window = {
-      tokIpc: {
-        sendCommand: async (cmd) => {
-          pingArg = cmd;
-          return { status: 'ok' };
-        },
-        getAppInfo: async () => ({ version: '0.36.6', name: 'TypesetOK (TOK)' }),
-      },
-      __TOK_BOOTSTRAP__: {
-        installLanguage: 'en',
-        startupFile: 'C:\\Books\\test.tok',
-        settings: { tok_lang: 'he' },
-      },
-    };
-
-    const bridge = getHostBridge();
-    assert.ok(bridge instanceof ElectronHostAdapter);
-    assert.equal(bridge.kind, 'electron');
-    assert.equal(bridge.isDesktop, true);
-    assert.equal(bridge.has('sendCommand'), true);
-    assert.equal(bridge.has('getAppInfo'), true);
-    assert.equal(bridge.has('renderPdf'), false);
-
-    assert.deepEqual(await bridge.sendCommand({ action: 'ping' }), { status: 'ok' });
-    assert.deepEqual(pingArg, { action: 'ping' });
-    assert.deepEqual(bridge.getBootstrap(), {
-      platform: 'electron',
-      installLanguage: 'en',
-      startupFile: 'C:\\Books\\test.tok',
-      settings: { tok_lang: 'he' },
-    });
-    await assert.rejects(() => bridge.renderPdf({}), /Electron host method unavailable/);
-  });
-
   test('3. setHostBridge injects custom (e.g. Tauri) bridge and restores auto-detection on null', async () => {
     const customBridge = {
       ...new WebPreviewAdapter(),
@@ -148,25 +111,28 @@ describe('Phase 0 Host Bridge & Persistent Settings', () => {
     globalThis.window = {
       localStorage: globalThis.localStorage,
       __TOK_BOOTSTRAP__: {
-        platform: 'electron',
+        platform: 'tauri',
         settings: { ...diskStore },
       },
-      tokIpc: {
-        readSettings: async () => ({ ...diskStore }),
-        setSetting: async (k, v) => {
-          setCalls.push([k, v]);
-          diskStore[k] = v;
-          return { success: true };
-        },
-        setSettings: async (entries) => {
-          batchCalls.push(entries);
-          Object.assign(diskStore, entries);
-          return { success: true };
-        },
-        removeSetting: async (k) => {
-          removeCalls.push(k);
-          delete diskStore[k];
-          return { success: true };
+      __TAURI_INTERNALS__: {
+        invoke: async (cmd, args) => {
+          if (cmd === 'tok_read_settings') return { ...diskStore };
+          if (cmd === 'tok_set_setting') {
+            setCalls.push([args.key, args.value]);
+            diskStore[args.key] = args.value;
+            return { success: true };
+          }
+          if (cmd === 'tok_set_settings') {
+            batchCalls.push(args.entries);
+            Object.assign(diskStore, args.entries);
+            return { success: true };
+          }
+          if (cmd === 'tok_remove_setting') {
+            removeCalls.push(args.key);
+            delete diskStore[args.key];
+            return { success: true };
+          }
+          return null;
         },
       },
     };
@@ -226,19 +192,29 @@ describe('Phase 0 Host Bridge & Persistent Settings', () => {
       }
     `;
 
+    globalThis.window = globalThis;
     globalThis.tokIpc = {
-      getPluginSystemStatus: async () => ({ isSafeMode: false, isSaferActive: false, userPluginsDir: '' }),
-      getPlugins: async () => [
-        {
-          manifest: { id: 'bridge-probe', name: 'BridgeProbe', version: '1.0.0', description: '' },
-          sourceType: 'js',
-          enabled: true,
-          compiledCode: code,
-        },
-      ],
+      getPlugins: async () => [],
     };
     globalThis.__TOK_BOOTSTRAP__ = { platform: 'tauri', settings: { secret: '1' } };
-    globalThis.__TAURI_INTERNALS__ = { invoke: () => 'owned' };
+    globalThis.__TAURI_INTERNALS__ = {
+      invoke: async (cmd) => {
+        if (cmd === 'tok_get_plugin_system_status') {
+          return { isSafeMode: false, isSaferActive: false, userPluginsDir: '' };
+        }
+        if (cmd === 'tok_get_plugins') {
+          return [
+            {
+              manifest: { id: 'bridge-probe', name: 'BridgeProbe', version: '1.0.0', description: '' },
+              sourceType: 'js',
+              enabled: true,
+              compiledCode: code,
+            },
+          ];
+        }
+        return 'owned';
+      },
+    };
     globalThis.__TAURI__ = { core: {} };
 
     try {
@@ -311,7 +287,7 @@ describe('Phase 0 Host Bridge & Persistent Settings', () => {
     assert.ok(mainRs.includes('__TOK_BOOTSTRAP__'));
   });
 
-  test('8. TauriHostAdapter auto-detection preserves Electron priority and resets cleanly', () => {
+  test('8. TauriHostAdapter auto-detection activates on __TAURI_INTERNALS__ and resets cleanly', () => {
     globalThis.window = {
       __TAURI_INTERNALS__: { invoke: async () => ({}) },
       __TOK_BOOTSTRAP__: {
@@ -328,14 +304,7 @@ describe('Phase 0 Host Bridge & Persistent Settings', () => {
     assert.equal(tauriBridge.isDesktop, true);
     assert.equal(tauriBridge.getBootstrap().startupFile, 'D:\\Sefarim\\gemara.tok');
 
-    // Electron tokIpc takes priority if both exist
-    globalThis.window.tokIpc = { sendCommand: async () => ({ ok: true }) };
-    const electronBridge = getHostBridge();
-    assert.ok(electronBridge instanceof ElectronHostAdapter);
-    assert.equal(electronBridge.kind, 'electron');
-
-    // Removing both falls back to WebPreviewAdapter
-    delete globalThis.window.tokIpc;
+    // Removing __TAURI_INTERNALS__ falls back to WebPreviewAdapter
     delete globalThis.window.__TAURI_INTERNALS__;
     assert.ok(getHostBridge() instanceof WebPreviewAdapter);
   });

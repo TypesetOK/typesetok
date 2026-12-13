@@ -106,6 +106,8 @@ export interface SpreadCanvasCallbacks {
   onInsertChar?: (char: string) => void;
   onInsertOrnament?: () => void;
   onSetParagraphStyle?: (styleId: string) => void;
+  /** User dragged a margin/column guide directly on the canvas. */
+  onMarginsDragChange?: (margins: CanvasMargins, commit: boolean) => void;
 }
 
 export class SpreadCanvas {
@@ -470,6 +472,112 @@ export class SpreadCanvas {
     guideEl.style.left = `${left}mm`;
     guideEl.style.right = `${right}mm`;
     guideEl.style.inset = `${top}mm ${right}mm ${bottom}mm ${left}mm`;
+    this.ensureMarginDragHandles(guideEl, pageIndex);
+  }
+
+  private ensureMarginDragHandles(guideEl: HTMLElement, pageIndex: number): void {
+    if (guideEl.dataset.handlesAttached === 'true') return;
+    guideEl.dataset.handlesAttached = 'true';
+
+    const edges: Array<{ edge: 'top' | 'bottom' | 'left' | 'right'; css: string }> = [
+      { edge: 'top', css: 'top:-3px;left:0;right:0;height:6px;cursor:ns-resize;' },
+      { edge: 'bottom', css: 'bottom:-3px;left:0;right:0;height:6px;cursor:ns-resize;' },
+      { edge: 'left', css: 'top:0;bottom:0;left:-3px;width:6px;cursor:ew-resize;' },
+      { edge: 'right', css: 'top:0;bottom:0;right:-3px;width:6px;cursor:ew-resize;' },
+    ];
+
+    for (const { edge, css } of edges) {
+      const handle = el('div', `tok-margin-handle tok-margin-handle-${edge}`, {
+        'data-margin-edge': edge,
+        style: `position:absolute;${css}pointer-events:auto;background:transparent;z-index:12;`,
+      });
+      handle.addEventListener('mouseenter', () => {
+        handle.style.background = 'rgba(37, 99, 235, 0.28)';
+      });
+      handle.addEventListener('mouseleave', () => {
+        if (!handle.dataset.dragging) handle.style.background = 'transparent';
+      });
+      handle.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        handle.dataset.dragging = '1';
+        const isRecto = isRectoPage(pageIndex);
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const startMargins = this.getMargins();
+        const scale = Math.max(0.1, (this.zoomPercent || 100) / 100);
+        const pxPerMm = (96 / 25.4) * scale;
+
+        const readout = el('div', 'tok-margin-readout', {
+          style: [
+            'position:fixed',
+            `left:${e.clientX + 12}px`,
+            `top:${e.clientY + 12}px`,
+            'background:var(--tok-bg-surface-1, #0f172a)',
+            'color:var(--tok-text-inverse, #fff)',
+            'background:#0f172a',
+            'color:#ffffff',
+            'padding:3px 8px',
+            'border-radius:4px',
+            'font-size:11px',
+            'font-weight:600',
+            'pointer-events:none',
+            'z-index:9999',
+          ].join(';'),
+        });
+        document.body.appendChild(readout);
+
+        const clampMm = (v: number) => Math.round(Math.max(4, Math.min(80, v)) * 10) / 10;
+
+        const onMove = (me: MouseEvent) => {
+          const dxMm = (me.clientX - startX) / pxPerMm;
+          const dyMm = (me.clientY - startY) / pxPerMm;
+          let activeValMm = 0;
+          if (edge === 'top') {
+            activeValMm = clampMm(startMargins.marginTopMm + dyMm);
+            this.margins.marginTopMm = activeValMm;
+          } else if (edge === 'bottom') {
+            activeValMm = clampMm(startMargins.marginBottomMm - dyMm);
+            this.margins.marginBottomMm = activeValMm;
+          } else if (edge === 'left') {
+            if (isRecto) {
+              activeValMm = clampMm(startMargins.marginInsideMm + dxMm);
+              this.margins.marginInsideMm = activeValMm;
+            } else {
+              activeValMm = clampMm(startMargins.marginOutsideMm + dxMm);
+              this.margins.marginOutsideMm = activeValMm;
+            }
+          } else {
+            if (isRecto) {
+              activeValMm = clampMm(startMargins.marginOutsideMm - dxMm);
+              this.margins.marginOutsideMm = activeValMm;
+            } else {
+              activeValMm = clampMm(startMargins.marginInsideMm - dxMm);
+              this.margins.marginInsideMm = activeValMm;
+            }
+          }
+          const pt = activeValMm * (72 / 25.4);
+          readout.textContent = `${activeValMm.toFixed(1)} mm (${pt.toFixed(1)} pt)`;
+          readout.style.left = `${me.clientX + 12}px`;
+          readout.style.top = `${me.clientY + 12}px`;
+          this.updateGuides();
+          this.callbacks.onMarginsDragChange?.(this.getMargins(), false);
+        };
+
+        const onUp = () => {
+          delete handle.dataset.dragging;
+          handle.style.background = 'transparent';
+          readout.remove();
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onUp);
+          this.callbacks.onMarginsDragChange?.(this.getMargins(), true);
+        };
+
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+      });
+      guideEl.appendChild(handle);
+    }
   }
 
   public setBaselineGrid(pt: number, offsetPt?: number): void {
@@ -659,7 +767,7 @@ export class SpreadCanvas {
   private buildStageCapsule(): void {
     this.capsuleEl = el('div', 'tok-stage-capsule', {
       role: 'toolbar',
-      'aria-label': 'כלים מהירים לעריכה'
+      'aria-label': t('capsuleToolbarLabel')
     });
 
     const preventStealFocus = (node: HTMLElement) => {
@@ -684,12 +792,12 @@ export class SpreadCanvas {
       return btn;
     };
 
-    addCapsuleBtn('הערה', () => {
+    addCapsuleBtn(t('capsuleNote'), () => {
       closePopover();
       this.callbacks.onInsertFootnote?.();
     });
 
-    addCapsuleBtn('תו', (btn) => {
+    addCapsuleBtn(t('capsuleChar'), (btn) => {
       if (this.capsulePopover?.dataset.kind === 'char') {
         closePopover();
         return;
@@ -758,7 +866,18 @@ export class SpreadCanvas {
       }
     });
 
-    this.element.appendChild(this.capsuleEl);
+    this.capsuleEl.style.position = 'static';
+    this.capsuleEl.style.transform = 'none';
+    this.capsuleEl.style.boxShadow = 'none';
+    this.capsuleEl.style.background = 'transparent';
+    this.capsuleEl.style.border = '0';
+    this.capsuleEl.style.padding = '0';
+    if (this.zoomHud) {
+      this.zoomHud.appendChild(el('span', 'tok-stage-sep', { 'aria-hidden': 'true' }));
+      this.zoomHud.appendChild(this.capsuleEl);
+    } else {
+      this.element.appendChild(this.capsuleEl);
+    }
   }
 
   private updateZoomHud(): void {

@@ -67,6 +67,42 @@ impl PdfRenderRequest {
         self
     }
 
+    /// Applies booklet imposition, ICC rendering intent, and optional external ICC profile bytes.
+    pub fn with_prepress_options(
+        mut self,
+        imposition_booklet: Option<bool>,
+        imposition_rtl: Option<bool>,
+        imposition_creep_pt: Option<f32>,
+        rendering_intent: Option<&str>,
+        external_icc_bytes: Option<Vec<u8>>,
+    ) -> Self {
+        if imposition_booklet == Some(true) {
+            let mut imp = tok_pdf::imposition::ImpositionConfig::default();
+            imp.enabled = true;
+            if let Some(rtl) = imposition_rtl {
+                imp.rtl_binding = rtl;
+            }
+            if let Some(creep) = imposition_creep_pt {
+                imp.paper_thickness_pt = creep.max(0.0);
+            }
+            self.imposition = Some(imp);
+        }
+        if let Some(ri) = rendering_intent {
+            self.rendering_intent = match ri.trim().to_ascii_lowercase().as_str() {
+                "perceptual" => RenderingIntent::Perceptual,
+                "saturation" => RenderingIntent::Saturation,
+                "absolute" | "absolute-colorimetric" => RenderingIntent::AbsoluteColorimetric,
+                _ => RenderingIntent::RelativeColorimetric,
+            };
+        }
+        if let Some(bytes) = external_icc_bytes {
+            if !bytes.is_empty() {
+                self.external_icc_profile = Some(bytes);
+            }
+        }
+        self
+    }
+
     /// Parses UI/host export dialog options into a typed [`PdfRenderRequest`].
     pub fn from_ui_options(
         format: Option<&str>,

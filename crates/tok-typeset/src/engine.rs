@@ -56,6 +56,9 @@ pub struct TypesettingEngineConfig {
     /// Extra vertical gap in points above each footnote paragraph after the first on a page.
     pub footnote_para_gap_pt: f32,
     pub masoretic_typography: crate::masoretic::MasoreticTypographyConfig,
+    pub optical_margin_enabled: bool,
+    pub sidenote_margin_side: tok_core::notes::SidenoteMarginSide,
+    pub hyphenation_policy: tok_core::styles::HyphenationPolicy,
 }
 
 impl Default for TypesettingEngineConfig {
@@ -72,6 +75,9 @@ impl Default for TypesettingEngineConfig {
             footnote_gap_pt: 6.0,
             footnote_para_gap_pt: 0.0,
             masoretic_typography: crate::masoretic::MasoreticTypographyConfig::default(),
+            optical_margin_enabled: true,
+            sidenote_margin_side: tok_core::notes::SidenoteMarginSide::Outer,
+            hyphenation_policy: tok_core::styles::HyphenationPolicy::Off,
         }
     }
 }
@@ -183,6 +189,12 @@ impl TypesettingEngineConfig {
                 config.footnote_para_gap_pt = (fpg as f32).max(0.0);
             }
         }
+
+        let typo = root.metadata.typography_settings();
+        config.optical_margin_enabled = typo.optical_margin_enabled;
+        config.masoretic_typography.enabled = typo.masoretic_typography;
+        config.sidenote_margin_side = typo.sidenote_margin_side;
+        config.hyphenation_policy = typo.hyphenation_policy;
 
         config
     }
@@ -455,6 +467,14 @@ impl TypesettingEngine {
             .cloned()
             .or_else(|| base_style.and_then(|s| s.last_line_constraint.clone()));
 
+        let hyphen_policy = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.hyphenation_policy)
+            .next_back()
+            .or_else(|| base_style.and_then(|s| s.hyphenation_policy))
+            .unwrap_or(tok_core::styles::HyphenationPolicy::Off);
+
         let mut effective_profile = profile.clone();
         if !effective_profile.last_line_constraint.is_active() {
             if let Some(ref llc_cfg) = llc_opt {
@@ -694,8 +714,15 @@ impl TypesettingEngine {
         let pad_x = 4.0_f32;
         let pad_y = 2.5_f32;
 
+        let mut built_rows: Vec<(
+            f32,
+            Vec<(usize, crate::geometry::PlacedTableCellBox)>,
+            bool,
+        )> = Vec::with_capacity(table.rows.len());
+
         for (r_idx, row) in table.rows.iter().enumerate() {
-            let mut cell_boxes = Vec::with_capacity(num_cols);
+            let mut cell_boxes: Vec<(usize, f32, f32, Vec<LineBox>)> =
+                Vec::with_capacity(num_cols);
             let mut max_cell_h = line_height_pt.max(font_size_pt * 1.2);
 
             for (c_idx, cell) in row.cells.iter().enumerate() {
@@ -712,13 +739,12 @@ impl TypesettingEngine {
                 if covered_by_merge {
                     continue;
                 }
-                let col_span = table
-                    .merges
-                    .iter()
-                    .find(|m| m.row == r_idx && m.col == c_idx)
+                let merge_opt = table.merges.iter().find(|m| m.row == r_idx && m.col == c_idx);
+                let col_span = merge_opt
                     .map(|m| m.col_span.max(1))
                     .unwrap_or(1)
                     .min(num_cols - c_idx);
+                let row_span = merge_opt.map(|m| m.row_span.max(1)).unwrap_or(1);
                 let cell_w: f32 = col_widths[c_idx..c_idx + col_span].iter().sum();
                 let visual_col = if is_rtl {
                     num_cols - (c_idx + col_span)
@@ -769,40 +795,109 @@ impl TypesettingEngine {
                     cy += cl.height;
                 }
                 let content_h = (cy + pad_y).max(line_height_pt + 2.0 * pad_y);
-                if content_h > max_cell_h {
+                if row_span == 1 && content_h > max_cell_h {
                     max_cell_h = content_h;
                 }
-                cell_boxes.push((cell_x, cell_w, cell_lines));
+                cell_boxes.push((row_span, cell_x, cell_w, cell_lines));
             }
 
             let placed_cells = cell_boxes
                 .into_iter()
-                .map(|(cx, cw, clines)| crate::geometry::PlacedTableCellBox {
-                    rect: PhysicalRect::new(cx, 0.0, cw, max_cell_h),
-                    lines: clines,
-                    is_header: row.is_header,
+                .map(|(rspan, cx, cw, clines)| {
+                    (
+                        rspan,
+                        crate::geometry::PlacedTableCellBox {
+                            rect: PhysicalRect::new(cx, 0.0, cw, max_cell_h),
+                            lines: clines,
+                            is_header: row.is_header,
+                        },
+                    )
                 })
                 .collect();
 
-            let row_box = crate::geometry::PlacedTableRowBox {
-                rect: PhysicalRect::new(0.0, 0.0, max_width_pt, max_cell_h),
-                cells: placed_cells,
-                rules: table.rules,
-                col_xs: col_xs.clone(),
-                is_header: row.is_header,
-                draw_top_rule: r_idx == 0,
-            };
+            built_rows.push((max_cell_h, placed_cells, row.is_header));
+        }
 
-            lines.push(LineBox {
-                line_index: lines.len(),
-                paragraph_id: Some(paragraph.id),
-                baseline_y: max_cell_h,
-                height: max_cell_h,
-                width: max_width_pt,
-                is_rtl,
-                table_row: Some(row_box),
-                ..Default::default()
-            });
+        // Pass 2: stretch row_span > 1 cell rects across all spanned rows and emit LineBoxes.
+        let row_heights: Vec<f32> = built_rows.iter().map(|(h, _, _)| *h).collect();
+        for (r_idx, (row_h, cells_with_span, is_header)) in built_rows.into_iter().enumerate() {
+            let has_multi_row_span = cells_with_span.iter().any(|(rs, _)| *rs > 1);
+            let placed_cells: Vec<crate::geometry::PlacedTableCellBox> = cells_with_span
+                .into_iter()
+                .map(|(rspan, mut cell)| {
+                    if rspan > 1 {
+                        let end_r = (r_idx + rspan).min(row_heights.len());
+                        let spanned_h: f32 = row_heights[r_idx..end_r].iter().sum();
+                        cell.rect.height = cell.rect.height.max(spanned_h);
+                    }
+                    cell
+                })
+                .collect();
+
+            let max_sub_lines = placed_cells.iter().map(|c| c.lines.len()).max().unwrap_or(0);
+            if table.allow_row_split && !has_multi_row_span && max_sub_lines > 1 {
+                for slice_idx in 0..max_sub_lines {
+                    let mut slice_h = line_height_pt;
+                    for cell in &placed_cells {
+                        if let Some(cl) = cell.lines.get(slice_idx) {
+                            slice_h = slice_h.max(cl.height);
+                        }
+                    }
+                    let slice_cells: Vec<crate::geometry::PlacedTableCellBox> = placed_cells
+                        .iter()
+                        .map(|cell| {
+                            let mut sub_lines = Vec::new();
+                            if let Some(cl) = cell.lines.get(slice_idx) {
+                                let mut cl_adj = cl.clone();
+                                cl_adj.baseline_y = cl_adj.height;
+                                sub_lines.push(cl_adj);
+                            }
+                            crate::geometry::PlacedTableCellBox {
+                                rect: PhysicalRect::new(cell.rect.x, 0.0, cell.rect.width, slice_h),
+                                lines: sub_lines,
+                                is_header,
+                            }
+                        })
+                        .collect();
+                    let row_box = crate::geometry::PlacedTableRowBox {
+                        rect: PhysicalRect::new(0.0, 0.0, max_width_pt, slice_h),
+                        cells: slice_cells,
+                        rules: table.rules,
+                        col_xs: col_xs.clone(),
+                        is_header,
+                        draw_top_rule: r_idx == 0 && slice_idx == 0,
+                    };
+                    lines.push(LineBox {
+                        line_index: lines.len(),
+                        paragraph_id: Some(paragraph.id),
+                        baseline_y: slice_h,
+                        height: slice_h,
+                        width: max_width_pt,
+                        is_rtl,
+                        table_row: Some(row_box),
+                        ..Default::default()
+                    });
+                }
+            } else {
+                let row_box = crate::geometry::PlacedTableRowBox {
+                    rect: PhysicalRect::new(0.0, 0.0, max_width_pt, row_h),
+                    cells: placed_cells,
+                    rules: table.rules,
+                    col_xs: col_xs.clone(),
+                    is_header,
+                    draw_top_rule: r_idx == 0,
+                };
+                lines.push(LineBox {
+                    line_index: lines.len(),
+                    paragraph_id: Some(paragraph.id),
+                    baseline_y: row_h,
+                    height: row_h,
+                    width: max_width_pt,
+                    is_rtl,
+                    table_row: Some(row_box),
+                    ..Default::default()
+                });
+            }
         }
     }
 
@@ -1042,6 +1137,14 @@ impl TypesettingEngine {
             .next_back()
             .cloned()
             .or_else(|| base_style.and_then(|s| s.last_line_constraint.clone()));
+
+        let hyphen_policy = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.hyphenation_policy)
+            .next_back()
+            .or_else(|| base_style.and_then(|s| s.hyphenation_policy))
+            .unwrap_or(tok_core::styles::HyphenationPolicy::Off);
 
         let mut effective_profile = profile.clone();
         if !effective_profile.last_line_constraint.is_active() {
@@ -1287,8 +1390,12 @@ impl TypesettingEngine {
                 // A span asking for another family (or bold) is shaped with that font: the
                 // glyph ids must belong to the font the run is tagged with, or the PDF draws
                 // them with the wrong font and the text comes out as garbage.
-                let requested_family: Option<String> = span_opt
-                    .filter(|sp| sp.format.font_family.is_some() || sp.format.font_weight.is_some())
+                let (requested_family, matched_true_italic): (Option<String>, bool) = span_opt
+                    .filter(|sp| {
+                        sp.format.font_family.is_some()
+                            || sp.format.font_weight.is_some()
+                            || sp.format.italic == Some(true)
+                    })
                     .and_then(|sp| {
                         let fam = sp
                             .format
@@ -1296,52 +1403,119 @@ impl TypesettingEngine {
                             .as_deref()
                             .or(base_style.map(|s| s.font_family.as_str()))
                             .or(paragraph_family.as_deref())?;
-                        Some(session.face_for(fam, run_weight))
-                    });
+                        Some(session.face_for_style(fam, run_weight, run_italic))
+                    })
+                    .map_or((None, false), |(face, is_true)| (Some(face), is_true));
+                let synthetic_italic = run_italic && !matched_true_italic;
                 let shaper: &ShapingSession<'_> = match requested_family {
                     Some(fam) if Some(&fam) != paragraph_family.as_ref() => span_sessions
                         .entry(fam)
                         .or_insert_with_key(|fam| session.sibling(fam)),
                     _ => session,
                 };
-                let (mut run, choice) = shaper.shape_with_features(
-                    run_text,
-                    run_font_size,
-                    level % 2 == 1,
-                    &extra_features,
-                );
-                let tracking_pt = tracking_em * run_font_size;
-                if tracking_pt.abs() > 0.0001 {
-                    let mut added_w = 0.0_f32;
-                    for g in &mut run.glyphs {
-                        if g.x_advance > 0.0 {
-                            let delta = tracking_pt.max(-g.x_advance * 0.5);
-                            g.x_advance += delta;
-                            added_w += delta;
+                let hyph_pts = if hyphen_policy != tok_core::styles::HyphenationPolicy::Off
+                    && !run_text.contains(LINE_BREAK)
+                {
+                    crate::hyphenation::find_hyphenation_points(run_text, hyphen_policy)
+                } else {
+                    Vec::new()
+                };
+
+                if hyph_pts.is_empty() {
+                    let (mut run, choice) = shaper.shape_with_features(
+                        run_text,
+                        run_font_size,
+                        level % 2 == 1,
+                        &extra_features,
+                    );
+                    let tracking_pt = tracking_em * run_font_size;
+                    if tracking_pt.abs() > 0.0001 {
+                        let mut added_w = 0.0_f32;
+                        for g in &mut run.glyphs {
+                            if g.x_advance > 0.0 {
+                                let delta = tracking_pt.max(-g.x_advance * 0.5);
+                                g.x_advance += delta;
+                                added_w += delta;
+                            }
                         }
+                        run.total_width_pt = (run.total_width_pt + added_w).max(0.0);
                     }
-                    run.total_width_pt = (run.total_width_pt + added_w).max(0.0);
+                    for g in &mut run.glyphs {
+                        g.cluster += run_start as u32;
+                        g.y_offset += baseline_shift;
+                    }
+                    let resolved_family_owned = shaper.family_of(choice).map(ToString::to_string);
+                    items.push(LayoutItem::Box {
+                        width: run.total_width_pt,
+                        text: text[run_start..run_end].to_string(),
+                        glyphs: run.glyphs,
+                    });
+                    meta.push(ItemMeta {
+                        level,
+                        font: font_slot(&mut fonts, resolved_family_owned.as_deref()),
+                        offset: run_start as u32,
+                        font_size: run_font_size,
+                        color_index: run_color_index,
+                        underline: run_underline,
+                        italic: synthetic_italic,
+                        font_weight: run_weight,
+                    });
+                } else {
+                    let mut seg_start = 0usize;
+                    let mut split_points: Vec<(usize, Option<crate::hyphenation::HyphenationPoint>)> =
+                        hyph_pts.iter().map(|&p| (p.byte_offset, Some(p))).collect();
+                    split_points.push((run_text.len(), None));
+
+                    for (seg_end, pt_opt) in split_points {
+                        if seg_end <= seg_start {
+                            continue;
+                        }
+                        let raw_seg = &run_text[seg_start..seg_end];
+                        let clean_seg = raw_seg.trim_end_matches('\u{00AD}');
+                        let (mut run, choice) = shaper.shape_with_features(
+                            clean_seg,
+                            run_font_size,
+                            level % 2 == 1,
+                            &extra_features,
+                        );
+                        for g in &mut run.glyphs {
+                            g.cluster += (run_start + seg_start) as u32;
+                            g.y_offset += baseline_shift;
+                        }
+                        let resolved_family_owned = shaper.family_of(choice).map(ToString::to_string);
+                        let seg_meta = ItemMeta {
+                            level,
+                            font: font_slot(&mut fonts, resolved_family_owned.as_deref()),
+                            offset: (run_start + seg_start) as u32,
+                            font_size: run_font_size,
+                            color_index: run_color_index,
+                            underline: run_underline,
+                            italic: synthetic_italic,
+                            font_weight: run_weight,
+                        };
+                        items.push(LayoutItem::Box {
+                            width: run.total_width_pt,
+                            text: clean_seg.to_string(),
+                            glyphs: run.glyphs,
+                        });
+                        meta.push(seg_meta);
+
+                        if let Some(pt) = pt_opt {
+                            let hyph_w = if pt.needs_hyphen_glyph {
+                                shaper.shape("-", run_font_size, false).0.total_width_pt
+                            } else {
+                                0.0
+                            };
+                            items.push(LayoutItem::Penalty {
+                                width: hyph_w,
+                                penalty: pt.penalty,
+                                flagged: true,
+                            });
+                            meta.push(seg_meta);
+                        }
+                        seg_start = seg_end;
+                    }
                 }
-                for g in &mut run.glyphs {
-                    g.cluster += run_start as u32;
-                    g.y_offset += baseline_shift;
-                }
-                let resolved_family_owned = shaper.family_of(choice).map(ToString::to_string);
-                items.push(LayoutItem::Box {
-                    width: run.total_width_pt,
-                    text: text[run_start..run_end].to_string(),
-                    glyphs: run.glyphs,
-                });
-                meta.push(ItemMeta {
-                    level,
-                    font: font_slot(&mut fonts, resolved_family_owned.as_deref()),
-                    offset: run_start as u32,
-                    font_size: run_font_size,
-                    color_index: run_color_index,
-                    underline: run_underline,
-                    italic: run_italic,
-                    font_weight: run_weight,
-                });
                 run_start = run_end;
             }
         };
@@ -1394,13 +1568,19 @@ impl TypesettingEngine {
         });
 
         // Apply start/end indents and first-line indent to the measure profile.
-        if indent_start_pt.abs() > 0.001 || indent_end_pt.abs() > 0.001 {
+        let list_indent_pt = paragraph
+            .list
+            .as_ref()
+            .map(|l| (f32::from(l.level) + 1.0) * l.indent_pt.max(12.0))
+            .unwrap_or(0.0);
+        let effective_indent_start = indent_start_pt + list_indent_pt;
+        if effective_indent_start.abs() > 0.001 || indent_end_pt.abs() > 0.001 {
             let x_shift = if is_rtl {
                 indent_end_pt
             } else {
-                indent_start_pt
+                effective_indent_start
             };
-            let total_indent = indent_start_pt + indent_end_pt;
+            let total_indent = effective_indent_start + indent_end_pt;
             for (w, off) in effective_profile
                 .widths
                 .iter_mut()
@@ -1776,6 +1956,58 @@ impl TypesettingEngine {
             });
         }
 
+        if let Some(ref list) = paragraph.list {
+            if let Some(first_line) = result_lines.first_mut() {
+                let marker = match list.kind {
+                    tok_core::model::ListKind::Bullet => {
+                        list.custom_bullet.clone().unwrap_or_else(|| "•".to_string())
+                    }
+                    tok_core::model::ListKind::Decimal => format!("{}.", list.item_index.max(1)),
+                    tok_core::model::ListKind::HebrewLetters
+                    | tok_core::model::ListKind::HebrewGematria => {
+                        format!(
+                            "{}.",
+                            crate::gematria::GematriaEngine::to_hebrew_numeral(
+                                list.item_index.max(1)
+                            )
+                        )
+                    }
+                };
+                let (marker_run, _) = session.shape(&marker, font_size, is_rtl);
+                let marker_x = if is_rtl {
+                    first_line.x_offset + first_line.width + 6.0
+                } else {
+                    (first_line.x_offset - marker_run.total_width_pt - 6.0).max(0.0)
+                };
+                let mut mx = marker_x;
+                let mut marker_glyphs: Vec<GlyphBox> = marker_run
+                    .glyphs
+                    .into_iter()
+                    .map(|g| {
+                        let gb = GlyphBox {
+                            glyph_id: g.glyph_id,
+                            cluster: 0,
+                            x: mx + g.x_offset,
+                            y: g.y_offset,
+                            width: g.x_advance,
+                            height: font_size,
+                            character: g.character,
+                            font_index: 0,
+                            color_index: 0,
+                            underline: false,
+                            italic: false,
+                            fake_bold: false,
+                            stretch: 0.0,
+                        };
+                        mx += g.x_advance;
+                        gb
+                    })
+                    .collect();
+                marker_glyphs.append(&mut first_line.glyphs);
+                first_line.glyphs = marker_glyphs;
+            }
+        }
+
         Self::append_attachment_lines(
             paragraph,
             profile.width_for_line(0),
@@ -1924,11 +2156,145 @@ impl TypesettingEngine {
             self.typeset_document_internal(doc)
         };
         Self::apply_page_numbering_settings(doc, &mut pages);
+        self.append_endnotes_pages(doc, &mut pages);
         Self::resolve_running_headers(doc, &mut pages);
+        self.rebreak_around_floating_images(doc, &mut pages);
         Self::apply_image_text_wrapping(&mut pages);
         Self::repeat_table_headers_on_pages(&mut pages);
         crate::sidenotes::attach_sidenotes_to_pages(self, doc, &mut pages);
         pages
+    }
+
+    fn append_endnotes_pages(&self, doc: &DocumentRoot, pages: &mut Vec<PageLayoutBox>) {
+        use tok_core::header::NotePlacement;
+
+        let endnote_apps: Vec<_> = doc
+            .apparatuses()
+            .into_iter()
+            .filter(|a| {
+                matches!(
+                    a.placement,
+                    NotePlacement::EndOfSection | NotePlacement::EndOfBook
+                )
+            })
+            .collect();
+        if endnote_apps.is_empty() {
+            return;
+        }
+
+        let is_rtl = doc.metadata.progression == tok_core::styles::Progression::Rtl;
+        let content_w =
+            (self.config.page_width_pt - self.config.margin_inner_pt - self.config.margin_outer_pt)
+                .max(60.0);
+        let content_h =
+            (self.config.page_height_pt - self.config.margin_top_pt - self.config.margin_bottom_pt)
+                .max(60.0);
+
+        for app in &endnote_apps {
+            let flow_id = app.flow_id.as_deref().unwrap_or(&app.id);
+            let mut note_paras: Vec<&ParagraphNode> = Vec::new();
+            for sec in &doc.sections {
+                for flow in &sec.flows {
+                    if flow.id.0 == flow_id {
+                        note_paras.extend(flow.paragraphs.iter());
+                    }
+                }
+            }
+            if note_paras.is_empty() {
+                continue;
+            }
+
+            let title = app
+                .title
+                .clone()
+                .unwrap_or_else(|| "הערות סיום".to_string());
+            let title_style = tok_core::styles::ParagraphStyle {
+                id: "endnotes-title".into(),
+                name: "Endnotes Title".into(),
+                font_family: app
+                    .font_family
+                    .clone()
+                    .unwrap_or_else(|| "Frank Ruhl Libre".to_string()),
+                font_size_pt: 14.0,
+                line_height_pt: 20.0,
+                font_weight: tok_core::styles::FONT_WEIGHT_BOLD,
+                alignment: tok_core::styles::TextAlignment::Center,
+                ..Default::default()
+            };
+            let title_para = ParagraphNode::new(
+                tok_core::id::FractionalIndex::initial(),
+                "endnotes-title",
+                &title,
+            );
+            let mut all_lines = self.typeset_paragraph_shaped_with_style(
+                &title_para,
+                Some(&title_style),
+                &title_style.font_family,
+                &MeasureProfile::uniform(content_w),
+                title_style.font_size_pt,
+                title_style.line_height_pt,
+            );
+
+            let note_family = app
+                .font_family
+                .clone()
+                .unwrap_or_else(|| "Frank Ruhl Libre".to_string());
+            let note_size = app.font_size_pt.unwrap_or(9.5);
+            let note_lh = app.line_height_pt.unwrap_or(note_size * 1.35);
+
+            for (idx, np) in note_paras.iter().enumerate() {
+                let marker = app.format_marker(idx + 1);
+                let mut prefixed = np.clone();
+                prefixed.text = format!("{} {}", marker, np.text);
+                let mut nl = self.typeset_paragraph_shaped_with_style(
+                    &prefixed,
+                    doc.paragraph_styles.iter().find(|s| s.id == np.style_id),
+                    &note_family,
+                    &MeasureProfile::uniform(content_w),
+                    note_size,
+                    note_lh,
+                );
+                all_lines.append(&mut nl);
+            }
+
+            let mut cur_y = 0.0_f32;
+            let mut page_lines: Vec<LineBox> = Vec::new();
+            let mut flush_page = |lines_buf: Vec<LineBox>, pages_out: &mut Vec<PageLayoutBox>| {
+                let page_idx = pages_out.len();
+                let side = if page_idx % 2 == 0 {
+                    SpreadSide::Recto
+                } else {
+                    SpreadSide::Verso
+                };
+                let rect = self.content_rect_for_side(side);
+                let frame = TextFrameBox {
+                    id: tok_core::id::NodeId::new(),
+                    flow_id: flow_id.to_string(),
+                    rect,
+                    lines: lines_buf,
+                };
+                let mut p = PageLayoutBox::new(page_idx, side);
+                p.page_number_gematria =
+                    crate::gematria::GematriaEngine::to_hebrew_numeral(page_idx + 1);
+                p.frames.push(frame);
+                pages_out.push(p);
+            };
+
+            for mut line in all_lines {
+                if cur_y + line.height > content_h && !page_lines.is_empty() {
+                    let taken = std::mem::take(&mut page_lines);
+                    flush_page(taken, pages);
+                    cur_y = 0.0;
+                }
+                cur_y += line.height;
+                line.baseline_y = cur_y;
+                line.is_rtl = is_rtl;
+                page_lines.push(line);
+            }
+            if !page_lines.is_empty() {
+                flush_page(page_lines, pages);
+            }
+        }
     }
 
     fn repeat_table_headers_on_pages(pages: &mut [PageLayoutBox]) {
@@ -1962,6 +2328,152 @@ impl TypesettingEngine {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    fn rebreak_around_floating_images(&self, doc: &DocumentRoot, pages: &mut [PageLayoutBox]) {
+        use std::collections::HashMap;
+        use tok_core::model::ImageWrapMode;
+
+        let mut para_map: HashMap<tok_core::id::NodeId, &tok_core::model::ParagraphNode> =
+            HashMap::new();
+        for sec in &doc.sections {
+            for flow in &sec.flows {
+                for p in &flow.paragraphs {
+                    para_map.insert(p.id, p);
+                }
+            }
+        }
+
+        for page in pages.iter_mut() {
+            let zones: Vec<(f32, f32, f32, f32, ImageWrapMode)> = page
+                .images
+                .iter()
+                .filter(|img| {
+                    !matches!(
+                        img.wrap_mode,
+                        ImageWrapMode::Inline | ImageWrapMode::TopAndBottom
+                    )
+                })
+                .map(|img| {
+                    let pad = img.standoff_pt.max(0.0);
+                    (
+                        img.rect.y - pad,
+                        img.rect.y + img.rect.height + pad,
+                        img.rect.x - pad,
+                        img.rect.x + img.rect.width + pad,
+                        img.wrap_mode,
+                    )
+                })
+                .collect();
+            if zones.is_empty() {
+                continue;
+            }
+
+            for frame in &mut page.frames {
+                if frame.lines.is_empty() {
+                    continue;
+                }
+                let frame_left = frame.rect.x;
+                let frame_right = frame.rect.x + frame.rect.width;
+
+                // Group contiguous line indices belonging to the same paragraph that overlaps a zone.
+                let mut idx = 0usize;
+                let mut new_lines: Vec<LineBox> = Vec::with_capacity(frame.lines.len());
+                while idx < frame.lines.len() {
+                    let pid_opt = frame.lines[idx].paragraph_id;
+                    let mut end = idx + 1;
+                    while end < frame.lines.len() && frame.lines[end].paragraph_id == pid_opt {
+                        end += 1;
+                    }
+                    let slice = &frame.lines[idx..end];
+                    let overlaps_zone = slice.iter().any(|line| {
+                        if line.inline_image.is_some() || line.table_row.is_some() {
+                            return false;
+                        }
+                        let lt = frame.rect.y + line.baseline_y - line.height;
+                        let lb = frame.rect.y + line.baseline_y;
+                        zones.iter().any(|&(zt, zb, _, _, _)| lb > zt && lt < zb)
+                    });
+
+                    if overlaps_zone {
+                        if let Some(para) = pid_opt.and_then(|pid| para_map.get(&pid).copied()) {
+                            let base_style = doc
+                                .paragraph_styles
+                                .iter()
+                                .find(|s| s.id == para.style_id);
+                            let eff = para.effective_style(&doc.paragraph_styles);
+                            let line_h = eff.line_height_pt.max(1.0);
+                            let start_y = slice[0].baseline_y - line_h;
+                            let est_lines = (slice.len() * 2).max(8);
+                            let mut widths = Vec::with_capacity(est_lines);
+                            let mut offsets = Vec::with_capacity(est_lines);
+
+                            for l_idx in 0..est_lines {
+                                let lt = frame.rect.y + start_y + l_idx as f32 * line_h;
+                                let lb = lt + line_h;
+                                let mut w = frame.rect.width;
+                                let mut off = 0.0_f32;
+                                for &(zt, zb, zl, zr, mode) in &zones {
+                                    if lb <= zt || lt >= zb {
+                                        continue;
+                                    }
+                                    let wrap_on_left = match mode {
+                                        ImageWrapMode::WrapLeft => true,
+                                        ImageWrapMode::WrapRight => false,
+                                        _ => (zl - frame_left) < (frame_right - zr),
+                                    };
+                                    if wrap_on_left {
+                                        let shift = (zr - frame_left).max(0.0);
+                                        off = off.max(shift);
+                                        w = (frame.rect.width - off).max(20.0);
+                                    } else {
+                                        let avail = (zl - frame_left).max(20.0);
+                                        w = w.min(avail);
+                                    }
+                                }
+                                widths.push(w);
+                                offsets.push(off);
+                            }
+
+                            let profile = MeasureProfile {
+                                widths,
+                                offsets,
+                                repeat_last: true,
+                                last_line_constraint: crate::knuth_plass::LastLineConstraint::default(),
+                            };
+                            let family = self.font_manager.face_for(&eff.font_family, eff.font_weight);
+                            let session = self.font_manager.session(&family);
+                            let is_rtl = doc.metadata.progression == tok_core::styles::Progression::Rtl;
+                            let rebroken = Self::typeset_with_session_shaped_full(
+                                &session,
+                                para,
+                                base_style,
+                                &doc.character_styles,
+                                &profile,
+                                is_rtl,
+                                eff.font_size_pt,
+                                eff.line_height_pt,
+                                Some(&self.config.masoretic_typography),
+                            );
+                            if !rebroken.is_empty() {
+                                let mut cur_base = slice[0].baseline_y;
+                                for mut nl in rebroken {
+                                    nl.baseline_y = cur_base;
+                                    cur_base += line_h;
+                                    new_lines.push(nl);
+                                }
+                                idx = end;
+                                continue;
+                            }
+                        }
+                    }
+
+                    new_lines.extend_from_slice(slice);
+                    idx = end;
+                }
+                frame.lines = new_lines;
             }
         }
     }

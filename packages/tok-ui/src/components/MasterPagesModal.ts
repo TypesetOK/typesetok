@@ -40,7 +40,7 @@ export class MasterPagesModal {
   constructor(callbacks: MasterPagesModalCallbacks) {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-master-pages-overlay');
-    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
+    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: false, docked: true });
   }
 
   public show(): void {

@@ -223,7 +223,6 @@ pub fn inspect_font_bytes(bytes: &[u8], fallback_family: &str) -> serde_json::Va
                 .map(|(_, rep)| rep);
             let error_code = match err {
                 FontLoadError::RejectWoff => "RejectWoff",
-                FontLoadError::RejectCff => "RejectCff",
                 FontLoadError::RestrictedLicense => "RestrictedLicense",
                 FontLoadError::BitmapOnlyEmbedding => "BitmapOnlyEmbedding",
                 FontLoadError::InvalidFontBinary(_) => "InvalidFontBinary",

@@ -172,7 +172,7 @@ export function openUpdateAvailableDialog(res: any): void {
   document.body.appendChild(overlay);
 }
 
-export function scheduleAutoUpdateCheck(delayMs = 60_000): void {
+export function scheduleAutoUpdateCheck(delayMs = 90_000): void {
   if (autoCheckScheduled) return;
   const host = getHostBridge();
   if (!host.has('checkForUpdates')) return;

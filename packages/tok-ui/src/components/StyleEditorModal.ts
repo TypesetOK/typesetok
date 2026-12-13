@@ -1,4 +1,4 @@
-import { i18n } from '../i18n';
+import { i18n, t } from '../i18n';
 import { el, iconButton, button } from '../ui';
 import { ModalController } from './ModalController';
 import { MultiFlowItem, StyleToken } from '../types';
@@ -23,7 +23,7 @@ export class StyleEditorModal {
   constructor(callbacks: StyleEditorModalCallbacks) {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-style-editor-overlay');
-    this.modal = new ModalController(this.element, () => this.cancel(), { closeOnBackdrop: true });
+    this.modal = new ModalController(this.element, () => this.cancel(), { closeOnBackdrop: false, docked: true });
 
     i18n.onChange(() => {
       this.element.dir = i18n.getDirection();
@@ -48,7 +48,7 @@ export class StyleEditorModal {
     } else {
       this.draft = {
         id: `style-custom-${Date.now().toString(36)}`,
-        name: i18n.getLanguage() === 'he' ? 'סגנון מותאם אישית' : 'Custom Style',
+        name: t('styleCustomDefaultName'),
         fontFamily: 'Frank Ruhl Libre',
         fontSizePt: 13,
         fontWeight: FONT_WEIGHT_REGULAR,

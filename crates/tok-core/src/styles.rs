@@ -1,5 +1,14 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum HyphenationPolicy {
+    #[default]
+    Off,
+    MaqafOnly,
+    MorphologicalSyllabic,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Color {
     Rgb {
@@ -164,6 +173,15 @@ fn default_optical_factor() -> f32 {
 }
 
 /// Optical Margin Alignment (Hanging Punctuation and Glyph Overhang Protrusion) configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum HyphenationPolicy {
+    #[default]
+    Off,
+    MaqafOnly,
+    MorphologicalSyllabic,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OpticalMarginConfig {
     pub enabled: bool,
@@ -207,6 +225,15 @@ pub struct LastLineConstraintConfig {
 }
 
 /// Hebrew Opening Word / Drop Cap configuration ("חלון במילת פתיחה").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum HyphenationPolicy {
+    #[default]
+    Off,
+    MaqafOnly,
+    MorphologicalSyllabic,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DropCapConfig {
     pub enabled: bool,
@@ -253,6 +280,15 @@ pub const FONT_WEIGHT_BOLD: u16 = 700;
 
 fn default_font_weight() -> u16 {
     FONT_WEIGHT_REGULAR
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum HyphenationPolicy {
+    #[default]
+    Off,
+    MaqafOnly,
+    MorphologicalSyllabic,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -313,6 +349,8 @@ pub struct ParagraphStyle {
     /// (Hebrew opening-word "window" / חלון ריק). `0` = disabled; `2+` = enabled.
     #[serde(default)]
     pub hang_first_word_lines: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hyphenation_policy: Option<HyphenationPolicy>,
 }
 
 impl Default for ParagraphStyle {
@@ -345,6 +383,7 @@ impl Default for ParagraphStyle {
             column_span: ColumnSpanMode::SingleColumn,
             center_last_line: false,
             hang_first_word_lines: 0,
+            hyphenation_policy: None,
         }
     }
 }
@@ -419,7 +458,19 @@ impl ParagraphStyle {
         if let Some(v) = patch.hang_first_word_lines {
             self.hang_first_word_lines = v;
         }
+        if let Some(v) = patch.hyphenation_policy {
+            self.hyphenation_policy = Some(v);
+        }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum HyphenationPolicy {
+    #[default]
+    Off,
+    MaqafOnly,
+    MorphologicalSyllabic,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -676,6 +727,8 @@ pub struct StylePatch {
     pub center_last_line: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hang_first_word_lines: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hyphenation_policy: Option<HyphenationPolicy>,
 }
 
 impl StylePatch {
@@ -790,6 +843,15 @@ impl CharacterFormat {
 /// Evaluates a regular expression against paragraph text at layout/render time
 /// and dynamically applies a `CharacterStyle` or inline `CharacterFormat` without
 /// mutating the underlying document text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum HyphenationPolicy {
+    #[default]
+    Off,
+    MaqafOnly,
+    MorphologicalSyllabic,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GrepRule {
     pub id: String,

@@ -216,43 +216,94 @@ impl TocLayoutEngine {
 
         match config.mode {
             TocLayoutMode::LineByLine => {
-                let avg_char_w = config.font_size_pt * 0.45;
-                let dot_w = (config.font_size_pt * 0.28).max(2.0);
+                let session = engine.font_manager.session(&config.font_family);
+                let dot_str = config.dot_leader_char.to_string();
+                let dot_w = session
+                    .shape(&dot_str, config.font_size_pt, false)
+                    .0
+                    .total_width_pt
+                    .max(1.5);
+                let space_w = session
+                    .shape(" ", config.font_size_pt, false)
+                    .0
+                    .total_width_pt
+                    .max(2.0);
                 for entry in entries {
                     let indent = (entry.level.saturating_sub(1) as f32) * config.level_indent_pt;
                     let avail_w = (content_w - indent).max(40.0);
                     let page_str = if config.use_gematria_pages {
-                        &entry.page_gematria
+                        entry.page_gematria.clone()
                     } else {
-                        &entry.page_number.to_string()
+                        entry.page_number.to_string()
                     };
-                    let title_est = entry.title.chars().count() as f32 * avg_char_w;
-                    let page_est = page_str.chars().count() as f32 * avg_char_w;
-                    let leader_w = (avail_w - title_est - page_est - 12.0).max(dot_w * 3.0);
-                    let dot_count = ((leader_w / dot_w) as usize).clamp(3, 80);
+                    let title_w = session
+                        .shape(&entry.title, config.font_size_pt, is_rtl)
+                        .0
+                        .total_width_pt;
+                    let page_w = session
+                        .shape(&page_str, config.font_size_pt, is_rtl)
+                        .0
+                        .total_width_pt;
+                    let leader_w = (avail_w - title_w - page_w - space_w * 2.0).max(dot_w * 2.0);
+                    let dot_count = ((leader_w / dot_w).floor() as usize).clamp(2, 120);
                     let dots: String =
                         std::iter::repeat_n(config.dot_leader_char, dot_count).collect();
                     let formatted = format!("{} {} {}", entry.title, dots, page_str);
 
-                    cursor_y += config.line_height_pt;
-                    all_lines.push(LineBox {
-                        line_index: all_lines.len(),
-                        paragraph_id: Some(entry.target_node_id),
-                        baseline_y: cursor_y,
-                        height: config.line_height_pt,
-                        width: avail_w,
-                        glyphs: Vec::new(),
-                        text: formatted,
-                        is_rtl,
-                        fonts: vec![config.font_family.clone()],
-                        x_offset: if is_rtl { 0.0 } else { indent },
+                    let entry_style = ParagraphStyle {
+                        id: "toc-entry".into(),
+                        name: "TOC Entry".into(),
+                        font_family: config.font_family.clone(),
+                        font_size_pt: config.font_size_pt,
+                        line_height_pt: config.line_height_pt,
                         alignment: if is_rtl {
                             TextAlignment::Right
                         } else {
                             TextAlignment::Left
                         },
                         ..Default::default()
-                    });
+                    };
+                    let entry_para = ParagraphNode::new(
+                        FractionalIndex::initial(),
+                        "toc-entry",
+                        &formatted,
+                    );
+                    let mut shaped_lines = engine.typeset_paragraph_shaped_with_style(
+                        &entry_para,
+                        Some(&entry_style),
+                        &config.font_family,
+                        &MeasureProfile::uniform(avail_w),
+                        config.font_size_pt,
+                        config.line_height_pt,
+                    );
+                    if let Some(mut line) = shaped_lines.drain(..).next() {
+                        cursor_y += config.line_height_pt;
+                        line.line_index = all_lines.len();
+                        line.paragraph_id = Some(entry.target_node_id);
+                        line.baseline_y = cursor_y;
+                        line.x_offset = if is_rtl { 0.0 } else { indent };
+                        all_lines.push(line);
+                    } else {
+                        cursor_y += config.line_height_pt;
+                        all_lines.push(LineBox {
+                            line_index: all_lines.len(),
+                            paragraph_id: Some(entry.target_node_id),
+                            baseline_y: cursor_y,
+                            height: config.line_height_pt,
+                            width: avail_w,
+                            glyphs: Vec::new(),
+                            text: formatted,
+                            is_rtl,
+                            fonts: vec![config.font_family.clone()],
+                            x_offset: if is_rtl { 0.0 } else { indent },
+                            alignment: if is_rtl {
+                                TextAlignment::Right
+                            } else {
+                                TextAlignment::Left
+                            },
+                            ..Default::default()
+                        });
+                    }
                 }
             }
             TocLayoutMode::InlineRunIn => {

@@ -3,7 +3,7 @@ import { t, i18n } from '../i18n';
 import { el, icon, iconButton, kbd, button, appIcon } from '../ui';
 import { getHostBridge } from '../platform/hostBridge.js';
 
-export type WorkspaceMode = 'writing' | 'normal' | 'typesetting';
+export type WorkspaceMode = 'writing' | 'typesetting';
 
 export interface TopSystemBarCallbacks {
   onMenuAction: (action: string, data?: unknown) => void;
@@ -70,7 +70,7 @@ const MENU_ITEMS: MenuItem[] = [
 export class TopSystemBar {
   public element: HTMLElement;
   private currentMode: ViewMode = 'canvas';
-  private workspaceMode: WorkspaceMode = 'normal';
+  private workspaceMode: WorkspaceMode = 'typesetting';
   private callbacks: TopSystemBarCallbacks;
   private activeDropdown: HTMLElement | null = null;
   private activeAnchor: HTMLElement | null = null;
@@ -160,7 +160,7 @@ export class TopSystemBar {
 
   public setViewMode(mode: ViewMode): void {
     this.currentMode = mode;
-    const wsMode: WorkspaceMode = mode === 'story' ? 'writing' : mode === 'canvas' ? 'typesetting' : 'normal';
+    const wsMode: WorkspaceMode = mode === 'story' ? 'writing' : 'typesetting';
     this.setWorkspaceMode(wsMode);
     this.element.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => {
       const on = b.dataset.view === mode;
@@ -302,11 +302,10 @@ export class TopSystemBar {
     start.appendChild(menuBtn);
 
     const wsModes: { id: WorkspaceMode; label: string }[] = [
-      { id: 'writing', label: t('topBarWsWriting') },
-      { id: 'normal', label: t('topBarWsCombined') },
-      { id: 'typesetting', label: t('topBarWsTypesetting') }
+      { id: 'writing', label: t('wsModeWriting') },
+      { id: 'typesetting', label: t('wsModeTypesetting') }
     ];
-    const wsGroup = el('div', 'tok-seg tok-seg-compact', { role: 'group', 'aria-label': 'מצב עבודה (F6)', 'data-tour': 'workspace-modes' });
+    const wsGroup = el('div', 'tok-seg tok-seg-compact', { role: 'group', 'aria-label': t('wsModeGroupLabel'), 'data-tour': 'workspace-modes' });
     for (const wm of wsModes) {
       const wb = el('button', 'tok-seg-btn', {
         type: 'button',
@@ -321,6 +320,19 @@ export class TopSystemBar {
       });
       wsGroup.appendChild(wb);
     }
+    const splitBtn = el('button', 'tok-seg-btn', {
+      type: 'button',
+      'aria-pressed': String(this.currentMode === 'split'),
+      'data-view-split': 'true',
+      title: t('wsModeSplitTitle')
+    }, t('wsModeSplit'));
+    splitBtn.addEventListener('click', () => {
+      const next: ViewMode = this.currentMode === 'split' ? (this.workspaceMode === 'writing' ? 'story' : 'canvas') : 'split';
+      this.currentMode = next;
+      splitBtn.setAttribute('aria-pressed', String(next === 'split'));
+      this.callbacks.onViewModeChange(next);
+    });
+    wsGroup.appendChild(splitBtn);
     start.appendChild(wsGroup);
 
     const search = el('button', 'tok-search-pill', { type: 'button', 'data-tour': 'command-palette', 'aria-keyshortcuts': 'Control+K' });

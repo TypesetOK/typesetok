@@ -1,24 +1,40 @@
 /**
- * Continuous Unpaginated Story Editor (Section 6.1).
+ * Continuous Unpaginated Story Editor (ProseMirror Architecture).
  *
  * Dedicated editor panel decoupled from page geometry, similar to InDesign's Story Editor.
- * Allows authors to write and edit long texts with Niqqud without the overhead of page pagination.
+ * Built on ProseMirror for incremental transactions, full RTL/BiDi support, and O(changed) updates.
  */
+
+import { EditorState, Plugin, Selection, Transaction } from 'prosemirror-state';
+import { EditorView } from 'prosemirror-view';
+import { toggleMark } from 'prosemirror-commands';
+import { history, undo as pmUndo, redo as pmRedo, undoDepth, redoDepth } from 'prosemirror-history';
+import { dropCursor } from 'prosemirror-dropcursor';
+import { gapCursor } from 'prosemirror-gapcursor';
+import { tableEditing } from 'prosemirror-tables';
 
 import {
   CharacterFormat,
   ParagraphStylePatch,
   StoryParagraph,
-  StorySelection,
-  clearRangeInSpans,
-  formatRangeInSpans,
-  insertSpanRange,
-  mergeParagraphs,
-  removeSpanRange,
-  splitParagraph
+  StorySelection
 } from './types.js';
-import { renderParagraphDom, parseParagraphDom } from './dom_converter.js';
-import { StoryHistory, cloneParagraph, cloneParagraphs } from './history.js';
+import { storySchema } from './schema.js';
+import {
+  buildOffsetMap,
+  codepointToUtf16,
+  docToStory,
+  findParagraphNodePos,
+  formatToMarks,
+  marksToFormat,
+  nodeToParagraph,
+  pmSelectionToStorySelection,
+  storySelectionToPmSelection,
+  storyToDoc
+} from './model_adapter.js';
+import { createBidiPlugin, createCurrentParagraphPlugin } from './bidi_plugin.js';
+import { createPastePlugin, createUniqueParaIdPlugin } from './paste_plugin.js';
+import { clearFormattingCommand, createKeymapPlugins } from './keymap_plugin.js';
 import {
   FindOptions,
   FindResult,
@@ -29,130 +45,101 @@ import {
 
 export { StoryParagraph, StorySelection, FindOptions, FindResult };
 
-
 export class StoryEditor {
-  private container: HTMLElement;
-  private editorEl: HTMLDivElement;
-  private history: StoryHistory = new StoryHistory();
-  private lastSavedParagraphs: StoryParagraph[] = [];
-  private lastSelection: StorySelection | null = null;
-  private onTextChangeCallback?: (paraId: string, newText: string) => void;
-  private onStoryChangeCallback?: (paragraphs: StoryParagraph[]) => void;
-
-  private historyChangeCallbacks: Array<(canUndo: boolean, canRedo: boolean) => void> = [];
-  private debounceTimer: ReturnType<typeof setTimeout> | null = null;
-  private debounceMs = 200;
-  private onSelectionChange = () => this.handleSelectionChange();
-
+  protected container: HTMLElement;
+  protected view: EditorView;
+  protected onTextChangeCallback?: (paraId: string, newText: string) => void;
+  protected onStoryChangeCallback?: (paragraphs: StoryParagraph[]) => void;
+  protected historyChangeCallbacks: Array<(canUndo: boolean, canRedo: boolean) => void> = [];
+  protected debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  protected debounceMs = 200;
+  protected inTransaction = false;
+  protected suppressEvents = false;
+  protected undoHooks: Map<number, { onUndo?: () => void; onRedo?: () => void }> = new Map();
+  protected redoHooks: Array<{ onUndo?: () => void; onRedo?: () => void }> = [];
 
   constructor(container: HTMLElement) {
     this.container = container;
-    this.editorEl = document.createElement('div');
-    this.editorEl.className = 'tok-story-editor-content';
-    this.editorEl.dir = 'rtl';
-    this.editorEl.contentEditable = 'true';
-    this.editorEl.lang = 'he';
-    // Pointed (niqqud) Hebrew is flagged almost word-by-word by the spellchecker.
-    this.editorEl.spellcheck = false;
-    this.editorEl.setAttribute('role', 'textbox');
-    this.editorEl.setAttribute('aria-multiline', 'true');
-    this.editorEl.setAttribute('aria-label', 'Story editor / עורך סיפור');
-    // Typography and colors come from the host stylesheet (.tok-story-editor-content),
-    // so the editor follows the light/dark theme.
-    this.editorEl.style.outline = 'none';
-    // The workbench sets `user-select: none` on <body>; without overriding it here the
-    // editor's text cannot be selected (no drag-select, no Shift+Arrow, no copy).
-    this.editorEl.style.userSelect = 'text';
-    this.editorEl.style.setProperty('-webkit-user-select', 'text');
-
-    this.container.appendChild(this.editorEl);
-
-    this.editorEl.addEventListener('input', () => {
-      this.handleInput();
+    const state = EditorState.create({
+      schema: storySchema,
+      plugins: this.createPlugins()
     });
 
-    this.editorEl.addEventListener('keydown', (e: KeyboardEvent) => {
-      const isCtrlOrCmd = e.ctrlKey || e.metaKey;
-
-      if (isCtrlOrCmd && !e.altKey) {
-        const code = e.code;
-        const key = e.key.toLowerCase();
-        if (code === 'KeyZ' || key === 'z' || key === 'ז') {
-          e.preventDefault();
-          if (e.shiftKey) {
-            this.redo();
-          } else {
-            this.undo();
-          }
-          return;
-        } else if (code === 'KeyY' || key === 'y' || key === 'ט') {
-          e.preventDefault();
-          this.redo();
-          return;
-        } else if (code === 'KeyB' || key === 'b' || key === 'נ') {
-          e.preventDefault();
-          this.toggleFormatSelection('bold');
-          return;
-        } else if (code === 'KeyI' || key === 'i' || key === 'ן') {
-          e.preventDefault();
-          this.toggleFormatSelection('italic');
-          return;
-        } else if (code === 'KeyU' || key === 'u' || key === 'ו') {
-          e.preventDefault();
-          this.toggleFormatSelection('underline');
-          return;
-        } else if (code === 'Backslash' || key === '\\') {
-          e.preventDefault();
-          this.clearFormattingSelection();
-          return;
-        }
+    this.view = new EditorView(this.container, {
+      state,
+      dispatchTransaction: (tr) => this.handleDispatch(tr),
+      attributes: {
+        class: 'tok-story-editor-content',
+        dir: 'rtl',
+        lang: 'he',
+        spellcheck: 'false',
+        role: 'textbox',
+        'aria-multiline': 'true',
+        'aria-label': 'Story editor / עורך סיפור'
       }
+    });
 
-      if (e.key === 'Tab') {
-        e.preventDefault();
+    const dom = this.view.dom as HTMLElement;
+    dom.style.outline = 'none';
+    dom.style.userSelect = 'text';
+    dom.style.setProperty('-webkit-user-select', 'text');
+  }
+
+  protected createPlugins(): Plugin[] {
+    return [
+      history({ depth: 150, newGroupDelay: 600 }),
+      createBidiPlugin(),
+      createCurrentParagraphPlugin(),
+      createUniqueParaIdPlugin(),
+      createPastePlugin(),
+      ...createKeymapPlugins(),
+      tableEditing(),
+      gapCursor(),
+      dropCursor()
+    ];
+  }
+
+  protected handleDispatch(tr: Transaction): void {
+    const nextState = this.view.state.apply(tr);
+    this.view.updateState(nextState);
+
+    if (this.inTransaction || this.suppressEvents) {
+      return;
+    }
+
+    if (tr.docChanged) {
+      this.notifyHistoryChange();
+      if (this.onTextChangeCallback) {
         const sel = this.getStorySelection();
-        if (sel) {
-          if (e.shiftKey) {
-            this.outdentParagraph(sel.paraId);
-          } else {
-            this.indentParagraph(sel.paraId);
-          }
-        }
-        return;
+        const para = sel ? this.getParagraph(sel.paraId) : null;
+        this.onTextChangeCallback(sel?.paraId || '', para?.text || '');
       }
+      this.scheduleStoryChange();
+    }
+  }
 
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        this.splitParagraphAtCaret();
-        return;
+  protected scheduleStoryChange(): void {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+    }
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null;
+      if (this.onStoryChangeCallback) {
+        this.onStoryChangeCallback(this.getStory());
       }
+    }, this.debounceMs);
+  }
 
-      if (e.key === 'Backspace') {
-        const sel = this.getStorySelection();
-        if (sel && sel.isCollapsed && sel.start === 0) {
-          const pEl = this.editorEl.querySelector<HTMLElement>(`p[data-para-id="${CSS.escape(sel.paraId)}"]`);
-          const prevEl = pEl?.previousElementSibling as HTMLElement | null;
-          if (prevEl && prevEl.dataset.paraId) {
-            e.preventDefault();
-            this.mergeParagraphWithPrevious(sel.paraId);
-            return;
-          }
-        }
+  protected notifyHistoryChange(): void {
+    const u = this.canUndo();
+    const r = this.canRedo();
+    for (const cb of this.historyChangeCallbacks) {
+      try {
+        cb(u, r);
+      } catch (e) {
+        console.error(e);
       }
-    });
-
-    this.editorEl.addEventListener('beforeinput', (e: InputEvent) => {
-      if (e.inputType === 'historyUndo') {
-        e.preventDefault();
-        this.undo();
-      } else if (e.inputType === 'historyRedo') {
-        e.preventDefault();
-        this.redo();
-      }
-    });
-
-    // Highlight the paragraph that holds the caret.
-    document.addEventListener('selectionchange', this.onSelectionChange);
+    }
   }
 
   public destroy(): void {
@@ -160,8 +147,7 @@ export class StoryEditor {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
     }
-    document.removeEventListener('selectionchange', this.onSelectionChange);
-    this.editorEl.remove();
+    this.view.destroy();
   }
 
   public setDebounceMs(ms: number): void {
@@ -173,117 +159,63 @@ export class StoryEditor {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
     }
-    const domParas = this.parseAllParagraphsDom();
-    if (domParas.length > 0) {
-      this.lastSavedParagraphs = domParas;
-    }
     if (this.onStoryChangeCallback) {
-      this.onStoryChangeCallback(this.cloneParagraphs(this.lastSavedParagraphs));
+      this.onStoryChangeCallback(this.getStory());
     }
   }
 
-
   /** The editable element (for focusing and scrolling from the host). */
   public getElement(): HTMLElement {
-    return this.editorEl;
+    return this.view.dom as HTMLElement;
   }
 
   /** Editor text size in px (display only; the document's typography is unchanged). */
   public setFontSize(px: number): void {
-    this.editorEl.style.fontSize = `${px}px`;
-  }
-
-  private handleSelectionChange(): void {
-    this.markCurrentParagraph();
-    const sel = this.getStorySelection();
-    if (sel) {
-      this.lastSelection = sel;
-    }
-  }
-
-  private markCurrentParagraph(): void {
-    const sel = window.getSelection();
-    let node: Node | null = sel && sel.anchorNode && this.editorEl.contains(sel.anchorNode) ? sel.anchorNode : null;
-    while (node && node !== this.editorEl && node.nodeName !== 'P') node = node.parentNode;
-    const current = node && node.nodeName === 'P' ? (node as HTMLElement) : null;
-    this.editorEl.querySelectorAll('p.tok-current').forEach((p) => {
-      if (p !== current) p.classList.remove('tok-current');
-    });
-    current?.classList.add('tok-current');
-  }
-
-  private renderParagraphs(paragraphs: StoryParagraph[]): void {
-    const frag = document.createDocumentFragment();
-    for (const p of paragraphs) {
-      const pEl = renderParagraphDom(p);
-      frag.appendChild(pEl);
-    }
-    this.editorEl.replaceChildren(frag);
-  }
-
-  private cloneParagraphs(paragraphs: StoryParagraph[]): StoryParagraph[] {
-    return paragraphs.map((p) => ({
-      id: p.id,
-      styleId: p.styleId,
-      text: p.text,
-      spans: p.spans ? p.spans.map((s) => ({ start: s.start, end: s.end, format: { ...s.format } })) : undefined,
-      patch: p.patch ? { ...p.patch } : undefined
-    }));
+    (this.view.dom as HTMLElement).style.fontSize = `${px}px`;
   }
 
   public loadStory(paragraphs: StoryParagraph[], resetHistory = true): void {
-    this.renderParagraphs(paragraphs);
-    this.lastSavedParagraphs = this.cloneParagraphs(paragraphs);
-    if (paragraphs.length === 0 || resetHistory) {
-      this.lastSelection = null;
-    }
+    const doc = storyToDoc(paragraphs, storySchema);
     if (resetHistory) {
-      this.history.clear();
+      const nextState = EditorState.create({
+        doc,
+        schema: storySchema,
+        plugins: this.createPlugins()
+      });
+      this.view.updateState(nextState);
+      this.notifyHistoryChange();
+      return;
     }
-    this.notifyHistoryChange();
+
+    const tr = this.view.state.tr.replaceWith(
+      0,
+      this.view.state.doc.content.size,
+      doc.content
+    );
+    if (this.inTransaction) {
+      tr.setMeta('addToHistory', false);
+    }
+    this.view.dispatch(tr);
   }
 
   public getLastActiveParagraphId(): string | null {
-    return this.getStorySelection()?.paraId ?? this.lastSelection?.paraId ?? null;
+    return this.getStorySelection()?.paraId ?? null;
   }
 
   /** Current paragraphs as edited with semantic spans and style patches. */
   public getStory(freshFromDom = false): StoryParagraph[] {
-    if (freshFromDom) {
-      if (this.debounceTimer) {
-        clearTimeout(this.debounceTimer);
-        this.debounceTimer = null;
-      }
-      const domParas = this.parseAllParagraphsDom();
-      if (domParas.length > 0 || this.lastSavedParagraphs.length === 0) {
-        this.lastSavedParagraphs = domParas;
-      }
-    } else if (this.lastSavedParagraphs.length === 0) {
-      this.lastSavedParagraphs = this.parseAllParagraphsDom();
+    if (freshFromDom && this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
     }
-    return this.cloneParagraphs(this.lastSavedParagraphs);
-  }
-
-  public parseAllParagraphsDom(): StoryParagraph[] {
-    const queried = Array.from(this.editorEl.querySelectorAll<HTMLElement>('p[data-para-id]'));
-    if (queried.length > 0) {
-      return queried.map((p) => parseParagraphDom(p));
-    }
-    const directChildren = Array.from(this.editorEl.children || []).filter(
-      (c): c is HTMLElement =>
-        (c as HTMLElement).tagName?.toUpperCase() === 'P' && Boolean((c as HTMLElement).dataset?.paraId)
-    );
-    return directChildren.map((p) => parseParagraphDom(p));
+    return docToStory(this.view.state.doc);
   }
 
   /** Retrieve a single paragraph by ID */
   public getParagraph(paraId: string): StoryParagraph | null {
-    const cached = this.lastSavedParagraphs.find((p) => p.id === paraId);
-    if (cached) return cloneParagraph(cached);
-    const el = this.editorEl.querySelector<HTMLElement>(`p[data-para-id="${CSS.escape(paraId)}"]`);
-    return el ? parseParagraphDom(el) : null;
+    const match = findParagraphNodePos(this.view.state.doc, paraId);
+    return match ? nodeToParagraph(match.node) : null;
   }
-
 
   public onTextChange(cb: (paraId: string, newText: string) => void): void {
     this.onTextChangeCallback = cb;
@@ -302,242 +234,227 @@ export class StoryEditor {
   }
 
   public canUndo(): boolean {
-    return this.history.canUndo();
+    return undoDepth(this.view.state) > 0;
   }
 
   public canRedo(): boolean {
-    return this.history.canRedo();
+    return redoDepth(this.view.state) > 0;
   }
 
   public getUndoCount(): number {
-    return this.history.getUndoCount();
+    return undoDepth(this.view.state);
   }
 
   public getRedoCount(): number {
-    return this.history.getRedoCount();
+    return redoDepth(this.view.state);
   }
 
-  public undo(): boolean {
-    const state = this.history.undo();
-    if (!state) return false;
-    this.renderParagraphs(state.paragraphs);
-    this.lastSavedParagraphs = cloneParagraphs(state.paragraphs);
-    if (state.selection) {
-      this.setStorySelection(state.selection);
-    }
-    this.notifyHistoryChange();
-    if (this.onTextChangeCallback) {
-      this.onTextChangeCallback('', '');
-    }
-    if (this.onStoryChangeCallback) {
-      this.onStoryChangeCallback(state.paragraphs);
-    }
-    return true;
+  public getStorySelection(): StorySelection | null {
+    return pmSelectionToStorySelection(this.view.state.doc, this.view.state.selection);
   }
 
-  public redo(): boolean {
-    const state = this.history.redo();
-    if (!state) return false;
-    this.renderParagraphs(state.paragraphs);
-    this.lastSavedParagraphs = cloneParagraphs(state.paragraphs);
-    if (state.selection) {
-      this.setStorySelection(state.selection);
+  public setStorySelection(selInfo: StorySelection): void {
+    const pmSel = storySelectionToPmSelection(this.view.state.doc, selInfo);
+    if (!pmSel) return;
+    const tr = this.view.state.tr.setSelection(pmSel).setMeta('addToHistory', false);
+    this.suppressEvents = true;
+    try {
+      this.view.dispatch(tr);
+    } finally {
+      this.suppressEvents = false;
     }
-    this.notifyHistoryChange();
-    if (this.onTextChangeCallback) {
-      this.onTextChangeCallback('', '');
+  }
+
+  public focusParagraph(paraId: string): void {
+    const pmSel = storySelectionToPmSelection(this.view.state.doc, { paraId, start: 0, end: 0, isCollapsed: true });
+    if (!pmSel) return;
+    const tr = this.view.state.tr.setSelection(pmSel).setMeta('addToHistory', false).scrollIntoView();
+    this.suppressEvents = true;
+    try {
+      this.view.dispatch(tr);
+      this.view.focus();
+    } finally {
+      this.suppressEvents = false;
     }
-    if (this.onStoryChangeCallback) {
-      this.onStoryChangeCallback(state.paragraphs);
-    }
-    return true;
   }
 
   public executeTransaction(
-    description: string,
+    _description: string,
     fn: () => void,
     hooks?: { onUndo?: () => void; onRedo?: () => void }
   ): void {
-    const before = this.getStory(true);
-    const selBefore = this.getStorySelection();
+    const wasInTx = this.inTransaction;
+    if (wasInTx) {
+      fn();
+      return;
+    }
 
-    fn();
+    const stateBefore = this.view.state;
+    const docBefore = stateBefore.doc;
+    this.inTransaction = true;
 
-    this.dedupeParagraphIds();
-    const after = this.getStory(true);
-    const selAfter = this.getStorySelection();
+    try {
+      fn();
+    } finally {
+      this.inTransaction = false;
+    }
 
-    this.history.record(before, after, {
-      description,
-      isTyping: false,
-      selectionBefore: selBefore || undefined,
-      selectionAfter: selAfter || undefined,
-      onUndo: hooks?.onUndo,
-      onRedo: hooks?.onRedo
-    });
+    const finalDoc = this.view.state.doc;
+    const finalStorySel = pmSelectionToStorySelection(finalDoc, this.view.state.selection);
 
-    this.lastSavedParagraphs = cloneParagraphs(after);
-    this.lastSelection = selAfter;
+    if (!finalDoc.eq(docBefore)) {
+      this.view.updateState(stateBefore);
+      const tr = stateBefore.tr.replaceWith(0, docBefore.content.size, finalDoc.content);
+      if (finalStorySel) {
+        const mappedSel = storySelectionToPmSelection(tr.doc, finalStorySel);
+        if (mappedSel) {
+          tr.setSelection(mappedSel);
+        }
+      }
+      this.suppressEvents = true;
+      try {
+        this.view.dispatch(tr);
+      } finally {
+        this.suppressEvents = false;
+      }
+
+      if (hooks?.onUndo || hooks?.onRedo) {
+        this.undoHooks.set(undoDepth(this.view.state), hooks);
+      }
+      this.redoHooks = [];
+    }
+
     this.notifyHistoryChange();
-
     if (this.onTextChangeCallback) {
       this.onTextChangeCallback('', '');
     }
     if (this.onStoryChangeCallback) {
-      this.onStoryChangeCallback(after);
+      this.onStoryChangeCallback(this.getStory());
     }
   }
 
   public getSelectionFormat(): CharacterFormat {
-    const sel = this.getStorySelection();
-    if (!sel) return {};
-    const p = this.getParagraph(sel.paraId);
-    if (!p || !p.spans || p.spans.length === 0) return {};
+    const { state } = this.view;
+    const { selection } = state;
+    if (selection.empty) {
+      const marks = state.storedMarks || selection.$from.marks();
+      return marksToFormat(marks);
+    }
 
-    const offset = sel.start;
-    const match =
-      p.spans.find((s) => s.start <= offset && s.end > offset) ||
-      (offset > 0 ? p.spans.find((s) => s.end === offset) : undefined);
-    return match ? { ...match.format } : {};
+    const { from, to } = selection;
+    let firstMarks = selection.$from.marks();
+    state.doc.nodesBetween(from, to, (node) => {
+      if (node.isText && node.marks.length > 0) {
+        firstMarks = node.marks;
+        return false;
+      }
+      return true;
+    });
+    return marksToFormat(firstMarks);
   }
 
   public toggleFormatSelection(style: 'bold' | 'italic' | 'underline'): void {
-    const sel = this.getStorySelection();
-    const currentFmt = this.getSelectionFormat();
-    const nextFmt: Partial<CharacterFormat> = {};
-
-    if (style === 'bold') {
-      const p = sel ? this.getParagraph(sel.paraId) : null;
-      const isBold = ((currentFmt.fontWeight ?? p?.patch?.fontWeight ?? 400) >= 600);
-      nextFmt.fontWeight = isBold ? 400 : 700;
-      if (sel && sel.isCollapsed) {
-        this.setParagraphPatch(sel.paraId, { fontWeight: nextFmt.fontWeight });
-        return;
-      }
-    } else if (style === 'italic') {
-      nextFmt.italic = !currentFmt.italic;
-    } else if (style === 'underline') {
-      nextFmt.underline = !currentFmt.underline;
-    }
-
-    this.formatSelection(nextFmt);
+    const markType =
+      style === 'bold'
+        ? storySchema.marks.strong
+        : style === 'italic'
+          ? storySchema.marks.em
+          : storySchema.marks.underline;
+    if (!markType) return;
+    toggleMark(markType)(this.view.state, (tr) => this.view.dispatch(tr));
   }
 
   public formatSelection(format: Partial<CharacterFormat>): void {
-    const sel = this.getStorySelection();
-    if (!sel || sel.isCollapsed) return;
+    const { state } = this.view;
+    const { from, to, empty } = state.selection;
+    let tr = state.tr;
+    if (this.inTransaction) {
+      tr.setMeta('addToHistory', false);
+    }
 
-    this.executeTransaction('החלת עיצוב תווים', () => {
-      const allParas = Array.from(this.editorEl.querySelectorAll<HTMLElement>('p[data-para-id]'));
-      const aId = sel.anchorParaId || sel.paraId;
-      const fId = sel.focusParaId || sel.paraId;
+    const marksToAdd = formatToMarks(format as CharacterFormat, storySchema);
 
-      let inRange = false;
-      for (const pEl of allParas) {
-        const pid = pEl.dataset.paraId!;
-        const isStart = pid === aId;
-        const isEnd = pid === fId;
-
-        if (aId === fId && isStart) {
-          const p = parseParagraphDom(pEl);
-          const charsLen = Array.from(p.text).length;
-          const start = Math.min(sel.start, sel.end);
-          const end = Math.max(sel.start, sel.end);
-          p.spans = formatRangeInSpans(p.spans || [], start, end, format as CharacterFormat, charsLen);
-          const newEl = renderParagraphDom(p);
-          pEl.replaceWith(newEl);
-          break;
-        }
-
-        if (isStart || isEnd) {
-          const p = parseParagraphDom(pEl);
-          const charsLen = Array.from(p.text).length;
-          if (!inRange) {
-            inRange = true;
-            const start = isStart ? sel.anchorOffset ?? sel.start : sel.focusOffset ?? sel.start;
-            p.spans = formatRangeInSpans(p.spans || [], start, charsLen, format as CharacterFormat, charsLen);
-          } else {
-            const end = isEnd ? sel.focusOffset ?? sel.end : sel.anchorOffset ?? sel.end;
-            p.spans = formatRangeInSpans(p.spans || [], 0, end, format as CharacterFormat, charsLen);
-            inRange = false;
-          }
-          const newEl = renderParagraphDom(p);
-          pEl.replaceWith(newEl);
-        } else if (inRange) {
-          const p = parseParagraphDom(pEl);
-          const charsLen = Array.from(p.text).length;
-          p.spans = formatRangeInSpans(p.spans || [], 0, charsLen, format as CharacterFormat, charsLen);
-          const newEl = renderParagraphDom(p);
-          pEl.replaceWith(newEl);
-        }
+    if (empty) {
+      if (format.fontWeight !== undefined && format.fontWeight < 600 && storySchema.marks.strong) {
+        tr = tr.removeStoredMark(storySchema.marks.strong);
       }
-    });
+      if (format.italic === false && storySchema.marks.em) {
+        tr = tr.removeStoredMark(storySchema.marks.em);
+      }
+      if (format.underline === false && storySchema.marks.underline) {
+        tr = tr.removeStoredMark(storySchema.marks.underline);
+      }
+      for (const m of marksToAdd) {
+        tr = tr.addStoredMark(m);
+      }
+      this.view.dispatch(tr);
+      return;
+    }
 
-    this.setStorySelection(sel);
+    if (format.fontWeight !== undefined && format.fontWeight < 600 && storySchema.marks.strong) {
+      tr = tr.removeMark(from, to, storySchema.marks.strong);
+    }
+    if (format.italic === false && storySchema.marks.em) {
+      tr = tr.removeMark(from, to, storySchema.marks.em);
+    }
+    if (format.underline === false && storySchema.marks.underline) {
+      tr = tr.removeMark(from, to, storySchema.marks.underline);
+    }
+    for (const m of marksToAdd) {
+      tr = tr.addMark(from, to, m);
+    }
+
+    this.view.dispatch(tr);
   }
 
-  public clearFormattingSelection(): void {
-    const sel = this.getStorySelection();
-    if (!sel || sel.isCollapsed) return;
-
-    this.executeTransaction('ניקוי עיצוב', () => {
-      const allParas = Array.from(this.editorEl.querySelectorAll<HTMLElement>('p[data-para-id]'));
-      const aId = sel.anchorParaId || sel.paraId;
-      const fId = sel.focusParaId || sel.paraId;
-
-      let inRange = false;
-      for (const pEl of allParas) {
-        const pid = pEl.dataset.paraId!;
-        const isStart = pid === aId;
-        const isEnd = pid === fId;
-
-        if (aId === fId && isStart) {
-          const p = parseParagraphDom(pEl);
-          const charsLen = Array.from(p.text).length;
-          const start = Math.min(sel.start, sel.end);
-          const end = Math.max(sel.start, sel.end);
-          p.spans = clearRangeInSpans(p.spans || [], start, end, charsLen);
-          const newEl = renderParagraphDom(p);
-          pEl.replaceWith(newEl);
-          break;
-        }
-
-        if (isStart || isEnd) {
-          const p = parseParagraphDom(pEl);
-          const charsLen = Array.from(p.text).length;
-          if (!inRange) {
-            inRange = true;
-            const start = isStart ? sel.anchorOffset ?? sel.start : sel.focusOffset ?? sel.start;
-            p.spans = clearRangeInSpans(p.spans || [], start, charsLen, charsLen);
-          } else {
-            const end = isEnd ? sel.focusOffset ?? sel.end : sel.anchorOffset ?? sel.end;
-            p.spans = clearRangeInSpans(p.spans || [], 0, end, charsLen);
-            inRange = false;
-          }
-          const newEl = renderParagraphDom(p);
-          pEl.replaceWith(newEl);
-        } else if (inRange) {
-          const p = parseParagraphDom(pEl);
-          p.spans = [];
-          const newEl = renderParagraphDom(p);
-          pEl.replaceWith(newEl);
-        }
+  public clearFormattingSelection(clearParagraphPatch = false): void {
+    if (clearParagraphPatch) {
+      const { state } = this.view;
+      const { from, to } = state.selection;
+      let tr = state.tr;
+      for (const markName of Object.keys(state.schema.marks)) {
+        tr = tr.removeMark(from, to, state.schema.marks[markName]);
       }
+      if (state.selection.empty) {
+        tr = tr.setStoredMarks([]);
+      }
+      state.doc.nodesBetween(from, to, (node, pos) => {
+        if (node.type.name === 'paragraph' && node.attrs.patch) {
+          tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, patch: null });
+          return false;
+        }
+        return true;
+      });
+      if (this.inTransaction) {
+        tr.setMeta('addToHistory', false);
+      }
+      this.view.dispatch(tr);
+      return;
+    }
+    clearFormattingCommand(this.view.state, (tr) => {
+      if (this.inTransaction) {
+        tr.setMeta('addToHistory', false);
+      }
+      this.view.dispatch(tr);
     });
-
-    this.setStorySelection(sel);
   }
 
   public setParagraphPatch(paraId: string, patch: Partial<ParagraphStylePatch>): void {
-    const pEl = this.editorEl.querySelector<HTMLElement>(`p[data-para-id="${CSS.escape(paraId)}"]`);
-    if (!pEl) return;
+    const match = findParagraphNodePos(this.view.state.doc, paraId);
+    if (!match) return;
 
-    this.executeTransaction('עיצוב פסקה', () => {
-      const p = parseParagraphDom(pEl);
-      p.patch = { ...(p.patch || {}), ...patch };
-      const newEl = renderParagraphDom(p);
-      pEl.replaceWith(newEl);
+    const currentPatch = (match.node.attrs.patch as ParagraphStylePatch | null) || {};
+    const merged: ParagraphStylePatch = { ...currentPatch, ...patch };
+    const nextPatch = Object.keys(merged).length > 0 ? merged : null;
+
+    const tr = this.view.state.tr.setNodeMarkup(match.pos, undefined, {
+      ...match.node.attrs,
+      patch: nextPatch
     });
+    if (this.inTransaction) {
+      tr.setMeta('addToHistory', false);
+    }
+    this.view.dispatch(tr);
   }
 
   public setParagraphPatches(
@@ -545,32 +462,48 @@ export class StoryEditor {
     description = 'עיצוב פסקאות'
   ): void {
     if (updates.length === 0) return;
+    const patchById = new Map<string, Partial<ParagraphStylePatch>>();
+    for (const u of updates) {
+      const existing = patchById.get(u.paraId);
+      patchById.set(u.paraId, existing ? { ...existing, ...u.patch } : u.patch);
+    }
     this.executeTransaction(description, () => {
-      const byId = new Map<string, HTMLElement>();
-      for (const el of Array.from(this.editorEl.querySelectorAll<HTMLElement>('p[data-para-id]'))) {
-        if (el.dataset.paraId) byId.set(el.dataset.paraId, el);
-      }
-      for (const u of updates) {
-        const pEl = byId.get(u.paraId);
-        if (!pEl) continue;
-        const p = parseParagraphDom(pEl);
-        p.patch = { ...(p.patch || {}), ...u.patch };
-        const newEl = renderParagraphDom(p);
-        pEl.replaceWith(newEl);
+      const tr = this.view.state.tr;
+      let changed = false;
+      this.view.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'paragraph' && typeof node.attrs.paraId === 'string') {
+          const patch = patchById.get(node.attrs.paraId);
+          if (patch) {
+            const prevPatch = (node.attrs.patch || {}) as ParagraphStylePatch;
+            tr.setNodeMarkup(pos, undefined, {
+              ...node.attrs,
+              patch: { ...prevPatch, ...patch }
+            });
+            changed = true;
+          }
+        }
+      });
+      if (changed) {
+        if (this.inTransaction) {
+          tr.setMeta('addToHistory', false);
+        }
+        this.view.dispatch(tr);
       }
     });
   }
 
   public setParagraphStyle(paraId: string, styleId: string): void {
-    const pEl = this.editorEl.querySelector<HTMLElement>(`p[data-para-id="${CSS.escape(paraId)}"]`);
-    if (!pEl) return;
+    const match = findParagraphNodePos(this.view.state.doc, paraId);
+    if (!match) return;
 
-    this.executeTransaction('סגנון פסקה', () => {
-      const p = parseParagraphDom(pEl);
-      p.styleId = styleId;
-      const newEl = renderParagraphDom(p);
-      pEl.replaceWith(newEl);
+    const tr = this.view.state.tr.setNodeMarkup(match.pos, undefined, {
+      ...match.node.attrs,
+      styleId
     });
+    if (this.inTransaction) {
+      tr.setMeta('addToHistory', false);
+    }
+    this.view.dispatch(tr);
   }
 
   public indentParagraph(paraId: string, deltaPt = 14.17): void {
@@ -588,66 +521,89 @@ export class StoryEditor {
   }
 
   public splitParagraphAtCaret(): void {
-    const sel = this.getStorySelection();
-    if (!sel) return;
+    const { state } = this.view;
+    const { $from } = state.selection;
+    if ($from.depth < 1 || $from.parent.type.name !== 'paragraph') return;
 
-    const p = this.getParagraph(sel.paraId);
-    if (!p) return;
-
-    const currentOffset = Math.min(sel.start, Array.from(p.text).length);
-    const newId = `${p.id}_${Math.random().toString(36).substring(2, 7)}`;
-
-    this.executeTransaction('פיצול פסקה', () => {
-      const [p1, p2] = splitParagraph(p, currentOffset, newId);
-      const pEl = this.editorEl.querySelector<HTMLElement>(`p[data-para-id="${CSS.escape(p.id)}"]`);
-      if (pEl) {
-        const newP1 = renderParagraphDom(p1);
-        const newP2 = renderParagraphDom(p2);
-        pEl.replaceWith(newP1, newP2);
-      }
-    });
-
-    this.setStorySelection({
-      paraId: newId,
-      start: 0,
-      end: 0,
-      isCollapsed: true,
-      anchorParaId: newId,
-      anchorOffset: 0,
-      focusParaId: newId,
-      focusOffset: 0
-    });
+    const tr = state.tr.split($from.pos);
+    if (this.inTransaction) {
+      tr.setMeta('addToHistory', false);
+    }
+    this.view.dispatch(tr);
   }
 
   public mergeParagraphWithPrevious(paraId: string): void {
-    const pEl = this.editorEl.querySelector<HTMLElement>(`p[data-para-id="${CSS.escape(paraId)}"]`);
-    if (!pEl) return;
-    const prevEl = pEl.previousElementSibling as HTMLElement | null;
-    if (!prevEl || !prevEl.dataset.paraId) return;
+    const match = findParagraphNodePos(this.view.state.doc, paraId);
+    if (!match || match.index === 0) return;
 
-    const prevId = prevEl.dataset.paraId;
-    const prevPara = parseParagraphDom(prevEl);
-    const currPara = parseParagraphDom(pEl);
+    const prevNode = this.view.state.doc.child(match.index - 1);
+    if (prevNode.type.name !== 'paragraph' || match.node.type.name !== 'paragraph') return;
 
-    const prevLen = Array.from(prevPara.text).length;
+    const tr = this.view.state.tr.join(match.pos);
+    if (this.inTransaction) {
+      tr.setMeta('addToHistory', false);
+    }
+    this.view.dispatch(tr);
+  }
 
-    this.executeTransaction('מיזוג פסקאות', () => {
-      const merged = mergeParagraphs(prevPara, currPara);
-      const newPrevEl = renderParagraphDom(merged);
-      prevEl.replaceWith(newPrevEl);
-      pEl.remove();
+  public undo(): boolean {
+    const depthBefore = undoDepth(this.view.state);
+    let didRun = false;
+    const ok = pmUndo(this.view.state, (tr) => {
+      didRun = true;
+      this.suppressEvents = true;
+      try {
+        this.view.dispatch(tr);
+      } finally {
+        this.suppressEvents = false;
+      }
     });
+    if (!ok || !didRun) return false;
 
-    this.setStorySelection({
-      paraId: prevId,
-      start: prevLen,
-      end: prevLen,
-      isCollapsed: true,
-      anchorParaId: prevId,
-      anchorOffset: prevLen,
-      focusParaId: prevId,
-      focusOffset: prevLen
+    const hook = this.undoHooks.get(depthBefore);
+    if (hook) {
+      this.undoHooks.delete(depthBefore);
+      this.redoHooks.push(hook);
+      hook.onUndo?.();
+    }
+
+    this.notifyHistoryChange();
+    if (this.onTextChangeCallback) {
+      this.onTextChangeCallback('', '');
+    }
+    if (this.onStoryChangeCallback) {
+      this.onStoryChangeCallback(this.getStory());
+    }
+    return true;
+  }
+
+  public redo(): boolean {
+    let didRun = false;
+    const ok = pmRedo(this.view.state, (tr) => {
+      didRun = true;
+      this.suppressEvents = true;
+      try {
+        this.view.dispatch(tr);
+      } finally {
+        this.suppressEvents = false;
+      }
     });
+    if (!ok || !didRun) return false;
+
+    const hook = this.redoHooks.pop();
+    if (hook) {
+      this.undoHooks.set(undoDepth(this.view.state), hook);
+      hook.onRedo?.();
+    }
+
+    this.notifyHistoryChange();
+    if (this.onTextChangeCallback) {
+      this.onTextChangeCallback('', '');
+    }
+    if (this.onStoryChangeCallback) {
+      this.onStoryChangeCallback(this.getStory());
+    }
+    return true;
   }
 
   public findAll(options: FindOptions): FindResult[] {
@@ -706,7 +662,7 @@ export class StoryEditor {
           [{ id: p.id, styleId: p.styleId, text: textSlice }],
           options
         );
-        if (matches.length > 0 && matches[0].start === 0 && matches[0].end === (sel.end - sel.start)) {
+        if (matches.length > 0 && matches[0].start === 0 && matches[0].end === sel.end - sel.start) {
           match = {
             paraId: sel.paraId,
             paraIndex: 0,
@@ -724,28 +680,29 @@ export class StoryEditor {
 
     if (!match) return false;
 
-    const targetMatch = match;
+    const nodeMatch = findParagraphNodePos(this.view.state.doc, match.paraId);
+    if (!nodeMatch) return false;
+
+    const map = buildOffsetMap(nodeMatch.node.textContent);
+    const fromPos = nodeMatch.pos + 1 + codepointToUtf16(map, match.start);
+    const toPos = nodeMatch.pos + 1 + codepointToUtf16(map, match.end);
     const repLen = Array.from(replacement).length;
 
-    this.executeTransaction('החלפה', () => {
-      const pEl = this.editorEl.querySelector<HTMLElement>(`p[data-para-id="${CSS.escape(targetMatch.paraId)}"]`);
-      if (pEl) {
-        const p = parseParagraphDom(pEl);
-        const updated = this.replaceRangeInParagraph(p, targetMatch.start, targetMatch.end, replacement);
-        const newEl = renderParagraphDom(updated);
-        pEl.replaceWith(newEl);
-      }
-    });
+    const tr = this.view.state.tr.insertText(replacement, fromPos, toPos);
+    if (this.inTransaction) {
+      tr.setMeta('addToHistory', false);
+    }
+    this.view.dispatch(tr);
 
     this.setStorySelection({
-      paraId: targetMatch.paraId,
-      start: targetMatch.start,
-      end: targetMatch.start + repLen,
+      paraId: match.paraId,
+      start: match.start,
+      end: match.start + repLen,
       isCollapsed: false,
-      anchorParaId: targetMatch.paraId,
-      anchorOffset: targetMatch.start,
-      focusParaId: targetMatch.paraId,
-      focusOffset: targetMatch.start + repLen
+      anchorParaId: match.paraId,
+      anchorOffset: match.start,
+      focusParaId: match.paraId,
+      focusOffset: match.start + repLen
     });
 
     return true;
@@ -762,271 +719,35 @@ export class StoryEditor {
       byPara.set(m.paraId, list);
     }
 
-    this.executeTransaction('החלף הכל', () => {
-      for (const [paraId, matches] of byPara.entries()) {
-        const pEl = this.editorEl.querySelector<HTMLElement>(`p[data-para-id="${CSS.escape(paraId)}"]`);
-        if (!pEl) continue;
-
-        let p = parseParagraphDom(pEl);
-        matches.sort((a, b) => b.start - a.start);
-
-        for (const m of matches) {
-          p = this.replaceRangeInParagraph(p, m.start, m.end, replacement);
-        }
-
-        const newEl = renderParagraphDom(p);
-        pEl.replaceWith(newEl);
+    let tr = this.view.state.tr;
+    // Iterate paragraphs in reverse document order so earlier positions stay valid
+    const entries: Array<{ pos: number; textContent: string; matches: FindResult[] }> = [];
+    for (const [paraId, matches] of byPara.entries()) {
+      const nodeMatch = findParagraphNodePos(this.view.state.doc, paraId);
+      if (nodeMatch) {
+        entries.push({
+          pos: nodeMatch.pos,
+          textContent: nodeMatch.node.textContent,
+          matches: matches.sort((a, b) => b.start - a.start)
+        });
       }
-    });
+    }
+    entries.sort((a, b) => b.pos - a.pos);
+
+    for (const entry of entries) {
+      const map = buildOffsetMap(entry.textContent);
+      for (const m of entry.matches) {
+        const fromPos = entry.pos + 1 + codepointToUtf16(map, m.start);
+        const toPos = entry.pos + 1 + codepointToUtf16(map, m.end);
+        tr = tr.insertText(replacement, fromPos, toPos);
+      }
+    }
+
+    if (this.inTransaction) {
+      tr.setMeta('addToHistory', false);
+    }
+    this.view.dispatch(tr);
 
     return allMatches.length;
   }
-
-  private replaceRangeInParagraph(
-    p: StoryParagraph,
-    start: number,
-    end: number,
-    replacement: string
-  ): StoryParagraph {
-    const chars = Array.from(p.text);
-    const repChars = Array.from(replacement);
-    const newChars = [...chars.slice(0, start), ...repChars, ...chars.slice(end)];
-    const newText = newChars.join('');
-
-    const afterRemove = removeSpanRange(p.spans || [], start, end, chars.length);
-    const newSpans = insertSpanRange(afterRemove, start, repChars.length, [], chars.length - (end - start));
-
-    return {
-      ...p,
-      text: newText,
-      spans: newSpans
-    };
-  }
-
-
-
-  private notifyHistoryChange(): void {
-    const u = this.canUndo();
-    const r = this.canRedo();
-    for (const cb of this.historyChangeCallbacks) {
-      try {
-        cb(u, r);
-      } catch (e) {
-        console.error(e);
-      }
-    }
-  }
-
-  private handleInput(): void {
-    const sel = window.getSelection();
-    let node: Node | null = sel && sel.anchorNode;
-    while (node && node !== this.editorEl && node.nodeName !== 'P') {
-      node = node.parentNode;
-    }
-
-    const pEl = node && node.nodeName === 'P' ? (node as HTMLParagraphElement) : null;
-    const currentParagraphEls = this.editorEl.querySelectorAll('p[data-para-id]');
-    let currentParagraphs: StoryParagraph[];
-    let targetParaId: string | undefined;
-    let targetText = '';
-
-    if (pEl && pEl.dataset.paraId && currentParagraphEls.length === this.lastSavedParagraphs.length) {
-      // Selective O(1) single-paragraph update: no need to re-parse entire document!
-      targetParaId = pEl.dataset.paraId;
-      targetText = pEl.textContent || '';
-      const updatedP = parseParagraphDom(pEl);
-      const idx = this.lastSavedParagraphs.findIndex((p) => p.id === targetParaId);
-      if (idx >= 0) {
-        currentParagraphs = [...this.lastSavedParagraphs];
-        currentParagraphs[idx] = updatedP;
-      } else {
-        currentParagraphs = this.parseAllParagraphsDom();
-      }
-    } else {
-      this.dedupeParagraphIds();
-      currentParagraphs = this.parseAllParagraphsDom();
-      targetParaId = pEl ? pEl.dataset.paraId : undefined;
-      targetText = pEl ? pEl.textContent || '' : '';
-    }
-
-    const currentSel = this.getStorySelection();
-
-    this.history.record(this.lastSavedParagraphs, currentParagraphs, {
-      isTyping: true,
-      selectionBefore: this.lastSelection || undefined,
-      selectionAfter: currentSel || undefined
-    });
-
-    this.lastSavedParagraphs = currentParagraphs;
-    this.lastSelection = currentSel;
-    this.notifyHistoryChange();
-
-    if (this.onTextChangeCallback) {
-      this.onTextChangeCallback(targetParaId || '', targetText);
-    }
-
-    this.scheduleStoryChange(currentParagraphs);
-  }
-
-  private scheduleStoryChange(paragraphs: StoryParagraph[]): void {
-    if (this.debounceTimer) {
-      clearTimeout(this.debounceTimer);
-    }
-    this.debounceTimer = setTimeout(() => {
-      this.debounceTimer = null;
-      if (this.onStoryChangeCallback) {
-        this.onStoryChangeCallback(paragraphs);
-      }
-    }, this.debounceMs);
-  }
-
-
-  public getStorySelection(): StorySelection | null {
-    const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0 || !sel.anchorNode || !sel.focusNode) return null;
-    if (!this.editorEl.contains(sel.anchorNode) || !this.editorEl.contains(sel.focusNode)) return null;
-
-    let anchorP: HTMLElement | null = null;
-    let curr: Node | null = sel.anchorNode;
-    while (curr && curr !== this.editorEl) {
-      if (curr.nodeName === 'P' && (curr as HTMLElement).dataset.paraId) {
-        anchorP = curr as HTMLElement;
-        break;
-      }
-      curr = curr.parentNode;
-    }
-
-    let focusP: HTMLElement | null = null;
-    curr = sel.focusNode;
-    while (curr && curr !== this.editorEl) {
-      if (curr.nodeName === 'P' && (curr as HTMLElement).dataset.paraId) {
-        focusP = curr as HTMLElement;
-        break;
-      }
-      curr = curr.parentNode;
-    }
-
-    if (!anchorP || !focusP) return null;
-
-    const anchorParaId = anchorP.dataset.paraId!;
-    const focusParaId = focusP.dataset.paraId!;
-    const anchorOffset = this.getOffsetInParagraph(anchorP, sel.anchorNode, sel.anchorOffset);
-    const focusOffset = this.getOffsetInParagraph(focusP, sel.focusNode, sel.focusOffset);
-
-    const isCollapsed = sel.isCollapsed;
-    const isSinglePara = anchorParaId === focusParaId;
-    const start = isSinglePara ? Math.min(anchorOffset, focusOffset) : anchorOffset;
-    const end = isSinglePara ? Math.max(anchorOffset, focusOffset) : anchorOffset;
-
-    return {
-      paraId: anchorParaId,
-      start,
-      end,
-      isCollapsed,
-      anchorParaId,
-      anchorOffset,
-      focusParaId,
-      focusOffset
-    };
-  }
-
-  public setStorySelection(selInfo: StorySelection): void {
-    const aId = selInfo.anchorParaId || selInfo.paraId;
-    const fId = selInfo.focusParaId || selInfo.paraId;
-    const aOff = selInfo.anchorOffset !== undefined ? selInfo.anchorOffset : selInfo.start;
-    const fOff = selInfo.focusOffset !== undefined ? selInfo.focusOffset : selInfo.end;
-
-    const anchorP = this.editorEl.querySelector<HTMLElement>(`p[data-para-id="${CSS.escape(aId)}"]`);
-    const focusP = this.editorEl.querySelector<HTMLElement>(`p[data-para-id="${CSS.escape(fId)}"]`);
-    if (!anchorP || !focusP) return;
-
-    const sel = window.getSelection();
-    if (!sel) return;
-
-    const anchorPoint = this.findNodeAndOffset(anchorP, aOff);
-    const focusPoint = this.findNodeAndOffset(focusP, fOff);
-
-    try {
-      if (typeof sel.setBaseAndExtent === 'function') {
-        sel.setBaseAndExtent(anchorPoint.node, anchorPoint.offset, focusPoint.node, focusPoint.offset);
-      } else {
-        const range = document.createRange();
-        range.setStart(anchorPoint.node, anchorPoint.offset);
-        range.setEnd(focusPoint.node, focusPoint.offset);
-        sel.removeAllRanges();
-        sel.addRange(range);
-      }
-    } catch {
-      // Fallback if range fails in disconnected or synthetic tree
-    }
-  }
-
-  private getOffsetInParagraph(paraEl: HTMLElement, targetNode: Node, targetOffset: number): number {
-    let offset = 0;
-    const walker = document.createTreeWalker(paraEl, NodeFilter.SHOW_TEXT);
-    let node: Node | null = walker.nextNode();
-    while (node) {
-      if (node === targetNode) {
-        return offset + targetOffset;
-      }
-      offset += (node.textContent || '').length;
-      node = walker.nextNode();
-    }
-    if (targetNode === paraEl || targetNode.nodeType === Node.ELEMENT_NODE) {
-      let count = 0;
-      for (let i = 0; i < targetOffset && i < targetNode.childNodes.length; i++) {
-        count += targetNode.childNodes[i].textContent?.length || 0;
-      }
-      return count;
-    }
-    return offset;
-  }
-
-  private findNodeAndOffset(paraEl: HTMLElement, targetOffset: number): { node: Node; offset: number } {
-    const walker = document.createTreeWalker(paraEl, NodeFilter.SHOW_TEXT);
-    let node: Node | null = walker.nextNode();
-    let remaining = targetOffset;
-    let lastNode: Node | null = null;
-
-    while (node) {
-      lastNode = node;
-      const len = (node.textContent || '').length;
-      if (remaining <= len) {
-        return { node, offset: remaining };
-      }
-      remaining -= len;
-      node = walker.nextNode();
-    }
-
-    if (lastNode) {
-      return { node: lastNode, offset: (lastNode.textContent || '').length };
-    }
-    return { node: paraEl, offset: 0 };
-  }
-
-  /**
-   * Pressing Enter inside a paragraph makes Chromium split the <p> by cloning it,
-   * data-para-id included. Both halves would then report the same id and each edit
-   * would overwrite the other paragraph's text. The first occurrence keeps the id;
-   * later copies get a fresh one.
-   */
-  private dedupeParagraphIds(): void {
-    const seen = new Set<string>();
-    const paragraphs = this.editorEl.querySelectorAll<HTMLElement>('p[data-para-id]');
-    paragraphs.forEach((p) => {
-      const id = p.dataset.paraId as string;
-      if (seen.has(id)) {
-        let n = 1;
-        while (seen.has(`${id}.${n}`) || this.editorEl.querySelector(`p[data-para-id="${CSS.escape(`${id}.${n}`)}"]`)) n++;
-        p.dataset.paraId = `${id}.${n}`;
-        // Pressing Enter starts a new paragraph, not a new drop-cap section.
-        delete p.dataset.dropCap;
-        delete p.dataset.hangFirstWordLines;
-        delete p.dataset.centerLastLine;
-        p.classList.remove('tok-has-drop-cap');
-      }
-      seen.add(p.dataset.paraId as string);
-    });
-  }
 }
-

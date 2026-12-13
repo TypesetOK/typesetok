@@ -40,7 +40,7 @@ export class TocModal {
   constructor(callbacks: TocModalCallbacks) {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-toc-overlay');
-    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
+    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: false, docked: true });
   }
 
   public show(): void {

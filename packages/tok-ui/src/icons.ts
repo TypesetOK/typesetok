@@ -69,6 +69,8 @@ export type IconName =
   | 'bold'
   | 'history'
   | 'edit'
+  | 'list'
+  | 'arrowUp'
   | 'documentEmpty';
 
 const ICONS_SVG: Record<IconName, string> = {
@@ -433,6 +435,17 @@ const ICONS_SVG: Record<IconName, string> = {
   edit: `
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12.5 3.5l4 4L6 18H2v-4L12.5 3.5z"/>
+    </svg>
+  `,
+  list: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="7" y1="5" x2="17" y2="5"/><line x1="7" y1="10" x2="17" y2="10"/><line x1="7" y1="15" x2="17" y2="15"/>
+      <circle cx="3.5" cy="5" r="0.8" fill="currentColor"/><circle cx="3.5" cy="10" r="0.8" fill="currentColor"/><circle cx="3.5" cy="15" r="0.8" fill="currentColor"/>
+    </svg>
+  `,
+  arrowUp: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="10" y1="16" x2="10" y2="4"/><path d="m5 9 5-5 5 5"/>
     </svg>
   `
 };

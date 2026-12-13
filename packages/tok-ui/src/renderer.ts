@@ -35,8 +35,8 @@ window.addEventListener('DOMContentLoaded', () => {
         }
       }).catch(() => {});
     }
-    // Check GitHub for updates 1 minute after startup
-    scheduleAutoUpdateCheck(60_000);
+    // Check GitHub for updates 1.5 minutes after startup
+    scheduleAutoUpdateCheck(90_000);
   } else {
     console.log('[TOK] Running in standalone web preview mode');
   }
