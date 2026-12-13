@@ -3213,8 +3213,8 @@ export class TypesetOkApp {
       'aria-label': 'ניקוי עיצוב תווים (Ctrl+\\)',
       style: 'min-width:24px;height:24px;padding:0;font-size:11px;font-weight:600;'
     }, 'Tx');
-    clearFmtBtn.addEventListener('click', () => {
-      this.storyEditor.clearFormattingSelection();
+    clearFmtBtn.addEventListener('click', (e: MouseEvent) => {
+      this.storyEditor.clearFormattingSelection(e.shiftKey);
       this.updateFormattingToolbarState();
       this.syncAndScheduleRepaginate();
     });

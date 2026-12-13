@@ -390,7 +390,30 @@ export class StoryEditor {
     this.view.dispatch(tr);
   }
 
-  public clearFormattingSelection(): void {
+  public clearFormattingSelection(clearParagraphPatch = false): void {
+    if (clearParagraphPatch) {
+      const { state } = this.view;
+      const { from, to } = state.selection;
+      let tr = state.tr;
+      for (const markName of Object.keys(state.schema.marks)) {
+        tr = tr.removeMark(from, to, state.schema.marks[markName]);
+      }
+      if (state.selection.empty) {
+        tr = tr.setStoredMarks([]);
+      }
+      state.doc.nodesBetween(from, to, (node, pos) => {
+        if (node.type.name === 'paragraph' && node.attrs.patch) {
+          tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, patch: null });
+          return false;
+        }
+        return true;
+      });
+      if (this.inTransaction) {
+        tr.setMeta('addToHistory', false);
+      }
+      this.view.dispatch(tr);
+      return;
+    }
     clearFormattingCommand(this.view.state, (tr) => {
       if (this.inTransaction) {
         tr.setMeta('addToHistory', false);
