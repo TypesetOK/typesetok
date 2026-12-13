@@ -4622,6 +4622,8 @@ dependencies = [
  "tok-pdf",
  "tok-storage",
  "tok-typeset",
+ "ureq",
+ "zip",
 ]
 
 [[package]]

@@ -1,3 +1,5 @@
+mod updater;
+
 use std::env;
 use std::io::Write;
 use std::path::Path;
@@ -44,6 +46,9 @@ COMMANDS:
     preflight <INPUT> [OUTPUT.json] Run real pre-press preflight evaluation and emit PreflightReport JSON
     analyze-layout <IN> [OUT.json]  Analyze PDF/scan page layout and recommend TypesetOK template
     generate-layout-dataset <IN> <OUT.json>  Export synthetic ground-truth annotations from typeset pages
+    check-update [--json]           Check GitHub for a newer tok-cli release
+    self-update                     Download and install the latest tok-cli release
+    version                         Print tok-cli version
     help                            Show this help message
 
 EXAMPLES:
@@ -868,11 +873,15 @@ fn main() {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
+    updater::cleanup_old_binary();
+
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
         print_usage();
         return Ok(());
     }
+
+    updater::maybe_trigger_background_update(args[1].as_str());
 
     match args[1].as_str() {
         "render-pdf" => {
@@ -1049,6 +1058,55 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 dataset.len(),
                 args[3]
             );
+        }
+        "check-update" => {
+            let as_json = args.iter().any(|a| a == "--json");
+            let res = updater::check_for_updates();
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else if let Some(err) = res.error {
+                eprintln!("Update check failed: {}", err);
+                std::process::exit(1);
+            } else if res.has_update {
+                println!(
+                    "Update available: {} -> {} ({})",
+                    res.current_version, res.latest_version, res.release_url
+                );
+            } else {
+                println!("tok-cli {} is up to date.", res.current_version);
+            }
+        }
+        "self-update" | "update" => {
+            let auto_mode = args.iter().any(|a| a == "--auto");
+            let as_json = args.iter().any(|a| a == "--json");
+            match updater::perform_self_update() {
+                Ok(outcome) => {
+                    if !auto_mode {
+                        if as_json {
+                            println!("{}", serde_json::to_string_pretty(&outcome)?);
+                        } else {
+                            println!("{}", outcome.message);
+                        }
+                    }
+                }
+                Err(err) => {
+                    if !auto_mode {
+                        if as_json {
+                            let payload = serde_json::json!({
+                                "updated": false,
+                                "error": err,
+                            });
+                            println!("{}", serde_json::to_string_pretty(&payload)?);
+                        } else {
+                            eprintln!("Self-update failed: {}", err);
+                        }
+                        std::process::exit(1);
+                    }
+                }
+            }
+        }
+        "version" | "--version" | "-V" => {
+            println!("tok-cli {}", env!("CARGO_PKG_VERSION"));
         }
         "help" | "-h" | "--help" => {
             print_usage();

@@ -20,3 +20,5 @@ tok-ipc = { workspace = true }
 sha2 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+zip = { workspace = true }
+ureq = { version = "3.5", default-features = false, features = ["native-tls"] }
