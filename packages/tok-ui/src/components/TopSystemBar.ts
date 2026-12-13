@@ -21,7 +21,10 @@ export interface TopSystemBarCallbacks {
   onRenameDocument?: (newTitle: string) => void;
 }
 
-type MenuItem = { type: 'separator' } | { labelKey: string; shortcut?: string; action: string };
+type MenuItem =
+  | { type: 'separator' }
+  | { labelKey: string; shortcut?: string; action: string }
+  | { labelKey?: string; labelHe: string; labelEn: string; children: Array<{ labelKey: string; shortcut?: string; action: string }> };
 
 // Only shortcuts that are actually bound (Electron menu accelerators) are shown.
 const MENU_ITEMS: MenuItem[] = [
@@ -35,28 +38,43 @@ const MENU_ITEMS: MenuItem[] = [
   { labelKey: 'menuRenameDocument', shortcut: 'F2', action: 'rename-document' },
   { labelKey: 'menuCloseDocument', shortcut: 'Ctrl+W', action: 'close-document' },
   { type: 'separator' },
-  { labelKey: 'menuTextCleanup', shortcut: 'Ctrl+Shift+C', action: 'open-text-cleanup' },
-  { labelKey: 'menuNakdan', action: 'open-nakdan' },
-  { labelKey: 'menuTranslate', action: 'open-translate' },
-  { labelKey: 'menuToc', action: 'open-toc' },
-  { labelKey: 'menuTorahIndex', action: 'open-torah-index' },
-  { labelKey: 'menuOtzariaVerify', action: 'open-otzaria-verify' },
-  { labelKey: 'menuMasterPages', action: 'open-master-pages' },
-  { labelKey: 'menuImageProperties', action: 'open-image-properties' },
-  { labelKey: 'menuTableEditor', action: 'open-table-editor' },
-  { labelKey: 'menuVisualDiff', action: 'open-visual-diff' },
-  { labelKey: 'menuOfflineOcr', action: 'open-offline-ocr' },
-  { labelKey: 'menuCommunityStore', action: 'open-community-store' },
-  { labelKey: 'menuNormalizeNiqqud', action: 'normalize-hebrew' },
-  { labelKey: 'menuShieldDivineNames', action: 'shield-divine-names' },
-  { labelKey: 'menuRecalcGematria', action: 'recalculate-gematria' },
+  {
+    labelHe: 'עיבוד ותיקון טקסט',
+    labelEn: 'Text & Proofing',
+    children: [
+      { labelKey: 'menuTextCleanup', shortcut: 'Ctrl+Shift+C', action: 'open-text-cleanup' },
+      { labelKey: 'menuNakdan', action: 'open-nakdan' },
+      { labelKey: 'menuTranslate', action: 'open-translate' },
+      { labelKey: 'menuNormalizeNiqqud', action: 'normalize-hebrew' },
+      { labelKey: 'menuShieldDivineNames', action: 'shield-divine-names' },
+      { labelKey: 'menuRecalcGematria', action: 'recalculate-gematria' }
+    ]
+  },
+  {
+    labelHe: 'מבנה ספר ושערים',
+    labelEn: 'Book Structure',
+    children: [
+      { labelKey: 'menuMasterPages', action: 'open-master-pages' },
+      { labelKey: 'menuToc', action: 'open-toc' },
+      { labelKey: 'menuTorahIndex', action: 'open-torah-index' },
+      { labelKey: 'menuImageProperties', action: 'open-image-properties' },
+      { labelKey: 'menuTableEditor', action: 'open-table-editor' }
+    ]
+  },
+  {
+    labelHe: 'כלים מתקדמים',
+    labelEn: 'Advanced Tools',
+    children: [
+      { labelKey: 'menuOtzariaVerify', action: 'open-otzaria-verify' },
+      { labelKey: 'menuVisualDiff', action: 'open-visual-diff' },
+      { labelKey: 'menuOfflineOcr', action: 'open-offline-ocr' },
+      { labelKey: 'menuCommunityStore', action: 'open-community-store' },
+      { labelKey: 'menuWhatsNew', action: 'open-whats-new' }
+    ]
+  },
   { type: 'separator' },
   { labelKey: 'menuExportPdf', shortcut: 'Ctrl+E', action: 'export-pdf' },
   { labelKey: 'menuExportEpub3', action: 'export-epub3' },
-  { type: 'separator' },
-  { labelKey: 'sidebarSettings', shortcut: 'Ctrl+,', action: 'open-settings' },
-  { labelKey: 'menuWhatsNew', action: 'open-whats-new' },
-  { labelKey: 'sidebarAbout', action: 'open-about' },
   { type: 'separator' },
   { labelKey: 'menuExit', shortcut: 'Ctrl+Q', action: 'quit-app' }
 ];
@@ -460,15 +478,81 @@ export class TopSystemBar {
     }
 
     const rows: HTMLButtonElement[] = [];
+    let activeSubmenu: HTMLElement | null = null;
+    const closeSubmenu = () => {
+      if (activeSubmenu) {
+        activeSubmenu.remove();
+        activeSubmenu = null;
+      }
+    };
+    const isRtl = i18n.getDirection() === 'rtl';
+    const isHe = i18n.getLanguage() === 'he';
+
     for (const item of MENU_ITEMS) {
       if ('type' in item) {
         dropdown.appendChild(el('div', 'tok-quick-menu-sep', { role: 'separator' }));
         continue;
       }
+      if ('children' in item) {
+        const subWrap = el('div', undefined, { style: 'position:relative;' });
+        const row = el('button', 'tok-quick-menu-item', {
+          type: 'button',
+          role: 'menuitem',
+          'aria-haspopup': 'menu',
+          'aria-expanded': 'false',
+          tabindex: '-1'
+        });
+        row.appendChild(el('span', undefined, undefined, isHe ? item.labelHe : item.labelEn));
+        row.appendChild(el('span', undefined, { style: 'font-size:11px;opacity:0.7;' }, isRtl ? '‹' : '›'));
+
+        const openSub = () => {
+          closeSubmenu();
+          const sub = el('div', 'tok-quick-menu tok-quick-submenu', {
+            role: 'menu',
+            style: `position:absolute;top:0;${isRtl ? 'right:100%;margin-right:2px;' : 'left:100%;margin-left:2px;'}min-width:210px;z-index:201;`
+          });
+          for (const child of item.children) {
+            const cRow = el('button', 'tok-quick-menu-item', { type: 'button', role: 'menuitem', tabindex: '-1' });
+            cRow.appendChild(el('span', undefined, undefined, t(child.labelKey)));
+            if (child.shortcut) cRow.appendChild(kbd(child.shortcut));
+            cRow.addEventListener('mouseenter', () => cRow.focus());
+            cRow.addEventListener('click', () => {
+              this.closeDropdown();
+              this.callbacks.onMenuAction(child.action);
+            });
+            sub.appendChild(cRow);
+          }
+          subWrap.appendChild(sub);
+          activeSubmenu = sub;
+          row.setAttribute('aria-expanded', 'true');
+        };
+
+        row.addEventListener('mouseenter', () => {
+          row.focus();
+          openSub();
+        });
+        row.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (activeSubmenu && subWrap.contains(activeSubmenu)) {
+            closeSubmenu();
+            row.setAttribute('aria-expanded', 'false');
+          } else {
+            openSub();
+          }
+        });
+        subWrap.appendChild(row);
+        rows.push(row);
+        dropdown.appendChild(subWrap);
+        continue;
+      }
+
       const row = el('button', 'tok-quick-menu-item', { type: 'button', role: 'menuitem', tabindex: '-1' });
       row.appendChild(el('span', undefined, undefined, t(item.labelKey)));
       if (item.shortcut) row.appendChild(kbd(item.shortcut));
-      row.addEventListener('mouseenter', () => row.focus());
+      row.addEventListener('mouseenter', () => {
+        closeSubmenu();
+        row.focus();
+      });
       row.addEventListener('click', () => {
         this.closeDropdown();
         this.callbacks.onMenuAction(item.action);
