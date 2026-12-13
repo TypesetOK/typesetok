@@ -366,6 +366,15 @@ export class TypesetOkApp {
         return sel ? sel.toString() : '';
       },
       replaceSelection: (text) => {
+        if (this.storyEditor) {
+          const view = (this.storyEditor as any).view;
+          if (view?.state && view?.dispatch) {
+            const { from, to } = view.state.selection;
+            view.dispatch(view.state.tr.insertText(text, from, to));
+            this.scheduleWordCountUpdate();
+            return;
+          }
+        }
         const sel = window.getSelection();
         if (sel && sel.rangeCount > 0) {
           const range = sel.getRangeAt(0);

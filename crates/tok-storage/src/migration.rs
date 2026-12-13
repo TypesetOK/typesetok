@@ -2,7 +2,7 @@ use crate::error::StorageError;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-pub const CURRENT_SCHEMA_VERSION: &str = "1.1.0";
+pub const CURRENT_SCHEMA_VERSION: &str = "2.0.0";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SchemaMetadata {
@@ -56,7 +56,25 @@ impl MigrationPipeline {
         Self::validate_version(&Self::normalize_version(declared))?;
         Self::bold_to_font_weight(&mut json_val);
         Self::upgrade_1_0_to_1_1(&mut json_val);
+        Self::upgrade_1_1_to_2_0(&mut json_val);
         Ok(json_val)
+    }
+
+    /// Upgrades Schema 1.1.0 documents to 2.0.0 while preserving full compatibility
+    /// with 1.0.0 and 1.1.0 files.
+    fn upgrade_1_1_to_2_0(json_val: &mut serde_json::Value) {
+        if let Some(meta) = json_val.get_mut("metadata").and_then(|m| m.as_object_mut()) {
+            let ver = meta
+                .get("schema_version")
+                .and_then(|v| v.as_str())
+                .unwrap_or("1.1.0");
+            if Self::normalize_version(ver).starts_with("1.") {
+                meta.insert(
+                    "schema_version".to_string(),
+                    serde_json::json!(CURRENT_SCHEMA_VERSION),
+                );
+            }
+        }
     }
 
     /// Upgrades Schema 1.0.0 documents to 1.1.0 (ensures style inheritance fields

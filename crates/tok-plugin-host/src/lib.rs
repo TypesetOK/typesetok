@@ -47,6 +47,79 @@ pub struct PluginMetadata {
     pub capabilities: Vec<PluginCapability>,
 }
 
+/// Read-only document snapshot exposed to Plugin SDK v2 workers/plugins.
+#[derive(Debug, Clone)]
+pub struct PluginSnapshot<'a> {
+    pub document: &'a DocumentRoot,
+    pub capabilities: &'a [PluginCapability],
+}
+
+impl<'a> PluginSnapshot<'a> {
+    pub fn new(document: &'a DocumentRoot, capabilities: &'a [PluginCapability]) -> Self {
+        Self {
+            document,
+            capabilities,
+        }
+    }
+
+    pub fn has_capability(&self, cap: &PluginCapability) -> bool {
+        self.capabilities.contains(cap)
+    }
+
+    pub fn builder(&self, plugin_id: impl Into<String>, description: impl Into<String>) -> TransactionBuilder {
+        TransactionBuilder::new(plugin_id, self.capabilities.to_vec(), description)
+    }
+}
+
+/// Capability-checked transaction builder for Plugin SDK v2.
+/// Ensures plugins only emit validated `AtomicOperation`s matching their granted capabilities.
+pub struct TransactionBuilder {
+    plugin_id: String,
+    capabilities: Vec<PluginCapability>,
+    tx: CompoundTransaction,
+}
+
+impl TransactionBuilder {
+    pub fn new(
+        plugin_id: impl Into<String>,
+        capabilities: Vec<PluginCapability>,
+        description: impl Into<String>,
+    ) -> Self {
+        Self {
+            plugin_id: plugin_id.into(),
+            capabilities,
+            tx: CompoundTransaction::new(description),
+        }
+    }
+
+    fn require(&self, cap: PluginCapability) -> Result<(), PluginError> {
+        if self.capabilities.contains(&cap) {
+            Ok(())
+        } else {
+            Err(PluginError::PermissionDenied {
+                plugin_id: self.plugin_id.clone(),
+                capability: format!("{:?}", cap),
+            })
+        }
+    }
+
+    pub fn push_text_op(&mut self, op: AtomicOperation) -> Result<&mut Self, PluginError> {
+        self.require(PluginCapability::ModifyText)?;
+        self.tx.push(op);
+        Ok(self)
+    }
+
+    pub fn push_style_op(&mut self, op: AtomicOperation) -> Result<&mut Self, PluginError> {
+        self.require(PluginCapability::ApplyStyles)?;
+        self.tx.push(op);
+        Ok(self)
+    }
+
+    pub fn build(self) -> CompoundTransaction {
+        self.tx
+    }
+}
+
 /// The execution context provided to plugins.
 /// Guarantees that plugins cannot perform direct in-memory mutation.
 pub struct PluginContext<'a> {

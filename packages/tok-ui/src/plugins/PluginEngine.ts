@@ -253,6 +253,27 @@ export class PluginEngine {
     return this.activated.has(pluginId);
   }
 
+  /** Emits an editor/canvas/view event to all registered plugin listeners. */
+  public emitEvent(event: string, ...args: any[]): void {
+    const set = this.eventListeners.get(event);
+    if (set) {
+      for (const listener of set) {
+        try {
+          listener(...args);
+        } catch (err) {
+          console.error(`[TOK-PLUGIN] Event listener error (${event}):`, err);
+        }
+      }
+    }
+    for (const worker of this.workers.values()) {
+      try {
+        worker.postMessage({ type: 'event', event, args });
+      } catch {
+        // Ignore worker post errors on teardown
+      }
+    }
+  }
+
   /** Checks whether a plugin has been granted a specific capability/permission (fail-closed). */
   private hasPermission(p: PluginItem, perm: PluginPermission): boolean {
     if (!p.permissions || p.permissions.length === 0) {
@@ -397,7 +418,23 @@ export class PluginEngine {
       },
       batch: (fn: () => void): void => {
         this.assertPermission(p, 'document:write', 'run batch mutations');
-        fn();
+        const prevLoad = this.delegate?.loadStory;
+        let bufferedStory: StoryParagraph[] | null = null;
+        if (this.delegate && prevLoad) {
+          this.delegate.loadStory = (paras: StoryParagraph[]) => {
+            bufferedStory = paras;
+          };
+        }
+        try {
+          fn();
+        } finally {
+          if (this.delegate && prevLoad) {
+            this.delegate.loadStory = prevLoad;
+          }
+        }
+        if (bufferedStory) {
+          prevLoad?.(bufferedStory);
+        }
       },
       transformText: (transformFn: (text: string, para: StoryParagraph) => string): void => {
         this.assertPermission(p, 'document:write', 'transform document text');
