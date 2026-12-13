@@ -196,6 +196,16 @@ export interface TokHostMethods {
   }) => Promise<unknown>;
   deleteHeading: (payload: { nodeId: string; config?: unknown }) => Promise<unknown>;
   recalculateHeadingNumbers: (payload?: { outline?: unknown; config?: unknown }) => Promise<unknown>;
+  insertDedicationSection: (
+    docJson: unknown,
+    spec: Record<string, unknown>,
+    insertIndex?: number
+  ) => Promise<unknown>;
+  insertDividerSection: (
+    docJson: unknown,
+    spec: Record<string, unknown>,
+    insertIndex?: number
+  ) => Promise<unknown>;
 
   // System & Utilities
   openExternal: (url: string) => Promise<void>;
@@ -771,6 +781,12 @@ export class ElectronHostAdapter implements TokHostBridge {
   public recalculateHeadingNumbers(payload?: { outline?: unknown; config?: unknown }): Promise<unknown> {
     return this.call('recalculateHeadingNumbers', payload);
   }
+  public insertDedicationSection(docJson: unknown, spec: Record<string, unknown>, insertIndex?: number) {
+    return this.call('insertDedicationSection', docJson, spec, insertIndex);
+  }
+  public insertDividerSection(docJson: unknown, spec: Record<string, unknown>, insertIndex?: number) {
+    return this.call('insertDividerSection', docJson, spec, insertIndex);
+  }
   public openExternal(url: string): Promise<void> {
     if (typeof this.raw.openExternal === 'function') {
       return this.call('openExternal', url);
@@ -1034,6 +1050,12 @@ export class WebPreviewAdapter implements TokHostBridge {
   }
   public recalculateHeadingNumbers(): Promise<unknown> {
     return this.unavailable('recalculateHeadingNumbers');
+  }
+  public insertDedicationSection() {
+    return this.unavailable<any>('insertDedicationSection');
+  }
+  public insertDividerSection() {
+    return this.unavailable<any>('insertDividerSection');
   }
   public openExternal(url: string): Promise<void> {
     if (typeof window !== 'undefined' && typeof window.open === 'function') {

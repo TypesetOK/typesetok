@@ -37,6 +37,7 @@ import { NakdanModal } from './components/NakdanModal';
 import { TranslateModal, TranslateParagraphUpdate } from './components/TranslateModal';
 import { TocModal } from './components/TocModal';
 import { TorahIndexModal } from './components/TorahIndexModal';
+import { SacredPagesModal } from './components/SacredPagesModal';
 import { OtzariaVerifyModal } from './components/OtzariaVerifyModal';
 import { MasterPagesModal } from './components/MasterPagesModal';
 import { ImagePropertiesModal } from './components/ImagePropertiesModal';
@@ -209,6 +210,7 @@ export class TypesetOkApp {
   private translateModalInstance?: TranslateModal;
   private tocModalInstance?: TocModal;
   private torahIndexModalInstance?: TorahIndexModal;
+  private sacredPagesModalInstance?: SacredPagesModal;
   private otzariaVerifyModalInstance?: OtzariaVerifyModal;
   private masterPagesModalInstance?: MasterPagesModal;
   private imagePropertiesModalInstance?: ImagePropertiesModal;
@@ -793,6 +795,9 @@ export class TypesetOkApp {
       },
       onOpenTorahIndex: () => {
         this.torahIndexModal.show();
+      },
+      onOpenSacredPages: () => {
+        this.sacredPagesModal.show();
       },
       onManualMark: (markType) => {
         this.applyManualMark(markType);
@@ -2051,6 +2056,70 @@ export class TypesetOkApp {
       this.root.appendChild(this.torahIndexModalInstance.element);
     }
     return this.torahIndexModalInstance;
+  }
+
+  private get sacredPagesModal(): SacredPagesModal {
+    if (!this.sacredPagesModalInstance) {
+      this.sacredPagesModalInstance = new SacredPagesModal({
+        onInsertDedication: async (spec) => {
+          const flowId = this.activeFlowId || 'gemara';
+          if (this.host.has('insertDedicationSection')) {
+            try {
+              const docRoot = this.buildRustDocumentPayload();
+              await this.host.insertDedicationSection(docRoot, spec, 0);
+            } catch {
+              // Fallback to local flow insertion below if backend document payload fails.
+            }
+          }
+          const lines = [spec.heading, spec.honoree, spec.parents_line, spec.date_line, ...spec.body_lines]
+            .map((l) => l.trim())
+            .filter(Boolean);
+          if (!this.documentState.flows[flowId]) {
+            this.documentState.flows[flowId] = [];
+          }
+          const paras = lines.map((line) =>
+            createStoryParagraph(line, 'default-body', undefined, { alignment: 'Center' })
+          );
+          if (paras.length > 0) {
+            this.documentState.flows[flowId] = [...paras, ...this.documentState.flows[flowId]];
+            this.storyEditor.loadStory(this.documentState.flows[flowId]);
+            this.setDirty(true);
+            this.scheduleRepaginate();
+          }
+          this.showToast(`נוסף דף הקדשה: ${spec.heading}`);
+        },
+        onInsertDivider: async (spec) => {
+          const flowId = this.activeFlowId || 'gemara';
+          if (this.host.has('insertDividerSection')) {
+            try {
+              const docRoot = this.buildRustDocumentPayload();
+              await this.host.insertDividerSection(docRoot, spec, undefined);
+            } catch {
+              // Fallback to local flow insertion below if backend document payload fails.
+            }
+          }
+          const lines = [spec.title, spec.subtitle].map((l) => l.trim()).filter(Boolean);
+          if (!this.documentState.flows[flowId]) {
+            this.documentState.flows[flowId] = [];
+          }
+          const paras = lines.map((line, i) =>
+            createStoryParagraph(line, i === 0 ? 'heading-1' : 'default-body', undefined, {
+              alignment: 'Center',
+              breakBefore: i === 0 ? 'NextPage' : undefined,
+            } as any)
+          );
+          if (paras.length > 0) {
+            this.documentState.flows[flowId] = [...this.documentState.flows[flowId], ...paras];
+            this.storyEditor.loadStory(this.documentState.flows[flowId]);
+            this.setDirty(true);
+            this.scheduleRepaginate();
+          }
+          this.showToast(`נוסף דף חוצץ: ${spec.title}`);
+        },
+      });
+      this.root.appendChild(this.sacredPagesModalInstance.element);
+    }
+    return this.sacredPagesModalInstance;
   }
 
   private get otzariaVerifyModal(): OtzariaVerifyModal {

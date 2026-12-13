@@ -78,6 +78,8 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'insertHeading',
   'deleteHeading',
   'recalculateHeadingNumbers',
+  'insertDedicationSection',
+  'insertDividerSection',
   'openExternal',
   'getAppInfo',
   'showSaveDialog',
@@ -416,6 +418,20 @@ export class TauriHostAdapter implements TokHostBridge {
   }
   public recalculateHeadingNumbers(payload?: { outline?: unknown; config?: unknown }): Promise<unknown> {
     return this.invokeCmd('tok_recalculate_heading_numbers', { payload });
+  }
+  public insertDedicationSection(
+    docJson: unknown,
+    spec: Record<string, unknown>,
+    insertIndex?: number
+  ): Promise<unknown> {
+    return this.invokeCmd('tok_insert_dedication_section', { docJson, spec, insertIndex });
+  }
+  public insertDividerSection(
+    docJson: unknown,
+    spec: Record<string, unknown>,
+    insertIndex?: number
+  ): Promise<unknown> {
+    return this.invokeCmd('tok_insert_divider_section', { docJson, spec, insertIndex });
   }
 
   // System & Utilities

@@ -341,6 +341,8 @@ pub const SUPPORTED_CAPABILITIES: &[&str] = &[
     "insertHeading",
     "deleteHeading",
     "recalculateHeadingNumbers",
+    "insertDedicationSection",
+    "insertDividerSection",
     "openExternal",
     "getAppInfo",
     "showSaveDialog",
