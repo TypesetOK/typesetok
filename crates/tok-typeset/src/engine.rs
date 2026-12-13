@@ -1699,6 +1699,12 @@ impl TypesettingEngine {
         }
 
         // 3. Run Knuth-Plass global line breaker matching the profile
+        if let Some(ref om_cfg) = om_opt {
+            if om_cfg.enabled {
+                effective_profile.optical_margin = Some((om_cfg.clone(), font_size, is_rtl));
+            }
+        }
+        effective_profile.hz_glyph_scaling = Some((0.98, 1.02));
         let mut spans = KnuthPlassBreaker::break_paragraph_spans_with_profile(
             &items,
             &effective_profile,

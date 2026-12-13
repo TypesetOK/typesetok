@@ -356,6 +356,29 @@ impl HebrewJustifier {
         }
     }
 
+    /// Applies Hz-algorithm horizontal glyph scaling within `[min_scale, max_scale]`
+    /// (e.g. `0.98..=1.02`) to absorb residual line width difference without distorting stems.
+    pub fn apply_hz_glyph_scaling(
+        glyphs: &mut [PositionedGlyph],
+        target_width_pt: f32,
+        min_scale: f32,
+        max_scale: f32,
+    ) -> f32 {
+        let natural: f32 = glyphs.iter().map(|g| g.x_advance).sum();
+        if natural <= 0.0 || target_width_pt <= 0.0 {
+            return 1.0;
+        }
+        let scale = (target_width_pt / natural).clamp(min_scale.clamp(0.90, 1.0), max_scale.clamp(1.0, 1.10));
+        if (scale - 1.0).abs() < 0.0005 {
+            return 1.0;
+        }
+        for g in glyphs.iter_mut() {
+            g.x_advance *= scale;
+            g.x_offset *= scale;
+        }
+        scale
+    }
+
     /// Justifies a line and computes its positioned X start within a variable-width polygon span.
     pub fn justify_line_with_offset(
         glyphs: Vec<PositionedGlyph>,

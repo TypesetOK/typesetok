@@ -179,6 +179,10 @@ pub struct MeasureProfile {
     pub repeat_last: bool,
     /// Optional constraints for the final line of the paragraph.
     pub last_line_constraint: LastLineConstraint,
+    /// Optional optical margin protrusion settings `(config, font_size_pt, is_rtl)` used during DP.
+    pub optical_margin: Option<(crate::optical_margin::OpticalMarginConfig, f32, bool)>,
+    /// Optional Hz-algorithm glyph scaling range `(min_scale, max_scale)`, e.g. `(0.98, 1.02)`.
+    pub hz_glyph_scaling: Option<(f32, f32)>,
 }
 
 impl MeasureProfile {
@@ -189,6 +193,8 @@ impl MeasureProfile {
             offsets: vec![0.0],
             repeat_last: true,
             last_line_constraint: LastLineConstraint::default(),
+            optical_margin: None,
+            hz_glyph_scaling: None,
         }
     }
 
@@ -200,6 +206,8 @@ impl MeasureProfile {
             offsets,
             repeat_last,
             last_line_constraint: LastLineConstraint::default(),
+            optical_margin: None,
+            hz_glyph_scaling: None,
         }
     }
 
@@ -221,6 +229,8 @@ impl MeasureProfile {
             offsets,
             repeat_last,
             last_line_constraint: LastLineConstraint::default(),
+            optical_margin: None,
+            hz_glyph_scaling: None,
         }
     }
 
@@ -233,6 +243,23 @@ impl MeasureProfile {
     /// Attaches a [`LastLineConstraint`] to this measure profile.
     pub fn with_last_line_constraint(mut self, constraint: LastLineConstraint) -> Self {
         self.last_line_constraint = constraint;
+        self
+    }
+
+    /// Enables optical-margin-aware line breaking in Knuth-Plass DP.
+    pub fn with_optical_margin(
+        mut self,
+        config: crate::optical_margin::OpticalMarginConfig,
+        font_size_pt: f32,
+        is_rtl: bool,
+    ) -> Self {
+        self.optical_margin = Some((config, font_size_pt, is_rtl));
+        self
+    }
+
+    /// Enables Hz-algorithm glyph scaling bounds (e.g. `0.98..=1.02`) during DP.
+    pub fn with_hz_glyph_scaling(mut self, min_scale: f32, max_scale: f32) -> Self {
+        self.hz_glyph_scaling = Some((min_scale.clamp(0.90, 1.0), max_scale.clamp(1.0, 1.10)));
         self
     }
 
@@ -250,6 +277,8 @@ impl MeasureProfile {
             offsets,
             repeat_last: true,
             last_line_constraint: LastLineConstraint::default(),
+            optical_margin: None,
+            hz_glyph_scaling: None,
         }
     }
 
@@ -274,6 +303,8 @@ impl MeasureProfile {
             offsets,
             repeat_last: true,
             last_line_constraint: LastLineConstraint::default(),
+            optical_margin: None,
+            hz_glyph_scaling: None,
         }
     }
 
@@ -908,8 +939,51 @@ impl<'a> BreakContext<'a> {
                     continue;
                 }
 
-                let target = f64::from(self.profile.width_for_line(node.line_count));
-                let (sum_w, stretch, shrink) = self.metrics.range(node.line_start, j);
+                let base_target = f64::from(self.profile.width_for_line(node.line_count));
+                let (sum_w, base_stretch, base_shrink) = self.metrics.range(node.line_start, j);
+                let protrusion_bonus = if let Some((ref om_cfg, font_sz, is_rtl)) =
+                    self.profile.optical_margin
+                {
+                    if om_cfg.enabled {
+                        let first_text = self.items[node.line_start..j]
+                            .iter()
+                            .find_map(|it| match it {
+                                LayoutItem::Box { text, .. } => Some(text.as_str()),
+                                _ => None,
+                            })
+                            .unwrap_or("");
+                        let last_text = self.items[node.line_start..j]
+                            .iter()
+                            .rev()
+                            .find_map(|it| match it {
+                                LayoutItem::Box { text, .. } => Some(text.as_str()),
+                                _ => None,
+                            })
+                            .unwrap_or("");
+                        f64::from(crate::optical_margin::OpticalMarginAligner::estimate_span_protrusion_bonus(
+                            first_text,
+                            last_text,
+                            flagged,
+                            font_sz,
+                            is_rtl,
+                            om_cfg,
+                        ))
+                    } else {
+                        0.0
+                    }
+                } else {
+                    0.0
+                };
+                let (stretch, shrink) = if let Some((min_sc, max_sc)) = self.profile.hz_glyph_scaling
+                {
+                    (
+                        base_stretch + sum_w * f64::from((max_sc - 1.0).max(0.0)),
+                        base_shrink + sum_w * f64::from((1.0 - min_sc).max(0.0)),
+                    )
+                } else {
+                    (base_stretch, base_shrink)
+                };
+                let target = base_target + protrusion_bonus;
                 let natural = sum_w + penalty_width;
                 let delta = target - natural;
 
