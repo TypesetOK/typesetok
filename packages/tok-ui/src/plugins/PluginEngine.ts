@@ -265,7 +265,7 @@ export class PluginEngine {
         }
       }
     }
-    for (const worker of this.workers.values()) {
+    for (const { worker } of this.workersByPlugin.values()) {
       try {
         worker.postMessage({ type: 'event', event, args });
       } catch {
