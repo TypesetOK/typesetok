@@ -21,6 +21,8 @@ import {
 } from './types.js';
 import { storySchema } from './schema.js';
 import {
+  buildOffsetMap,
+  codepointToUtf16,
   docToStory,
   findParagraphNodePos,
   formatToMarks,
@@ -467,5 +469,210 @@ export class StoryEditor {
       tr.setMeta('addToHistory', false);
     }
     this.view.dispatch(tr);
+  }
+
+  public undo(): boolean {
+    const depthBefore = undoDepth(this.view.state);
+    let didRun = false;
+    const ok = pmUndo(this.view.state, (tr) => {
+      didRun = true;
+      this.suppressEvents = true;
+      try {
+        this.view.dispatch(tr);
+      } finally {
+        this.suppressEvents = false;
+      }
+    });
+    if (!ok || !didRun) return false;
+
+    const hook = this.undoHooks.get(depthBefore);
+    if (hook) {
+      this.undoHooks.delete(depthBefore);
+      this.redoHooks.push(hook);
+      hook.onUndo?.();
+    }
+
+    this.notifyHistoryChange();
+    if (this.onTextChangeCallback) {
+      this.onTextChangeCallback('', '');
+    }
+    if (this.onStoryChangeCallback) {
+      this.onStoryChangeCallback(this.getStory());
+    }
+    return true;
+  }
+
+  public redo(): boolean {
+    let didRun = false;
+    const ok = pmRedo(this.view.state, (tr) => {
+      didRun = true;
+      this.suppressEvents = true;
+      try {
+        this.view.dispatch(tr);
+      } finally {
+        this.suppressEvents = false;
+      }
+    });
+    if (!ok || !didRun) return false;
+
+    const hook = this.redoHooks.pop();
+    if (hook) {
+      this.undoHooks.set(undoDepth(this.view.state), hook);
+      hook.onRedo?.();
+    }
+
+    this.notifyHistoryChange();
+    if (this.onTextChangeCallback) {
+      this.onTextChangeCallback('', '');
+    }
+    if (this.onStoryChangeCallback) {
+      this.onStoryChangeCallback(this.getStory());
+    }
+    return true;
+  }
+
+  public findAll(options: FindOptions): FindResult[] {
+    return findAllInParagraphs(this.getStory(), options);
+  }
+
+  public findNext(options: FindOptions): FindResult | null {
+    const sel = this.getStorySelection();
+    const fromParaId = sel ? sel.paraId : '';
+    const fromOffset = sel ? sel.end : 0;
+    const match = findNextInParagraphs(this.getStory(), fromParaId, fromOffset, options);
+    if (match) {
+      this.setStorySelection({
+        paraId: match.paraId,
+        start: match.start,
+        end: match.end,
+        isCollapsed: false,
+        anchorParaId: match.paraId,
+        anchorOffset: match.start,
+        focusParaId: match.paraId,
+        focusOffset: match.end
+      });
+    }
+    return match;
+  }
+
+  public findPrev(options: FindOptions): FindResult | null {
+    const sel = this.getStorySelection();
+    const fromParaId = sel ? sel.paraId : '';
+    const fromOffset = sel ? sel.start : 0;
+    const match = findPrevInParagraphs(this.getStory(), fromParaId, fromOffset, options);
+    if (match) {
+      this.setStorySelection({
+        paraId: match.paraId,
+        start: match.start,
+        end: match.end,
+        isCollapsed: false,
+        anchorParaId: match.paraId,
+        anchorOffset: match.start,
+        focusParaId: match.paraId,
+        focusOffset: match.end
+      });
+    }
+    return match;
+  }
+
+  public replaceNext(replacement: string, options: FindOptions): boolean {
+    const sel = this.getStorySelection();
+    let match: FindResult | null = null;
+
+    if (sel && !sel.isCollapsed) {
+      const p = this.getParagraph(sel.paraId);
+      if (p) {
+        const textSlice = Array.from(p.text).slice(sel.start, sel.end).join('');
+        const matches = findAllInParagraphs(
+          [{ id: p.id, styleId: p.styleId, text: textSlice }],
+          options
+        );
+        if (matches.length > 0 && matches[0].start === 0 && matches[0].end === sel.end - sel.start) {
+          match = {
+            paraId: sel.paraId,
+            paraIndex: 0,
+            start: sel.start,
+            end: sel.end,
+            matchedText: textSlice
+          };
+        }
+      }
+    }
+
+    if (!match) {
+      match = this.findNext(options);
+    }
+
+    if (!match) return false;
+
+    const nodeMatch = findParagraphNodePos(this.view.state.doc, match.paraId);
+    if (!nodeMatch) return false;
+
+    const map = buildOffsetMap(nodeMatch.node.textContent);
+    const fromPos = nodeMatch.pos + 1 + codepointToUtf16(map, match.start);
+    const toPos = nodeMatch.pos + 1 + codepointToUtf16(map, match.end);
+    const repLen = Array.from(replacement).length;
+
+    const tr = this.view.state.tr.insertText(replacement, fromPos, toPos);
+    if (this.inTransaction) {
+      tr.setMeta('addToHistory', false);
+    }
+    this.view.dispatch(tr);
+
+    this.setStorySelection({
+      paraId: match.paraId,
+      start: match.start,
+      end: match.start + repLen,
+      isCollapsed: false,
+      anchorParaId: match.paraId,
+      anchorOffset: match.start,
+      focusParaId: match.paraId,
+      focusOffset: match.start + repLen
+    });
+
+    return true;
+  }
+
+  public replaceAll(replacement: string, options: FindOptions): number {
+    const allMatches = findAllInParagraphs(this.getStory(), options);
+    if (allMatches.length === 0) return 0;
+
+    const byPara = new Map<string, FindResult[]>();
+    for (const m of allMatches) {
+      const list = byPara.get(m.paraId) || [];
+      list.push(m);
+      byPara.set(m.paraId, list);
+    }
+
+    let tr = this.view.state.tr;
+    // Iterate paragraphs in reverse document order so earlier positions stay valid
+    const entries: Array<{ pos: number; textContent: string; matches: FindResult[] }> = [];
+    for (const [paraId, matches] of byPara.entries()) {
+      const nodeMatch = findParagraphNodePos(this.view.state.doc, paraId);
+      if (nodeMatch) {
+        entries.push({
+          pos: nodeMatch.pos,
+          textContent: nodeMatch.node.textContent,
+          matches: matches.sort((a, b) => b.start - a.start)
+        });
+      }
+    }
+    entries.sort((a, b) => b.pos - a.pos);
+
+    for (const entry of entries) {
+      const map = buildOffsetMap(entry.textContent);
+      for (const m of entry.matches) {
+        const fromPos = entry.pos + 1 + codepointToUtf16(map, m.start);
+        const toPos = entry.pos + 1 + codepointToUtf16(map, m.end);
+        tr = tr.insertText(replacement, fromPos, toPos);
+      }
+    }
+
+    if (this.inTransaction) {
+      tr.setMeta('addToHistory', false);
+    }
+    this.view.dispatch(tr);
+
+    return allMatches.length;
   }
 }
