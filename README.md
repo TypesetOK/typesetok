@@ -36,7 +36,7 @@
 - **Full RTL & Bidi Support:** Accurate handling of right-to-left Hebrew alongside embedded left-to-right text.
 - **Niqqud & Biblical Cantillation (*Te'amim*):** Proper mark positioning for vocalized texts, Masoretic marks, and biblical editions.
 - **Offline Hebrew Vocalizer (*Nakdan*):** Built-in rule- and lexicon-based nikud engine with interactive disambiguation—works completely offline.
-- **Hebrew Justification & Numbering:** Balanced line justification including letter elongation (*Ahaltaram*), special alignments (such as inverted goblet and centered last line), Hebrew drop caps, and automatic Hebrew gematria numbering.
+- **Hebrew Justification & Numbering:** Balanced line justification including letter elongation (*Ahaltaram*), special alignments (such as inverted goblet and centered last line), Hebrew drop caps, structured lists (bullet, decimal, Hebrew, gematria), endnotes, and automatic Hebrew gematria numbering.
 
 ### Multi-Stream & Sacred Book Layouts
 - **Live *Tzurat HaDaf*:** Synchronized 2-, 3-, and 4-column layouts for Talmud (*Shas*) and *Mikraot Gedolot*, including automatic L-shaped commentary wrapping around the main text.
@@ -45,13 +45,13 @@
 - **Layout Template Detection:** Import an existing PDF or scanned page to automatically detect its structure and match it to a TypesetOK template.
 
 ### Writing & Editing Workspace
-- **Three Workspace Modes:** Switch between **Writing**, **Normal**, and **Typesetting** views depending on your stage of work.
-- **Continuous Story Editor:** Edit long chapters smoothly without pagination lag, or double-click directly on a page frame for inline adjustments.
+- **Focused Workspace Modes:** Switch between **Writing** and **Typesetting** views with an optional split-view toggle, persistent structure sidebar, and non-blocking docked drawers alongside the live page canvas.
+- **Interactive Canvas & Story Editor:** Edit long chapters smoothly in the ProseMirror-based Story Editor, double-click a page frame for inline adjustments, or drag interactive canvas handles to resize margins and frames with live mm/pt readouts.
 - **Self-Contained Project Files (`.tok`):** Documents, fonts, and embedded assets are saved atomically in a single portable `.tok` package.
 
 ### Print-Ready Export & Proofreading
-- **Print-Standard PDF Export:** Direct export to `PDF/X-1a:2001` and `PDF/X-4` with CMYK color support, spot colors, bleed/trim boxes, crop and registration marks, and embedded font subsets.
-- **Preflight & Divine Names Proofreading:** Built-in pre-press checks to catch missing fonts, layout overflows, and Divine Names (*Shemot*) before sending to print.
+- **Print-Standard PDF Export:** Direct export to `PDF/X-1a:2001` and `PDF/X-4` with CMYK color support, spot colors, embedded or external ICC profiles, ICC rendering intent, CMYK soft-proof preview, 2-up booklet imposition, bleed/trim boxes, crop and registration marks, embedded font subsets, and PDF `/Outlines` + `/Link` annotations for TOC and cross-references.
+- **Preflight, Prepress Plugins & Automatic Updates:** Built-in pre-press checks (`Preflight`, `DivineNameShield`, `HebrewGrepAcronym`) to catch missing fonts, layout overflows, and Divine Names (*Shemot*) before print, plus automatic background updates from GitHub Releases.
 
 ---
 

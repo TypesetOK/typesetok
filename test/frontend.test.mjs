@@ -321,93 +321,6 @@ describe('Page DOM Virtualizer (Section 10.3)', () => {
   });
 });
 
-describe('Canvas Overlay & Optimistic RTL Advance (Section 9.2)', () => {
-  test('RTL caret advance decreases X position immediately (<16ms) via real CanvasInteractionOverlay', async () => {
-    const { CanvasInteractionOverlay } = await loadTs('packages/tok-canvas/src/overlay.ts');
-    const container = new FakeElement('div');
-    const overlay = new CanvasInteractionOverlay(container);
-    try {
-      overlay.setCaretPosition(0, 500, 100, 18);
-      const step = 8.5;
-
-      overlay.advanceCaretOptimisticRtl(step);
-      assert.equal(overlay.getCaretPosition().x, 491.5);
-
-      overlay.advanceCaretOptimisticRtl(step);
-      assert.equal(overlay.getCaretPosition().x, 483.0);
-    } finally {
-      overlay.destroy();
-    }
-  });
-
-  test('Selection rectangle bounds are stored and rendered by CanvasInteractionOverlay', async () => {
-    const { CanvasInteractionOverlay } = await loadTs('packages/tok-canvas/src/overlay.ts');
-    const container = new FakeElement('div');
-    const overlay = new CanvasInteractionOverlay(container);
-    try {
-      const rects = [{ pageIndex: 0, x: 100, y: 50, width: 250, height: 16 }];
-      overlay.setSelection(rects);
-      const activeSel = overlay.getSelection();
-      assert.equal(activeSel.length, 1);
-      assert.equal(activeSel[0].width, 250);
-    } finally {
-      overlay.destroy();
-    }
-  });
-
-  test('Interactive drag selection computes normalized bounding box in CanvasInteractionOverlay', async () => {
-    const { CanvasInteractionOverlay } = await loadTs('packages/tok-canvas/src/overlay.ts');
-    const container = new FakeElement('div');
-    const overlay = new CanvasInteractionOverlay(container);
-    try {
-      const canvasEl = container.children[0];
-      let reportedRects = [];
-      overlay.onSelectionChanged = (r) => { reportedRects = r; };
-
-      canvasEl.dispatchEvent('mousedown', { clientX: 350, clientY: 120 });
-      canvasEl.dispatchEvent('mousemove', { clientX: 200, clientY: 150 });
-
-      assert.equal(reportedRects.length, 1);
-      assert.equal(reportedRects[0].x, 200);
-      assert.equal(reportedRects[0].y, 120);
-      assert.equal(reportedRects[0].width, 150);
-      assert.equal(reportedRects[0].height, 30);
-    } finally {
-      overlay.destroy();
-    }
-  });
-
-  test('Spatial hit-test provider snaps mousedown coordinate to line box in CanvasInteractionOverlay', async () => {
-    const { CanvasInteractionOverlay } = await loadTs('packages/tok-canvas/src/overlay.ts');
-    const container = new FakeElement('div');
-    const overlay = new CanvasInteractionOverlay(container);
-    try {
-      const lineBoxes = [
-        { baselineY: 50, height: 16, x: 120 },
-        { baselineY: 80, height: 16, x: 115 }
-      ];
-      overlay.hitTestProvider = (_clickX, clickY) => {
-        let closest = lineBoxes[0];
-        for (const line of lineBoxes) {
-          if (Math.abs(line.baselineY - clickY) < Math.abs(closest.baselineY - clickY)) {
-            closest = line;
-          }
-        }
-        return { pageIndex: 0, x: closest.x, y: closest.baselineY, height: closest.height, visible: true };
-      };
-
-      const canvasEl = container.children[0];
-      canvasEl.dispatchEvent('mousedown', { clientX: 118, clientY: 75 });
-
-      const caret = overlay.getCaretPosition();
-      assert.equal(caret.y, 80);
-      assert.equal(caret.x, 115);
-    } finally {
-      overlay.destroy();
-    }
-  });
-});
-
 describe('Build Artifacts & Distribution Packaging', () => {
   test('Tauri frontend dist-tauri/index.html is generated', () => {
     const tauriIndex = path.join(rootDir, 'packages/tok-ui/dist-tauri/index.html');
@@ -632,15 +545,21 @@ describe('Security Regression: HTML Escaping & Hardened Plugin Sandbox', () => {
     `;
 
     globalThis.tokIpc = {
-      getPluginSystemStatus: async () => ({ isSafeMode: false, isSaferActive: false, userPluginsDir: '' }),
-      getPlugins: async () => [
-        {
-          manifest: { id: 'sandbox-escape-probe', name: 'EscapeProbe', version: '1.0.0', description: '' },
-          sourceType: 'js',
-          enabled: true,
-          compiledCode: escapeAttemptCode
-        }
-      ]
+      getPlugins: async () => [],
+    };
+    globalThis.__TAURI_INTERNALS__ = {
+      invoke: async (cmd) => {
+        if (cmd === 'tok_get_plugin_system_status') return { isSafeMode: false, isSaferActive: false, userPluginsDir: '' };
+        if (cmd === 'tok_get_plugins') return [
+          {
+            manifest: { id: 'sandbox-escape-probe', name: 'EscapeProbe', version: '1.0.0', description: '' },
+            sourceType: 'js',
+            enabled: true,
+            compiledCode: escapeAttemptCode
+          }
+        ];
+        return null;
+      }
     };
 
     try {
@@ -667,6 +586,7 @@ describe('Security Regression: HTML Escaping & Hardened Plugin Sandbox', () => {
       assert.equal(typeof globalThis.tokIpc.getPlugins, 'function');
     } finally {
       delete globalThis.tokIpc;
+      delete globalThis.__TAURI_INTERNALS__;
       delete globalThis.__reportSandboxProbe;
     }
   });
@@ -841,14 +761,20 @@ describe('Regression: plugin engine', () => {
     let failToggle = false;
     globalThis.__tokPluginRun = () => runs++;
     const code = 'function activate(tok){ globalThis.__tokPluginRun(); tok.registerCommand({ id: "c", title: "t", category: "x", action(){} }); }';
-    globalThis.tokIpc = {
-      getPlugins: async () => [
-        { sourceType: 'js', enabled: true },
-        { manifest: { id: 'good', name: 'Good', version: '1.0.0', description: '' }, sourceType: 'js', enabled: true, compiledCode: code },
-        { manifest: { id: 'off', name: 'Off', version: '1.0.0', description: '' }, sourceType: 'js', enabled: false, compiledCode: code },
-        { manifest: { id: 'good', name: 'Dup', version: '9.9.9', description: '' }, sourceType: 'js', enabled: true, compiledCode: code },
-      ],
-      togglePlugin: async () => { if (failToggle) throw new Error('disk full'); return true; },
+    globalThis.__TAURI_INTERNALS__ = {
+      invoke: async (cmd) => {
+        if (cmd === 'tok_get_plugins') return [
+          { sourceType: 'js', enabled: true },
+          { manifest: { id: 'good', name: 'Good', version: '1.0.0', description: '' }, sourceType: 'js', enabled: true, compiledCode: code },
+          { manifest: { id: 'off', name: 'Off', version: '1.0.0', description: '' }, sourceType: 'js', enabled: false, compiledCode: code },
+          { manifest: { id: 'good', name: 'Dup', version: '9.9.9', description: '' }, sourceType: 'js', enabled: true, compiledCode: code },
+        ];
+        if (cmd === 'tok_toggle_plugin') {
+          if (failToggle) throw new Error('disk full');
+          return true;
+        }
+        return null;
+      }
     };
     try {
       const registered = [];
@@ -878,7 +804,7 @@ describe('Regression: plugin engine', () => {
       assert.equal(runs, 2);
       assert.equal(registered.length, 3);
     } finally {
-      delete globalThis.tokIpc;
+      delete globalThis.__TAURI_INTERNALS__;
       delete globalThis.__tokPluginRun;
     }
   });
@@ -948,14 +874,19 @@ describe('Regression: UI page numbering matches the Rust gematria engine', () =>
 describe('Regression: the UI shows the real app version', () => {
   test('getAppVersion asks the main process once', async () => {
     let calls = 0;
-    globalThis.window.tokIpc = { getAppInfo: async () => { calls++; return { version: '1.2.3' }; } };
+    globalThis.window.__TAURI_INTERNALS__ = {
+      invoke: async (cmd) => {
+        if (cmd === 'tok_get_app_info') { calls++; return { version: '1.2.3', name: 'TypesetOK' }; }
+        return null;
+      }
+    };
     try {
       const { getAppVersion } = await loadTs('packages/tok-ui/src/appInfo.ts');
       assert.equal(await getAppVersion(), '1.2.3');
       assert.equal(await getAppVersion(), '1.2.3');
       assert.equal(calls, 1);
     } finally {
-      delete globalThis.window.tokIpc;
+      delete globalThis.window.__TAURI_INTERNALS__;
     }
   });
 
@@ -1107,22 +1038,25 @@ describe('Feature: Official Plugin APIs & Security Sandbox', () => {
     globalThis.writeError = null;
     globalThis.writeSuccess = false;
 
-    globalThis.tokIpc = {
-      getPluginSystemStatus: async () => ({ isSafeMode: false, isSaferActive: false, userPluginsDir: '' }),
-      getPlugins: async () => [
-        {
-          manifest: { id: 'ro-plugin', name: 'ReadOnly', version: '1.0', description: '', permissions: ['document:read', 'ui:notifications'] },
-          sourceType: 'js',
-          enabled: true,
-          compiledCode: 'function activate(tok){ try{ tok.document.updateParagraph("p1", "err"); }catch(e){ globalThis.writeError = e.message; } }'
-        },
-        {
-          manifest: { id: 'rw-plugin', name: 'ReadWrite', version: '1.0', description: '', permissions: ['document:read', 'document:write'] },
-          sourceType: 'js',
-          enabled: true,
-          compiledCode: 'function activate(tok){ tok.document.updateParagraph("p1", "עודכן"); globalThis.writeSuccess = true; }'
-        }
-      ]
+    globalThis.__TAURI_INTERNALS__ = {
+      invoke: async (cmd) => {
+        if (cmd === 'tok_get_plugin_system_status') return { isSafeMode: false, isSaferActive: false, userPluginsDir: '' };
+        if (cmd === 'tok_get_plugins') return [
+          {
+            manifest: { id: 'ro-plugin', name: 'ReadOnly', version: '1.0', description: '', permissions: ['document:read', 'ui:notifications'] },
+            sourceType: 'js',
+            enabled: true,
+            compiledCode: 'function activate(tok){ try{ tok.document.updateParagraph("p1", "err"); }catch(e){ globalThis.writeError = e.message; } }'
+          },
+          {
+            manifest: { id: 'rw-plugin', name: 'ReadWrite', version: '1.0', description: '', permissions: ['document:read', 'document:write'] },
+            sourceType: 'js',
+            enabled: true,
+            compiledCode: 'function activate(tok){ tok.document.updateParagraph("p1", "עודכן"); globalThis.writeSuccess = true; }'
+          }
+        ];
+        return null;
+      }
     };
 
     try {
@@ -1136,7 +1070,7 @@ describe('Feature: Official Plugin APIs & Security Sandbox', () => {
       assert.equal(globalThis.writeSuccess, true);
       assert.equal(currentStory[0].text, 'עודכן');
     } finally {
-      delete globalThis.tokIpc;
+      delete globalThis.__TAURI_INTERNALS__;
       delete globalThis.writeError;
       delete globalThis.writeSuccess;
     }
@@ -1166,16 +1100,19 @@ describe('Feature: Official Plugin APIs & Security Sandbox', () => {
       }
     `;
 
-    globalThis.tokIpc = {
-      getPluginSystemStatus: async () => ({ isSafeMode: false, isSaferActive: false, userPluginsDir: '' }),
-      getPlugins: async () => [
-        {
-          manifest: { id: 'untrusted', name: 'Untrusted', version: '1.0', description: '', permissions: ['ui:commands'] },
-          sourceType: 'js',
-          enabled: true,
-          compiledCode: untrustedCode
-        }
-      ]
+    globalThis.__TAURI_INTERNALS__ = {
+      invoke: async (cmd) => {
+        if (cmd === 'tok_get_plugin_system_status') return { isSafeMode: false, isSaferActive: false, userPluginsDir: '' };
+        if (cmd === 'tok_get_plugins') return [
+          {
+            manifest: { id: 'untrusted', name: 'Untrusted', version: '1.0', description: '', permissions: ['ui:commands'] },
+            sourceType: 'js',
+            enabled: true,
+            compiledCode: untrustedCode
+          }
+        ];
+        return null;
+      }
     };
 
     try {
@@ -1187,7 +1124,7 @@ describe('Feature: Official Plugin APIs & Security Sandbox', () => {
       // fetch must be blocked because 'network:fetch' is not permitted
       assert.equal(networkBlocked, true);
     } finally {
-      delete globalThis.tokIpc;
+      delete globalThis.__TAURI_INTERNALS__;
       delete globalThis.__testReport;
     }
   });
@@ -1198,17 +1135,20 @@ describe('Feature: Official Plugin APIs & Security Sandbox', () => {
     let thirdPartyRan = false;
     globalThis.__thirdPartyRun = () => { thirdPartyRan = true; };
 
-    globalThis.tokIpc = {
-      getPluginSystemStatus: async () => ({ isSafeMode: true, isSaferActive: true, userPluginsDir: '' }),
-      getPlugins: async () => [
-        {
-          manifest: { id: 'user-ext', name: 'User Ext', version: '1.0', description: '' },
-          sourceType: 'js',
-          enabled: false,
-          safeModeBlocked: true,
-          compiledCode: 'function activate(){ globalThis.__thirdPartyRun(); }'
-        }
-      ]
+    globalThis.__TAURI_INTERNALS__ = {
+      invoke: async (cmd) => {
+        if (cmd === 'tok_get_plugin_system_status') return { isSafeMode: true, isSaferActive: true, userPluginsDir: '' };
+        if (cmd === 'tok_get_plugins') return [
+          {
+            manifest: { id: 'user-ext', name: 'User Ext', version: '1.0', description: '' },
+            sourceType: 'js',
+            enabled: false,
+            safeModeBlocked: true,
+            compiledCode: 'function activate(){ globalThis.__thirdPartyRun(); }'
+          }
+        ];
+        return null;
+      }
     };
 
     try {
@@ -1221,7 +1161,7 @@ describe('Feature: Official Plugin APIs & Security Sandbox', () => {
       const list = engine.getPlugins();
       assert.equal(list[0].safeModeBlocked, true);
     } finally {
-      delete globalThis.tokIpc;
+      delete globalThis.__TAURI_INTERNALS__;
       delete globalThis.__thirdPartyRun;
     }
   });

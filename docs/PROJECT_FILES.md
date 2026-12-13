@@ -214,26 +214,25 @@
 | [`packages/tok-ui/src/index.html`](../packages/tok-ui/src/index.html), [`index.ts`](../packages/tok-ui/src/index.ts) ו-[`renderer.ts`](../packages/tok-ui/src/renderer.ts) | נקודת הכניסה וייצוא המודולים ל-WebView/Renderer |
 | [`packages/tok-ui/src/app.ts`](../packages/tok-ui/src/app.ts) | מחלקת היישום הראשית `TypesetOkApp` וניהול זרימת העבודה |
 | [`packages/tok-ui/src/ui.ts`](../packages/tok-ui/src/ui.ts), [`theme.ts`](../packages/tok-ui/src/theme.ts), [`i18n.ts`](../packages/tok-ui/src/i18n.ts), [`icons.ts`](../packages/tok-ui/src/icons.ts), [`fonts.ts`](../packages/tok-ui/src/fonts.ts), [`gematria.ts`](../packages/tok-ui/src/gematria.ts), [`types.ts`](../packages/tok-ui/src/types.ts), [`appInfo.ts`](../packages/tok-ui/src/appInfo.ts), [`textStats.ts`](../packages/tok-ui/src/textStats.ts), [`contributors.generated.ts`](../packages/tok-ui/src/contributors.generated.ts) | עיצוב, תרגומים דו-לשוניים (`he`/`en`), אייקונים, גימטריה, סטטיסטיקות וטיפוסים |
-| `packages/tok-ui/src/components/*.ts` | רכיבי UI: `SpreadCanvas.ts`, `ContextualInspector.ts`, `ActionHud.ts`, `CommandPalette.ts`, `TopSystemBar.ts`, `StatusBar.ts`, `StructureBar.ts`, `SettingsModal.ts`, `ExportDialog.ts`, `PdfPreviewModal.ts`, `PreflightModal.ts`, `WelcomeModal.ts`, `NewBookWizardModal.ts`, `GuidedTour.ts`, `ImportTemplateModal.ts`, `BatchImportModal.ts`, `CustomFlowModal.ts`, `MissingFontsModal.ts`, `NakdanModal.ts`, `OrnamentsPickerModal.ts`, `SacredPagesModal.ts`, `StyleEditorModal.ts`, `TextCleanupModal.ts`, `TextStatsModal.ts`, `TranslateModal.ts`, `UserGuideModal.ts`, `AboutModal.ts`, `ConfirmDialog.ts`, `ModalController.ts`, `UpdatesDrawer.ts`, `MajorUpdateModal.ts`, `baselineGuides.ts` |
+| `packages/tok-ui/src/components/*.ts` | רכיבי UI: `SpreadCanvas.ts`, `ContextualInspector.ts`, `ActionHud.ts`, `CommandPalette.ts`, `TopSystemBar.ts`, `StatusBar.ts`, `StructureBar.ts`, `DockedDrawer.ts`, `SettingsModal.ts`, `ExportDialog.ts`, `PdfPreviewModal.ts`, `PreflightModal.ts`, `WelcomeModal.ts`, `NewBookWizardModal.ts`, `GuidedTour.ts`, `ImportTemplateModal.ts`, `BatchImportModal.ts`, `CustomFlowModal.ts`, `MissingFontsModal.ts`, `NakdanModal.ts`, `OrnamentsPickerModal.ts`, `OtzariaContextMenu.ts`, `OtzariaMatchModal.ts`, `OtzariaVerifyModal.ts`, `SacredPagesModal.ts`, `StyleEditorModal.ts`, `TableEditorModal.ts`, `TextCleanupModal.ts`, `TextStatsModal.ts`, `TocModal.ts`, `TorahIndexModal.ts`, `TranslateModal.ts`, `UserGuideModal.ts`, `AboutModal.ts`, `ConfirmDialog.ts`, `ModalController.ts`, `UpdatesDrawer.ts`, `MajorUpdateModal.ts`, `CommunityStoreModal.ts`, `ImagePropertiesModal.ts`, `VisualDiffModal.ts`, `baselineGuides.ts` |
 | `packages/tok-ui/src/engine/*.ts` | גשרי עימוד ותוכן: `typesetBridge.ts`, `documentBridge.ts`, `FlowPaginator.ts`, `lineFit.ts`, `lineRuns.ts`, `textCleanup.ts`, `textImporter.ts`, `tagImporter.ts`, `batchFileOrder.ts` |
 | `packages/tok-ui/src/platform/*.ts` | הפשטת פלטפורמה: `hostBridge.ts`, `tauriHostAdapter.ts`, `hostSettings.ts` |
 | `packages/tok-ui/src/plugins/*.ts` | מערכת התוספים בצד ה-UI: `PluginEngine.ts`, `plugin-types.ts`, `hebrew-utils.ts` |
 | `packages/tok-ui/src/updates/*.ts` | מערכת "מה חדש": `changelogData.ts`, `updatesManager.ts`, `ChangelogEntryCard.ts`, `UpdatesBellButton.ts`, `updatePills.ts`, `types.ts` |
 | `packages/tok-ui/src/services/*.ts` ו-`utils/frameAlignment.ts` | ניהול פרויקטים אחרונים (`recentProjectsStore.ts`), תבניות מותאמות אישית (`customTemplatesStore.ts`), קריאת קבצי ייבוא (`importFileReader.ts`), גשר ניתוח פריסה (`layoutAnalyzerBridge.ts`) ויישור מסגרות |
 
-### `packages/tok-story-editor/`, `tok-viewer/`, `tok-canvas/`
+### `packages/tok-story-editor/`, `tok-viewer/`
 | קובץ | תפקיד |
 | :--- | :--- |
-| `packages/tok-story-editor/src/*.ts` | עורך הסיפור הרציף: `story_editor.ts`, `dom_converter.ts`, `find_replace.ts`, `history.ts`, `types.ts`, `index.ts` |
+| `packages/tok-story-editor/src/*.ts` | עורך הסיפור הרציף (ProseMirror): `story_editor.ts`, `schema.ts`, `model_adapter.ts`, `bidi_plugin.ts`, `keymap_plugin.ts`, `paste_plugin.ts`, `dom_converter.ts`, `find_replace.ts`, `history.ts`, `types.ts`, `index.ts` |
 | `packages/tok-viewer/src/*.ts` | מנהל וירטואליזציית עמודים (`[K-1, K, K+1]`): `virtualizer.ts`, `index.ts` |
-| `packages/tok-canvas/src/*.ts` | שכבת כיסוי גרפית וסמן אינטראקטיבי: `overlay.ts`, `index.ts` |
 
 ---
 
 ## 6. בדיקות ותיעוד (`test/`, `docs/`)
 
 ### `test/`
-- **בדיקות יחידה ואינטגרציה (`test/*.test.mjs`)**: `frontend.test.mjs`, `host_bridge.test.mjs`, `milestone_features.test.mjs`, `story_editor.test.mjs`, `outcome_validation.test.mjs`, `importer.test.mjs`, `architectural_completion.test.mjs`, `lifecycle_flow.test.mjs`, `geometric_fidelity.test.mjs`, `phase3_integration.test.mjs`, `issue20_regression.test.mjs`, `offline_updater.test.mjs`, `whats_new_system.test.mjs`, `release_notes.test.mjs`.
+- **בדיקות יחידה ואינטגרציה (`test/*.test.mjs`)**: `frontend.test.mjs`, `host_bridge.test.mjs`, `milestone_features.test.mjs`, `story_editor.test.mjs`, `story_editor_prosemirror.test.mjs`, `outcome_validation.test.mjs`, `importer.test.mjs`, `lifecycle_flow.test.mjs`, `geometric_fidelity.test.mjs`, `phase3_integration.test.mjs`, `issue20_regression.test.mjs`, `whats_new_system.test.mjs`, `release_notes.test.mjs`, `otzaria_integration.test.mjs`.
 - **בדיקות E2E (`test/e2e/` + [`test/run_e2e_suite.mjs`](../test/run_e2e_suite.mjs))**: `cli_helper.mjs`, `tier1_feature_coverage.test.mjs`, `tier2_boundary_corner.test.mjs`, `tier3_pairwise_combinations.test.mjs`, `tier4_real_world_scenarios.test.mjs`.
 - **דוגמאות תזרימים (`test/fixtures/multi_flow_anchors/*.json`)**: 33 דפי תלמוד מייצגים לאימות עיגון רב-תזרימי.
 
@@ -242,3 +241,4 @@
 - [`docs/LAYOUT_ANALYZER.md`](./LAYOUT_ANALYZER.md): סקירת מנוע ניתוח הפריסה וזיהוי התבניות (`tok-layout-analyzer`).
 - [`docs/PLUGINS_API.md`](./PLUGINS_API.md): מפרט פיתוח תוספים ומודל ההרשאות.
 - [`docs/WHATS_NEW_SYSTEM.md`](./WHATS_NEW_SYSTEM.md): תיעוד מערכת העדכונים ויומן השינויים.
+- [`docs/OTZARIA_INTEGRATION.md`](./OTZARIA_INTEGRATION.md): שילוב ספריית אוצריא, אימות מובאות וקישורים פנימיים.

@@ -261,6 +261,19 @@ export class StoryEditor {
     }
   }
 
+  public focusParagraph(paraId: string): void {
+    const pmSel = storySelectionToPmSelection(this.view.state.doc, { paraId, start: 0, end: 0, isCollapsed: true });
+    if (!pmSel) return;
+    const tr = this.view.state.tr.setSelection(pmSel).setMeta('addToHistory', false).scrollIntoView();
+    this.suppressEvents = true;
+    try {
+      this.view.dispatch(tr);
+      this.view.focus();
+    } finally {
+      this.suppressEvents = false;
+    }
+  }
+
   public executeTransaction(
     _description: string,
     fn: () => void,

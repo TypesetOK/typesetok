@@ -442,9 +442,13 @@ export class TypesetOkApp {
         }
       },
       onInsertHeading: async () => {
-        if (this.host.has('insertHeading')) {
+        const host = getHostBridge();
+        if (host.has('insertHeading')) {
           try {
-            const res = await this.host.insertHeading({ title: 'פרק חדש', level: 'Perek' });
+            const res = await host.insertHeading({
+              targetIndex: 0,
+              node: { id: `heading-${Date.now().toString(36)}`, title: 'פרק חדש', level: 'Perek', children: [] }
+            });
             this.syncOutlineFromResponse(res);
             this.showToast('נוספה כותרת חדשה לעץ');
           } catch (e) {
@@ -453,9 +457,10 @@ export class TypesetOkApp {
         }
       },
       onDeleteHeading: async (nodeId) => {
-        if (this.host.has('deleteHeading')) {
+        const host = getHostBridge();
+        if (host.has('deleteHeading')) {
           try {
-            const res = await this.host.deleteHeading({ nodeId });
+            const res = await host.deleteHeading({ nodeId });
             this.syncOutlineFromResponse(res);
           } catch (e) {
             this.showToast(String(e));
@@ -463,9 +468,10 @@ export class TypesetOkApp {
         }
       },
       onReorderHeading: async (nodeId, newIndex) => {
-        if (this.host.has('reorderHeading')) {
+        const host = getHostBridge();
+        if (host.has('reorderHeading')) {
           try {
-            const res = await this.host.reorderHeading({ nodeId, newIndex });
+            const res = await host.reorderHeading({ nodeId, targetIndex: newIndex });
             this.syncOutlineFromResponse(res);
           } catch (e) {
             this.showToast(String(e));
@@ -473,9 +479,10 @@ export class TypesetOkApp {
         }
       },
       onRecalculateHeadings: async () => {
-        if (this.host.has('recalculateHeadingNumbers')) {
+        const host = getHostBridge();
+        if (host.has('recalculateHeadingNumbers')) {
           try {
-            const res = await this.host.recalculateHeadingNumbers();
+            const res = await host.recalculateHeadingNumbers();
             this.syncOutlineFromResponse(res);
             this.showToast('מספור הכותרות חושב מחדש');
           } catch (e) {
@@ -1651,9 +1658,10 @@ export class TypesetOkApp {
           if (!this.preflightWaivers.some((w) => w.code === code)) {
             this.preflightWaivers.push({ code, reason: reason ?? '' });
           }
-          if (this.latestPreflightReport && this.host.has('applyPreflightWaivers')) {
+          const host = getHostBridge();
+          if (this.latestPreflightReport && host.has('applyPreflightWaivers')) {
             try {
-              const updated = await this.host.applyPreflightWaivers(
+              const updated = await host.applyPreflightWaivers(
                 this.latestPreflightReport,
                 this.preflightWaivers
               );
@@ -1668,8 +1676,11 @@ export class TypesetOkApp {
         },
         onAutoFixIssue: (issue) => {
           if (issue.check_id === 'geometry') {
-            this.documentState.documentSettings.cleanupOptions = {
-              ...(this.documentState.documentSettings.cleanupOptions ?? {}),
+            if (!this.documentState.settings) {
+              this.documentState.settings = { ...this.inspector.getDocumentSettings() };
+            }
+            this.documentState.settings.cleanupOptions = {
+              ...(this.documentState.settings.cleanupOptions ?? {}),
               bleedMm: 3,
             } as any;
             this.setDirty(true);
@@ -1680,7 +1691,7 @@ export class TypesetOkApp {
             this.showToast('מאזן עמודות מחדש...');
           } else if (issue.check_id === 'fonts') {
             this.preflightModalInstance?.hide();
-            this.openFontManager();
+            this.settingsModal.show('fonts');
           } else if (issue.page_number != null && issue.page_number > 0) {
             if (this.currentViewMode === 'story') {
               this.setWorkspaceMode('typesetting');
@@ -2147,10 +2158,11 @@ export class TypesetOkApp {
       this.sacredPagesModalInstance = new SacredPagesModal({
         onInsertDedication: async (spec) => {
           const flowId = this.activeFlowId || 'gemara';
-          if (this.host.has('insertDedicationSection')) {
+          const host = getHostBridge();
+          if (host.has('insertDedicationSection')) {
             try {
-              const docRoot = this.buildRustDocumentPayload();
-              await this.host.insertDedicationSection(docRoot, spec, 0);
+              const docRoot = documentStateToDocumentRoot(this.documentState);
+              await host.insertDedicationSection(docRoot, spec, 0);
             } catch {
               // Fallback to local flow insertion below if backend document payload fails.
             }
@@ -2174,10 +2186,11 @@ export class TypesetOkApp {
         },
         onInsertDivider: async (spec) => {
           const flowId = this.activeFlowId || 'gemara';
-          if (this.host.has('insertDividerSection')) {
+          const host = getHostBridge();
+          if (host.has('insertDividerSection')) {
             try {
-              const docRoot = this.buildRustDocumentPayload();
-              await this.host.insertDividerSection(docRoot, spec, undefined);
+              const docRoot = documentStateToDocumentRoot(this.documentState);
+              await host.insertDividerSection(docRoot, spec, undefined);
             } catch {
               // Fallback to local flow insertion below if backend document payload fails.
             }

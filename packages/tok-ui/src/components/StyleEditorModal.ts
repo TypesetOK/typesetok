@@ -1,4 +1,4 @@
-import { i18n } from '../i18n';
+import { i18n, t } from '../i18n';
 import { el, iconButton, button } from '../ui';
 import { ModalController } from './ModalController';
 import { MultiFlowItem, StyleToken } from '../types';

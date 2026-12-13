@@ -162,6 +162,7 @@ export class ExportDialog {
   private renderContent(): void {
     this.element.innerHTML = '';
     this.element.dir = i18n.getDirection();
+    const isEn = i18n.getLanguage() === 'en';
     const o = this.options;
 
     const card = el('div', 'tok-dialog');
