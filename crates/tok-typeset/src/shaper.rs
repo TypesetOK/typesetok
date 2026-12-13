@@ -67,6 +67,97 @@ impl TextShaper {
         is_rtl: bool,
         extra_features: &[Feature],
     ) -> ShapedRun {
+        Self::shape_with_face_and_options(
+            face,
+            text,
+            font_size_pt,
+            is_rtl,
+            extra_features,
+            None,
+            None,
+        )
+    }
+
+    /// Detects dominant OpenType script and language tag from `text`.
+    pub fn detect_script_and_language(text: &str, is_rtl: bool) -> (rustybuzz::Script, rustybuzz::Language) {
+        let mut has_hebrew = false;
+        let mut has_arabic = false;
+        let mut has_latin = false;
+        for ch in text.chars() {
+            let cp = ch as u32;
+            if (0x0590..=0x05FF).contains(&cp) || (0xFB1D..=0xFB4F).contains(&cp) {
+                has_hebrew = true;
+                break;
+            } else if (0x0600..=0x06FF).contains(&cp) || (0xFB50..=0xFDFF).contains(&cp) {
+                has_arabic = true;
+            } else if ch.is_ascii_alphabetic() || (0x00C0..=0x024F).contains(&cp) {
+                has_latin = true;
+            }
+        }
+        if has_hebrew {
+            (
+                rustybuzz::script::HEBREW,
+                rustybuzz::Language::from_str("he").unwrap_or_else(|_| rustybuzz::Language::from_str("HEB").unwrap()),
+            )
+        } else if has_arabic {
+            (
+                rustybuzz::script::ARABIC,
+                rustybuzz::Language::from_str("ar").unwrap_or_else(|_| rustybuzz::Language::from_str("ARA").unwrap()),
+            )
+        } else if has_latin || !is_rtl {
+            (
+                rustybuzz::script::LATIN,
+                rustybuzz::Language::from_str("en").unwrap_or_else(|_| rustybuzz::Language::from_str("ENG").unwrap()),
+            )
+        } else {
+            (
+                rustybuzz::script::HEBREW,
+                rustybuzz::Language::from_str("he").unwrap_or_else(|_| rustybuzz::Language::from_str("HEB").unwrap()),
+            )
+        }
+    }
+
+    /// Applies Variable Font axis variations (`wdth`, `wght`, `opsz`) onto a cloned `Face`.
+    pub fn apply_variable_axes<'a>(
+        face: &mut Face<'a>,
+        wght: Option<f32>,
+        wdth: Option<f32>,
+        opsz: Option<f32>,
+    ) {
+        let mut vars = Vec::with_capacity(3);
+        if let Some(w) = wght {
+            vars.push(rustybuzz::Variation {
+                tag: Tag::from_bytes(b"wght"),
+                value: w,
+            });
+        }
+        if let Some(w) = wdth {
+            vars.push(rustybuzz::Variation {
+                tag: Tag::from_bytes(b"wdth"),
+                value: w,
+            });
+        }
+        if let Some(o) = opsz {
+            vars.push(rustybuzz::Variation {
+                tag: Tag::from_bytes(b"opsz"),
+                value: o,
+            });
+        }
+        if !vars.is_empty() {
+            face.set_variations(&vars);
+        }
+    }
+
+    /// Shapes text with explicit script/language overrides (or auto-detection when `None`).
+    pub fn shape_with_face_and_options(
+        face: &Face,
+        text: &str,
+        font_size_pt: f32,
+        is_rtl: bool,
+        extra_features: &[Feature],
+        script_opt: Option<rustybuzz::Script>,
+        language_opt: Option<rustybuzz::Language>,
+    ) -> ShapedRun {
         let mut buffer = UnicodeBuffer::new();
         buffer.set_cluster_level(BufferClusterLevel::MonotoneGraphemes);
         buffer.set_direction(if is_rtl {
@@ -74,6 +165,9 @@ impl TextShaper {
         } else {
             Direction::LeftToRight
         });
+        let (auto_script, auto_lang) = Self::detect_script_and_language(text, is_rtl);
+        buffer.set_script(script_opt.unwrap_or(auto_script));
+        buffer.set_language(language_opt.unwrap_or(auto_lang));
         buffer.push_str(text);
 
         // Standard OpenType typography features (always including contextual alternates)

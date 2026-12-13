@@ -1515,6 +1515,18 @@ impl TypesettingEngine {
                             level % 2 == 1,
                             &extra_features,
                         );
+                        let tracking_pt = tracking_em * run_font_size;
+                        if tracking_pt.abs() > 0.0001 {
+                            let mut added_w = 0.0_f32;
+                            for g in &mut run.glyphs {
+                                if g.x_advance > 0.0 {
+                                    let delta = tracking_pt.max(-g.x_advance * 0.5);
+                                    g.x_advance += delta;
+                                    added_w += delta;
+                                }
+                            }
+                            run.total_width_pt = (run.total_width_pt + added_w).max(0.0);
+                        }
                         for g in &mut run.glyphs {
                             g.cluster += (run_start + seg_start) as u32;
                             g.y_offset += baseline_shift;
@@ -1656,21 +1668,6 @@ impl TypesettingEngine {
                         first_word_w += *width;
                         found_glue = true;
                         break;
-                    }
-                    LayoutItem::Penalty {
-                        width,
-                        flagged: true,
-                        ..
-                    } if *width > 0.0 && Some(i) == trailing_hyphen_idx => {
-                        let hyph_run = shaper.shape("-", meta[i].font_size, false).0;
-                        let n = hyph_run.glyphs.len();
-                        line_glyphs.extend(hyph_run.glyphs);
-                        glyph_fonts.extend(std::iter::repeat_n(meta[i].font, n));
-                        glyph_sizes.extend(std::iter::repeat_n(meta[i].font_size, n));
-                        glyph_colors.extend(std::iter::repeat_n(meta[i].color_index, n));
-                        glyph_underlines.extend(std::iter::repeat_n(meta[i].underline, n));
-                        glyph_italics.extend(std::iter::repeat_n(meta[i].italic, n));
-                        glyph_weights.extend(std::iter::repeat_n(meta[i].font_weight, n));
                     }
                     LayoutItem::Penalty { .. } => {}
                 }
@@ -1866,7 +1863,7 @@ impl TypesettingEngine {
                         flagged: true,
                         ..
                     } if *width > 0.0 && Some(i) == trailing_hyphen_idx => {
-                        let hyph_run = shaper.shape("-", meta[i].font_size, false).0;
+                        let hyph_run = session.shape("-", meta[i].font_size, false).0;
                         let n = hyph_run.glyphs.len();
                         line_glyphs.extend(hyph_run.glyphs);
                         glyph_fonts.extend(std::iter::repeat_n(meta[i].font, n));
@@ -1998,7 +1995,7 @@ impl TypesettingEngine {
                     let fake_bold = glyph_weights[gi] >= tok_core::styles::FONT_WEIGHT_BOLD - 100
                         && fonts
                             .get(usize::from(font_index))
-                            .is_some_and(|f| !f.to_ascii_lowercase().ends_with("bold"));
+                            .is_some_and(|f| !f.to_ascii_lowercase().contains("bold"));
                     let b = GlyphBox {
                         glyph_id: g.glyph_id,
                         cluster: g.cluster,

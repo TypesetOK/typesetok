@@ -152,6 +152,7 @@ pub struct FontData {
     pub face_index: u32,
     pub outline_kind: FontOutlineKind,
     pub metrics: FontMetrics,
+    glyph_coverage: Arc<std::sync::RwLock<HashMap<char, bool>>>,
 }
 
 impl std::fmt::Debug for FontData {
@@ -220,13 +221,26 @@ impl FontData {
             face_index,
             outline_kind,
             metrics,
+            glyph_coverage: Arc::new(std::sync::RwLock::new(HashMap::new())),
         })
     }
 
     pub fn has_glyph(&self, ch: char) -> bool {
-        ttf_parser::Face::parse(&self.raw_bytes, self.face_index)
+        if let Ok(guard) = self.glyph_coverage.read() {
+            if let Some(&cached) = guard.get(&ch) {
+                return cached;
+            }
+        }
+        let present = ttf_parser::Face::parse(&self.raw_bytes, self.face_index)
             .map(|face| face.glyph_index(ch).is_some())
-            .unwrap_or(false)
+            .unwrap_or(false);
+        if let Ok(mut guard) = self.glyph_coverage.write() {
+            if guard.len() > 8192 {
+                guard.clear();
+            }
+            guard.insert(ch, present);
+        }
+        present
     }
 
     /// Parses a shaping face over this font's bytes at `face_index`.
