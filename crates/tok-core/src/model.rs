@@ -463,6 +463,36 @@ impl ParagraphNode {
     pub fn rope(&self) -> Rope {
         Rope::from_str(&self.text)
     }
+
+    /// Returns the number of Unicode scalar values in `self.text`.
+    pub fn char_len(&self) -> usize {
+        self.text.chars().count()
+    }
+
+    /// Edits `self.text` using `ropey::Rope` at character offsets.
+    pub fn edit_text_rope(&mut self, char_offset: usize, delete_chars: usize, insert_text: &str) {
+        let mut rope = Rope::from_str(&self.text);
+        let len = rope.len_chars();
+        let start = char_offset.min(len);
+        let end = start.saturating_add(delete_chars).min(len);
+        if start < end {
+            rope.remove(start..end);
+        }
+        if !insert_text.is_empty() {
+            rope.insert(start, insert_text);
+        }
+        self.text = rope.to_string();
+    }
+}
+
+/// Non-serialized O(1) paragraph lookup index inside a [`Flow`].
+#[derive(Debug, Clone, Default)]
+pub struct ParagraphIdIndex(pub std::collections::HashMap<NodeId, usize>);
+
+impl PartialEq for ParagraphIdIndex {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -474,6 +504,8 @@ pub struct Flow {
     pub width_ratio: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placement_role: Option<String>,
+    #[serde(skip, default)]
+    pub id_index: ParagraphIdIndex,
 }
 
 impl Flow {
@@ -484,6 +516,7 @@ impl Flow {
             paragraphs: Vec::new(),
             width_ratio: None,
             placement_role: None,
+            id_index: ParagraphIdIndex::default(),
         }
     }
 
@@ -497,15 +530,48 @@ impl Flow {
         self
     }
 
+    pub fn rebuild_index(&mut self) {
+        self.id_index.0.clear();
+        self.id_index.0.reserve(self.paragraphs.len());
+        for (idx, p) in self.paragraphs.iter().enumerate() {
+            self.id_index.0.insert(p.id, idx);
+        }
+    }
+
+    pub fn find_paragraph_fast(&self, id: NodeId) -> Option<&ParagraphNode> {
+        if let Some(&idx) = self.id_index.0.get(&id) {
+            if let Some(p) = self.paragraphs.get(idx) {
+                if p.id == id {
+                    return Some(p);
+                }
+            }
+        }
+        self.paragraphs.iter().find(|p| p.id == id)
+    }
+
+    pub fn find_paragraph_mut_fast(&mut self, id: NodeId) -> Option<&mut ParagraphNode> {
+        if let Some(&idx) = self.id_index.0.get(&id) {
+            if self.paragraphs.get(idx).is_some_and(|p| p.id == id) {
+                return self.paragraphs.get_mut(idx);
+            }
+        }
+        self.paragraphs.iter_mut().find(|p| p.id == id)
+    }
+
     pub fn add_paragraph(&mut self, p: ParagraphNode) {
+        let pid = p.id;
         if self.paragraphs.is_sorted_by(|a, b| a.index <= b.index) {
-            // O(n) insertion after any paragraphs with an equal index
-            // (same placement as push + stable sort).
             let pos = self.paragraphs.partition_point(|q| q.index <= p.index);
             self.paragraphs.insert(pos, p);
+            if pos + 1 == self.paragraphs.len() {
+                self.id_index.0.insert(pid, pos);
+            } else {
+                self.rebuild_index();
+            }
         } else {
             self.paragraphs.push(p);
             self.paragraphs.sort_by(|a, b| a.index.cmp(&b.index));
+            self.rebuild_index();
         }
     }
 }
@@ -1094,10 +1160,8 @@ impl DocumentRoot {
     pub fn find_paragraph(&self, id: NodeId) -> Option<&ParagraphNode> {
         for sec in &self.sections {
             for flow in &sec.flows {
-                for p in &flow.paragraphs {
-                    if p.id == id {
-                        return Some(p);
-                    }
+                if let Some(p) = flow.find_paragraph_fast(id) {
+                    return Some(p);
                 }
             }
         }
@@ -1107,10 +1171,8 @@ impl DocumentRoot {
     pub fn find_paragraph_mut(&mut self, id: NodeId) -> Option<&mut ParagraphNode> {
         for sec in &mut self.sections {
             for flow in &mut sec.flows {
-                for p in &mut flow.paragraphs {
-                    if p.id == id {
-                        return Some(p);
-                    }
+                if let Some(p) = flow.find_paragraph_mut_fast(id) {
+                    return Some(p);
                 }
             }
         }
@@ -1150,6 +1212,11 @@ impl DocumentModel {
 
     pub fn root(&self) -> &DocumentRoot {
         &self.root
+    }
+
+    /// Copy-on-Write mutable access to the underlying `DocumentRoot`.
+    pub fn root_mut(&mut self) -> &mut DocumentRoot {
+        Arc::make_mut(&mut self.root)
     }
 }
 

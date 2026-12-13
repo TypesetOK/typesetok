@@ -29,42 +29,91 @@ impl TextSpan {
     }
 }
 
-/// Brings any span list into canonical form for a text of `len` characters.
+/// Brings any span list into canonical form for a text of `len` characters
+/// in `O(S log S)` using a sweep-line over boundary events.
 /// Overlaps are resolved in favour of the span that appears later in the input.
 pub fn normalize_spans(spans: Vec<TextSpan>, len: usize) -> Vec<TextSpan> {
-    // Paint spans onto disjoint segments, later spans win on overlap.
-    let mut out: Vec<TextSpan> = Vec::with_capacity(spans.len());
+    use std::collections::BTreeMap;
+
+    // Collect valid clamped spans with their priority (later index wins).
+    let mut valid: Vec<(usize, usize, CharacterFormat)> = Vec::with_capacity(spans.len());
     for span in spans {
         let start = span.start.min(len);
         let end = span.end.min(len);
-        if start >= end || span.format.is_empty() {
-            continue;
+        if start < end && !span.format.is_empty() {
+            valid.push((start, end, span.format));
         }
-        let mut next = Vec::with_capacity(out.len() + 2);
-        for s in out.drain(..) {
-            if s.end <= start || s.start >= end {
-                next.push(s);
-                continue;
-            }
-            if s.start < start {
-                next.push(TextSpan::new(s.start, start, s.format.clone()));
-            }
-            if s.end > end {
-                next.push(TextSpan::new(end, s.end, s.format));
-            }
-        }
-        next.push(TextSpan::new(start, end, span.format));
-        out = next;
     }
-    out.sort_by_key(|s| s.start);
-    let mut merged: Vec<TextSpan> = Vec::with_capacity(out.len());
-    for s in out {
-        match merged.last_mut() {
-            Some(prev) if prev.end == s.start && prev.format == s.format => prev.end = s.end,
-            _ => merged.push(s),
+    if valid.is_empty() {
+        return Vec::new();
+    }
+
+    // Events: (position, is_start, priority_idx)
+    let mut events: Vec<(usize, bool, usize)> = Vec::with_capacity(valid.len() * 2);
+    for (idx, (start, end, _)) in valid.iter().enumerate() {
+        events.push((*start, true, idx));
+        events.push((*end, false, idx));
+    }
+    events.sort_unstable_by_key(|&(pos, is_start, idx)| (pos, is_start, idx));
+
+    let mut active: BTreeMap<usize, ()> = BTreeMap::new();
+    let mut merged: Vec<TextSpan> = Vec::with_capacity(valid.len());
+    let mut i = 0;
+    let mut prev_pos = events[0].0;
+
+    while i < events.len() {
+        let pos = events[i].0;
+        if pos > prev_pos {
+            if let Some((&winner_idx, _)) = active.iter().next_back() {
+                let fmt = &valid[winner_idx].2;
+                match merged.last_mut() {
+                    Some(prev) if prev.end == prev_pos && prev.format == *fmt => {
+                        prev.end = pos;
+                    }
+                    _ => merged.push(TextSpan::new(prev_pos, pos, fmt.clone())),
+                }
+            }
+            prev_pos = pos;
+        }
+        while i < events.len() && events[i].0 == pos {
+            let (_, is_start, idx) = events[i];
+            if is_start {
+                active.insert(idx, ());
+            } else {
+                active.remove(&idx);
+            }
+            i += 1;
         }
     }
     merged
+}
+
+/// Converts character-offset `TextSpan`s to UTF-8 byte-offset `(start_byte, end_byte, &CharacterFormat)`.
+pub fn spans_to_byte_ranges<'a>(
+    text: &str,
+    spans: &'a [TextSpan],
+) -> Vec<(usize, usize, &'a CharacterFormat)> {
+    if spans.is_empty() {
+        return Vec::new();
+    }
+    let char_to_byte: Vec<usize> = text
+        .char_indices()
+        .map(|(b, _)| b)
+        .chain(std::iter::once(text.len()))
+        .collect();
+    let max_chars = char_to_byte.len().saturating_sub(1);
+    spans
+        .iter()
+        .filter_map(|s| {
+            let cs = s.start.min(max_chars);
+            let ce = s.end.min(max_chars);
+            if cs < ce {
+                Some((char_to_byte[cs], char_to_byte[ce], &s.format))
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// True when `spans` is already in canonical form for a text of `len` chars.
