@@ -1136,7 +1136,7 @@ impl TypesettingEngine {
         let manual_leading = paragraph
             .overrides
             .as_ref()
-            .and_then(|o| o.manual_leading_offset_pt)
+            .map(|o| o.manual_leading_offset_pt)
             .unwrap_or(0.0);
         let line_height = (if line_height_pt.is_finite() && line_height_pt > 0.0 {
             line_height_pt
@@ -2618,6 +2618,8 @@ impl TypesettingEngine {
                                 repeat_last: true,
                                 last_line_constraint:
                                     crate::knuth_plass::LastLineConstraint::default(),
+                                optical_margin: None,
+                                hz_glyph_scaling: None,
                             };
                             let family = self
                                 .font_manager
