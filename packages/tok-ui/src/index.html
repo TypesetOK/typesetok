@@ -79,7 +79,7 @@
       /* Text */
       --tok-text-primary:     #241D15;
       --tok-text-secondary:   #5D5244;
-      --tok-text-muted:       #786B5A;
+      --tok-text-muted:       #65594A;
 
       /* Controls */
       --tok-seg-bg:           #EAE2D2;
@@ -184,7 +184,7 @@
       color: var(--tok-text-primary);
       border: 1px solid var(--tok-border-strong);
       border-radius: var(--tok-radius);
-      font-size: 13px; font-weight: 500;
+      font-size: 1rem; font-weight: 500;
       white-space: nowrap;
       transition: background 0.12s, border-color 0.12s, color 0.12s;
     }
@@ -202,8 +202,8 @@
     .tok-btn-ghost { border-color: transparent; color: var(--tok-text-secondary); }
     .tok-btn-ghost:hover { color: var(--tok-text-primary); }
     .tok-btn-block { width: 100%; }
-    .tok-btn-sm { height: 28px; padding: 0 10px; font-size: 12px; }
-    .tok-btn-xs { height: 24px; padding: 0 8px; font-size: 11.5px; border-radius: var(--tok-radius-sm); gap: 4px; }
+    .tok-btn-sm { height: 28px; padding: 0 10px; font-size: 0.923rem; }
+    .tok-btn-xs { height: 24px; padding: 0 8px; font-size: 0.885rem; border-radius: var(--tok-radius-sm); gap: 4px; }
     .tok-btn-icon { width: var(--tok-input-height); padding: 0; }
 
     .tok-icon-btn {
@@ -224,23 +224,24 @@
       border: 1px solid var(--tok-border-strong);
       border-radius: 7px;
       padding: 0 10px;
-      font-size: 13px;
+      font-size: 1rem;
       transition: border-color 0.12s, box-shadow 0.12s;
     }
     .tok-input:focus, .tok-select:focus { border-color: var(--tok-border-focus); box-shadow: 0 0 0 3px var(--tok-accent-soft); outline: none; }
+    [data-contrast="high"] .tok-input:focus, [data-contrast="high"] .tok-select:focus { outline: 2px solid var(--tok-border-focus); outline-offset: 1px; }
     .tok-select { appearance: none; cursor: pointer; padding-inline-end: 30px;
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%236B675E' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-size: 12px 12px; background-position: left 10px center; }
     [dir="ltr"] .tok-select { background-position: right 10px center; }
     [data-theme="dark"] .tok-select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23A3A6AE' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-    .tok-select-sm { height: 28px; width: auto; font-size: 12px; padding-inline: 8px 26px; background-position: left 8px center; }
+    .tok-select-sm { height: 28px; width: auto; font-size: 0.923rem; padding-inline: 8px 26px; background-position: left 8px center; }
     [dir="ltr"] .tok-select-sm { background-position: right 8px center; }
-    .tok-select-xs { height: 24px; width: auto; font-size: 11.5px; padding-inline: 6px 24px; border-radius: 5px; background-position: left 6px center; }
+    .tok-select-xs { height: 24px; width: auto; font-size: 0.885rem; padding-inline: 6px 24px; border-radius: 5px; background-position: left 6px center; }
     [dir="ltr"] .tok-select-xs { background-position: right 6px center; }
     .tok-input-number { font-variant-numeric: tabular-nums; }
 
     /* Label above a field, unit shown inside the field */
     .tok-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1; }
-    .tok-field-label { font-size: 12px; color: var(--tok-text-secondary); user-select: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; max-width: 100%; }
+    .tok-field-label { font-size: 0.923rem; color: var(--tok-text-secondary); user-select: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; max-width: 100%; }
     .tok-field-label.tok-scrub { cursor: ew-resize; }
     .tok-field-label.tok-scrub:hover { color: var(--tok-accent-text); }
     .tok-field-box { position: relative; min-width: 0; }
@@ -253,7 +254,7 @@
     .tok-seg-btn {
       height: 28px; padding: 0 14px; border: none; border-radius: 6px;
       background: transparent; color: var(--tok-text-secondary);
-      font-size: 13px; font-weight: 500;
+      font-size: 1rem; font-weight: 500;
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
       transition: background 0.12s, color 0.12s;
     }
@@ -850,10 +851,12 @@
       height: var(--tok-status-height); min-height: var(--tok-status-height);
       display: flex; align-items: center; gap: 18px; padding: 0 16px;
       background: var(--tok-bg-app); border-top: 1px solid var(--tok-border-subtle);
-      font-size: 12px; color: var(--tok-text-secondary);
+      font-size: 0.923rem; color: var(--tok-text-secondary);
+      overflow-x: auto; scrollbar-width: none;
     }
+    .tok-status-bar::-webkit-scrollbar { display: none; }
     .tok-status-bar .tok-grow { flex: 1; }
-    .tok-status-btn { border: none; background: transparent; padding: 0 4px; height: 22px; border-radius: 4px; display: inline-flex; align-items: center; gap: 6px; color: inherit; font-size: 12px; }
+    .tok-status-btn { border: none; background: transparent; padding: 0 4px; height: 22px; border-radius: 4px; display: inline-flex; align-items: center; gap: 6px; color: inherit; font-size: 0.923rem; white-space: nowrap; flex-shrink: 0; }
     .tok-status-btn:hover { background: var(--tok-bg-surface-hover); color: var(--tok-text-primary); }
     .tok-status-ok { color: var(--tok-status-success); }
     .tok-status-warn { color: var(--tok-status-warning); }
@@ -2499,6 +2502,41 @@
     }
     .tok-nakdan-popover-foot { display: flex; align-items: center; gap: 6px; justify-content: space-between; padding-top: 6px; border-top: 1px solid var(--tok-border-subtle); }
     .tok-nakdan-popover-actions { display: flex; align-items: center; gap: 6px; }
+
+    /* Resizable Sidebars & Responsive Layout (1024px - 1280px) */
+    .tok-sidebar-resizer {
+      width: 5px; flex: none; cursor: col-resize; background: transparent;
+      transition: background 0.12s; z-index: 20; user-select: none;
+    }
+    .tok-sidebar-resizer:hover, .tok-sidebar-resizer.is-resizing {
+      background: var(--tok-accent-primary); opacity: 0.45;
+    }
+    @media (max-width: 1280px) {
+      :root {
+        --tok-structure-width: 196px;
+        --tok-inspector-width: 256px;
+      }
+      .tok-top-center {
+        max-width: 36%;
+      }
+      .tok-status-bar {
+        gap: 10px;
+        padding: 0 10px;
+      }
+    }
+    @media (max-width: 1120px) {
+      .tok-top-center {
+        position: static;
+        transform: none;
+        max-width: 220px;
+      }
+      .tok-search-pill span {
+        display: none;
+      }
+      .tok-status-bar .tok-guided-hide {
+        display: none !important;
+      }
+    }
   </style>
 </head>
 <body>

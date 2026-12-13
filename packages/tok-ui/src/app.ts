@@ -507,6 +507,7 @@ export class TypesetOkApp {
       onPanelToggle: () => this.updateStoryToolbar()
     });
     this.workbench.appendChild(this.structureBar.element);
+    this.workbench.appendChild(this.createSidebarResizer('--tok-structure-width', 170, 380, true));
 
     // 3b. Center: Spread Canvas
     this.canvas = new SpreadCanvas({
@@ -1019,6 +1020,7 @@ export class TypesetOkApp {
         this.scheduleRepaginate();
       }
     });
+    this.workbench.appendChild(this.createSidebarResizer('--tok-inspector-width', 240, 480, false));
     this.workbench.appendChild(this.inspector.element);
     this.inspector.setFlows(this.structureBar.getFlows());
 
@@ -1110,6 +1112,38 @@ export class TypesetOkApp {
 
     // Global keyboard shortcuts supporting Hebrew & English layouts
     this.bindKeyboardShortcuts();
+  }
+
+  private createSidebarResizer(cssVar: string, minPx: number, maxPx: number, isStartSide: boolean): HTMLElement {
+    const handle = el('div', 'tok-sidebar-resizer', {
+      role: 'separator',
+      'aria-orientation': 'vertical',
+      title: 'גרור לשינוי רוחב הסרגל'
+    });
+    handle.addEventListener('pointerdown', (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      handle.classList.add('is-resizing');
+      const startX = e.clientX;
+      const rawVal = getComputedStyle(document.documentElement).getPropertyValue(cssVar).trim();
+      const startW = parseFloat(rawVal) || (isStartSide ? 236 : 300);
+      const isRtl = i18n.getDirection() === 'rtl';
+
+      const onMove = (ev: PointerEvent) => {
+        const dx = ev.clientX - startX;
+        const sign = isStartSide ? (isRtl ? -1 : 1) : (isRtl ? 1 : -1);
+        const nextW = Math.round(Math.max(minPx, Math.min(maxPx, startW + dx * sign)));
+        document.documentElement.style.setProperty(cssVar, `${nextW}px`);
+      };
+      const onUp = () => {
+        handle.classList.remove('is-resizing');
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+    return handle;
   }
 
   private initStartupState(): void {
