@@ -253,11 +253,10 @@ export class PluginEngine {
     return this.activated.has(pluginId);
   }
 
-  /** Checks whether a plugin has been granted a specific capability/permission */
+  /** Checks whether a plugin has been granted a specific capability/permission (fail-closed). */
   private hasPermission(p: PluginItem, perm: PluginPermission): boolean {
-    // If no permissions array is declared, allow standard non-destructive permissions
     if (!p.permissions || p.permissions.length === 0) {
-      return perm !== 'network:fetch';
+      return false;
     }
     return p.permissions.includes(perm);
   }
@@ -745,7 +744,7 @@ export class PluginEngine {
 
   let _snap = ${initialSnapshot};
   const _perms = new Set(${permsJson});
-  const _hasPerm = (perm) => _perms.size === 0 ? perm !== 'network:fetch' : _perms.has(perm);
+  const _hasPerm = (perm) => _perms.has(perm);
   const _assertPerm = (perm, action) => {
     if (!_hasPerm(perm)) {
       throw new Error("[TOK-SECURITY] Permission denied: requires '" + perm + "' to " + action);

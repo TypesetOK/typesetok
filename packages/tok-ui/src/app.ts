@@ -357,7 +357,7 @@ export class TypesetOkApp {
       getStory: () => (this.storyEditor ? this.storyEditor.getStory(true) : []),
       loadStory: (paragraphs) => {
         if (this.storyEditor) {
-          this.storyEditor.loadStory(paragraphs);
+          this.storyEditor.loadStory(paragraphs, false);
           this.scheduleWordCountUpdate();
         }
       },
