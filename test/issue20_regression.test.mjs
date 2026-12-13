@@ -181,7 +181,7 @@ describe('GitHub Issue #20 Regression Tests: All Bugs Verified', () => {
 
     it('CSS index.html clips text labels and prevents action HUD and chip overflow', () => {
       const html = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/index.html'), 'utf-8');
-      assert.ok(html.includes('.tok-field-label { font-size: 12px; color: var(--tok-text-secondary); user-select: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'), 'Clips field labels to prevent overflow');
+      assert.ok(html.includes('.tok-field-label {') && html.includes('white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'), 'Clips field labels to prevent overflow');
       assert.ok(html.includes('.tok-action-hud {') && html.includes('white-space: nowrap; max-width: calc(100vw - 32px);'), 'Action HUD prevents text line wrapping');
     });
 

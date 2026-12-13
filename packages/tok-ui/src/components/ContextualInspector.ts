@@ -383,6 +383,10 @@ export class ContextualInspector {
     }
   }
 
+  public getSelectedFrameId(): string {
+    return this.selectedFrame.id;
+  }
+
   public setSelectedImage(info: { assetPath: string; dpi: number } | null): void {
     this.selectedImageInfo = info ? { ...info, wrapMode: 'block', marginMm: 3, borderWidthPt: 0 } : null;
     if (info) this.selectedTableInfo = null;

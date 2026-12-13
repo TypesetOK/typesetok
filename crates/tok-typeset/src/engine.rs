@@ -59,6 +59,7 @@ pub struct TypesettingEngineConfig {
     pub optical_margin_enabled: bool,
     pub sidenote_margin_side: tok_core::notes::SidenoteMarginSide,
     pub hyphenation_policy: tok_core::styles::HyphenationPolicy,
+    pub justification: HebrewJustificationParams,
 }
 
 impl Default for TypesettingEngineConfig {
@@ -78,6 +79,7 @@ impl Default for TypesettingEngineConfig {
             optical_margin_enabled: true,
             sidenote_margin_side: tok_core::notes::SidenoteMarginSide::Outer,
             hyphenation_policy: tok_core::styles::HyphenationPolicy::Off,
+            justification: HebrewJustificationParams::default(),
         }
     }
 }
@@ -210,6 +212,16 @@ impl TypesettingEngineConfig {
         }
         config.sidenote_margin_side = typo.sidenote_margin_side;
         config.hyphenation_policy = typo.hyphenation_policy;
+        let (min_sp, max_sp, doc_stretch, max_stretch, max_track, doc_letters) =
+            root.metadata.justification_settings();
+        config.justification = HebrewJustificationParams {
+            min_space_ratio: min_sp,
+            max_space_ratio: max_sp,
+            allow_ahalterm_stretch: doc_stretch,
+            max_ahalterm_stretch: max_stretch,
+            max_tracking_em: max_track,
+            allowed_letters: doc_letters,
+        };
 
         config
     }
@@ -666,6 +678,7 @@ impl TypesettingEngine {
             font_size_pt,
             line_height_pt,
             Some(&self.config.masoretic_typography),
+            Some(&self.config.justification),
         )
     }
 
@@ -798,6 +811,7 @@ impl TypesettingEngine {
                     font_size_pt,
                     line_height_pt,
                     masoretic_config,
+                    None,
                 );
                 let mut cy = pad_y;
                 for cl in &mut cell_lines {
@@ -1072,9 +1086,11 @@ impl TypesettingEngine {
             font_size_pt,
             line_height_pt,
             None,
+            None,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn typeset_with_session_shaped_full(
         session: &ShapingSession<'_>,
         paragraph: &ParagraphNode,
@@ -1083,6 +1099,7 @@ impl TypesettingEngine {
         font_size_pt: f32,
         line_height_pt: f32,
         masoretic_config: Option<&crate::masoretic::MasoreticTypographyConfig>,
+        justification_params: Option<&HebrewJustificationParams>,
     ) -> Vec<LineBox> {
         let text = paragraph.text.as_str();
         if !profile.is_valid() {
@@ -1849,16 +1866,9 @@ impl TypesettingEngine {
                     protrusion,
                 );
 
-            let (min_sp, max_sp, doc_stretch, max_stretch, max_track, doc_letters) =
-                doc.metadata.justification_settings();
-            let just_params = HebrewJustificationParams {
-                min_space_ratio: min_sp,
-                max_space_ratio: max_sp,
-                allow_ahalterm_stretch: allow_ahalterm_stretch && doc_stretch,
-                max_ahalterm_stretch: max_stretch,
-                max_tracking_em: max_track,
-                allowed_letters: doc_letters,
-            };
+            let mut just_params = justification_params.cloned().unwrap_or_default();
+            just_params.allow_ahalterm_stretch =
+                allow_ahalterm_stretch && just_params.allow_ahalterm_stretch;
             let mut justified = if is_justified_line {
                 HebrewJustifier::justify_line_with_params(
                     line_glyphs,
@@ -2495,6 +2505,7 @@ impl TypesettingEngine {
                                 eff.font_size_pt,
                                 eff.line_height_pt,
                                 Some(&self.config.masoretic_typography),
+                                Some(&self.config.justification),
                             );
                             if !rebroken.is_empty() {
                                 let mut cur_base = slice[0].baseline_y;
@@ -3122,6 +3133,7 @@ impl TypesettingEngine {
                             font_size,
                             line_height,
                             Some(&self.config.masoretic_typography),
+                            Some(&self.config.justification),
                         )
                     };
                     (idx, key.clone(), lines)
@@ -4858,6 +4870,7 @@ impl TypesettingEngine {
                         font_size,
                         line_height,
                         Some(&self.config.masoretic_typography),
+                        Some(&self.config.justification),
                     );
                     let mut cache = self
                         .paragraph_cache

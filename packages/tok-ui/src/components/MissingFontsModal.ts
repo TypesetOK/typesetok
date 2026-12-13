@@ -76,7 +76,7 @@ export class MissingFontsModal {
       }
       const installedName: string = res.report.family_name || missingFamily;
       if (res.base64Data) {
-        this.injectBrowserFontFace(installedName, res.base64Data, filePath.toLowerCase().ends_with('.otf'));
+        this.injectBrowserFontFace(installedName, res.base64Data, filePath.toLowerCase().endsWith('.otf'));
       }
       registerFontFamily(installedName);
       this.substitutions.set(missingFamily, installedName);

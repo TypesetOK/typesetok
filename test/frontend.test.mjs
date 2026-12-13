@@ -3651,7 +3651,7 @@ describe('Home screen, dialogs and About screen', () => {
     const welcome = read('packages/tok-ui/src/components/WelcomeModal.ts');
     assert.ok(!welcome.includes('tok-template-demo-card'), 'demo cards must be gone');
     assert.ok(!welcome.includes('welcomeDemoSection'), 'demo section title must be gone');
-    assert.ok(welcome.includes('shelfCreateOrImportWord') && welcome.includes('shelfMoreBooks'), 'create/import book and more books actions');
+    assert.ok(welcome.includes('shelfNewBookWrite') && welcome.includes('shelfImportWordText') && welcome.includes('shelfMoreBooks'), 'create/import book and more books actions');
   });
 
   test('isDemoProject and getRecentProjects purge demo projects completely from home screen', async () => {
@@ -4487,7 +4487,7 @@ describe('Start shelf and New Book wizard', () => {
   test('book kinds map to existing templates and set size, columns and margins', async () => {
     const { BOOK_KINDS, BOOK_PAGE_SIZES, bookKindSettings } = await loadTs('packages/tok-ui/src/components/NewBookWizardModal.ts');
     const valid = ['gemara', 'mikraot', 'prose', 'notes', 'bulletin'];
-    assert.deepStrictEqual(BOOK_KINDS.map((k) => k.id), ['iyun', 'shut', 'perush', 'kuntres']);
+    assert.deepStrictEqual(BOOK_KINDS.map((k) => k.id), ['iyun', 'shut', 'perush', 'kuntres', 'gemara', 'mikraot', 'prose', 'notes', 'bulletin']);
     for (const k of BOOK_KINDS) assert.ok(valid.includes(k.template), k.id);
     assert.deepStrictEqual(BOOK_PAGE_SIZES.map((s) => s.label), ['17×24', '15×21', '12×17', 'A5', 'B5', 'A4']);
     const perush = BOOK_KINDS.find((k) => k.id === 'perush');

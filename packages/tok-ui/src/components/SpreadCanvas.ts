@@ -399,6 +399,10 @@ export class SpreadCanvas {
   private stageViewBtns: Map<StageViewMode, HTMLButtonElement> = new Map();
   private splitBookBtn?: HTMLButtonElement;
 
+  public getActivePageIndex(): number {
+    return this.activePageIndex;
+  }
+
   public setSplitBookActive(active: boolean): void {
     if (this.splitBookBtn) {
       this.splitBookBtn.setAttribute('aria-pressed', String(active));

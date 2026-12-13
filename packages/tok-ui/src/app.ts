@@ -2091,7 +2091,7 @@ export class TypesetOkApp {
     if (!this.documentState.customFlowMetadata) {
       this.documentState.customFlowMetadata = {};
     }
-    this.documentState.customFlowMetadata[flowId] = {
+    (this.documentState.customFlowMetadata as Record<string, any>)[flowId] = {
       name: data.name,
       color: data.color,
       role: data.role,

@@ -360,6 +360,7 @@ export const strings: Translations = {
   inspLineStep: { he: 'צעד שורה', en: 'Line step' },
   inspTopOffset: { he: 'היסט עליון', en: 'Top offset' },
   inspColumnsTitle: { he: 'טורים ופריסה', en: 'Columns & Layout' },
+  inspColumns: { he: 'מספר טורים', en: 'Columns' },
   inspColumnsCount: { he: 'מספר טורים', en: 'Column count' },
   inspColumnGap: { he: 'מרווח בין טורים', en: 'Column gutter' },
   inspColumnDist: { he: 'חלוקת טורים', en: 'Distribution' },
