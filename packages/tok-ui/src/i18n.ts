@@ -593,6 +593,7 @@ export const strings: Translations = {
   nakdanScopeScratchpad: { he: 'תיבת ניקוד חופשית', en: 'Quick Scratchpad' },
   nakdanOnlyUnvocalized: { he: 'נקד מילים לא מנוקדות בלבד (שמור ניקוד קיים)', en: 'Vocalize unvocalized words only (preserve existing nikud)' },
   nakdanPreserveAcronyms: { he: 'שמור על ראשי תיבות (רש״י, חז״ל)', en: 'Preserve acronyms (רש״י, חז״ל)' },
+  nakdanQamatsQatan: { he: 'סמן קמץ קטן (U+05C7)', en: 'Mark qamats qatan (U+05C7)' },
   nakdanModeLabel: { he: 'סגנון ניקוד:', en: 'Vocalization Style:' },
   nakdanModeLashon: { he: 'לשון הקודש (תורני / מסורתי)', en: 'Lashon HaKodesh (Traditional)' },
   nakdanModeModern: { he: 'עברית תקנית', en: 'Modern Hebrew' },

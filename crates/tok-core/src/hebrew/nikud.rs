@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 const LEXICON_TSV: &str = include_str!("../../data/nikud_lexicon.tsv");
+const QAMATS_QATAN_TSV: &str = include_str!("../../data/qamats_qatan.tsv");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -31,6 +32,9 @@ pub struct NikudOptions {
     pub mode: NikudMode,
     #[serde(default = "default_true")]
     pub preserve_acronyms: bool,
+    /// Emit qamats qatan (`U+05C7`) instead of a plain qamats where the word calls for it.
+    #[serde(default = "default_true")]
+    pub qamats_qatan: bool,
 }
 
 fn default_true() -> bool {
@@ -43,6 +47,7 @@ impl Default for NikudOptions {
             only_unvocalized: true,
             mode: NikudMode::LashonHaKodesh,
             preserve_acronyms: true,
+            qamats_qatan: true,
         }
     }
 }
@@ -69,6 +74,11 @@ pub struct VocalizeResult {
 type LexiconMap = HashMap<String, Vec<(String, u32)>>;
 
 static LEXICON: OnceLock<LexiconMap> = OnceLock::new();
+
+/// Stem key (qamats qatan folded to qamats, dagesh dropped) -> index of the qamats qatan cluster.
+type QatanForms = HashMap<String, usize>;
+
+static QATAN_FORMS: OnceLock<QatanForms> = OnceLock::new();
 
 /// High-frequency Lashon HaKodesh, Rabbinic, Halachic, and Ktiv Male forms
 /// supplementing the embedded Biblical/Torah TSV lexicon.
@@ -262,6 +272,99 @@ const SUPPLEMENTAL_LEXICON: &[(&str, &[(&str, u32)])] = &[
     ),
 ];
 
+fn qatan_key(clusters: &[(char, String)]) -> String {
+    let mut key = String::new();
+    for (base, marks) in clusters {
+        key.push(*base);
+        for ch in marks.chars() {
+            match ch {
+                '\u{05BC}' => {}
+                '\u{05C7}' => key.push('\u{05B8}'),
+                _ => key.push(ch),
+            }
+        }
+    }
+    key
+}
+
+fn qatan_forms() -> &'static QatanForms {
+    QATAN_FORMS.get_or_init(|| {
+        let mut map: QatanForms = HashMap::new();
+        for line in QAMATS_QATAN_TSV.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let clusters = split_clusters(&canonicalize_hebrew(line));
+            if let Some(idx) = clusters.iter().position(|(_, m)| m.contains('\u{05C7}')) {
+                map.insert(qatan_key(&clusters), idx);
+            }
+        }
+        map
+    })
+}
+
+fn is_prefix_letter(c: char) -> bool {
+    matches!(c, 'ו' | 'ה' | 'ב' | 'כ' | 'ל' | 'מ' | 'ש' | 'ד')
+}
+
+fn set_qamats_qatan(cluster: &mut (char, String)) {
+    if let Some(pos) = cluster.1.find('\u{05B8}') {
+        cluster
+            .1
+            .replace_range(pos..pos + '\u{05B8}'.len_utf8(), "\u{05C7}");
+    }
+}
+
+/// Marks qamats qatan (`U+05C7`) in a fully vocalized word.
+///
+/// Two deterministic sources: a qamats directly before a chataf qamats, and the curated stems in
+/// `qamats_qatan.tsv` (matched after up to three leading prefix clusters). Homographs where the
+/// qamats is gadol (for example `שָׁמְרָה`) are never in the table and stay unchanged.
+fn mark_qamats_qatan(voc: &str) -> String {
+    let mut clusters = split_clusters(voc);
+    if clusters.is_empty() {
+        return voc.to_string();
+    }
+    let mut changed = false;
+
+    let before_chataf: Vec<usize> = clusters
+        .windows(2)
+        .enumerate()
+        .filter(|(_, pair)| pair[0].1.contains('\u{05B8}') && pair[1].1.contains('\u{05B3}'))
+        .map(|(i, _)| i)
+        .collect();
+    for i in before_chataf {
+        set_qamats_qatan(&mut clusters[i]);
+        changed = true;
+    }
+
+    let forms = qatan_forms();
+    for skip in 0..clusters.len().min(4) {
+        if skip > 0 && !is_prefix_letter(clusters[skip - 1].0) {
+            break;
+        }
+        if let Some(&idx) = forms.get(&qatan_key(&clusters[skip..])) {
+            if let Some(target) = clusters.get_mut(skip + idx) {
+                set_qamats_qatan(target);
+                changed = true;
+            }
+            break;
+        }
+    }
+
+    if changed {
+        join_clusters(&clusters)
+    } else {
+        voc.to_string()
+    }
+}
+
+/// Folds qamats qatan back to a plain qamats (used when the option is off and for comparisons).
+fn fold_qamats_qatan(voc: &str) -> String {
+    voc.replace('\u{05C7}', "\u{05B8}")
+}
+
 fn lexicon() -> &'static LexiconMap {
     LEXICON.get_or_init(|| {
         let mut map: LexiconMap = HashMap::with_capacity(42_500);
@@ -273,7 +376,7 @@ fn lexicon() -> &'static LexiconMap {
             for item in rest.split(',') {
                 if let Some((voc, cnt_str)) = item.rsplit_once(':') {
                     let cnt = cnt_str.parse::<u32>().unwrap_or(1);
-                    entries.push((canonicalize_hebrew(voc), cnt));
+                    entries.push((mark_qamats_qatan(&canonicalize_hebrew(voc)), cnt));
                 }
             }
             if !entries.is_empty() {
@@ -284,7 +387,7 @@ fn lexicon() -> &'static LexiconMap {
         for &(cons, extra_entries) in SUPPLEMENTAL_LEXICON {
             let list = map.entry(cons.to_string()).or_default();
             for &(voc, weight) in extra_entries {
-                let canon = canonicalize_hebrew(voc);
+                let canon = mark_qamats_qatan(&canonicalize_hebrew(voc));
                 if extract_consonants(&canon) != cons {
                     continue;
                 }
@@ -1388,11 +1491,11 @@ fn prefix_has_patach(voc: &str) -> bool {
 }
 
 fn eq_canon(voc: &str, pat: &str) -> bool {
-    voc == canonicalize_hebrew(pat)
+    fold_qamats_qatan(voc) == canonicalize_hebrew(pat)
 }
 
 fn contains_canon(voc: &str, pat: &str) -> bool {
-    voc.contains(&canonicalize_hebrew(pat))
+    fold_qamats_qatan(voc).contains(&canonicalize_hebrew(pat))
 }
 
 /// Deterministic context-aware re-ranking for homographs using neighboring words within clause.
@@ -1994,6 +2097,14 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
 
         let expected_base = strip_nikud(seg);
         ranked.retain(|cand| strip_nikud(cand) == expected_base);
+        if !options.qamats_qatan {
+            let mut seen = HashSet::new();
+            ranked = ranked
+                .into_iter()
+                .map(|cand| fold_qamats_qatan(&cand))
+                .filter(|cand| seen.insert(cand.clone()))
+                .collect();
+        }
 
         let chosen = ranked.first().cloned().unwrap_or_else(|| seg.clone());
         if ranked.is_empty() {
@@ -2155,6 +2266,65 @@ mod tests {
         let cands = vocalize_word_candidates("דבר");
         assert!(cands.len() >= 2);
         assert!(cands.iter().any(|c| c == &canonicalize_hebrew("דָּבָר")));
+    }
+
+    #[test]
+    fn test_qamats_qatan_marking() {
+        let opts = NikudOptions::default();
+        let qatan = '\u{05C7}';
+
+        let res = vocalize_text("חכמה", &opts);
+        assert!(res.text.starts_with("ח\u{05C7}"));
+
+        let res = vocalize_text("כל", &opts);
+        assert!(res.text.contains(qatan));
+
+        let res = vocalize_text("בחכמה", &opts);
+        assert!(res.tokens[0].candidates.iter().any(|c| c.contains(qatan)));
+
+        let res = vocalize_text("צהרים", &opts);
+        assert!(res.text.contains(qatan));
+
+        let res = vocalize_text("שמרה", &opts);
+        assert!(res.tokens[0].candidates.iter().all(|c| !c.contains(qatan)));
+    }
+
+    #[test]
+    fn test_qamats_qatan_keeps_base_letters_and_existing_nikud() {
+        let opts = NikudOptions::default();
+        let line = "חכמה כל אזנו מרדכי צהרים קרבן";
+        let res = vocalize_text(line, &opts);
+        assert_eq!(strip_nikud(&res.text), strip_nikud(line));
+
+        let kept = vocalize_text("חָכְמָה", &opts);
+        assert_eq!(kept.text, "חָכְמָה");
+    }
+
+    #[test]
+    fn test_qamats_qatan_option_off_folds_to_qamats() {
+        let opts = NikudOptions {
+            qamats_qatan: false,
+            ..NikudOptions::default()
+        };
+        let res = vocalize_text("חכמה כל צהרים", &opts);
+        assert!(!res.text.contains('\u{05C7}'));
+        for tok in &res.tokens {
+            let unique: HashSet<&String> = tok.candidates.iter().collect();
+            assert_eq!(unique.len(), tok.candidates.len());
+            assert!(tok.candidates.iter().all(|c| !c.contains('\u{05C7}')));
+        }
+    }
+
+    #[test]
+    fn test_qamats_qatan_table_is_well_formed() {
+        for (key, &idx) in qatan_forms() {
+            let clusters = split_clusters(key);
+            assert!(clusters[idx].1.contains('\u{05B8}'), "{key:?}");
+        }
+        assert!(eq_canon(
+            &mark_qamats_qatan(&canonicalize_hebrew("כָּל")),
+            "כָּל"
+        ));
     }
 
     #[test]

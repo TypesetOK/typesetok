@@ -11,6 +11,7 @@ export interface NakdanOptions {
   scope: NakdanScope;
   onlyUnvocalized: boolean;
   preserveAcronyms: boolean;
+  qamatsQatan: boolean;
   mode: NakdanMode;
 }
 
@@ -47,6 +48,7 @@ const HEBREW_MARKS_RE = /[\u0591-\u05BD\u05BF\u05C1-\u05C2\u05C4-\u05C5\u05C7]/g
 
 const NIKUD_BUTTONS: Array<{ label: string; mark: string; title: string }> = [
   { label: 'אָ', mark: '\u05B8', title: 'קמץ' },
+  { label: 'אׇ', mark: '\u05C7', title: 'קמץ קטן' },
   { label: 'אַ', mark: '\u05B7', title: 'פתח' },
   { label: 'אֶ', mark: '\u05B6', title: 'סגול' },
   { label: 'אֵ', mark: '\u05B5', title: 'צירי' },
@@ -80,6 +82,7 @@ export class NakdanModal {
     scope: 'activeFlow',
     onlyUnvocalized: true,
     preserveAcronyms: true,
+    qamatsQatan: true,
     mode: 'lashonHaKodesh',
   };
   private scratchpadText = 'בראשית ברא אלהים את השמים ואת הארץ. והארץ היתה תהו ובהו.';
@@ -336,6 +339,10 @@ export class NakdanModal {
       this.options.preserveAcronyms = v;
       void this.runVocalize();
     }));
+    controlsBox.appendChild(switchRow(t('nakdanQamatsQatan'), this.options.qamatsQatan, (v) => {
+      this.options.qamatsQatan = v;
+      void this.runVocalize();
+    }));
 
     body.appendChild(controlsBox);
 
@@ -484,6 +491,7 @@ export class NakdanModal {
             onlyUnvocalized: this.options.onlyUnvocalized,
             mode: this.options.mode,
             preserveAcronyms: this.options.preserveAcronyms,
+            qamatsQatan: this.options.qamatsQatan,
           });
           words += res.wordsVocalized;
           ambiguous += res.ambiguousWords;
