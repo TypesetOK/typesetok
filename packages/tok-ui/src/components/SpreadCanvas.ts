@@ -1,5 +1,7 @@
 import { drawLineGuides } from './baselineGuides';
 import { PageDescriptor, computeActiveWindow } from 'tok-viewer';
+import { CanvasPageRenderer, type RendererMode } from './CanvasPageRenderer.js';
+import type { PageLayoutBox } from '../engine/typesetBridge.js';
 import { SelectionMode, TextFrameData, createDefaultPageNumbering } from '../types';
 import type { PageNumberingSettings } from '../types';
 import { formatPageNumber } from '../gematria';
@@ -190,6 +192,24 @@ export class SpreadCanvas {
   private onWindowPointerMove: ((e: PointerEvent) => void) | null = null;
   private onWindowPointerUp: (() => void) | null = null;
   private sheetEntries: Map<number, { sheet: HTMLElement; page: PageDescriptor; position: number; hydrated: boolean }> = new Map();
+  private rendererMode: RendererMode = 'dom';
+  private canvasRenderers: Map<number, CanvasPageRenderer> = new Map();
+
+  public getRendererMode(): RendererMode {
+    return this.rendererMode;
+  }
+
+  public setRendererMode(mode: RendererMode): void {
+    if (this.rendererMode === mode) return;
+    this.rendererMode = mode;
+    for (const r of this.canvasRenderers.values()) {
+      r.destroy();
+    }
+    this.canvasRenderers.clear();
+    if (this.pages.length > 0) {
+      this.renderSpreads();
+    }
+  }
 
   constructor(callbacks: SpreadCanvasCallbacks) {
     this.callbacks = callbacks;
@@ -253,6 +273,10 @@ export class SpreadCanvas {
       this.onWindowPointerUp = null;
     }
     this.sheetEntries.clear();
+    for (const r of this.canvasRenderers.values()) {
+      r.destroy();
+    }
+    this.canvasRenderers.clear();
     this.element.remove();
   }
 
@@ -1138,8 +1162,18 @@ export class SpreadCanvas {
       }
     }
 
-    // 2. Page body: rendered document content or clean interactive editable text frame.
-    if (page.htmlContent && page.htmlContent.trim().length > 0) {
+    // 2. Page body: Canvas2D tile renderer (when rendererMode === 'canvas') or DOM layout.
+    if (this.rendererMode === 'canvas' && page.layoutBox) {
+      sheet.style.padding = '0';
+      sheet.classList.add('tok-page-engine-layout', 'tok-page-canvas-mode');
+      const box = page.layoutBox as PageLayoutBox;
+      const renderer = new CanvasPageRenderer(box.width_pt, box.height_pt);
+      const [surfaceCanvas, overlayCanvas] = renderer.getElements();
+      sheet.appendChild(surfaceCanvas);
+      sheet.appendChild(overlayCanvas);
+      renderer.renderPage(box);
+      this.canvasRenderers.set(page.pageIndex, renderer);
+    } else if (page.htmlContent && page.htmlContent.trim().length > 0) {
       const isEngineLayout = page.htmlContent.includes('tok-page-layout-rust');
       if (isEngineLayout) {
         sheet.style.padding = '0';

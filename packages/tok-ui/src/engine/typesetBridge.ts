@@ -641,7 +641,8 @@ const BUILTIN_ORNAMENT_SVGS: Record<string, string> = {
       gematriaNumber,
       widthPt: pageWidth,
       heightPt: pageHeight,
-      htmlContent
+      htmlContent,
+      layoutBox: pageBox
     };
   });
 }

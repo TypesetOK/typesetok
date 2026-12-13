@@ -19,6 +19,7 @@ export interface PageDescriptor {
   widthPt: number;
   heightPt: number;
   htmlContent: string;
+  layoutBox?: unknown;
 }
 
 const PT_TO_PX = 96 / 72;
