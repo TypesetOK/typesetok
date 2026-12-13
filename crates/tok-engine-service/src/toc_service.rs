@@ -103,20 +103,48 @@ pub fn insert_toc_section(
 
     match config.mode {
         TocLayoutMode::LineByLine => {
+            let eng_cfg = TypesettingEngineConfig::from_document_root(doc);
+            let content_w =
+                (eng_cfg.page_width_pt - eng_cfg.margin_inner_pt - eng_cfg.margin_outer_pt)
+                    .max(60.0);
+            let is_rtl = doc.metadata.progression != tok_core::styles::Progression::Ltr;
+            let session = engine.font_manager.session(&config.font_family);
+            let dot_str = config.dot_leader_char.to_string();
+            let dot_w = session
+                .shape(&dot_str, config.font_size_pt, false)
+                .0
+                .total_width_pt
+                .max(1.5);
+            let space_w = session
+                .shape(" ", config.font_size_pt, false)
+                .0
+                .total_width_pt
+                .max(2.0);
             for (idx, entry) in preview.entries.iter().enumerate() {
                 let page_str = if config.use_gematria_pages {
                     entry.page_gematria.clone()
                 } else {
                     entry.page_number.to_string()
                 };
-                let dots: String = std::iter::repeat_n(config.dot_leader_char, 16).collect();
+                let indent = (entry.level.saturating_sub(1) as f32) * config.level_indent_pt;
+                let avail_w = (content_w - indent).max(40.0);
+                let title_w = session
+                    .shape(&entry.title, config.font_size_pt, is_rtl)
+                    .0
+                    .total_width_pt;
+                let page_w = session
+                    .shape(&page_str, config.font_size_pt, is_rtl)
+                    .0
+                    .total_width_pt;
+                let leader_w = (avail_w - title_w - page_w - space_w * 2.0).max(dot_w * 2.0);
+                let dot_count = ((leader_w / dot_w).floor() as usize).clamp(2, 120);
+                let dots: String = std::iter::repeat_n(config.dot_leader_char, dot_count).collect();
                 let text = format!("{} {} {}", entry.title, dots, page_str);
                 let mut para = ParagraphNode::new(
                     FractionalIndex::new(format!("{:04}", idx + 1)),
                     "toc-entry",
                     &text,
                 );
-                let indent = (entry.level.saturating_sub(1) as f32) * config.level_indent_pt;
                 if indent > 0.0 {
                     para.style_patches.push(StylePatch {
                         first_line_indent_pt: Some(indent),
