@@ -21,7 +21,6 @@ pub mod column_flow;
 pub mod diagnostics;
 pub mod drop_cap;
 pub mod engine;
-#[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
 pub mod font;
 pub mod footnote_paginator;
