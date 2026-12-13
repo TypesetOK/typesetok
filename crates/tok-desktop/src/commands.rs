@@ -2217,3 +2217,122 @@ pub async fn tok_run_offline_ocr(
     .await
     .map_err(|e| e.to_string())?
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyTransactionPayload {
+    pub transaction: tok_core::transaction::CompoundTransaction,
+    #[serde(default)]
+    pub coalesce: bool,
+    #[serde(default)]
+    pub retypeset: bool,
+    pub viewport_page: Option<usize>,
+    pub viewport_radius: Option<usize>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransactionResult {
+    pub success: bool,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pages: Option<Value>,
+}
+
+#[tauri::command]
+pub async fn tok_apply_transaction(
+    state: State<'_, AppState>,
+    payload: ApplyTransactionPayload,
+) -> Result<TransactionResult, String> {
+    let session = Arc::clone(&state.session);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = session
+            .lock()
+            .map_err(|_| "WorkspaceSession lock poisoned".to_string())?;
+        let modified_id = guard
+            .apply_transaction(payload.transaction, payload.coalesce)
+            .map_err(|e| e.to_string())?;
+        let pages = if payload.retypeset {
+            if let Some(root) = guard.document().map(|d| d.root().clone()) {
+                let (arc_pages, _) = guard.typeset_incremental(&root, modified_id);
+                let mut raw_pages: Vec<tok_typeset::geometry::PageLayoutBox> =
+                    arc_pages.iter().map(|p| (**p).clone()).collect();
+                if let Some(center) = payload.viewport_page {
+                    let radius = payload.viewport_radius.unwrap_or(3);
+                    let min_p = center.saturating_sub(radius);
+                    let max_p = center.saturating_add(radius);
+                    for (idx, page) in raw_pages.iter_mut().enumerate() {
+                        if idx < min_p || idx > max_p {
+                            for frame in &mut page.frames {
+                                for line in &mut frame.lines {
+                                    line.glyphs.clear();
+                                }
+                            }
+                        }
+                    }
+                }
+                Some(serde_json::to_value(raw_pages).map_err(|e| e.to_string())?)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        Ok(TransactionResult {
+            success: true,
+            can_undo: guard.can_undo(),
+            can_redo: guard.can_redo(),
+            pages,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn tok_undo(state: State<'_, AppState>) -> Result<TransactionResult, String> {
+    let session = Arc::clone(&state.session);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = session
+            .lock()
+            .map_err(|_| "WorkspaceSession lock poisoned".to_string())?;
+        let applied = guard.undo().map_err(|e| e.to_string())?;
+        Ok(TransactionResult {
+            success: applied,
+            can_undo: guard.can_undo(),
+            can_redo: guard.can_redo(),
+            pages: None,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn tok_redo(state: State<'_, AppState>) -> Result<TransactionResult, String> {
+    let session = Arc::clone(&state.session);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = session
+            .lock()
+            .map_err(|_| "WorkspaceSession lock poisoned".to_string())?;
+        let applied = guard.redo().map_err(|e| e.to_string())?;
+        Ok(TransactionResult {
+            success: applied,
+            can_undo: guard.can_undo(),
+            can_redo: guard.can_redo(),
+            pages: None,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn tok_can_undo_redo(state: State<'_, AppState>) -> Result<(bool, bool), String> {
+    let session = Arc::clone(&state.session);
+    let guard = session
+        .lock()
+        .map_err(|_| "WorkspaceSession lock poisoned".to_string())?;
+    Ok((guard.can_undo(), guard.can_redo()))
+}

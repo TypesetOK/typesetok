@@ -11,10 +11,10 @@ use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tok_core::id::NodeId;
 use tok_core::model::{DocumentModel, DocumentRoot};
-use tok_core::transaction::CompoundTransaction;
+use tok_core::transaction::{CompoundTransaction, TransactionStack};
 use tok_pdf::preflight::PreflightReport;
 use tok_plugin_host::PluginHost;
 use tok_storage::package::{TokManifest, TokPackage};
@@ -138,6 +138,7 @@ pub struct WorkspaceSession {
     plugin_host: PluginHost,
     last_pages: Vec<Arc<PageLayoutBox>>,
     last_document_id: Option<NodeId>,
+    tx_stack: TransactionStack,
     /// Standard and bleed the post-typeset print check is evaluated against (the export settings).
     preflight_request: PreflightRequest,
 }
@@ -239,6 +240,7 @@ impl WorkspaceSession {
             plugin_host: PluginHost::with_builtin_plugins(),
             last_pages: Vec::new(),
             last_document_id: None,
+            tx_stack: TransactionStack::new(250),
             preflight_request: PreflightRequest::default(),
         }
     }
@@ -443,6 +445,7 @@ impl WorkspaceSession {
         self.last_document_id = Some(doc.root().id);
         self.last_pages.clear();
         self.engine.clear_cache();
+        self.tx_stack.clear();
         self.document = Some(doc);
         Ok(self.document.as_ref().expect("document just stored"))
     }
@@ -729,6 +732,75 @@ impl WorkspaceSession {
         let _ = self.ensure_active_layout()?;
         let pages = self.last_pages_owned();
         Ok(render_html_string(&pages))
+    }
+
+    /// Applies an atomic [`CompoundTransaction`] to the active document via `TransactionStack`.
+    pub fn apply_transaction(
+        &mut self,
+        tx: CompoundTransaction,
+        coalesce: bool,
+    ) -> Result<Option<NodeId>, EngineServiceError> {
+        let doc = self.document.as_mut().ok_or_else(|| {
+            EngineServiceError::Validation("No active document in workspace session".to_string())
+        })?;
+        let modified_id = tx
+            .operations
+            .iter()
+            .filter_map(|op| op.affected_node_id())
+            .fold(None, |acc: Option<NodeId>, id| match acc {
+                None => Some(id),
+                Some(prev) if prev == id => Some(prev),
+                Some(_) => None,
+            });
+        let root = doc.root_mut();
+        if coalesce {
+            let now_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            self.tx_stack
+                .apply_coalesced(tx, root, now_ms, 500)
+                .map_err(|e| EngineServiceError::Validation(e.to_string()))?;
+        } else {
+            self.tx_stack
+                .apply(tx, root)
+                .map_err(|e| EngineServiceError::Validation(e.to_string()))?;
+        }
+        Ok(modified_id)
+    }
+
+    pub fn undo(&mut self) -> Result<bool, EngineServiceError> {
+        if !self.tx_stack.can_undo() {
+            return Ok(false);
+        }
+        let doc = self.document.as_mut().ok_or_else(|| {
+            EngineServiceError::Validation("No active document in workspace session".to_string())
+        })?;
+        self.tx_stack
+            .undo(doc.root_mut())
+            .map_err(|e| EngineServiceError::Validation(e.to_string()))?;
+        Ok(true)
+    }
+
+    pub fn redo(&mut self) -> Result<bool, EngineServiceError> {
+        if !self.tx_stack.can_redo() {
+            return Ok(false);
+        }
+        let doc = self.document.as_mut().ok_or_else(|| {
+            EngineServiceError::Validation("No active document in workspace session".to_string())
+        })?;
+        self.tx_stack
+            .redo(doc.root_mut())
+            .map_err(|e| EngineServiceError::Validation(e.to_string()))?;
+        Ok(true)
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.tx_stack.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.tx_stack.can_redo()
     }
 
     /// Runs built-in Rust typographic plugins against the active session document.

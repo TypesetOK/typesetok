@@ -76,6 +76,49 @@ pub enum AtomicOperation {
         first_node_id: NodeId,
         merged_paragraph: ParagraphNode,
     },
+    SetParagraphStyleDefinition {
+        style: crate::styles::ParagraphStyle,
+        previous_style: Option<crate::styles::ParagraphStyle>,
+    },
+    SetCharacterStyleDefinition {
+        style: crate::styles::CharacterStyle,
+        previous_style: Option<crate::styles::CharacterStyle>,
+    },
+    UpsertInlineNote {
+        node_id: NodeId,
+        note: crate::notes::InlineNote,
+        previous_note: Option<crate::notes::InlineNote>,
+    },
+    RemoveInlineNote {
+        node_id: NodeId,
+        note_id: NodeId,
+        previous_note: Option<crate::notes::InlineNote>,
+    },
+    UpsertSidenote {
+        node_id: NodeId,
+        note: crate::notes::Sidenote,
+        previous_note: Option<crate::notes::Sidenote>,
+    },
+    RemoveSidenote {
+        node_id: NodeId,
+        note_id: NodeId,
+        previous_note: Option<crate::notes::Sidenote>,
+    },
+    SetParagraphTable {
+        node_id: NodeId,
+        table: Option<crate::model::TableBlock>,
+        previous_table: Option<crate::model::TableBlock>,
+    },
+    SetParagraphImage {
+        node_id: NodeId,
+        image: Option<crate::model::ImageAttachment>,
+        previous_image: Option<crate::model::ImageAttachment>,
+    },
+    SetParagraphOverrides {
+        node_id: NodeId,
+        overrides: Option<crate::overrides::LayoutLockOverrides>,
+        previous_overrides: Option<crate::overrides::LayoutLockOverrides>,
+    },
 }
 
 /// Byte index of the `char_idx`-th character of `s` (or `s.len()` past the end).
@@ -227,6 +270,123 @@ impl AtomicOperation {
                 node_id: *first_node_id,
                 split_char_offset: 0,
                 new_paragraph: merged_paragraph.clone(),
+            },
+            AtomicOperation::SetParagraphStyleDefinition {
+                style,
+                previous_style,
+            } => match previous_style {
+                Some(prev) => AtomicOperation::SetParagraphStyleDefinition {
+                    style: prev.clone(),
+                    previous_style: Some(style.clone()),
+                },
+                None => AtomicOperation::SetParagraphStyleDefinition {
+                    style: style.clone(),
+                    previous_style: None,
+                },
+            },
+            AtomicOperation::SetCharacterStyleDefinition {
+                style,
+                previous_style,
+            } => match previous_style {
+                Some(prev) => AtomicOperation::SetCharacterStyleDefinition {
+                    style: prev.clone(),
+                    previous_style: Some(style.clone()),
+                },
+                None => AtomicOperation::SetCharacterStyleDefinition {
+                    style: style.clone(),
+                    previous_style: None,
+                },
+            },
+            AtomicOperation::UpsertInlineNote {
+                node_id,
+                note,
+                previous_note,
+            } => match previous_note {
+                Some(prev) => AtomicOperation::UpsertInlineNote {
+                    node_id: *node_id,
+                    note: prev.clone(),
+                    previous_note: Some(note.clone()),
+                },
+                None => AtomicOperation::RemoveInlineNote {
+                    node_id: *node_id,
+                    note_id: note.id,
+                    previous_note: Some(note.clone()),
+                },
+            },
+            AtomicOperation::RemoveInlineNote {
+                node_id,
+                note_id,
+                previous_note,
+            } => match previous_note {
+                Some(prev) => AtomicOperation::UpsertInlineNote {
+                    node_id: *node_id,
+                    note: prev.clone(),
+                    previous_note: None,
+                },
+                None => AtomicOperation::RemoveInlineNote {
+                    node_id: *node_id,
+                    note_id: *note_id,
+                    previous_note: None,
+                },
+            },
+            AtomicOperation::UpsertSidenote {
+                node_id,
+                note,
+                previous_note,
+            } => match previous_note {
+                Some(prev) => AtomicOperation::UpsertSidenote {
+                    node_id: *node_id,
+                    note: prev.clone(),
+                    previous_note: Some(note.clone()),
+                },
+                None => AtomicOperation::RemoveSidenote {
+                    node_id: *node_id,
+                    note_id: note.id,
+                    previous_note: Some(note.clone()),
+                },
+            },
+            AtomicOperation::RemoveSidenote {
+                node_id,
+                note_id,
+                previous_note,
+            } => match previous_note {
+                Some(prev) => AtomicOperation::UpsertSidenote {
+                    node_id: *node_id,
+                    note: prev.clone(),
+                    previous_note: None,
+                },
+                None => AtomicOperation::RemoveSidenote {
+                    node_id: *node_id,
+                    note_id: *note_id,
+                    previous_note: None,
+                },
+            },
+            AtomicOperation::SetParagraphTable {
+                node_id,
+                table,
+                previous_table,
+            } => AtomicOperation::SetParagraphTable {
+                node_id: *node_id,
+                table: previous_table.clone(),
+                previous_table: table.clone(),
+            },
+            AtomicOperation::SetParagraphImage {
+                node_id,
+                image,
+                previous_image,
+            } => AtomicOperation::SetParagraphImage {
+                node_id: *node_id,
+                image: previous_image.clone(),
+                previous_image: image.clone(),
+            },
+            AtomicOperation::SetParagraphOverrides {
+                node_id,
+                overrides,
+                previous_overrides,
+            } => AtomicOperation::SetParagraphOverrides {
+                node_id: *node_id,
+                overrides: previous_overrides.clone(),
+                previous_overrides: overrides.clone(),
             },
         }
     }
@@ -534,6 +694,180 @@ impl AtomicOperation {
                     new_paragraph: second,
                 })
             }
+            AtomicOperation::SetParagraphStyleDefinition { style, .. } => {
+                if let Some(pos) = doc.paragraph_styles.iter().position(|s| s.id == style.id) {
+                    let prev = doc.paragraph_styles[pos].clone();
+                    doc.paragraph_styles[pos] = style.clone();
+                    Ok(AtomicOperation::SetParagraphStyleDefinition {
+                        style: prev,
+                        previous_style: Some(style.clone()),
+                    })
+                } else {
+                    doc.paragraph_styles.push(style.clone());
+                    Ok(AtomicOperation::SetParagraphStyleDefinition {
+                        style: style.clone(),
+                        previous_style: None,
+                    })
+                }
+            }
+            AtomicOperation::SetCharacterStyleDefinition { style, .. } => {
+                if let Some(pos) = doc.character_styles.iter().position(|s| s.id == style.id) {
+                    let prev = doc.character_styles[pos].clone();
+                    doc.character_styles[pos] = style.clone();
+                    Ok(AtomicOperation::SetCharacterStyleDefinition {
+                        style: prev,
+                        previous_style: Some(style.clone()),
+                    })
+                } else {
+                    doc.character_styles.push(style.clone());
+                    Ok(AtomicOperation::SetCharacterStyleDefinition {
+                        style: style.clone(),
+                        previous_style: None,
+                    })
+                }
+            }
+            AtomicOperation::UpsertInlineNote { node_id, note, .. } => {
+                let p = doc
+                    .find_paragraph_mut(*node_id)
+                    .ok_or_else(|| ModelError::NodeNotFound(node_id.to_string()))?;
+                if let Some(pos) = p.inline_notes.iter().position(|n| n.id == note.id) {
+                    let prev = p.inline_notes[pos].clone();
+                    p.inline_notes[pos] = note.clone();
+                    Ok(AtomicOperation::UpsertInlineNote {
+                        node_id: *node_id,
+                        note: prev,
+                        previous_note: Some(note.clone()),
+                    })
+                } else {
+                    p.inline_notes.push(note.clone());
+                    Ok(AtomicOperation::RemoveInlineNote {
+                        node_id: *node_id,
+                        note_id: note.id,
+                        previous_note: Some(note.clone()),
+                    })
+                }
+            }
+            AtomicOperation::RemoveInlineNote {
+                node_id, note_id, ..
+            } => {
+                let p = doc
+                    .find_paragraph_mut(*node_id)
+                    .ok_or_else(|| ModelError::NodeNotFound(node_id.to_string()))?;
+                let pos = p
+                    .inline_notes
+                    .iter()
+                    .position(|n| n.id == *note_id)
+                    .ok_or_else(|| ModelError::NodeNotFound(note_id.to_string()))?;
+                let removed = p.inline_notes.remove(pos);
+                Ok(AtomicOperation::UpsertInlineNote {
+                    node_id: *node_id,
+                    note: removed,
+                    previous_note: None,
+                })
+            }
+            AtomicOperation::UpsertSidenote { node_id, note, .. } => {
+                let p = doc
+                    .find_paragraph_mut(*node_id)
+                    .ok_or_else(|| ModelError::NodeNotFound(node_id.to_string()))?;
+                if let Some(pos) = p.sidenotes.iter().position(|n| n.id == note.id) {
+                    let prev = p.sidenotes[pos].clone();
+                    p.sidenotes[pos] = note.clone();
+                    Ok(AtomicOperation::UpsertSidenote {
+                        node_id: *node_id,
+                        note: prev,
+                        previous_note: Some(note.clone()),
+                    })
+                } else {
+                    p.sidenotes.push(note.clone());
+                    Ok(AtomicOperation::RemoveSidenote {
+                        node_id: *node_id,
+                        note_id: note.id,
+                        previous_note: Some(note.clone()),
+                    })
+                }
+            }
+            AtomicOperation::RemoveSidenote {
+                node_id, note_id, ..
+            } => {
+                let p = doc
+                    .find_paragraph_mut(*node_id)
+                    .ok_or_else(|| ModelError::NodeNotFound(node_id.to_string()))?;
+                let pos = p
+                    .sidenotes
+                    .iter()
+                    .position(|n| n.id == *note_id)
+                    .ok_or_else(|| ModelError::NodeNotFound(note_id.to_string()))?;
+                let removed = p.sidenotes.remove(pos);
+                Ok(AtomicOperation::UpsertSidenote {
+                    node_id: *node_id,
+                    note: removed,
+                    previous_note: None,
+                })
+            }
+            AtomicOperation::SetParagraphTable { node_id, table, .. } => {
+                let p = doc
+                    .find_paragraph_mut(*node_id)
+                    .ok_or_else(|| ModelError::NodeNotFound(node_id.to_string()))?;
+                let prev = p.table.clone();
+                p.table = table.clone();
+                Ok(AtomicOperation::SetParagraphTable {
+                    node_id: *node_id,
+                    table: prev,
+                    previous_table: table.clone(),
+                })
+            }
+            AtomicOperation::SetParagraphImage { node_id, image, .. } => {
+                let p = doc
+                    .find_paragraph_mut(*node_id)
+                    .ok_or_else(|| ModelError::NodeNotFound(node_id.to_string()))?;
+                let prev = p.image.clone();
+                p.image = image.clone();
+                Ok(AtomicOperation::SetParagraphImage {
+                    node_id: *node_id,
+                    image: prev,
+                    previous_image: image.clone(),
+                })
+            }
+            AtomicOperation::SetParagraphOverrides {
+                node_id, overrides, ..
+            } => {
+                let p = doc
+                    .find_paragraph_mut(*node_id)
+                    .ok_or_else(|| ModelError::NodeNotFound(node_id.to_string()))?;
+                let prev = p.overrides.clone();
+                p.overrides = overrides.clone();
+                Ok(AtomicOperation::SetParagraphOverrides {
+                    node_id: *node_id,
+                    overrides: prev,
+                    previous_overrides: overrides.clone(),
+                })
+            }
+        }
+    }
+
+    /// Returns the primary paragraph `NodeId` touched by this operation, if any.
+    pub fn affected_node_id(&self) -> Option<NodeId> {
+        match self {
+            AtomicOperation::InsertText { node_id, .. }
+            | AtomicOperation::InsertFormattedText { node_id, .. }
+            | AtomicOperation::DeleteText { node_id, .. }
+            | AtomicOperation::FormatTextRange { node_id, .. }
+            | AtomicOperation::ReplaceSpansInRange { node_id, .. }
+            | AtomicOperation::SetParagraphStyle { node_id, .. }
+            | AtomicOperation::SetParagraphPatches { node_id, .. }
+            | AtomicOperation::SplitParagraph { node_id, .. }
+            | AtomicOperation::UpsertInlineNote { node_id, .. }
+            | AtomicOperation::RemoveInlineNote { node_id, .. }
+            | AtomicOperation::UpsertSidenote { node_id, .. }
+            | AtomicOperation::RemoveSidenote { node_id, .. }
+            | AtomicOperation::SetParagraphTable { node_id, .. }
+            | AtomicOperation::SetParagraphImage { node_id, .. }
+            | AtomicOperation::SetParagraphOverrides { node_id, .. } => Some(*node_id),
+            AtomicOperation::InsertParagraph { paragraph, .. }
+            | AtomicOperation::DeleteParagraph { paragraph, .. } => Some(paragraph.id),
+            AtomicOperation::MergeParagraphs { first_node_id, .. } => Some(*first_node_id),
+            AtomicOperation::SetParagraphStyleDefinition { .. }
+            | AtomicOperation::SetCharacterStyleDefinition { .. } => None,
         }
     }
 }
@@ -621,6 +955,7 @@ pub struct TransactionStack {
     redo_stack: VecDeque<CompoundTransaction>,
     /// Maximum number of undo entries. 0 = unlimited.
     max_history: usize,
+    last_coalesce_ms: u64,
 }
 
 impl TransactionStack {
@@ -629,7 +964,14 @@ impl TransactionStack {
             undo_stack: VecDeque::new(),
             redo_stack: VecDeque::new(),
             max_history,
+            last_coalesce_ms: 0,
         }
+    }
+
+    pub fn clear(&mut self) {
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.last_coalesce_ms = 0;
     }
 
     pub fn can_undo(&self) -> bool {
@@ -657,7 +999,63 @@ impl TransactionStack {
         if !tx.operations.is_empty() {
             self.push_undo(inverse);
             self.redo_stack.clear();
+            self.last_coalesce_ms = 0;
         }
+        Ok(())
+    }
+
+    /// Applies `tx` and coalesces consecutive single-paragraph typing (`InsertText`)
+    /// within `coalesce_window_ms` into a single undo entry.
+    pub fn apply_coalesced(
+        &mut self,
+        tx: CompoundTransaction,
+        doc: &mut DocumentRoot,
+        now_ms: u64,
+        coalesce_window_ms: u64,
+    ) -> Result<(), ModelError> {
+        let inverse = tx.apply_recording(doc)?;
+        if tx.operations.is_empty() {
+            return Ok(());
+        }
+        self.redo_stack.clear();
+        let can_merge = now_ms.saturating_sub(self.last_coalesce_ms) <= coalesce_window_ms
+            && inverse.operations.len() == 1
+            && self
+                .undo_stack
+                .back()
+                .is_some_and(|prev| prev.operations.len() == 1);
+        if can_merge {
+            if let Some(prev_inv) = self.undo_stack.back_mut() {
+                if let (
+                    Some(AtomicOperation::DeleteText {
+                        node_id: p_nid,
+                        char_offset: p_off,
+                        deleted_text: p_txt,
+                        deleted_spans: p_sp,
+                    }),
+                    Some(AtomicOperation::DeleteText {
+                        node_id: c_nid,
+                        char_offset: c_off,
+                        deleted_text: c_txt,
+                        deleted_spans: c_sp,
+                    }),
+                ) = (prev_inv.operations.first_mut(), inverse.operations.first())
+                {
+                    let prev_char_len = p_txt.chars().count();
+                    if p_nid == c_nid
+                        && p_sp.is_empty()
+                        && c_sp.is_empty()
+                        && *c_off == *p_off + prev_char_len
+                    {
+                        p_txt.push_str(c_txt);
+                        self.last_coalesce_ms = now_ms;
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        self.push_undo(inverse);
+        self.last_coalesce_ms = now_ms;
         Ok(())
     }
 
