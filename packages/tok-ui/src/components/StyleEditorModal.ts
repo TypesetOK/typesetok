@@ -23,7 +23,7 @@ export class StyleEditorModal {
   constructor(callbacks: StyleEditorModalCallbacks) {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-style-editor-overlay');
-    this.modal = new ModalController(this.element, () => this.cancel(), { closeOnBackdrop: true });
+    this.modal = new ModalController(this.element, () => this.cancel(), { closeOnBackdrop: false, docked: true });
 
     i18n.onChange(() => {
       this.element.dir = i18n.getDirection();

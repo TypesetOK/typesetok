@@ -45,7 +45,7 @@ export class TextCleanupModal {
   constructor(callbacks: TextCleanupModalCallbacks) {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-cleanup-overlay');
-    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
+    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: false, docked: true });
 
     i18n.onChange(() => {
       if (this.isVisible) this.render();
