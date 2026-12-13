@@ -561,6 +561,15 @@ export class TypesetOkApp {
           this.scheduleRepaginate();
         }
       },
+      onFrameGeometryChange: (geometry, commit) => {
+        if (!this.documentState) return;
+        const overrides = (this.documentState as any).frameOverrides || ((this.documentState as any).frameOverrides = {});
+        overrides[geometry.id] = { ...(overrides[geometry.id] || {}), ...geometry };
+        if (commit) {
+          this.setDirty(true);
+          this.scheduleRepaginate();
+        }
+      },
       onZoomChange: (z) => this.statusBar?.updateStats({ zoom: z }),
       onSelectFrameFlow: (flowId, paraId) => this.handleCanvasFrameSelect(flowId, paraId),
       onFrameDoubleClick: (flowId, paraId, frameEl) => {
@@ -704,12 +713,17 @@ export class TypesetOkApp {
         this.scheduleRepaginate();
       },
       onFrameChange: (geometry) => {
+        const frameId = geometry.id || this.inspector?.getSelectedFrameId?.() || 'frame-main';
+        if (this.documentState && frameId) {
+          const overrides = (this.documentState as any).frameOverrides || ((this.documentState as any).frameOverrides = {});
+          overrides[frameId] = { ...(overrides[frameId] || {}), ...geometry, id: frameId };
+        }
         this.canvas?.applyFrameGeometry(geometry);
         this.setDirty(true);
         if (geometry.columns && this.documentState.settings && this.documentState.settings.columns !== geometry.columns) {
           this.documentState.settings.columns = geometry.columns;
-          this.scheduleRepaginate();
         }
+        this.scheduleRepaginate();
       },
       onTypographyChange: (typo) => {
         const sel = this.storyEditor?.getStorySelection();
@@ -4590,6 +4604,7 @@ export class TypesetOkApp {
       this.canvas.setPageNumbering(this.documentState?.settings?.pageNumbering);
       this.inspector?.setMultiFlowContext(this.documentState.flows, this.documentState.multiFlowAnchors || []);
       this.canvas.setPages(newPages, this.activePageIndex);
+      this.canvas.setFrameOverrides((this.documentState as any).frameOverrides);
       this.refreshThumbnails();
       if (forceReset || this.activePageIndex >= newPages.length) {
         this.updatePageStats(0);

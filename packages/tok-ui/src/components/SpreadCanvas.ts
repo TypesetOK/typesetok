@@ -43,6 +43,8 @@ export const PAGE_WIDTH_PX = 480;
 export const PAGE_HEIGHT_PX = 678;
 export const MIN_ZOOM = 25;
 export const MAX_ZOOM = 400;
+const MM_TO_PT = 72 / 25.4;
+const PT_TO_MM = 25.4 / 72;
 
 /** Zoom (percent) at which a full spread fits the visible canvas area. */
 export function fitZoom(viewportWidth: number, viewportHeight: number, pageWidth = PAGE_WIDTH_PX, pageHeight = PAGE_HEIGHT_PX, isSinglePage = false): number {
@@ -108,6 +110,8 @@ export interface SpreadCanvasCallbacks {
   onSetParagraphStyle?: (styleId: string) => void;
   /** User dragged a margin/column guide directly on the canvas. */
   onMarginsDragChange?: (margins: CanvasMargins, commit: boolean) => void;
+  /** User dragged or resized a text frame on the canvas. */
+  onFrameGeometryChange?: (geometry: TextFrameData, commit: boolean) => void;
 }
 
 export class SpreadCanvas {
@@ -138,6 +142,20 @@ export class SpreadCanvas {
   private selectedFrameId: string | null = null;
   private selectedFrameIds: Set<string> = new Set();
   private frameRects: Map<string, FrameRect> = new Map();
+  private frameOverrides: Record<string, Partial<TextFrameData>> = {};
+
+  public setFrameOverrides(overrides: Record<string, Partial<TextFrameData>> | undefined): void {
+    this.frameOverrides = overrides ? { ...overrides } : {};
+    for (const [id, geom] of Object.entries(this.frameOverrides)) {
+      this.applyFrameGeometry({ ...geom, id });
+    }
+  }
+
+  private getSheetPxToPt(sheet: HTMLElement, sheetRect: DOMRect, zoom: number): number {
+    const widthPt = parseFloat(sheet.dataset.widthPt || '') || PAGE_WIDTH_PX;
+    const unscaledPx = sheetRect.width / (zoom || 1);
+    return unscaledPx > 0 ? widthPt / unscaledPx : 72 / 96;
+  }
   private lockedFrameIds: Set<string> = new Set();
   private activeInlineEditEl: HTMLElement | null = null;
   private activeInlineEditFrame: HTMLElement | null = null;
@@ -1405,62 +1423,77 @@ export class SpreadCanvas {
       const z = this.zoomPercent / 100;
       const sheetRect = sheet.getBoundingClientRect();
       const frameRect = frame.getBoundingClientRect();
+      const pxToPt = this.getSheetPxToPt(sheet, sheetRect, z);
 
-      const initLeft = (frameRect.left - sheetRect.left) / z;
-      const initTop = (frameRect.top - sheetRect.top) / z;
-      const width = frameRect.width / z;
-      const height = frameRect.height / z;
+      const initLeftPt = (frameRect.left - sheetRect.left) / z * pxToPt;
+      const initTopPt = (frameRect.top - sheetRect.top) / z * pxToPt;
+      const widthPt = frameRect.width / z * pxToPt;
+      const heightPt = frameRect.height / z * pxToPt;
 
       frame.style.position = 'absolute';
-      frame.style.left = `${initLeft.toFixed(1)}pt`;
-      frame.style.top = `${initTop.toFixed(1)}pt`;
-      frame.style.width = `${width.toFixed(1)}pt`;
-      frame.style.height = `${height.toFixed(1)}pt`;
+      frame.style.left = `${initLeftPt.toFixed(1)}pt`;
+      frame.style.top = `${initTopPt.toFixed(1)}pt`;
+      frame.style.width = `${widthPt.toFixed(1)}pt`;
+      frame.style.height = `${heightPt.toFixed(1)}pt`;
       frame.style.margin = '0';
       frame.style.zIndex = '15';
 
       const startX = e.clientX;
       const startY = e.clientY;
+      let lastFrameData: TextFrameData | null = null;
+
+      const buildFrameData = (leftPt: number, topPt: number): TextFrameData => {
+        const round1 = (v: number) => Math.round(v * 10) / 10;
+        const override = this.frameOverrides[frameId];
+        return {
+          id: frameId,
+          xMm: round1(leftPt * PT_TO_MM),
+          yMm: round1(topPt * PT_TO_MM),
+          widthMm: round1(widthPt * PT_TO_MM),
+          heightMm: round1(heightPt * PT_TO_MM),
+          rotationDeg: override?.rotationDeg ?? 0,
+          flowId: (frame.dataset.flowId || 'gemara') as TextFrameData['flowId'],
+          columns: override?.columns ?? 1,
+          columnGapMm: override?.columnGapMm ?? 0,
+          insetTopMm: override?.insetTopMm ?? 3,
+          insetBottomMm: override?.insetBottomMm ?? 3,
+          insetRightMm: override?.insetRightMm ?? 4,
+          insetLeftMm: override?.insetLeftMm ?? 4,
+          verticalAlign: (frame.dataset.verticalAlign as TextFrameData['verticalAlign']) || 'top',
+          nextFrameId: override?.nextFrameId,
+          text: '',
+          isLocked: false
+        };
+      };
 
       const onPointerMove = (ev: PointerEvent) => {
-        const dx = (ev.clientX - startX) / z;
-        const dy = (ev.clientY - startY) / z;
-        const curLeft = Math.max(0, initLeft + dx);
-        const curTop = Math.max(0, initTop + dy);
+        const dxPt = (ev.clientX - startX) / z * pxToPt;
+        const dyPt = (ev.clientY - startY) / z * pxToPt;
+        const curLeftPt = Math.max(0, initLeftPt + dxPt);
+        const curTopPt = Math.max(0, initTopPt + dyPt);
 
-        frame.style.left = `${curLeft.toFixed(1)}pt`;
-        frame.style.top = `${curTop.toFixed(1)}pt`;
+        frame.style.left = `${curLeftPt.toFixed(1)}pt`;
+        frame.style.top = `${curTopPt.toFixed(1)}pt`;
 
         const rect = this.ensureFrameRect(frame, frameId, frame.dataset.flowId || 'gemara');
-        rect.x = Math.round(curLeft);
-        rect.y = Math.round(curTop);
+        rect.x = Math.round(curLeftPt);
+        rect.y = Math.round(curTopPt);
         this.frameRects.set(frameId, rect);
         this.syncFrameElementRect(frame, rect);
 
-        this.callbacks.onSelectionModeChange('text-frame', {
-          id: frameId,
-          xMm: rect.x,
-          yMm: rect.y,
-          widthMm: rect.w,
-          heightMm: rect.h,
-          rotationDeg: 0,
-          flowId: (frame.dataset.flowId || 'gemara') as any,
-          columns: 1,
-          columnGapMm: 0,
-          insetTopMm: 3,
-          insetBottomMm: 3,
-          insetRightMm: 4,
-          insetLeftMm: 4,
-          verticalAlign: (frame.dataset.verticalAlign as any) || 'top',
-          text: '',
-          isLocked: false
-        });
+        lastFrameData = buildFrameData(curLeftPt, curTopPt);
+        this.callbacks.onSelectionModeChange('text-frame', lastFrameData);
+        this.callbacks.onFrameGeometryChange?.(lastFrameData, false);
       };
 
       const onPointerUp = () => {
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
         frame.style.zIndex = '';
+        if (lastFrameData) {
+          this.frameOverrides[frameId] = { ...this.frameOverrides[frameId], ...lastFrameData };
+          this.callbacks.onFrameGeometryChange?.(lastFrameData, true);
+        }
       };
 
       window.addEventListener('pointermove', onPointerMove);
@@ -1481,91 +1514,102 @@ export class SpreadCanvas {
       const z = this.zoomPercent / 100;
       const sheetRect = sheet.getBoundingClientRect();
       const frameRect = frame.getBoundingClientRect();
+      const pxToPt = this.getSheetPxToPt(sheet, sheetRect, z);
 
-      const initLeft = (frameRect.left - sheetRect.left) / z;
-      const initTop = (frameRect.top - sheetRect.top) / z;
-      const initW = frameRect.width / z;
-      const initH = frameRect.height / z;
+      const initLeftPt = (frameRect.left - sheetRect.left) / z * pxToPt;
+      const initTopPt = (frameRect.top - sheetRect.top) / z * pxToPt;
+      const initWPt = frameRect.width / z * pxToPt;
+      const initHPt = frameRect.height / z * pxToPt;
 
       frame.style.position = 'absolute';
-      frame.style.left = `${initLeft.toFixed(1)}pt`;
-      frame.style.top = `${initTop.toFixed(1)}pt`;
-      frame.style.width = `${initW.toFixed(1)}pt`;
-      frame.style.height = `${initH.toFixed(1)}pt`;
+      frame.style.left = `${initLeftPt.toFixed(1)}pt`;
+      frame.style.top = `${initTopPt.toFixed(1)}pt`;
+      frame.style.width = `${initWPt.toFixed(1)}pt`;
+      frame.style.height = `${initHPt.toFixed(1)}pt`;
       frame.style.margin = '0';
       frame.style.zIndex = '15';
 
       const startX = e.clientX;
       const startY = e.clientY;
+      let lastFrameData: TextFrameData | null = null;
 
       const onPointerMove = (ev: PointerEvent) => {
-        const dx = (ev.clientX - startX) / z;
-        const dy = (ev.clientY - startY) / z;
+        const dxPt = (ev.clientX - startX) / z * pxToPt;
+        const dyPt = (ev.clientY - startY) / z * pxToPt;
 
-        let curLeft = initLeft;
-        let curTop = initTop;
-        let curW = initW;
-        let curH = initH;
+        let curLeftPt = initLeftPt;
+        let curTopPt = initTopPt;
+        let curWPt = initWPt;
+        let curHPt = initHPt;
 
         if (h === 'right') {
-          curW = Math.max(30, initW + dx);
+          curWPt = Math.max(30, initWPt + dxPt);
         } else {
-          const potentialW = initW - dx;
+          const potentialW = initWPt - dxPt;
           if (potentialW >= 30) {
-            curW = potentialW;
-            curLeft = initLeft + dx;
+            curWPt = potentialW;
+            curLeftPt = initLeftPt + dxPt;
           }
         }
 
         if (v === 'bottom') {
-          curH = Math.max(25, initH + dy);
+          curHPt = Math.max(25, initHPt + dyPt);
         } else {
-          const potentialH = initH - dy;
+          const potentialH = initHPt - dyPt;
           if (potentialH >= 25) {
-            curH = potentialH;
-            curTop = initTop + dy;
+            curHPt = potentialH;
+            curTopPt = initTopPt + dyPt;
           }
         }
 
-        frame.style.left = `${curLeft.toFixed(1)}pt`;
-        frame.style.top = `${curTop.toFixed(1)}pt`;
-        frame.style.width = `${curW.toFixed(1)}pt`;
-        frame.style.height = `${curH.toFixed(1)}pt`;
+        frame.style.left = `${curLeftPt.toFixed(1)}pt`;
+        frame.style.top = `${curTopPt.toFixed(1)}pt`;
+        frame.style.width = `${curWPt.toFixed(1)}pt`;
+        frame.style.height = `${curHPt.toFixed(1)}pt`;
 
         const rect = this.ensureFrameRect(frame, frameId, frame.dataset.flowId || 'gemara');
-        rect.x = Math.round(curLeft);
-        rect.y = Math.round(curTop);
-        rect.w = Math.round(curW);
-        rect.h = Math.round(curH);
+        rect.x = Math.round(curLeftPt);
+        rect.y = Math.round(curTopPt);
+        rect.w = Math.round(curWPt);
+        rect.h = Math.round(curHPt);
         rect.width = rect.w;
         rect.height = rect.h;
         this.frameRects.set(frameId, rect);
         this.syncFrameElementRect(frame, rect);
 
-        this.callbacks.onSelectionModeChange('text-frame', {
+        const round1 = (val: number) => Math.round(val * 10) / 10;
+        const override = this.frameOverrides[frameId];
+        lastFrameData = {
           id: frameId,
-          xMm: rect.x,
-          yMm: rect.y,
-          widthMm: rect.w,
-          heightMm: rect.h,
-          rotationDeg: 0,
-          flowId: (frame.dataset.flowId || 'gemara') as any,
-          columns: 1,
-          columnGapMm: 0,
-          insetTopMm: 3,
-          insetBottomMm: 3,
-          insetRightMm: 4,
-          insetLeftMm: 4,
-          verticalAlign: (frame.dataset.verticalAlign as any) || 'top',
+          xMm: round1(curLeftPt * PT_TO_MM),
+          yMm: round1(curTopPt * PT_TO_MM),
+          widthMm: round1(curWPt * PT_TO_MM),
+          heightMm: round1(curHPt * PT_TO_MM),
+          rotationDeg: override?.rotationDeg ?? 0,
+          flowId: (frame.dataset.flowId || 'gemara') as TextFrameData['flowId'],
+          columns: override?.columns ?? 1,
+          columnGapMm: override?.columnGapMm ?? 0,
+          insetTopMm: override?.insetTopMm ?? 3,
+          insetBottomMm: override?.insetBottomMm ?? 3,
+          insetRightMm: override?.insetRightMm ?? 4,
+          insetLeftMm: override?.insetLeftMm ?? 4,
+          verticalAlign: (frame.dataset.verticalAlign as TextFrameData['verticalAlign']) || 'top',
+          nextFrameId: override?.nextFrameId,
           text: '',
           isLocked: false
-        });
+        };
+        this.callbacks.onSelectionModeChange('text-frame', lastFrameData);
+        this.callbacks.onFrameGeometryChange?.(lastFrameData, false);
       };
 
       const onPointerUp = () => {
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
         frame.style.zIndex = '';
+        if (lastFrameData) {
+          this.frameOverrides[frameId] = { ...this.frameOverrides[frameId], ...lastFrameData };
+          this.callbacks.onFrameGeometryChange?.(lastFrameData, true);
+        }
       };
 
       window.addEventListener('pointermove', onPointerMove);
@@ -1718,27 +1762,40 @@ export class SpreadCanvas {
     const rect = { ...this.ensureFrameRect(frame, frameId, flowId) };
 
     if (typeof geometry.xMm === 'number') {
-      rect.x = geometry.xMm;
-      frame.style.left = `${geometry.xMm}pt`;
+      const xPt = geometry.xMm * MM_TO_PT;
+      rect.x = Math.round(xPt);
+      frame.style.left = `${xPt.toFixed(1)}pt`;
     }
     if (typeof geometry.yMm === 'number') {
-      rect.y = geometry.yMm;
-      frame.style.top = `${geometry.yMm}pt`;
+      const yPt = geometry.yMm * MM_TO_PT;
+      rect.y = Math.round(yPt);
+      frame.style.top = `${yPt.toFixed(1)}pt`;
     }
     if (typeof geometry.widthMm === 'number') {
-      rect.w = geometry.widthMm;
-      rect.width = geometry.widthMm;
-      frame.style.width = `${geometry.widthMm}pt`;
+      const wPt = geometry.widthMm * MM_TO_PT;
+      rect.w = Math.round(wPt);
+      rect.width = rect.w;
+      frame.style.width = `${wPt.toFixed(1)}pt`;
     }
     if (typeof geometry.heightMm === 'number') {
-      rect.h = geometry.heightMm;
-      rect.height = geometry.heightMm;
-      frame.style.height = `${geometry.heightMm}pt`;
+      const hPt = geometry.heightMm * MM_TO_PT;
+      rect.h = Math.round(hPt);
+      rect.height = rect.h;
+      frame.style.height = `${hPt.toFixed(1)}pt`;
+    }
+    if (typeof geometry.rotationDeg === 'number') {
+      frame.style.transform = geometry.rotationDeg ? `rotate(${geometry.rotationDeg}deg)` : '';
     }
     this.frameRects.set(frameId, rect);
     this.syncFrameElementRect(frame, rect);
 
     const textEl = frame.querySelector<HTMLElement>('.tok-frame-text') || frame;
+    if (typeof geometry.columns === 'number' && geometry.columns >= 1) {
+      textEl.style.columnCount = String(geometry.columns);
+    }
+    if (typeof geometry.columnGapMm === 'number' && geometry.columnGapMm >= 0) {
+      textEl.style.columnGap = `${geometry.columnGapMm}mm`;
+    }
     if (typeof geometry.insetTopMm === 'number') textEl.style.paddingTop = `${geometry.insetTopMm}mm`;
     if (typeof geometry.insetBottomMm === 'number') textEl.style.paddingBottom = `${geometry.insetBottomMm}mm`;
     if (typeof geometry.insetRightMm === 'number') textEl.style.paddingRight = `${geometry.insetRightMm}mm`;
