@@ -1605,14 +1605,6 @@ pub fn tok_import_local_ornament(
 }
 
 #[tauri::command]
-pub fn tok_import_docx_enhanced(
-    input: tok_engine_service::docx_import::DocxImportInput,
-) -> Result<Value, String> {
-    let root = tok_engine_service::docx_import::import_docx_to_document(&input);
-    serde_json::to_value(root).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 pub async fn tok_import_docx_file(
     state: State<'_, AppState>,
     file_path: String,

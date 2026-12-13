@@ -303,7 +303,6 @@ fn main() {
             commands::tok_apply_preflight_waivers,
             commands::tok_list_local_ornaments,
             commands::tok_import_local_ornament,
-            commands::tok_import_docx_enhanced,
             commands::tok_import_docx_file,
             commands::tok_proofread_sacred_text,
             commands::tok_vocalize_text,
