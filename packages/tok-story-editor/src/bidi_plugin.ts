@@ -4,6 +4,25 @@ import { Decoration, DecorationSet } from 'prosemirror-view';
 import { ParagraphStylePatch } from './types.js';
 
 export const bidiPluginKey = new PluginKey<DecorationSet>('tokBidiIsolation');
+export const currentParagraphPluginKey = new PluginKey<DecorationSet>('tokCurrentParagraph');
+
+export function createCurrentParagraphPlugin(): Plugin<DecorationSet> {
+  return new Plugin<DecorationSet>({
+    key: currentParagraphPluginKey,
+    props: {
+      decorations(state) {
+        const { $anchor } = state.selection;
+        if ($anchor.depth < 1) return DecorationSet.empty;
+        const topNode = $anchor.node(1);
+        if (topNode.type.name !== 'paragraph') return DecorationSet.empty;
+        const pos = $anchor.before(1);
+        return DecorationSet.create(state.doc, [
+          Decoration.node(pos, pos + topNode.nodeSize, { class: 'tok-current' })
+        ]);
+      }
+    }
+  });
+}
 
 const LATIN_RUN_RE = /[A-Za-z](?:[A-Za-z0-9 \t.,:;!?'"()[\]{}\-/+*=&#@%_]*[A-Za-z0-9)])?/g;
 
