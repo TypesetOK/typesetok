@@ -1568,13 +1568,19 @@ impl TypesettingEngine {
         });
 
         // Apply start/end indents and first-line indent to the measure profile.
-        if indent_start_pt.abs() > 0.001 || indent_end_pt.abs() > 0.001 {
+        let list_indent_pt = paragraph
+            .list
+            .as_ref()
+            .map(|l| (f32::from(l.level) + 1.0) * l.indent_pt.max(12.0))
+            .unwrap_or(0.0);
+        let effective_indent_start = indent_start_pt + list_indent_pt;
+        if effective_indent_start.abs() > 0.001 || indent_end_pt.abs() > 0.001 {
             let x_shift = if is_rtl {
                 indent_end_pt
             } else {
-                indent_start_pt
+                effective_indent_start
             };
-            let total_indent = indent_start_pt + indent_end_pt;
+            let total_indent = effective_indent_start + indent_end_pt;
             for (w, off) in effective_profile
                 .widths
                 .iter_mut()
@@ -1950,6 +1956,58 @@ impl TypesettingEngine {
             });
         }
 
+        if let Some(ref list) = paragraph.list {
+            if let Some(first_line) = result_lines.first_mut() {
+                let marker = match list.kind {
+                    tok_core::model::ListKind::Bullet => {
+                        list.custom_bullet.clone().unwrap_or_else(|| "•".to_string())
+                    }
+                    tok_core::model::ListKind::Decimal => format!("{}.", list.item_index.max(1)),
+                    tok_core::model::ListKind::HebrewLetters
+                    | tok_core::model::ListKind::HebrewGematria => {
+                        format!(
+                            "{}.",
+                            crate::gematria::GematriaEngine::to_hebrew_numeral(
+                                list.item_index.max(1)
+                            )
+                        )
+                    }
+                };
+                let (marker_run, _) = session.shape(&marker, font_size, is_rtl);
+                let marker_x = if is_rtl {
+                    first_line.x_offset + first_line.width + 6.0
+                } else {
+                    (first_line.x_offset - marker_run.total_width_pt - 6.0).max(0.0)
+                };
+                let mut mx = marker_x;
+                let mut marker_glyphs: Vec<GlyphBox> = marker_run
+                    .glyphs
+                    .into_iter()
+                    .map(|g| {
+                        let gb = GlyphBox {
+                            glyph_id: g.glyph_id,
+                            cluster: 0,
+                            x: mx + g.x_offset,
+                            y: g.y_offset,
+                            width: g.x_advance,
+                            height: font_size,
+                            character: g.character,
+                            font_index: 0,
+                            color_index: 0,
+                            underline: false,
+                            italic: false,
+                            fake_bold: false,
+                            stretch: 0.0,
+                        };
+                        mx += g.x_advance;
+                        gb
+                    })
+                    .collect();
+                marker_glyphs.append(&mut first_line.glyphs);
+                first_line.glyphs = marker_glyphs;
+            }
+        }
+
         Self::append_attachment_lines(
             paragraph,
             profile.width_for_line(0),
@@ -2098,12 +2156,145 @@ impl TypesettingEngine {
             self.typeset_document_internal(doc)
         };
         Self::apply_page_numbering_settings(doc, &mut pages);
+        self.append_endnotes_pages(doc, &mut pages);
         Self::resolve_running_headers(doc, &mut pages);
         self.rebreak_around_floating_images(doc, &mut pages);
         Self::apply_image_text_wrapping(&mut pages);
         Self::repeat_table_headers_on_pages(&mut pages);
         crate::sidenotes::attach_sidenotes_to_pages(self, doc, &mut pages);
         pages
+    }
+
+    fn append_endnotes_pages(&self, doc: &DocumentRoot, pages: &mut Vec<PageLayoutBox>) {
+        use tok_core::header::NotePlacement;
+
+        let endnote_apps: Vec<_> = doc
+            .apparatuses()
+            .into_iter()
+            .filter(|a| {
+                matches!(
+                    a.placement,
+                    NotePlacement::EndOfSection | NotePlacement::EndOfBook
+                )
+            })
+            .collect();
+        if endnote_apps.is_empty() {
+            return;
+        }
+
+        let is_rtl = doc.metadata.progression == tok_core::styles::Progression::Rtl;
+        let content_w =
+            (self.config.page_width_pt - self.config.margin_inner_pt - self.config.margin_outer_pt)
+                .max(60.0);
+        let content_h =
+            (self.config.page_height_pt - self.config.margin_top_pt - self.config.margin_bottom_pt)
+                .max(60.0);
+
+        for app in &endnote_apps {
+            let flow_id = app.flow_id.as_deref().unwrap_or(&app.id);
+            let mut note_paras: Vec<&ParagraphNode> = Vec::new();
+            for sec in &doc.sections {
+                for flow in &sec.flows {
+                    if flow.id.0 == flow_id {
+                        note_paras.extend(flow.paragraphs.iter());
+                    }
+                }
+            }
+            if note_paras.is_empty() {
+                continue;
+            }
+
+            let title = app
+                .title
+                .clone()
+                .unwrap_or_else(|| "הערות סיום".to_string());
+            let title_style = tok_core::styles::ParagraphStyle {
+                id: "endnotes-title".into(),
+                name: "Endnotes Title".into(),
+                font_family: app
+                    .font_family
+                    .clone()
+                    .unwrap_or_else(|| "Frank Ruhl Libre".to_string()),
+                font_size_pt: 14.0,
+                line_height_pt: 20.0,
+                font_weight: tok_core::styles::FONT_WEIGHT_BOLD,
+                alignment: tok_core::styles::TextAlignment::Center,
+                ..Default::default()
+            };
+            let title_para = ParagraphNode::new(
+                tok_core::id::FractionalIndex::initial(),
+                "endnotes-title",
+                &title,
+            );
+            let mut all_lines = self.typeset_paragraph_shaped_with_style(
+                &title_para,
+                Some(&title_style),
+                &title_style.font_family,
+                &MeasureProfile::uniform(content_w),
+                title_style.font_size_pt,
+                title_style.line_height_pt,
+            );
+
+            let note_family = app
+                .font_family
+                .clone()
+                .unwrap_or_else(|| "Frank Ruhl Libre".to_string());
+            let note_size = app.font_size_pt.unwrap_or(9.5);
+            let note_lh = app.line_height_pt.unwrap_or(note_size * 1.35);
+
+            for (idx, np) in note_paras.iter().enumerate() {
+                let marker = app.format_marker(idx + 1);
+                let mut prefixed = np.clone();
+                prefixed.text = format!("{} {}", marker, np.text);
+                let mut nl = self.typeset_paragraph_shaped_with_style(
+                    &prefixed,
+                    doc.paragraph_styles.iter().find(|s| s.id == np.style_id),
+                    &note_family,
+                    &MeasureProfile::uniform(content_w),
+                    note_size,
+                    note_lh,
+                );
+                all_lines.append(&mut nl);
+            }
+
+            let mut cur_y = 0.0_f32;
+            let mut page_lines: Vec<LineBox> = Vec::new();
+            let mut flush_page = |lines_buf: Vec<LineBox>, pages_out: &mut Vec<PageLayoutBox>| {
+                let page_idx = pages_out.len();
+                let side = if page_idx % 2 == 0 {
+                    SpreadSide::Recto
+                } else {
+                    SpreadSide::Verso
+                };
+                let rect = self.content_rect_for_side(side);
+                let frame = TextFrameBox {
+                    id: tok_core::id::NodeId::new(),
+                    flow_id: flow_id.to_string(),
+                    rect,
+                    lines: lines_buf,
+                };
+                let mut p = PageLayoutBox::new(page_idx, side);
+                p.page_number_gematria =
+                    crate::gematria::GematriaEngine::to_hebrew_numeral(page_idx + 1);
+                p.frames.push(frame);
+                pages_out.push(p);
+            };
+
+            for mut line in all_lines {
+                if cur_y + line.height > content_h && !page_lines.is_empty() {
+                    let taken = std::mem::take(&mut page_lines);
+                    flush_page(taken, pages);
+                    cur_y = 0.0;
+                }
+                cur_y += line.height;
+                line.baseline_y = cur_y;
+                line.is_rtl = is_rtl;
+                page_lines.push(line);
+            }
+            if !page_lines.is_empty() {
+                flush_page(page_lines, pages);
+            }
+        }
     }
 
     fn repeat_table_headers_on_pages(pages: &mut [PageLayoutBox]) {
