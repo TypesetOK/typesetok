@@ -276,6 +276,9 @@ export class SpreadCanvas {
 
   public setPages(pages: PageDescriptor[], activeIndex = 0): void {
     this.pages = pages;
+    if (pages.length === 0) {
+      this.hasAutoFitted = false;
+    }
     this.activePageIndex = activeIndex;
     this.lastReportedPage = activeIndex;
     this.virtualizer.setPages(pages);
@@ -425,6 +428,7 @@ export class SpreadCanvas {
 
   /** Zooms so one full spread fits the visible area. */
   public fitToWindow(): void {
+    if (this.scroller.clientWidth <= 0 || this.scroller.clientHeight <= 0) return;
     const pageIndex = this.activePageIndex;
     const page = this.pages[pageIndex] || this.pages[0];
     const pageWidth = page?.widthPt || PAGE_WIDTH_PX;

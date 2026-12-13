@@ -550,7 +550,7 @@ export class BatchImportModal {
     if (this.statusNotice) {
       dialog.appendChild(
         el('div', undefined, {
-          style: 'padding:6px 22px;font-size:12px;color:var(--tok-accent, #60a5fa);background:rgba(59,130,246,0.08);flex-shrink:0;',
+          style: 'padding:6px 22px;font-size:12px;color:var(--tok-accent-text);background:rgba(59,130,246,0.08);flex-shrink:0;',
         }, this.statusNotice)
       );
     }
@@ -650,7 +650,7 @@ export class BatchImportModal {
       style: 'width:100%;height:6px;border-radius:999px;background:rgba(148,163,184,0.2);overflow:hidden;',
     });
     this.progressBarFill = el('div', undefined, {
-      style: `width:${this.progressPercent}%;height:100%;background:var(--tok-accent, #3b82f6);transition:width 0.12s ease;`,
+      style: `width:${this.progressPercent}%;height:100%;background:var(--tok-accent-primary);transition:width 0.12s ease;`,
     });
     barBg.appendChild(this.progressBarFill);
     this.progressWrap.appendChild(this.progressLabel);

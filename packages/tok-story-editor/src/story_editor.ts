@@ -198,6 +198,10 @@ export class StoryEditor {
     this.view.dispatch(tr);
   }
 
+  public getLastActiveParagraphId(): string | null {
+    return this.getStorySelection()?.paraId ?? null;
+  }
+
   /** Current paragraphs as edited with semantic spans and style patches. */
   public getStory(freshFromDom = false): StoryParagraph[] {
     if (freshFromDom && this.debounceTimer) {
@@ -451,6 +455,41 @@ export class StoryEditor {
       tr.setMeta('addToHistory', false);
     }
     this.view.dispatch(tr);
+  }
+
+  public setParagraphPatches(
+    updates: Array<{ paraId: string; patch: Partial<ParagraphStylePatch> }>,
+    description = 'עיצוב פסקאות'
+  ): void {
+    if (updates.length === 0) return;
+    const patchById = new Map<string, Partial<ParagraphStylePatch>>();
+    for (const u of updates) {
+      const existing = patchById.get(u.paraId);
+      patchById.set(u.paraId, existing ? { ...existing, ...u.patch } : u.patch);
+    }
+    this.executeTransaction(description, () => {
+      const tr = this.view.state.tr;
+      let changed = false;
+      this.view.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'paragraph' && typeof node.attrs.paraId === 'string') {
+          const patch = patchById.get(node.attrs.paraId);
+          if (patch) {
+            const prevPatch = (node.attrs.patch || {}) as ParagraphStylePatch;
+            tr.setNodeMarkup(pos, undefined, {
+              ...node.attrs,
+              patch: { ...prevPatch, ...patch }
+            });
+            changed = true;
+          }
+        }
+      });
+      if (changed) {
+        if (this.inTransaction) {
+          tr.setMeta('addToHistory', false);
+        }
+        this.view.dispatch(tr);
+      }
+    });
   }
 
   public setParagraphStyle(paraId: string, styleId: string): void {

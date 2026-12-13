@@ -33,6 +33,7 @@ const MENU_ITEMS: MenuItem[] = [
   { labelKey: 'menuSave', shortcut: 'Ctrl+S', action: 'save-document' },
   { labelKey: 'menuSaveAs', shortcut: 'Ctrl+Shift+S', action: 'save-as' },
   { labelKey: 'menuRenameDocument', shortcut: 'F2', action: 'rename-document' },
+  { labelKey: 'menuCloseDocument', shortcut: 'Ctrl+W', action: 'close-document' },
   { type: 'separator' },
   { labelKey: 'menuTextCleanup', shortcut: 'Ctrl+Shift+C', action: 'open-text-cleanup' },
   { labelKey: 'menuNakdan', action: 'open-nakdan' },
@@ -74,6 +75,7 @@ export class TopSystemBar {
   private activeDropdown: HTMLElement | null = null;
   private activeAnchor: HTMLElement | null = null;
   private documentTitle = '';
+  private hasOpenDocument = false;
   private isDirty = false;
   private pageLabel = '';
   private pageLabelEl: HTMLElement | null = null;
@@ -104,9 +106,21 @@ export class TopSystemBar {
     });
   }
 
+  public setHasOpenDocument(hasDoc: boolean): void {
+    if (this.hasOpenDocument === hasDoc) return;
+    this.hasOpenDocument = hasDoc;
+    if (!hasDoc) {
+      this.documentTitle = '';
+      this.pageLabel = '';
+      this.isDirty = false;
+    }
+    this.render();
+  }
+
   public setDocumentTitle(title: string, isDirty: boolean = false): void {
     this.documentTitle = title;
     this.isDirty = isDirty;
+    if (title) this.hasOpenDocument = true;
     this.render();
   }
 
@@ -119,7 +133,8 @@ export class TopSystemBar {
       nameEl.textContent = isDirty ? `• ${cleanTitle}` : cleanTitle;
     }
     if (this.saveBadgeEl) {
-      this.saveBadgeEl.textContent = isDirty ? 'לא נשמר' : 'נשמר';
+      this.saveBadgeEl.textContent = isDirty ? t('topBarUnsaved') : t('topBarSaved');
+      this.saveBadgeEl.title = isDirty ? t('topBarUnsaved') : t('topBarSaved');
       this.saveBadgeEl.classList.toggle('is-dirty', isDirty);
     }
   }
@@ -138,11 +153,15 @@ export class TopSystemBar {
     if (this.pageLabelEl) {
       this.pageLabelEl.textContent = label;
       this.pageLabelEl.hidden = !label;
+      const sep = this.pageLabelEl.previousElementSibling as HTMLElement | null;
+      if (sep?.classList.contains('tok-doc-title-sep')) sep.hidden = !label;
     }
   }
 
   public setViewMode(mode: ViewMode): void {
     this.currentMode = mode;
+    const wsMode: WorkspaceMode = mode === 'story' ? 'writing' : 'typesetting';
+    this.setWorkspaceMode(wsMode);
     this.element.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => {
       const on = b.dataset.view === mode;
       b.setAttribute('aria-pressed', String(on));
@@ -165,6 +184,7 @@ export class TopSystemBar {
   }
 
   public startRenaming(): void {
+    if (!this.hasOpenDocument && !this.documentTitle) return;
     const titleEl = this.element.querySelector<HTMLElement>('.tok-doc-title-name');
     if (!titleEl || titleEl.querySelector('input')) return;
 
@@ -295,11 +315,7 @@ export class TopSystemBar {
         title: `${wm.label} (F6)`
       }, wm.label);
       wb.addEventListener('click', () => {
-        if (this.workspaceMode === wm.id) return;
-        this.workspaceMode = wm.id;
-        wsGroup.querySelectorAll('button[data-workspace-mode]').forEach((btn) => {
-          btn.setAttribute('aria-pressed', String(btn.getAttribute('data-workspace-mode') === wm.id));
-        });
+        this.setWorkspaceMode(wm.id);
         this.callbacks.onWorkspaceModeChange?.(wm.id);
       });
       wsGroup.appendChild(wb);
@@ -345,37 +361,46 @@ export class TopSystemBar {
     // ---- Center: Document Title + Save Badge + Page Label ----
     const center = el('div', 'tok-top-center');
 
-    const cleanTitle = (this.documentTitle || 'ללא שם').replace(/\.tok$/i, '');
+    const hasDoc = this.hasOpenDocument || Boolean(this.documentTitle);
+    const cleanTitle = hasDoc ? (this.documentTitle || 'ללא שם').replace(/\.tok$/i, '') : t('topBarNoDocument');
 
-    const titleSpan = el('span', 'tok-doc-title-name', {
+    const titleSpan = el('span', 'tok-doc-title-name', hasDoc ? {
       tabindex: '0',
       role: 'button',
       title: t('renameDocumentTooltip'),
       style: 'cursor: pointer; border-radius: 3px; padding: 1px 4px;'
-    }, this.isDirty ? `• ${cleanTitle}` : cleanTitle);
-    titleSpan.addEventListener('dblclick', (e) => {
-      e.stopPropagation();
-      this.startRenaming();
-    });
-    titleSpan.addEventListener('keydown', (e) => {
-      if (e.key === 'F2' || e.key === 'Enter') {
-        e.preventDefault();
+    } : {
+      style: 'opacity: 0.65; padding: 1px 4px;'
+    }, hasDoc && this.isDirty ? `• ${cleanTitle}` : cleanTitle);
+    if (hasDoc) {
+      titleSpan.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
         this.startRenaming();
-      }
-    });
+      });
+      titleSpan.addEventListener('keydown', (e) => {
+        if (e.key === 'F2' || e.key === 'Enter') {
+          e.preventDefault();
+          this.startRenaming();
+        }
+      });
+    }
     center.appendChild(titleSpan);
 
-    this.saveBadgeEl = el('span', `tok-save-badge${this.isDirty ? ' is-dirty' : ''}`, {
-      title: this.isDirty ? 'יש שינויים שלא נשמרו' : 'כל השינויים נשמרו'
-    }, this.isDirty ? 'לא נשמר' : 'נשמר');
-    center.appendChild(this.saveBadgeEl);
-
-    if (this.pageLabel) {
-      const pageSep = el('span', 'tok-doc-title-sep', { 'aria-hidden': 'true' }, ' / ');
-      center.appendChild(pageSep);
-      this.pageLabelEl = el('span', 'tok-doc-title-page', undefined, this.pageLabel);
-      center.appendChild(this.pageLabelEl);
+    if (hasDoc) {
+      this.saveBadgeEl = el('span', `tok-save-badge${this.isDirty ? ' is-dirty' : ''}`, {
+        title: this.isDirty ? t('topBarUnsaved') : t('topBarSaved')
+      }, this.isDirty ? t('topBarUnsaved') : t('topBarSaved'));
+      center.appendChild(this.saveBadgeEl);
+    } else {
+      this.saveBadgeEl = null;
     }
+
+    const pageSep = el('span', 'tok-doc-title-sep', { 'aria-hidden': 'true' }, ' / ');
+    pageSep.hidden = !(hasDoc && this.pageLabel);
+    center.appendChild(pageSep);
+    this.pageLabelEl = el('span', 'tok-doc-title-page', undefined, hasDoc ? this.pageLabel : '');
+    this.pageLabelEl.hidden = !(hasDoc && this.pageLabel);
+    center.appendChild(this.pageLabelEl);
 
     toolbar.appendChild(center);
     this.element.appendChild(toolbar);

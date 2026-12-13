@@ -148,7 +148,7 @@ export class OcrImportModal {
     const textArea = el('textarea', 'tok-input', {
       rows: '10',
       placeholder: 'הטקסט המזוהה מהסריקה יופיע כאן לעריכה לפני שילוב בספר...',
-      style: 'width:100%;font-family:var(--tok-font-serif,serif);font-size:14px;line-height:1.6;',
+      style: 'width:100%;font-family:var(--tok-font-hebrew-body);font-size:14px;line-height:1.6;',
     }) as HTMLTextAreaElement;
     textArea.value = this.editedText;
     textArea.oninput = () => {

@@ -51,7 +51,7 @@ import { StoryEditor, StoryParagraph, StorySelection, CharacterFormat, Paragraph
 import { otzariaService, buildLinkMetaFromMatch } from './services/otzariaService.js';
 import { detectPrimaryTorahReference } from './services/otzariaRefDetector.js';
 import { showOtzariaMatchModal } from './components/OtzariaMatchModal.js';
-import { showOtzariaContextMenu, ensureOtzariaStyles } from './components/OtzariaContextMenu.js';
+import { showOtzariaContextMenu, closeOtzariaContextMenu, ensureOtzariaStyles } from './components/OtzariaContextMenu.js';
 import { PageDescriptor } from 'tok-viewer';
 import { ViewMode, MultiFlowItem, StyleToken, DocumentSettings, TypographySettings } from './types';
 import { i18n, t, tf } from './i18n';
@@ -230,7 +230,7 @@ export class TypesetOkApp {
   private isAutosaveEnabled = true;
 
   private hasOpenDocument = false;
-  private currentViewMode: ViewMode = 'canvas';
+  private currentViewMode: ViewMode = 'split';
   private pages: PageDescriptor[] = [];
   private activePageIndex = 0;
   private activeFlowId: string | null = null;
@@ -334,6 +334,9 @@ export class TypesetOkApp {
     this.initWorkbenchShell();
     this.initInspector();
     this.initStatusAndHud();
+    this.workbench.setAttribute('data-has-document', 'false');
+    this.topBar.setHasOpenDocument(false);
+    this.setWorkspaceMode(this.currentWorkspaceMode);
     this.initStartupState();
   }
 
@@ -756,15 +759,16 @@ export class TypesetOkApp {
             }
             return out;
           };
-          if (sel?.paraId) {
-            const p = activeFlowParas.find((x: any) => x.id === sel.paraId);
+          const targetParaId = sel?.paraId || (!typo.openerScope ? this.storyEditor?.getLastActiveParagraphId() : null);
+          if (targetParaId) {
+            const p = activeFlowParas.find((x: any) => x.id === targetParaId);
             const isHeading = Boolean(p?.styleId && /heading|כותרת/i.test(p.styleId));
             const appliedPatch: any = { ...patch };
             delete appliedPatch.dropCap;
             delete appliedPatch.hangFirstWordLines;
             if (!isHeading) Object.assign(appliedPatch, openerPatch(patch.dropCap, patch.hangFirstWordLines, p?.patch));
             if (Object.keys(appliedPatch).length > 0) {
-              this.storyEditor.setParagraphPatch(sel.paraId, appliedPatch);
+              this.storyEditor.setParagraphPatch(targetParaId, appliedPatch);
               if (p) p.patch = { ...(p.patch || {}), ...appliedPatch };
             }
           } else if (activeFlowParas.length > 0) {
@@ -774,10 +778,11 @@ export class TypesetOkApp {
             delete otherPatch.dropCap;
             delete otherPatch.hangFirstWordLines;
             const hasOtherPatch = Object.keys(otherPatch).length > 0;
+            const batchUpdates: Array<{ paraId: string; patch: any }> = [];
 
             if (hasOtherPatch) {
               for (const p of activeFlowParas) {
-                this.storyEditor.setParagraphPatch(p.id, otherPatch);
+                batchUpdates.push({ paraId: p.id, patch: otherPatch });
                 p.patch = { ...(p.patch || {}), ...otherPatch };
               }
             }
@@ -785,7 +790,7 @@ export class TypesetOkApp {
             if (hasOpenerInPatch) {
               const applyOpener = (p: any) => {
                 const op = openerPatch(patch.dropCap, patch.hangFirstWordLines, p.patch);
-                this.storyEditor.setParagraphPatch(p.id, op);
+                batchUpdates.push({ paraId: p.id, patch: op });
                 p.patch = { ...(p.patch || {}), ...op };
               };
               const isOpener = (p: any) => Boolean(p.patch?.dropCap?.enabled) || (p.patch?.hangFirstWordLines ?? 0) >= 2;
@@ -805,7 +810,7 @@ export class TypesetOkApp {
                   for (const p of alreadyMarked) {
                     const off: any = { hangFirstWordLines: 0 };
                     if (p.patch?.dropCap) off.dropCap = { ...p.patch.dropCap, enabled: false };
-                    this.storyEditor.setParagraphPatch(p.id, off);
+                    batchUpdates.push({ paraId: p.id, patch: off });
                     p.patch = { ...(p.patch || {}), ...off };
                   }
                 }
@@ -827,6 +832,9 @@ export class TypesetOkApp {
                   }
                 }
               }
+            }
+            if (batchUpdates.length > 0) {
+              this.storyEditor.setParagraphPatches(batchUpdates, 'עדכון טיפוגרפיה');
             }
           }
         }
@@ -1267,7 +1275,7 @@ export class TypesetOkApp {
       // F2: Rename Document
       if (e.key === 'F2') {
         e.preventDefault();
-        this.topBar?.startRenaming();
+        if (this.hasOpenDocument) this.topBar?.startRenaming();
         return;
       }
 
@@ -1355,14 +1363,14 @@ export class TypesetOkApp {
       }
 
       // Ctrl+W: Close Document
-      if (!e.shiftKey && (code === 'KeyW' || key === 'w' || key === 'ן')) {
+      if (!e.shiftKey && (code === 'KeyW' || key === 'w')) {
         e.preventDefault();
-        this.closeDocument();
+        if (this.hasOpenDocument) this.closeDocument();
         return;
       }
 
-      // Ctrl+Q: Quit / Exit Application
-      if (!e.shiftKey && (code === 'KeyQ' || key === 'q' || key === '/' || key === 'ק')) {
+      // Ctrl+Q: Quit / Exit Application (avoid shadowing Ctrl+E on Hebrew layout where E emits ק)
+      if (!e.shiftKey && (code === 'KeyQ' || key === 'q' || key === '/' || (code !== 'KeyE' && key === 'ק'))) {
         e.preventDefault();
         this.handleSystemAction('quit-app');
         return;
@@ -1736,10 +1744,11 @@ export class TypesetOkApp {
    * (story editor, split view, a side panel closed or showing flows/styles/layers).
    */
   private showPagesViewer(): void {
-    // Opens the page list only; the view mode is left as it is.
-    if (this.inspector?.getPanelMode() !== 'steps') {
-      this.structureBar.showTab('pages');
-    }
+    // Opens the page list in the right sidebar regardless of workspace or inspector mode.
+    this.structureBar.element.style.display = 'flex';
+    this.structureBar.showTab('pages');
+    this.structureBar.setActivePage(this.activePageIndex);
+    this.updateStoryToolbar();
     if (this.currentViewMode !== 'story') this.canvas.scrollToPage(this.activePageIndex);
   }
 
@@ -3026,8 +3035,12 @@ export class TypesetOkApp {
         target.closest('.tok-inline-frame-editor') ||
         target.closest('.tok-action-hud') ||
         target.closest('.tok-inspector') ||
+        target.closest('.tok-inspector-bar') ||
         target.closest('.tok-top-bar') ||
+        target.closest('.tok-structure') ||
         target.closest('.tok-structure-bar') ||
+        target.closest('.tok-status-bar') ||
+        target.closest('.tok-toast') ||
         target.closest('.tok-modal-backdrop') ||
         target.closest('.tok-overlay') ||
         target.closest('.tok-context-menu')
@@ -3346,7 +3359,7 @@ export class TypesetOkApp {
     this.storyFontFamilySelect = el('select', 'tok-select tok-select-xs', {
       title: 'גופן מקטע / פיסקה',
       'aria-label': 'גופן מקטע / פיסקה',
-      style: 'height:24px;font-size:11px;padding:0 6px;min-width:90px;max-width:140px;background:var(--tok-bg-surface-2);color:var(--tok-text-primary);border:1px solid var(--tok-border-strong);border-radius:4px;'
+      style: 'height:24px;font-size:11px;padding-inline:6px 24px;min-width:90px;max-width:140px;background-color:var(--tok-bg-surface-2);color:var(--tok-text-primary);border:1px solid var(--tok-border-strong);border-radius:4px;'
     }) as HTMLSelectElement;
     const fillStoryFontOptions = () => {
       const select = this.storyFontFamilySelect;
@@ -3849,7 +3862,9 @@ export class TypesetOkApp {
     divider.appendChild(grip);
     const setWidth = (px: number) => {
       const total = this.workbench.clientWidth;
-      const w = Math.max(320, Math.min(total - 520, px));
+      const minW = 240;
+      const maxW = Math.max(minW, total - 360);
+      const w = Math.max(minW, Math.min(maxW, px));
       this.storyContainer.style.flex = `0 0 ${w}px`;
       this.canvas.centerActivePage(false);
     };
@@ -4595,10 +4610,16 @@ export class TypesetOkApp {
    */
   public resetDocumentSession(): void {
     this.cancelPendingRepaginate();
+    if (this.autosaveTimer) {
+      clearTimeout(this.autosaveTimer);
+      this.autosaveTimer = null;
+    }
     if (this.wordCountTimer) {
       clearTimeout(this.wordCountTimer);
       this.wordCountTimer = null;
     }
+    this.endInlinePageEdit(false);
+    closeOtzariaContextMenu();
     if (this.findBar) {
       this.toggleFindReplaceBar(false);
     }
@@ -4607,7 +4628,7 @@ export class TypesetOkApp {
   }
 
   /**
-   * Closes the active document after confirming unsaved changes, returning to the welcome project picker.
+   * Closes the active document after confirming unsaved changes, completely unloading document state.
    */
   public closeDocument(): boolean {
     if (!this.confirmDiscardUnsaved()) return false;
@@ -4616,7 +4637,38 @@ export class TypesetOkApp {
     }
     this.resetDocumentSession();
     this.hasOpenDocument = false;
+    this.documentTitle = '';
+    this.currentFilePath = null;
+    this.pages = [];
+    this.activePageIndex = 0;
+    this.activeFlowId = 'gemara';
+    this.latestPreflightReport = null;
+    this.lastCanvasTarget = null;
+    this.documentState = {
+      title: '',
+      templateType: 'prose',
+      flows: { gemara: [], rashi: [], tosafot: [], notes: [] },
+      grepRules: [],
+      footnoteApparatuses: [],
+      multiFlowAnchors: [],
+      styles: {},
+      isDirty: false
+    };
+    this.storyEditor?.loadStory([], true);
+    this.canvas?.setPages([], 0);
+    const defaultFlows = getFlowsForTemplate('prose');
+    this.structureBar?.setFlows(defaultFlows);
+    this.structureBar?.setPages([], 0);
+    this.structureBar?.updateFlowWordCounts({});
+    this.inspector?.setFlows(defaultFlows);
+    this.inspector?.resetForClosedDocument();
+    this.topBar?.setHasOpenDocument(false);
+    this.statusBar?.updateStats({ pageLabel: '', wordCount: 0, activeFlow: '', preflightStatus: 'clean' });
+    this.workbench?.setAttribute('data-has-document', 'false');
     this.setDirty(false);
+    if (typeof document !== 'undefined') {
+      document.title = 'TypesetOK';
+    }
     this.welcomeModal.setHasOpenDocument(false);
     this.welcomeModal.show();
     return true;
@@ -4647,8 +4699,11 @@ export class TypesetOkApp {
     this.repaginateAndSync(true);
 
     this.hasOpenDocument = true;
+    this.workbench?.setAttribute('data-has-document', 'true');
     this.setDirty(false);
     this.showDocumentTitle(name, false);
+    this.topBar?.setHasOpenDocument(true);
+    this.setWorkspaceMode(this.currentWorkspaceMode);
     this.welcomeModal.setHasOpenDocument(true);
     this.welcomeModal.hide();
     this.guidedTour?.startIfFirstTime(600);
@@ -4805,6 +4860,9 @@ export class TypesetOkApp {
 
     return this.repaginateAndSync(true).then(() => {
       this.hasOpenDocument = true;
+      this.workbench?.setAttribute('data-has-document', 'true');
+      this.topBar?.setHasOpenDocument(true);
+      this.setWorkspaceMode(this.currentWorkspaceMode);
       this.welcomeModal.setHasOpenDocument(true);
       this.welcomeModal.hide();
       this.guidedTour?.startIfFirstTime(600);
@@ -4885,6 +4943,9 @@ export class TypesetOkApp {
       this.storyEditor.loadStory([]);
     }
     this.hasOpenDocument = true;
+    this.workbench?.setAttribute('data-has-document', 'true');
+    this.topBar?.setHasOpenDocument(true);
+    this.setWorkspaceMode(this.currentWorkspaceMode);
     addRecentProject({
       name: baseName,
       path: filePath,
@@ -5039,9 +5100,12 @@ export class TypesetOkApp {
     this.resetDocumentSession();
     this.documentTitle = result.title;
     this.currentFilePath = filePath || '';
+    this.hasOpenDocument = true;
+    this.workbench?.setAttribute('data-has-document', 'true');
+    this.topBar?.setHasOpenDocument(true);
+    this.setWorkspaceMode(this.currentWorkspaceMode);
     this.showDocumentTitle(this.documentTitle, true);
     this.setDirty(true);
-    this.hasOpenDocument = true;
     this.welcomeModal.setHasOpenDocument(true);
     this.welcomeModal.hide();
     this.guidedTour?.startIfFirstTime(600);
@@ -5320,13 +5384,18 @@ export class TypesetOkApp {
   private previewRestoreTemplate: TemplateType | null = null;
 
   private applyGuidedModeVisibility(mode: 'steps' | 'settings'): void {
-    document.documentElement.dataset.guidedMode = mode;
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.guidedMode = mode;
+    }
     this.structureBar.element.style.display = '';
+    this.inspector.element.style.display = '';
   }
 
   public setWorkspaceMode(mode: WorkspaceMode): void {
     this.currentWorkspaceMode = mode;
-    document.documentElement.dataset.workspaceMode = mode;
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.workspaceMode = mode;
+    }
     this.topBar?.setWorkspaceMode(mode);
     this.structureBar.element.style.display = '';
     if (mode === 'writing') {
@@ -5344,6 +5413,16 @@ export class TypesetOkApp {
   public setViewMode(mode: ViewMode): void {
     const wasSplit = this.currentViewMode === 'split';
     this.currentViewMode = mode;
+    const syncedWorkspace: WorkspaceMode =
+      mode === 'story' ? 'writing' : 'typesetting';
+    this.currentWorkspaceMode = syncedWorkspace;
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.workspaceMode = syncedWorkspace;
+    }
+    this.topBar?.setViewMode(mode);
+    this.topBar?.setWorkspaceMode(syncedWorkspace);
+    this.structureBar.element.style.display = 'flex';
+    this.inspector.element.style.display = mode === 'story' ? 'none' : '';
     this.workbench.classList.toggle('tok-split', mode === 'split');
     this.canvas.element.style.display = mode === 'story' ? 'none' : 'flex';
     this.storyContainer.style.display = mode === 'canvas' ? 'none' : 'flex';
@@ -5843,9 +5922,11 @@ export class TypesetOkApp {
     this.topBar?.setDirty(dirty);
     const cleanTitle = (this.documentTitle || 'TypesetOK').replace(/\.tok$/i, '');
     if (typeof document !== 'undefined') {
-      document.title = dirty ? `• ${cleanTitle} - TypesetOK` : `${cleanTitle} - TypesetOK`;
+      document.title = !this.hasOpenDocument && !this.documentTitle
+        ? 'TypesetOK'
+        : (dirty ? `• ${cleanTitle} - TypesetOK` : `${cleanTitle} - TypesetOK`);
     }
-    if (dirty) {
+    if (dirty && this.hasOpenDocument) {
       this.scheduleAutosave();
     }
   }
@@ -6034,7 +6115,7 @@ export class TypesetOkApp {
   }
 
   public confirmDiscardUnsaved(): boolean {
-    if (!this.documentState?.isDirty) return true;
+    if (!this.hasOpenDocument || !this.documentState?.isDirty) return true;
     if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
       return window.confirm(t('confirmUnsavedChanges'));
     }

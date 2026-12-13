@@ -277,7 +277,7 @@ export class TocModal {
 
     const previewBox = el('div', undefined, {
       style:
-        'border:1px solid var(--tok-border-subtle);border-radius:8px;padding:12px;max-height:220px;overflow:auto;background:var(--tok-bg-surface-2);font-family:var(--tok-font-serif,serif);font-size:13px;',
+        'border:1px solid var(--tok-border-subtle);border-radius:8px;padding:12px;max-height:220px;overflow:auto;background:var(--tok-bg-surface-2);font-family:var(--tok-font-hebrew-body);font-size:13px;',
     });
 
     if (this.entries.length === 0) {

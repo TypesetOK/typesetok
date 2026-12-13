@@ -86,7 +86,7 @@ export class StatusBar {
       color = 'var(--tok-status-warning, #d97706)';
     } else if (status === 'protocol_broken') {
       label = t('otzariaStatusBroken');
-      color = 'var(--tok-danger, #dc2626)';
+      color = 'var(--tok-status-error)';
     }
     this.otzariaText.textContent = label;
     this.otzariaDot.style.background = color;
