@@ -328,4 +328,30 @@ describe('ProseMirror Plugins & StoryEditor Integration', () => {
     editor.destroy();
     container.remove();
   });
+
+  test('bidi_plugin updates decorations incrementally when editing a single paragraph', async () => {
+    const { EditorState } = await import('prosemirror-state');
+    const doc = adapter.storyToDoc(
+      [
+        { id: 'p1', styleId: 'normal', text: 'ראשון ABC' },
+        { id: 'p2', styleId: 'normal', text: 'שני XYZ' }
+      ],
+      schemaMod.storySchema
+    );
+    const state = EditorState.create({
+      doc,
+      schema: schemaMod.storySchema,
+      plugins: [bidiMod.createBidiPlugin()]
+    });
+    const initialDecos = bidiMod.bidiPluginKey.getState(state).find();
+    assert.equal(initialDecos.length, 2);
+
+    // Edit only first paragraph
+    const tr = state.tr.insertText(' DEF', 10);
+    const nextState = state.apply(tr);
+    const nextDecos = bidiMod.bidiPluginKey.getState(nextState).find();
+    assert.equal(nextDecos.length, 2);
+    assert.equal(nextState.doc.textBetween(nextDecos[0].from, nextDecos[0].to), 'ABC DEF');
+    assert.equal(nextState.doc.textBetween(nextDecos[1].from, nextDecos[1].to), 'XYZ');
+  });
 });
