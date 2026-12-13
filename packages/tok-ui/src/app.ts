@@ -761,6 +761,20 @@ export class TypesetOkApp {
         if (typo.dropCap !== undefined) patch.dropCap = typo.dropCap;
         if (typo.hangFirstWordLines !== undefined) patch.hangFirstWordLines = typo.hangFirstWordLines;
         if (typo.centerLastLine !== undefined) patch.centerLastLine = typo.centerLastLine;
+        if (typo.trackingEm !== undefined) patch.trackingEm = typo.trackingEm;
+        if (typo.kerning !== undefined) patch.kerning = typo.kerning;
+        if (typo.direction !== undefined) patch.direction = typo.direction;
+        if (typo.paragraphSpacingPt !== undefined) patch.spaceAfterPt = typo.paragraphSpacingPt;
+        if (typo.firstLineIndentMm !== undefined) patch.firstLineIndentPt = Math.round(typo.firstLineIndentMm * (72 / 25.4) * 10) / 10;
+        if (typo.keepLinesTogether !== undefined) {
+          patch.orphanControl = typo.keepLinesTogether;
+          patch.widowControl = typo.keepLinesTogether;
+        }
+        if (typo.knuthPlassEnabled !== undefined && this.documentState?.settings) {
+          (this.documentState.settings as any).knuthPlassEnabled = typo.knuthPlassEnabled;
+          this.setDirty(true);
+          this.scheduleRepaginate();
+        }
         if (typo.justification !== undefined) {
           patch.ahaltermStretch = typo.justification.tier2OheltaremEnabled ? 'AutoVariable' : 'Off';
           if (this.documentState?.settings) {

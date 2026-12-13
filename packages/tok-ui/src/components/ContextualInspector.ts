@@ -1416,6 +1416,51 @@ export class ContextualInspector {
         this.callbacks.onTypographyChange({ lineHeightPt: v, isOverride: true });
       })
     ));
+    const isHeTypo = i18n.getLanguage() === 'he';
+    fontCard.appendChild(this.row(
+      this.createScrubber(isHeTypo ? 'ריווח תווים' : 'Tracking', Math.round((this.typographySettings.trackingEm ?? 0) * 100), '%', -10, 50, (v) => {
+        const em = Math.round(v) / 100;
+        this.typographySettings.trackingEm = em;
+        this.typographySettings.isOverride = true;
+        this.callbacks.onTypographyChange({ trackingEm: em, isOverride: true });
+      }),
+      this.createScrubber(isHeTypo ? 'מרווח פסקאות' : 'Para Spacing', this.typographySettings.paragraphSpacingPt ?? 0, 'pt', 0, 48, (v) => {
+        this.typographySettings.paragraphSpacingPt = v;
+        this.typographySettings.isOverride = true;
+        this.callbacks.onTypographyChange({ paragraphSpacingPt: v, isOverride: true });
+      })
+    ));
+    fontCard.appendChild(this.row(
+      this.createScrubber(isHeTypo ? 'כניסת שורה א׳' : 'First Indent', this.typographySettings.firstLineIndentMm ?? 0, t('unitMm'), 0, 30, (v) => {
+        this.typographySettings.firstLineIndentMm = v;
+        this.typographySettings.isOverride = true;
+        this.callbacks.onTypographyChange({ firstLineIndentMm: v, isOverride: true });
+      }),
+      this.createScrubber(isHeTypo ? 'יתומים ואלמנות' : 'Orphan/Widow', this.typographySettings.keepLinesTogether ?? 2, '', 1, 5, (v) => {
+        const lines = Math.max(1, Math.round(v));
+        this.typographySettings.keepLinesTogether = lines;
+        this.typographySettings.isOverride = true;
+        this.callbacks.onTypographyChange({ keepLinesTogether: lines, isOverride: true });
+      })
+    ));
+    fontCard.appendChild(segmented(isHeTypo ? 'כיוון פסקה' : 'Direction', [
+      { id: 'RTL', label: 'RTL (ימין לשמאל)' },
+      { id: 'LTR', label: 'LTR (שמאל לימין)' }
+    ], this.typographySettings.direction || 'RTL', (id) => {
+      const dir = id as 'RTL' | 'LTR';
+      this.typographySettings.direction = dir;
+      this.typographySettings.isOverride = true;
+      this.callbacks.onTypographyChange({ direction: dir, isOverride: true });
+    }, { fill: true }));
+    fontCard.appendChild(switchRow(isHeTypo ? 'ריווח זוגות אותיות (Kerning)' : 'Kerning', this.typographySettings.kerning !== false, (v) => {
+      this.typographySettings.kerning = v;
+      this.typographySettings.isOverride = true;
+      this.callbacks.onTypographyChange({ kerning: v, isOverride: true });
+    }));
+    fontCard.appendChild(switchRow(isHeTypo ? 'איזון פסקה אופטימלי (Knuth-Plass)' : 'Knuth-Plass Line Breaking', this.typographySettings.knuthPlassEnabled !== false, (v) => {
+      this.typographySettings.knuthPlassEnabled = v;
+      this.callbacks.onTypographyChange({ knuthPlassEnabled: v });
+    }));
     c.appendChild(fontCard);
   }
 
@@ -1542,7 +1587,7 @@ export class ContextualInspector {
       this.callbacks.onTypographyChange({ justification: j });
     }));
     const letters = el('div', 'tok-letter-chips', { role: 'group', 'aria-label': t('inspTier2') });
-    for (const l of ['א', 'ה', 'ל', 'ת', 'ר', 'ם']) {
+    for (const l of ['א', 'ה', 'ל', 'ת', 'ר', 'ם', 'ד', 'ך']) {
       const on = j.tier2OheltaremLetters.includes(l);
       const chip = el('button', 'tok-letter-chip', { type: 'button', 'aria-pressed': String(on) }, l);
       chip.addEventListener('click', () => {

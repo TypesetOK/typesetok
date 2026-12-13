@@ -213,6 +213,9 @@ export interface TypographySettings {
   openerScope?: 'sections' | 'all';
   breakBefore?: 'Auto' | 'Page' | 'OddPage' | 'EvenPage';
   mayEndColumn?: boolean;
+  trackingEm?: number;
+  kerning?: boolean;
+  direction?: 'RTL' | 'LTR';
 }
 
 export interface MultiFlowItem {
