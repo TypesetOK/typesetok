@@ -264,6 +264,201 @@ fn default_font_weight() -> u16 {
     FONT_WEIGHT_REGULAR
 }
 
+/// Rule for applying a [`CharacterStyle`] automatically from paragraph start
+/// up to a delimiter (e.g., Dibbur HaMatchil ending at `:` or `-`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NestedStyleRule {
+    pub character_style_id: String,
+    /// Delimiter string (e.g. `":"`, `"-"`, `"."`) or `"word"` for word count.
+    pub delimiter: String,
+    /// Number of delimiter occurrences to match (default `1`).
+    #[serde(default = "default_nested_count")]
+    pub count: usize,
+    /// Whether the delimiter itself receives the character style.
+    #[serde(default = "default_true_bool")]
+    pub inclusive: bool,
+    #[serde(default = "default_true_bool")]
+    pub enabled: bool,
+}
+
+fn default_nested_count() -> usize {
+    1
+}
+
+fn default_true_bool() -> bool {
+    true
+}
+
+/// Paragraph-scoped GREP style rule binding a regex pattern to a [`CharacterStyle`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StyleGrepRule {
+    pub character_style_id: String,
+    pub pattern: String,
+    #[serde(default = "default_true_bool")]
+    pub enabled: bool,
+}
+
+/// Cached resolved paragraph and character styles (computed on style sheet changes).
+#[derive(Debug, Clone, Default)]
+pub struct StyleResolutionCache {
+    pub paragraph_styles: std::collections::HashMap<String, ParagraphStyle>,
+    pub character_styles: std::collections::HashMap<String, CharacterStyle>,
+}
+
+impl StyleResolutionCache {
+    pub fn build(
+        paragraph_styles: &[ParagraphStyle],
+        character_styles: &[CharacterStyle],
+    ) -> Self {
+        let mut p_map = std::collections::HashMap::with_capacity(paragraph_styles.len());
+        for s in paragraph_styles {
+            p_map.insert(s.id.clone(), Self::resolve_paragraph_style(s.id.as_str(), paragraph_styles));
+        }
+        let mut c_map = std::collections::HashMap::with_capacity(character_styles.len());
+        for s in character_styles {
+            c_map.insert(s.id.clone(), Self::resolve_character_style(s.id.as_str(), character_styles));
+        }
+        Self {
+            paragraph_styles: p_map,
+            character_styles: c_map,
+        }
+    }
+
+    pub fn resolve_paragraph_style(id: &str, styles: &[ParagraphStyle]) -> ParagraphStyle {
+        let mut chain: Vec<&ParagraphStyle> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut cur_id = Some(id);
+        while let Some(cid) = cur_id {
+            if !seen.insert(cid.to_string()) {
+                break;
+            }
+            if let Some(found) = styles.iter().find(|s| s.id == cid) {
+                chain.push(found);
+                cur_id = found.based_on.as_deref();
+            } else {
+                break;
+            }
+        }
+        if chain.is_empty() {
+            return ParagraphStyle::default();
+        }
+        let mut resolved = chain.last().unwrap().clone();
+        for child in chain.iter().rev().skip(1) {
+            resolved.id = child.id.clone();
+            resolved.name = child.name.clone();
+            resolved.based_on = child.based_on.clone();
+            resolved.next_style_id = child.next_style_id.clone();
+            if !child.font_family.is_empty() {
+                resolved.font_family = child.font_family.clone();
+            }
+            resolved.font_weight = child.font_weight;
+            resolved.font_size_pt = child.font_size_pt;
+            resolved.line_height_pt = child.line_height_pt;
+            resolved.space_before_pt = child.space_before_pt;
+            resolved.space_after_pt = child.space_after_pt;
+            resolved.first_line_indent_pt = child.first_line_indent_pt;
+            resolved.indent_start_pt = child.indent_start_pt;
+            resolved.indent_end_pt = child.indent_end_pt;
+            if child.direction.is_some() {
+                resolved.direction = child.direction;
+            }
+            resolved.alignment = child.alignment;
+            resolved.ahalterm_stretch = child.ahalterm_stretch;
+            resolved.color = child.color.clone();
+            resolved.keep_with_next = child.keep_with_next;
+            resolved.orphan_control = child.orphan_control;
+            resolved.widow_control = child.widow_control;
+            resolved.force_odd_page = child.force_odd_page;
+            resolved.break_before = child.break_before;
+            if child.drop_cap.is_some() {
+                resolved.drop_cap = child.drop_cap.clone();
+            }
+            if child.optical_margin.is_some() {
+                resolved.optical_margin = child.optical_margin.clone();
+            }
+            if child.last_line_constraint.is_some() {
+                resolved.last_line_constraint = child.last_line_constraint.clone();
+            }
+            if child.opentype_features.is_some() {
+                resolved.opentype_features = child.opentype_features.clone();
+            }
+            resolved.column_span = child.column_span;
+            resolved.center_last_line = child.center_last_line;
+            resolved.hang_first_word_lines = child.hang_first_word_lines;
+            if child.hyphenation_policy.is_some() {
+                resolved.hyphenation_policy = child.hyphenation_policy;
+            }
+            if child.tracking_em.is_some() {
+                resolved.tracking_em = child.tracking_em;
+            }
+            if !child.nested_styles.is_empty() {
+                resolved.nested_styles = child.nested_styles.clone();
+            }
+            if !child.grep_styles.is_empty() {
+                resolved.grep_styles = child.grep_styles.clone();
+            }
+        }
+        resolved
+    }
+
+    pub fn resolve_character_style(id: &str, styles: &[CharacterStyle]) -> CharacterStyle {
+        let mut chain: Vec<&CharacterStyle> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut cur_id = Some(id);
+        while let Some(cid) = cur_id {
+            if !seen.insert(cid.to_string()) {
+                break;
+            }
+            if let Some(found) = styles.iter().find(|s| s.id == cid) {
+                chain.push(found);
+                cur_id = found.based_on.as_deref();
+            } else {
+                break;
+            }
+        }
+        if chain.is_empty() {
+            return CharacterStyle::new(id, id);
+        }
+        let mut resolved = chain.last().unwrap().clone();
+        for child in chain.iter().rev().skip(1) {
+            resolved.id = child.id.clone();
+            resolved.name = child.name.clone();
+            resolved.based_on = child.based_on.clone();
+            if child.font_family.is_some() {
+                resolved.font_family = child.font_family.clone();
+            }
+            if child.font_size_pt.is_some() {
+                resolved.font_size_pt = child.font_size_pt;
+            }
+            if child.font_scale.is_some() {
+                resolved.font_scale = child.font_scale;
+            }
+            if child.bold.is_some() {
+                resolved.bold = child.bold;
+            }
+            if child.italic.is_some() {
+                resolved.italic = child.italic;
+            }
+            if child.tracking_em.is_some() {
+                resolved.tracking_em = child.tracking_em;
+            }
+            if child.color.is_some() {
+                resolved.color = child.color.clone();
+            }
+            if child.baseline_shift_pt.is_some() {
+                resolved.baseline_shift_pt = child.baseline_shift_pt;
+            }
+            if child.masoretic_variant.is_some() {
+                resolved.masoretic_variant = child.masoretic_variant;
+            }
+            if child.opentype_features.is_some() {
+                resolved.opentype_features = child.opentype_features.clone();
+            }
+        }
+        resolved
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParagraphStyle {
     pub id: String,
@@ -324,6 +519,21 @@ pub struct ParagraphStyle {
     pub hang_first_word_lines: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hyphenation_policy: Option<HyphenationPolicy>,
+    /// Parent paragraph style ID for cascading inheritance (Schema v1.1.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub based_on: Option<String>,
+    /// Style ID automatically applied to the next paragraph on Enter (Schema v1.1.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_style_id: Option<String>,
+    /// Automatic character styles up to a delimiter (Schema v1.1.0).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nested_styles: Vec<NestedStyleRule>,
+    /// Paragraph-scoped GREP rules (Schema v1.1.0).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grep_styles: Vec<StyleGrepRule>,
+    /// Paragraph-level tracking override in em units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracking_em: Option<f32>,
 }
 
 impl Default for ParagraphStyle {
@@ -357,6 +567,11 @@ impl Default for ParagraphStyle {
             center_last_line: false,
             hang_first_word_lines: 0,
             hyphenation_policy: None,
+            based_on: None,
+            next_style_id: None,
+            nested_styles: Vec::new(),
+            grep_styles: Vec::new(),
+            tracking_em: None,
         }
     }
 }
@@ -434,6 +649,9 @@ impl ParagraphStyle {
         if let Some(v) = patch.hyphenation_policy {
             self.hyphenation_policy = Some(v);
         }
+        if let Some(v) = patch.tracking_em {
+            self.tracking_em = Some(v);
+        }
     }
 }
 
@@ -441,6 +659,8 @@ impl ParagraphStyle {
 pub struct CharacterStyle {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub based_on: Option<String>,
     pub font_family: Option<String>,
     pub font_size_pt: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -459,6 +679,7 @@ impl CharacterStyle {
         Self {
             id: id.into(),
             name: name.into(),
+            based_on: None,
             font_family: None,
             font_size_pt: None,
             font_scale: None,
@@ -478,6 +699,7 @@ impl CharacterStyle {
         Self {
             id: id.into(),
             name: name.into(),
+            based_on: None,
             font_family: None,
             font_size_pt: None,
             font_scale: Some(1.30),
@@ -497,6 +719,7 @@ impl CharacterStyle {
         Self {
             id: id.into(),
             name: name.into(),
+            based_on: None,
             font_family: None,
             font_size_pt: None,
             font_scale: Some(0.72),
@@ -520,6 +743,7 @@ impl CharacterStyle {
         Self {
             id: id.into(),
             name: name.into(),
+            based_on: None,
             font_family: None,
             font_size_pt: None,
             font_scale: Some(0.72),
@@ -543,6 +767,7 @@ impl CharacterStyle {
         Self {
             id: id.into(),
             name: name.into(),
+            based_on: None,
             font_family: None,
             font_size_pt: None,
             font_scale: None,
@@ -693,6 +918,21 @@ pub struct StylePatch {
     pub hang_first_word_lines: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hyphenation_policy: Option<HyphenationPolicy>,
+    /// Parent paragraph style ID for cascading inheritance (Schema v1.1.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub based_on: Option<String>,
+    /// Style ID automatically applied to the next paragraph on Enter (Schema v1.1.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_style_id: Option<String>,
+    /// Automatic character styles up to a delimiter (Schema v1.1.0).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nested_styles: Vec<NestedStyleRule>,
+    /// Paragraph-scoped GREP rules (Schema v1.1.0).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grep_styles: Vec<StyleGrepRule>,
+    /// Paragraph-level tracking override in em units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracking_em: Option<f32>,
 }
 
 impl StylePatch {
@@ -944,6 +1184,96 @@ impl GrepRule {
     }
 }
 
+static GREP_REGEX_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<regex::Regex>>>,
+> = std::sync::OnceLock::new();
+
+fn get_cached_regex(pattern: &str) -> Option<std::sync::Arc<regex::Regex>> {
+    let lock = GREP_REGEX_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(guard) = lock.lock() {
+        if let Some(re) = guard.get(pattern) {
+            return Some(std::sync::Arc::clone(re));
+        }
+    }
+    let compiled = std::sync::Arc::new(regex::Regex::new(pattern).ok()?);
+    if let Ok(mut guard) = lock.lock() {
+        if guard.len() > 512 {
+            guard.clear();
+        }
+        guard.insert(pattern.to_string(), std::sync::Arc::clone(&compiled));
+    }
+    Some(compiled)
+}
+
+/// Evaluates nested style rules (e.g., Dibbur HaMatchil up to delimiter) on `text`.
+pub fn evaluate_nested_styles(
+    text: &str,
+    rules: &[NestedStyleRule],
+    char_styles: &[CharacterStyle],
+) -> Vec<crate::spans::TextSpan> {
+    if text.is_empty() || rules.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for rule in rules.iter().filter(|r| r.enabled && !r.delimiter.is_empty()) {
+        let Some(cstyle) = char_styles.iter().find(|s| s.id == rule.character_style_id) else {
+            continue;
+        };
+        let fmt = cstyle.to_format();
+        if fmt.is_empty() {
+            continue;
+        }
+        let target_count = rule.count.max(1);
+        let mut found_end_byte = None;
+        if rule.delimiter == "word" {
+            let mut words = 0usize;
+            let mut in_word = false;
+            for (b, ch) in text.char_indices() {
+                if ch.is_whitespace() {
+                    if in_word {
+                        words += 1;
+                        if words == target_count {
+                            found_end_byte = Some(if rule.inclusive { b + ch.len_utf8() } else { b });
+                            break;
+                        }
+                        in_word = false;
+                    }
+                } else {
+                    in_word = true;
+                }
+            }
+            if found_end_byte.is_none() && in_word && words + 1 == target_count {
+                found_end_byte = Some(text.len());
+            }
+        } else {
+            let mut search_from = 0usize;
+            for occ in 0..target_count {
+                if let Some(rel) = text[search_from..].find(&rule.delimiter) {
+                    let abs = search_from + rel;
+                    if occ + 1 == target_count {
+                        found_end_byte = Some(if rule.inclusive {
+                            abs + rule.delimiter.len()
+                        } else {
+                            abs
+                        });
+                        break;
+                    }
+                    search_from = abs + rule.delimiter.len();
+                } else {
+                    break;
+                }
+            }
+        }
+        if let Some(end_byte) = found_end_byte {
+            let end_chars = text[..end_byte].chars().count();
+            if end_chars > 0 {
+                out.push(crate::spans::TextSpan::new(0, end_chars, fmt));
+            }
+        }
+    }
+    out
+}
+
 /// Evaluates active Live GREP rules on `text` without mutating it, and merges
 /// the resulting spans with `existing_spans` (explicit `existing_spans` win over
 /// GREP rules where both specify the same property).
@@ -1003,7 +1333,7 @@ pub fn evaluate_live_grep_spans(
         if fmt.is_empty() {
             continue;
         }
-        if let Ok(re) = regex::Regex::new(&rule.pattern) {
+        if let Some(re) = get_cached_regex(&rule.pattern) {
             for mat in re.find_iter(text) {
                 let start_char = byte_to_char[mat.start()];
                 let end_char = byte_to_char[mat.end()];

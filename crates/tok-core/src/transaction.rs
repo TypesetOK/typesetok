@@ -415,6 +415,13 @@ impl AtomicOperation {
                 p.text.insert_str(byte, &norm_text);
                 let ins_chars = norm_text.chars().count();
                 p.spans = crate::spans::insert_range(&p.spans, offset, ins_chars, &[], total_chars);
+                crate::notes::relocate_notes_on_insert(
+                    *node_id,
+                    &mut p.inline_notes,
+                    &mut p.sidenotes,
+                    offset,
+                    ins_chars,
+                );
                 Ok(AtomicOperation::DeleteText {
                     node_id: *node_id,
                     char_offset: offset,
@@ -439,6 +446,13 @@ impl AtomicOperation {
                 let ins_chars = norm_text.chars().count();
                 p.spans =
                     crate::spans::insert_range(&p.spans, offset, ins_chars, spans, total_chars);
+                crate::notes::relocate_notes_on_insert(
+                    *node_id,
+                    &mut p.inline_notes,
+                    &mut p.sidenotes,
+                    offset,
+                    ins_chars,
+                );
                 Ok(AtomicOperation::DeleteText {
                     node_id: *node_id,
                     char_offset: offset,
@@ -476,6 +490,13 @@ impl AtomicOperation {
                 let captured_spans = crate::spans::spans_in_range(&p.spans, start, start + del_len);
                 p.text.replace_range(start_byte..end_byte, "");
                 p.spans = crate::spans::remove_range(&p.spans, start, start + del_len, total_len);
+                crate::notes::relocate_notes_on_delete(
+                    *node_id,
+                    &mut p.inline_notes,
+                    &mut p.sidenotes,
+                    start,
+                    start + del_len,
+                );
                 Ok(AtomicOperation::InsertFormattedText {
                     node_id: *node_id,
                     char_offset: start,
@@ -635,8 +656,18 @@ impl AtomicOperation {
                 let mut second_para = new_paragraph.clone();
                 second_para.text = trailing_text;
                 second_para.spans = trailing_spans;
+                crate::notes::split_notes_at(
+                    p.id,
+                    second_para.id,
+                    &mut p.inline_notes,
+                    &mut p.sidenotes,
+                    &mut second_para.inline_notes,
+                    &mut second_para.sidenotes,
+                    split_pt,
+                );
 
                 flow.paragraphs.insert(pos + 1, second_para.clone());
+                flow.rebuild_index();
 
                 Ok(AtomicOperation::MergeParagraphs {
                     section_id: *section_id,
@@ -685,6 +716,15 @@ impl AtomicOperation {
                     std::mem::take(&mut first.spans),
                     first.text.chars().count(),
                 );
+                crate::notes::merge_notes(
+                    first.id,
+                    split_offset,
+                    &mut first.inline_notes,
+                    &mut first.sidenotes,
+                    &second.inline_notes,
+                    &second.sidenotes,
+                );
+                flow.rebuild_index();
 
                 Ok(AtomicOperation::SplitParagraph {
                     section_id: *section_id,
