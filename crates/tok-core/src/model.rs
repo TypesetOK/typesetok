@@ -253,6 +253,12 @@ pub struct ParagraphNode {
     pub sidenotes: Vec<crate::notes::Sidenote>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub list: Option<ListMetadata>,
+    /// Non-destructive Track Changes revision marks (Schema v2.0.0).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revisions: Vec<crate::revisions::RevisionMark>,
+    /// Editorial side comments anchored to this paragraph (Schema v2.0.0).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<crate::revisions::EditorComment>,
 }
 
 impl ParagraphNode {
@@ -275,6 +281,8 @@ impl ParagraphNode {
             inline_notes: Vec::new(),
             sidenotes: Vec::new(),
             list: None,
+            revisions: Vec::new(),
+            comments: Vec::new(),
         }
     }
 
@@ -618,6 +626,9 @@ pub struct SectionNode {
     /// Optional master page ID assigned to this section.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub master_page_id: Option<String>,
+    /// Linked text frame DAG nodes for threaded free-form frames (Schema v2.0.0).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frame_graph: Vec<crate::frame_graph::LinkedFrameNode>,
 }
 
 impl SectionNode {
@@ -641,6 +652,7 @@ impl SectionNode {
             sidenote_config: None,
             running_header: None,
             master_page_id: None,
+            frame_graph: Vec::new(),
         }
     }
 
@@ -939,6 +951,10 @@ pub struct DocumentRoot {
     pub multi_flow_anchors: Option<crate::multi_flow_anchor::MultiFlowAnchorMap>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub master_pages: Vec<crate::master_page::MasterPage>,
+    #[serde(default)]
+    pub track_changes_enabled: bool,
+    #[serde(default)]
+    pub track_changes_view: crate::revisions::TrackChangesViewMode,
 }
 
 impl DocumentRoot {
@@ -961,6 +977,8 @@ impl DocumentRoot {
             dependency_tracker: None,
             multi_flow_anchors: None,
             master_pages: crate::master_page::default_master_pages(),
+            track_changes_enabled: false,
+            track_changes_view: crate::revisions::TrackChangesViewMode::Final,
         };
 
         // Add a default first section
