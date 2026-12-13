@@ -7,6 +7,7 @@
 
 use rustybuzz::ttf_parser::Tag;
 use rustybuzz::{BufferClusterLevel, Direction, Face, Feature, UnicodeBuffer};
+use std::str::FromStr;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PositionedGlyph {
