@@ -60,6 +60,13 @@ export interface DocumentSettings {
   sidenoteMarginSide?: 'outer' | 'spine' | 'right' | 'left';
   opticalMarginEnabled?: boolean;
   masoreticTypography?: boolean;
+  masoreticOptions?: {
+    contextualAlternates: boolean;
+    rareCantillation: boolean;
+    poeticAccentsEmet: boolean;
+    invertedNun: boolean;
+  };
+  normalizeNiqqud?: boolean;
   hyphenationPolicy?: 'off' | 'maqaf' | 'morphological';
   cleanupOptions?: Record<string, unknown>;
 }

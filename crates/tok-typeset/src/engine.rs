@@ -199,6 +199,14 @@ impl TypesettingEngineConfig {
                 .enable_rare_cantillation_alternates = false;
             config.masoretic_typography.enable_poetic_accents_emet = false;
             config.masoretic_typography.enable_inverted_nun_feature = false;
+        } else {
+            config.masoretic_typography.enable_contextual_alternates =
+                typo.masoretic_contextual_alternates;
+            config
+                .masoretic_typography
+                .enable_rare_cantillation_alternates = typo.masoretic_rare_cantillation;
+            config.masoretic_typography.enable_poetic_accents_emet = typo.masoretic_poetic_emet;
+            config.masoretic_typography.enable_inverted_nun_feature = typo.masoretic_inverted_nun;
         }
         config.sidenote_margin_side = typo.sidenote_margin_side;
         config.hyphenation_policy = typo.hyphenation_policy;

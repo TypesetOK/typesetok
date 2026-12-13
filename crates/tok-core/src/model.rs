@@ -701,6 +701,10 @@ impl Default for DocumentMetadata {
 pub struct DocumentTypographySettings {
     pub optical_margin_enabled: bool,
     pub masoretic_typography: bool,
+    pub masoretic_contextual_alternates: bool,
+    pub masoretic_rare_cantillation: bool,
+    pub masoretic_poetic_emet: bool,
+    pub masoretic_inverted_nun: bool,
     pub sidenote_margin_side: crate::notes::SidenoteMarginSide,
     pub hyphenation_policy: crate::styles::HyphenationPolicy,
 }
@@ -710,6 +714,10 @@ impl Default for DocumentTypographySettings {
         Self {
             optical_margin_enabled: true,
             masoretic_typography: true,
+            masoretic_contextual_alternates: true,
+            masoretic_rare_cantillation: true,
+            masoretic_poetic_emet: false,
+            masoretic_inverted_nun: true,
             sidenote_margin_side: crate::notes::SidenoteMarginSide::Outer,
             hyphenation_policy: crate::styles::HyphenationPolicy::Off,
         }
@@ -736,6 +744,20 @@ impl DocumentMetadata {
             .and_then(|v| v.as_bool())
         {
             out.masoretic_typography = v;
+        }
+        if let Some(m) = settings.get("masoreticOptions") {
+            if let Some(v) = m.get("contextualAlternates").and_then(|x| x.as_bool()) {
+                out.masoretic_contextual_alternates = v;
+            }
+            if let Some(v) = m.get("rareCantillation").and_then(|x| x.as_bool()) {
+                out.masoretic_rare_cantillation = v;
+            }
+            if let Some(v) = m.get("poeticAccentsEmet").and_then(|x| x.as_bool()) {
+                out.masoretic_poetic_emet = v;
+            }
+            if let Some(v) = m.get("invertedNun").and_then(|x| x.as_bool()) {
+                out.masoretic_inverted_nun = v;
+            }
         }
         if let Some(side) = settings
             .get("sidenoteMarginSide")

@@ -1002,6 +1002,11 @@ export class ContextualInspector {
       iconSize: 14,
       onClick: () => this.callbacks.onNormalizeNiqqud()
     }));
+    const isHeSac = i18n.getLanguage() === 'he';
+    sacredCard.appendChild(switchRow(isHeSac ? 'נרמול ניקוד קבוע (שמירה ועימוד)' : 'Persistent Niqqud Normalization', Boolean(this.typographySettings.normalizeNiqqud), (v) => {
+      this.typographySettings.normalizeNiqqud = v;
+      this.callbacks.onTypographyChange({ normalizeNiqqud: v });
+    }));
     sacredCard.appendChild(switchRow(t('inspDivineShield'), this.typographySettings.shieldDivineNames, (v) => {
       this.typographySettings.shieldDivineNames = v;
       this.callbacks.onTypographyChange({ shieldDivineNames: v });
@@ -2083,7 +2088,28 @@ export class ContextualInspector {
     toolsCard.appendChild(switchRow(t('inspMasoretic'), masoreticEnabled, (v) => {
       this.documentSettings.masoreticTypography = v;
       this.callbacks.onDocumentChange({ masoreticTypography: v });
+      this.render();
     }, { description: t('inspMasoreticDesc') }));
+    if (masoreticEnabled) {
+      const isHeMas = i18n.getLanguage() === 'he';
+      const opts = this.documentSettings.masoreticOptions || {
+        contextualAlternates: true,
+        rareCantillation: true,
+        poeticAccentsEmet: false,
+        invertedNun: true
+      };
+      const updateMasOpt = (patch: Partial<typeof opts>) => {
+        const next = { ...opts, ...patch };
+        this.documentSettings.masoreticOptions = next;
+        this.callbacks.onDocumentChange({ masoreticOptions: next });
+      };
+      const subBox = el('div', undefined, { style: 'padding-inline-start:12px;border-inline-start:2px solid var(--tok-border-subtle);margin:4px 0 6px;display:flex;flex-direction:column;gap:4px' });
+      subBox.appendChild(switchRow(isHeMas ? 'טעמי אמ״ת (תהלים, משלי, איוב)' : 'Sifrei Emet Poetic Accents', opts.poeticAccentsEmet, (v) => updateMasOpt({ poeticAccentsEmet: v })));
+      subBox.appendChild(switchRow(isHeMas ? 'טעמים נדירים' : 'Rare Cantillation Marks', opts.rareCantillation, (v) => updateMasOpt({ rareCantillation: v })));
+      subBox.appendChild(switchRow(isHeMas ? 'אלטרנטיבות הקשריות (calt)' : 'Contextual Alternates (calt)', opts.contextualAlternates, (v) => updateMasOpt({ contextualAlternates: v })));
+      subBox.appendChild(switchRow(isHeMas ? 'נו״ן הפוכה' : 'Inverted Nun', opts.invertedNun, (v) => updateMasOpt({ invertedNun: v })));
+      toolsCard.appendChild(subBox);
+    }
     const currentHyphenPolicy = this.documentSettings.hyphenationPolicy || 'off';
     toolsCard.appendChild(selectField(t('inspHyphenPolicy'), [
       { value: 'off', label: t('inspHyphenOff') },

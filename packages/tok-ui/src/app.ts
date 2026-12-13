@@ -775,6 +775,11 @@ export class TypesetOkApp {
           this.setDirty(true);
           this.scheduleRepaginate();
         }
+        if (typo.normalizeNiqqud !== undefined && this.documentState?.settings) {
+          this.documentState.settings.normalizeNiqqud = typo.normalizeNiqqud;
+          this.setDirty(true);
+          this.scheduleRepaginate();
+        }
         if (typo.justification !== undefined) {
           patch.ahaltermStretch = typo.justification.tier2OheltaremEnabled ? 'AutoVariable' : 'Off';
           if (this.documentState?.settings) {
