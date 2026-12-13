@@ -82,8 +82,14 @@ impl FontSubsetter {
         }
         let scale = 1000.0 / upem as f32;
         let is_cff = face.tables().glyf.is_none()
-            && (face.raw_face().table(ttf_parser::Tag::from_bytes(b"CFF ")).is_some()
-                || face.raw_face().table(ttf_parser::Tag::from_bytes(b"CFF2")).is_some());
+            && (face
+                .raw_face()
+                .table(ttf_parser::Tag::from_bytes(b"CFF "))
+                .is_some()
+                || face
+                    .raw_face()
+                    .table(ttf_parser::Tag::from_bytes(b"CFF2"))
+                    .is_some());
 
         let num_glyphs = face.number_of_glyphs();
         let mut remapper = subsetter::GlyphRemapper::new();
@@ -102,7 +108,11 @@ impl FontSubsetter {
             sub_face
                 .raw_face()
                 .table(ttf_parser::Tag::from_bytes(b"CFF "))
-                .or_else(|| sub_face.raw_face().table(ttf_parser::Tag::from_bytes(b"CFF2")))
+                .or_else(|| {
+                    sub_face
+                        .raw_face()
+                        .table(ttf_parser::Tag::from_bytes(b"CFF2"))
+                })
                 .map(|b| b.to_vec())
                 .unwrap_or(subset_sfnt)
         } else {

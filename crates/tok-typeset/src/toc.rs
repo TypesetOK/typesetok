@@ -263,11 +263,8 @@ impl TocLayoutEngine {
                         },
                         ..Default::default()
                     };
-                    let entry_para = ParagraphNode::new(
-                        FractionalIndex::initial(),
-                        "toc-entry",
-                        &formatted,
-                    );
+                    let entry_para =
+                        ParagraphNode::new(FractionalIndex::initial(), "toc-entry", &formatted);
                     let mut shaped_lines = engine.typeset_paragraph_shaped_with_style(
                         &entry_para,
                         Some(&entry_style),

@@ -56,15 +56,7 @@ pub fn is_protected_sacred_or_acronym(word: &str) -> bool {
     if skeleton.is_empty() {
         return false;
     }
-    const SACRED_ROOTS: &[&str] = &[
-        "יהוה",
-        "אלהים",
-        "אלוהים",
-        "אדני",
-        "שדי",
-        "צבאות",
-        "אהיה",
-    ];
+    const SACRED_ROOTS: &[&str] = &["יהוה", "אלהים", "אלוהים", "אדני", "שדי", "צבאות", "אהיה"];
     if SACRED_ROOTS.contains(&skeleton.as_str()) {
         return true;
     }

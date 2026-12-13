@@ -158,7 +158,15 @@ pub fn maybe_trigger_background_update(command: &str) {
     }
     if matches!(
         command,
-        "self-update" | "update" | "check-update" | "help" | "-h" | "--help" | "version" | "--version" | "-V"
+        "self-update"
+            | "update"
+            | "check-update"
+            | "help"
+            | "-h"
+            | "--help"
+            | "version"
+            | "--version"
+            | "-V"
     ) {
         return;
     }
@@ -237,7 +245,11 @@ fn expected_cli_asset_name(version: &str) -> String {
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        format!("tok-cli-v{version}-{}-{}.zip", env::consts::OS, env::consts::ARCH)
+        format!(
+            "tok-cli-v{version}-{}-{}.zip",
+            env::consts::OS,
+            env::consts::ARCH
+        )
     }
 }
 
@@ -405,7 +417,8 @@ fn download_and_verify_zip(
 
 fn extract_cli_binary_from_zip(zip_path: &Path, dest_bin: &Path) -> Result<(), String> {
     let file = File::open(zip_path).map_err(|e| format!("Failed to open zip: {e}"))?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Invalid zip archive: {e}"))?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|e| format!("Invalid zip archive: {e}"))?;
 
     let target_name = if cfg!(windows) {
         "tok-cli.exe"

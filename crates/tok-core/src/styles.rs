@@ -173,15 +173,6 @@ fn default_optical_factor() -> f32 {
 }
 
 /// Optical Margin Alignment (Hanging Punctuation and Glyph Overhang Protrusion) configuration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum HyphenationPolicy {
-    #[default]
-    Off,
-    MaqafOnly,
-    MorphologicalSyllabic,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OpticalMarginConfig {
     pub enabled: bool,
@@ -225,15 +216,6 @@ pub struct LastLineConstraintConfig {
 }
 
 /// Hebrew Opening Word / Drop Cap configuration ("חלון במילת פתיחה").
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum HyphenationPolicy {
-    #[default]
-    Off,
-    MaqafOnly,
-    MorphologicalSyllabic,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DropCapConfig {
     pub enabled: bool,
@@ -280,15 +262,6 @@ pub const FONT_WEIGHT_BOLD: u16 = 700;
 
 fn default_font_weight() -> u16 {
     FONT_WEIGHT_REGULAR
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum HyphenationPolicy {
-    #[default]
-    Off,
-    MaqafOnly,
-    MorphologicalSyllabic,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -462,15 +435,6 @@ impl ParagraphStyle {
             self.hyphenation_policy = Some(v);
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum HyphenationPolicy {
-    #[default]
-    Off,
-    MaqafOnly,
-    MorphologicalSyllabic,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -843,15 +807,6 @@ impl CharacterFormat {
 /// Evaluates a regular expression against paragraph text at layout/render time
 /// and dynamically applies a `CharacterStyle` or inline `CharacterFormat` without
 /// mutating the underlying document text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum HyphenationPolicy {
-    #[default]
-    Off,
-    MaqafOnly,
-    MorphologicalSyllabic,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GrepRule {
     pub id: String,

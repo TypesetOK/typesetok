@@ -784,7 +784,9 @@ pub async fn tok_render_pdf(
     };
     let opts = payload.options.unwrap_or_default();
     let external_icc_bytes = opts.external_icc_base64.as_deref().and_then(|b64| {
-        base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok()
+        base64::engine::general_purpose::STANDARD
+            .decode(b64.trim())
+            .ok()
     });
     let req = PdfRenderRequest::from_ui_options(
         opts.format.as_deref(),
@@ -845,7 +847,9 @@ pub async fn tok_render_pdf_preview(
     };
     let opts = payload.options.unwrap_or_default();
     let external_icc_bytes = opts.external_icc_base64.as_deref().and_then(|b64| {
-        base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok()
+        base64::engine::general_purpose::STANDARD
+            .decode(b64.trim())
+            .ok()
     });
     let req = PdfRenderRequest::from_ui_options(
         opts.format.as_deref(),
@@ -1518,8 +1522,11 @@ pub fn tok_configure_heading_numbering(
 pub fn tok_reorder_heading(state: State<'_, AppState>, payload: Value) -> Result<Value, String> {
     let node_id = parse_node_id(payload.get("nodeId").or_else(|| payload.get("node_id")))
         .ok_or_else(|| "Missing or invalid nodeId".to_string())?;
-    let new_parent_id =
-        parse_node_id(payload.get("newParentId").or_else(|| payload.get("new_parent_id")));
+    let new_parent_id = parse_node_id(
+        payload
+            .get("newParentId")
+            .or_else(|| payload.get("new_parent_id")),
+    );
     let new_index = payload
         .get("newIndex")
         .or_else(|| payload.get("new_index"))
