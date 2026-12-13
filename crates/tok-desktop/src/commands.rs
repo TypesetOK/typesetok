@@ -1489,7 +1489,7 @@ fn parse_outline_config(val: Option<&Value>) -> tok_core::outline::OutlineNumber
     val.and_then(|v| serde_json::from_value(v.clone()).ok())
         .unwrap_or_else(|| {
             tok_core::outline::OutlineNumberingConfig::torah_default(
-                tok_core::gematria::GematriaPunctuation::Standard,
+                tok_core::numbering::GematriaPunctuation::StandardPunctuation,
             )
         })
 }
@@ -1566,7 +1566,7 @@ pub fn tok_insert_heading(state: State<'_, AppState>, payload: Value) -> Result<
     let level: tok_core::outline::HierarchyLevel = payload
         .get("level")
         .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or(tok_core::outline::HierarchyLevel::Perek);
+        .unwrap_or(tok_core::outline::HierarchyLevel::Chapter);
     let target_para_id = parse_node_id(
         payload
             .get("targetParagraphId")
