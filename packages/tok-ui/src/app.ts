@@ -572,6 +572,12 @@ export class TypesetOkApp {
       },
       onZoomChange: (z) => this.statusBar?.updateStats({ zoom: z }),
       onSelectFrameFlow: (flowId, paraId) => this.handleCanvasFrameSelect(flowId, paraId),
+      onSelectImage: (info) => {
+        this.inspector?.setSelectedImage(info);
+      },
+      onSelectTable: (paraId) => {
+        this.inspector?.setSelectedTable({ paraId });
+      },
       onFrameDoubleClick: (flowId, paraId, frameEl) => {
         this.handleCanvasFrameSelect(flowId, paraId);
         if (frameEl) {
@@ -923,6 +929,12 @@ export class TypesetOkApp {
       },
       onOpenSacredPages: () => {
         this.sacredPagesModal.show();
+      },
+      onOpenImageProperties: () => {
+        this.handleSystemAction('open-image-properties');
+      },
+      onOpenTableEditor: () => {
+        this.handleSystemAction('open-table-editor');
       },
       onManualMark: (markType) => {
         this.applyManualMark(markType);

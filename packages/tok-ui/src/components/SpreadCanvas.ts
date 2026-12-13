@@ -101,6 +101,9 @@ export interface SpreadCanvasCallbacks {
   onZoomChange?: (zoomPercent: number) => void;
   /** User clicked on an interactive text frame on the canvas. */
   onSelectFrameFlow?: (flowId: string, paraId?: string) => void;
+  /** User clicked on a placed image or table on the canvas. */
+  onSelectImage?: (info: { assetPath: string; dpi: number }) => void;
+  onSelectTable?: (paraId?: string) => void;
   /** User double clicked on an interactive text frame on the canvas. */
   onFrameDoubleClick?: (flowId: string, paraId?: string, frameEl?: HTMLElement) => void;
   /** Floating editing capsule actions. */
@@ -1142,6 +1145,27 @@ export class SpreadCanvas {
         requestAnimationFrame(() => fitJustifiedLines(content));
         void document.fonts?.ready.then(() => fitJustifiedLines(content));
       }
+
+      // Bind interactive clicks on placed images and tables
+      content.querySelectorAll<HTMLElement>('.tok-placed-image').forEach((imgEl) => {
+        imgEl.style.pointerEvents = 'auto';
+        imgEl.style.cursor = 'pointer';
+        imgEl.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.callbacks.onSelectionModeChange('image-frame');
+          this.callbacks.onSelectImage?.({
+            assetPath: imgEl.dataset.assetPath || '',
+            dpi: Number(imgEl.dataset.dpi || 0)
+          });
+        });
+      });
+      content.querySelectorAll<HTMLElement>('.tok-table-row').forEach((rowEl) => {
+        rowEl.style.cursor = 'pointer';
+        rowEl.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.callbacks.onSelectTable?.(rowEl.dataset.paraId);
+        });
+      });
 
       // Bind interactive clicks on all frames inside the rendered multi-flow content
       const frames = content.querySelectorAll<HTMLElement>('.tok-interactive-frame');

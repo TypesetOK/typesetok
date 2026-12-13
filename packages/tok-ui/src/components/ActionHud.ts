@@ -179,7 +179,7 @@ export class ActionHud {
       title: 'גרור להזזת הסרגל לכל מקום במסך',
       style: 'cursor:grab;display:flex;align-items:center;justify-content:center;padding:0 4px;color:var(--tok-text-muted);user-select:none;height:100%;'
     });
-    dragHandle.appendChild(icon('layers', 14));
+    dragHandle.appendChild(icon('grip', 14));
     dragHandle.addEventListener('pointerdown', (e) => this.onPointerDown(e));
     this.element.appendChild(dragHandle);
 

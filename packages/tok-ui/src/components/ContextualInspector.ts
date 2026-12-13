@@ -64,6 +64,10 @@ export interface InspectorCallbacks {
   onOpenSacredPages?: () => void;
   onOpenTorahIndex?: () => void;
   onOpenOrnamentsPicker?: () => void;
+  onOpenImageProperties?: () => void;
+  onOpenTableEditor?: () => void;
+  onImageInlineChange?: (patch: { wrapMode?: string; marginMm?: number; borderWidthPt?: number }) => void;
+  onTableInlineChange?: (patch: { borderStyle?: string; cellPaddingPt?: number }) => void;
   onInsertSectionDivider?: (dividerText: string, label: string) => void;
   onApplyTemplate?: (templateId: string) => void;
   onPreviewTemplate?: (templateId: string | null) => void;
@@ -93,6 +97,8 @@ export class ContextualInspector {
   private footnoteApparatuses: FootnoteApparatusConfigData[] = [];
   private multiFlowAnchors: MultiFlowAnchorLink[] = [];
   private flowParagraphSummaries: Record<string, Array<{ id: string; preview: string }>> = {};
+  private selectedImageInfo: { assetPath: string; dpi: number; wrapMode: string; marginMm: number; borderWidthPt: number } | null = null;
+  private selectedTableInfo: { paraId?: string; borderStyle: string; cellPaddingPt: number } | null = null;
 
   private documentSettings: DocumentSettings = {
     title: 'מסמך ללא שם',
@@ -377,6 +383,18 @@ export class ContextualInspector {
     }
   }
 
+  public setSelectedImage(info: { assetPath: string; dpi: number } | null): void {
+    this.selectedImageInfo = info ? { ...info, wrapMode: 'block', marginMm: 3, borderWidthPt: 0 } : null;
+    if (info) this.selectedTableInfo = null;
+    this.render();
+  }
+
+  public setSelectedTable(info: { paraId?: string } | null): void {
+    this.selectedTableInfo = info ? { ...info, borderStyle: 'all', cellPaddingPt: 4 } : null;
+    if (info) this.selectedImageInfo = null;
+    this.render();
+  }
+
   public setActiveTemplate(templateId: string): void {
     if (!templateId || this.activeTemplateId === templateId) return;
     this.activeTemplateId = templateId;
@@ -546,6 +564,11 @@ export class ContextualInspector {
       this.renderStepByStepWizard(body);
     } else {
       this.renderContextHeader(body);
+      if (this.mode === 'image-frame' && this.selectedImageInfo) {
+        this.appendContextualImageCard(body);
+      } else if (this.selectedTableInfo) {
+        this.appendContextualTableCard(body);
+      }
       if (this.activeTab === 'marking') {
         this.appendManualMarkingSection(body);
       }
@@ -1227,6 +1250,67 @@ export class ContextualInspector {
   // =========================================================================
   // Section 3: Frame Geometry, Flow & Alignment
   // =========================================================================
+  private appendContextualImageCard(c: HTMLElement): void {
+    const info = this.selectedImageInfo;
+    if (!info) return;
+    const isHe = i18n.getLanguage() === 'he';
+    const card = this.createCard(isHe ? 'מאפייני תמונה (הקשר ישיר)' : 'Image Properties');
+    if (info.assetPath) {
+      card.appendChild(el('div', 'tok-inspector-sub', { dir: 'ltr', style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' }, `${info.assetPath} (${info.dpi || 300} DPI)`));
+    }
+    card.appendChild(selectField(isHe ? 'גלישת טקסט סביב תמונה' : 'Text Wrap', [
+      { value: 'inline', label: isHe ? 'בתוך השורה' : 'Inline' },
+      { value: 'block', label: isHe ? 'בלוק נפרד' : 'Block' },
+      { value: 'wrap-around', label: isHe ? 'גלישת טקסט מסביב' : 'Wrap Around' }
+    ], info.wrapMode, (val) => {
+      info.wrapMode = val;
+      this.callbacks.onImageInlineChange?.({ wrapMode: val });
+    }));
+    card.appendChild(this.row(
+      this.createScrubber(isHe ? 'מרווח גלישה' : 'Standoff', info.marginMm, t('unitMm'), 0, 20, (v) => {
+        info.marginMm = v;
+        this.callbacks.onImageInlineChange?.({ marginMm: v });
+      }),
+      this.createScrubber(isHe ? 'עובי מסגרת' : 'Border', info.borderWidthPt, 'pt', 0, 10, (v) => {
+        info.borderWidthPt = v;
+        this.callbacks.onImageInlineChange?.({ borderWidthPt: v });
+      })
+    ));
+    if (this.callbacks.onOpenImageProperties) {
+      card.appendChild(button(isHe ? 'עריכת תמונה וחיתוך מלאה...' : 'Full Image & Crop Editor...', {
+        className: 'tok-btn tok-btn-secondary tok-btn-block tok-btn-sm',
+        onClick: () => this.callbacks.onOpenImageProperties?.()
+      }));
+    }
+    c.appendChild(card);
+  }
+
+  private appendContextualTableCard(c: HTMLElement): void {
+    const info = this.selectedTableInfo;
+    if (!info) return;
+    const isHe = i18n.getLanguage() === 'he';
+    const card = this.createCard(isHe ? 'מאפייני טבלה (הקשר ישיר)' : 'Table Properties');
+    card.appendChild(selectField(isHe ? 'גבולות טבלה' : 'Table Borders', [
+      { value: 'all', label: isHe ? 'כל הגבולות' : 'All Borders' },
+      { value: 'horizontal', label: isHe ? 'קווים אופקיים בלבד' : 'Horizontal Only' },
+      { value: 'none', label: isHe ? 'ללא גבולות' : 'No Borders' }
+    ], info.borderStyle, (val) => {
+      info.borderStyle = val;
+      this.callbacks.onTableInlineChange?.({ borderStyle: val });
+    }));
+    card.appendChild(this.createScrubber(isHe ? 'ריפוד תאים' : 'Cell Padding', info.cellPaddingPt, 'pt', 0, 24, (v) => {
+      info.cellPaddingPt = v;
+      this.callbacks.onTableInlineChange?.({ cellPaddingPt: v });
+    }));
+    if (this.callbacks.onOpenTableEditor) {
+      card.appendChild(button(isHe ? 'עורך תאי טבלה מלא...' : 'Full Table Editor...', {
+        className: 'tok-btn tok-btn-secondary tok-btn-block tok-btn-sm',
+        onClick: () => this.callbacks.onOpenTableEditor?.()
+      }));
+    }
+    c.appendChild(card);
+  }
+
   private appendFrameSection(c: HTMLElement): void {
 
     // 1. Geometry

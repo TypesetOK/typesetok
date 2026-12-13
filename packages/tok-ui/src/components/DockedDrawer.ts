@@ -19,6 +19,7 @@ export class DockedDrawer {
   private titleEl: HTMLElement;
   private isOpen = false;
   private onClose?: () => void;
+  private previousFocus: HTMLElement | null = null;
   private escHandler: (e: KeyboardEvent) => void;
 
   constructor(options: DockedDrawerOptions) {
@@ -87,6 +88,7 @@ export class DockedDrawer {
 
   public open(): void {
     if (this.isOpen) return;
+    this.previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.isOpen = true;
     this.element.dir = i18n.getDirection();
     this.element.style.display = 'flex';
@@ -100,6 +102,10 @@ export class DockedDrawer {
     this.element.style.display = 'none';
     this.element.classList.remove('tok-drawer-open');
     document.removeEventListener('keydown', this.escHandler);
+    if (this.previousFocus && document.contains(this.previousFocus)) {
+      this.previousFocus.focus();
+    }
+    this.previousFocus = null;
     this.onClose?.();
   }
 
