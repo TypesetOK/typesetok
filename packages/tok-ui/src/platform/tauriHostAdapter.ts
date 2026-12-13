@@ -590,6 +590,7 @@ export class TauriHostAdapter implements TokHostBridge {
       onlyUnvocalized?: boolean;
       mode?: 'lashonHaKodesh' | 'modernHebrew';
       preserveAcronyms?: boolean;
+      qamatsQatan?: boolean;
     }
   ) {
     return this.invokeCmd<{

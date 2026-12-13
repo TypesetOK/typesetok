@@ -295,6 +295,7 @@ export interface TokHostMethods {
       onlyUnvocalized?: boolean;
       mode?: 'lashonHaKodesh' | 'modernHebrew';
       preserveAcronyms?: boolean;
+      qamatsQatan?: boolean;
     }
   ) => Promise<{
     text: string;
