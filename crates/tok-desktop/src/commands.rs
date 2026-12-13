@@ -1409,34 +1409,188 @@ pub async fn tok_scan_usb_updates(
     Ok(candidates)
 }
 
-#[tauri::command]
-pub fn tok_configure_heading_numbering(config: Value) -> Value {
-    json!({ "success": true, "config": config })
+fn parse_outline_config(val: Option<&Value>) -> tok_core::outline::OutlineNumberingConfig {
+    val.and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_else(|| {
+            tok_core::outline::OutlineNumberingConfig::torah_default(
+                tok_core::gematria::GematriaPunctuation::Standard,
+            )
+        })
+}
+
+fn parse_node_id(val: Option<&Value>) -> Option<tok_core::id::NodeId> {
+    val.and_then(|v| serde_json::from_value(v.clone()).ok())
 }
 
 #[tauri::command]
-pub fn tok_reorder_heading(payload: Value) -> Value {
-    json!({ "success": true, "payload": payload })
+pub fn tok_configure_heading_numbering(
+    state: State<'_, AppState>,
+    config: Value,
+) -> Result<Value, String> {
+    let cfg = parse_outline_config(Some(&config));
+    let mut session = state.session.lock().map_err(|e| e.to_string())?;
+    if session.document().is_some() {
+        let updated = session
+            .mutate_outline(|outline| {
+                outline.recalculate_numbers(&cfg);
+                outline.clone()
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(json!({ "success": true, "config": cfg, "outline": updated }))
+    } else {
+        Ok(json!({ "success": true, "config": cfg }))
+    }
 }
 
 #[tauri::command]
-pub fn tok_insert_heading(payload: Value) -> Value {
-    json!({ "success": true, "payload": payload })
+pub fn tok_reorder_heading(state: State<'_, AppState>, payload: Value) -> Result<Value, String> {
+    let node_id = parse_node_id(payload.get("nodeId").or_else(|| payload.get("node_id")))
+        .ok_or_else(|| "Missing or invalid nodeId".to_string())?;
+    let new_parent_id =
+        parse_node_id(payload.get("newParentId").or_else(|| payload.get("new_parent_id")));
+    let new_index = payload
+        .get("newIndex")
+        .or_else(|| payload.get("new_index"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as usize;
+    let cfg = parse_outline_config(payload.get("config"));
+
+    let mut session = state.session.lock().map_err(|e| e.to_string())?;
+    if let Some(outline_val) = payload.get("outline") {
+        let mut outline: tok_core::outline::DocumentOutline =
+            serde_json::from_value(outline_val.clone()).map_err(|e| e.to_string())?;
+        let reordered = outline.reorder_node(node_id, new_parent_id, new_index, Some(&cfg));
+        return Ok(json!({ "success": reordered, "outline": outline }));
+    }
+
+    let (reordered, updated) = session
+        .mutate_outline(|outline| {
+            let ok = outline.reorder_node(node_id, new_parent_id, new_index, Some(&cfg));
+            (ok, outline.clone())
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "success": reordered, "outline": updated }))
 }
 
 #[tauri::command]
-pub fn tok_delete_heading(payload: Value) -> Value {
-    json!({ "success": true, "payload": payload })
+pub fn tok_insert_heading(state: State<'_, AppState>, payload: Value) -> Result<Value, String> {
+    let parent_id = parse_node_id(payload.get("parentId").or_else(|| payload.get("parent_id")));
+    let index = payload
+        .get("index")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(usize::MAX as u64) as usize;
+    let title = payload
+        .get("title")
+        .and_then(|v| v.as_str())
+        .unwrap_or("כותרת חדשה")
+        .to_string();
+    let level: tok_core::outline::HierarchyLevel = payload
+        .get("level")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or(tok_core::outline::HierarchyLevel::Perek);
+    let target_para_id = parse_node_id(
+        payload
+            .get("targetParagraphId")
+            .or_else(|| payload.get("target_paragraph_id")),
+    );
+    let cfg = parse_outline_config(payload.get("config"));
+
+    let mut node = tok_core::outline::DocumentHierarchyNode::new(level, title);
+    if let Some(pid) = target_para_id {
+        node = node.with_target_paragraph(pid);
+    }
+    let node_id = node.id;
+
+    if let Some(outline_val) = payload.get("outline") {
+        let mut outline: tok_core::outline::DocumentOutline =
+            serde_json::from_value(outline_val.clone()).map_err(|e| e.to_string())?;
+        outline.insert_node(parent_id, index, node, Some(&cfg));
+        return Ok(json!({ "success": true, "nodeId": node_id, "outline": outline }));
+    }
+
+    let mut session = state.session.lock().map_err(|e| e.to_string())?;
+    let updated = session
+        .mutate_outline(|outline| {
+            outline.insert_node(parent_id, index, node, Some(&cfg));
+            outline.clone()
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "success": true, "nodeId": node_id, "outline": updated }))
 }
 
 #[tauri::command]
-pub fn tok_recalculate_heading_numbers(payload: Option<Value>) -> Value {
-    json!({ "success": true, "payload": payload })
+pub fn tok_delete_heading(state: State<'_, AppState>, payload: Value) -> Result<Value, String> {
+    let node_id = parse_node_id(payload.get("nodeId").or_else(|| payload.get("node_id")))
+        .ok_or_else(|| "Missing or invalid nodeId".to_string())?;
+    let cfg = parse_outline_config(payload.get("config"));
+
+    if let Some(outline_val) = payload.get("outline") {
+        let mut outline: tok_core::outline::DocumentOutline =
+            serde_json::from_value(outline_val.clone()).map_err(|e| e.to_string())?;
+        let removed = outline.remove_node(node_id, Some(&cfg)).is_some();
+        return Ok(json!({ "success": removed, "outline": outline }));
+    }
+
+    let mut session = state.session.lock().map_err(|e| e.to_string())?;
+    let (removed, updated) = session
+        .mutate_outline(|outline| {
+            let ok = outline.remove_node(node_id, Some(&cfg)).is_some();
+            (ok, outline.clone())
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "success": removed, "outline": updated }))
 }
 
 #[tauri::command]
-pub fn tok_send_command(cmd: Value) -> Value {
-    json!({ "success": true, "cmd": cmd })
+pub fn tok_recalculate_heading_numbers(
+    state: State<'_, AppState>,
+    payload: Option<Value>,
+) -> Result<Value, String> {
+    let cfg = parse_outline_config(payload.as_ref().and_then(|p| p.get("config")));
+    if let Some(outline_val) = payload.as_ref().and_then(|p| p.get("outline")) {
+        let mut outline: tok_core::outline::DocumentOutline =
+            serde_json::from_value(outline_val.clone()).map_err(|e| e.to_string())?;
+        outline.recalculate_numbers(&cfg);
+        return Ok(json!({ "success": true, "outline": outline }));
+    }
+
+    let mut session = state.session.lock().map_err(|e| e.to_string())?;
+    if session.document().is_some() {
+        let updated = session
+            .mutate_outline(|outline| {
+                outline.recalculate_numbers(&cfg);
+                outline.clone()
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(json!({ "success": true, "outline": updated }))
+    } else {
+        Ok(json!({ "success": true }))
+    }
+}
+
+#[tauri::command]
+pub fn tok_send_command(state: State<'_, AppState>, cmd: Value) -> Result<Value, String> {
+    let cmd_name = cmd
+        .get("type")
+        .or_else(|| cmd.get("cmd"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    match cmd_name {
+        "clear_cache" | "ClearCache" => {
+            let mut session = state.session.lock().map_err(|e| e.to_string())?;
+            session.clear_cache();
+            Ok(json!({ "success": true, "handled": true, "cmd": cmd_name }))
+        }
+        "recalculate_outline" | "RecalculateOutline" => {
+            tok_recalculate_heading_numbers(state, cmd.get("payload").cloned())
+        }
+        "mark_dirty" | "SetDirty" => {
+            let dirty = cmd.get("dirty").and_then(|v| v.as_bool()).unwrap_or(true);
+            state.is_dirty.store(dirty, Ordering::SeqCst);
+            Ok(json!({ "success": true, "handled": true, "dirty": dirty }))
+        }
+        _ => Err(format!("Unsupported session command: '{cmd_name}'")),
+    }
 }
 
 #[tauri::command]

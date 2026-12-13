@@ -253,6 +253,28 @@ impl WorkspaceSession {
         self.document.as_ref()
     }
 
+    pub fn clear_cache(&mut self) {
+        self.engine.clear_cache();
+        self.last_pages.clear();
+    }
+
+    /// Mutates the active document's `DocumentOutline` (initializing one if absent) and
+    /// persists the updated `DocumentRoot` back into the session.
+    pub fn mutate_outline<F, R>(&mut self, f: F) -> Result<R, EngineServiceError>
+    where
+        F: FnOnce(&mut tok_core::outline::DocumentOutline) -> R,
+    {
+        let doc = self.document.as_mut().ok_or_else(|| {
+            EngineServiceError::Validation("No active document in workspace session".to_string())
+        })?;
+        let mut root = (**doc.snapshot()).clone();
+        let mut outline = root.outline.take().unwrap_or_default();
+        let res = f(&mut outline);
+        root.outline = Some(outline);
+        doc.update_root(root);
+        Ok(res)
+    }
+
     pub fn manifest(&self) -> &TokManifest {
         &self.manifest
     }
