@@ -180,7 +180,7 @@ pub struct MeasureProfile {
     /// Optional constraints for the final line of the paragraph.
     pub last_line_constraint: LastLineConstraint,
     /// Optional optical margin protrusion settings `(config, font_size_pt, is_rtl)` used during DP.
-    pub optical_margin: Option<(crate::optical_margin::OpticalMarginConfig, f32, bool)>,
+    pub optical_margin: Option<(tok_core::styles::OpticalMarginConfig, f32, bool)>,
     /// Optional Hz-algorithm glyph scaling range `(min_scale, max_scale)`, e.g. `(0.98, 1.02)`.
     pub hz_glyph_scaling: Option<(f32, f32)>,
 }
@@ -249,7 +249,7 @@ impl MeasureProfile {
     /// Enables optical-margin-aware line breaking in Knuth-Plass DP.
     pub fn with_optical_margin(
         mut self,
-        config: crate::optical_margin::OpticalMarginConfig,
+        config: tok_core::styles::OpticalMarginConfig,
         font_size_pt: f32,
         is_rtl: bool,
     ) -> Self {
@@ -388,6 +388,8 @@ impl MeasureProfile {
             offsets,
             repeat_last: true,
             last_line_constraint: LastLineConstraint::default(),
+            optical_margin: None,
+            hz_glyph_scaling: None,
         }
     }
 
@@ -431,6 +433,8 @@ impl MeasureProfile {
             offsets: new_offsets,
             repeat_last: self.repeat_last,
             last_line_constraint: self.last_line_constraint,
+            optical_margin: self.optical_margin.clone(),
+            hz_glyph_scaling: self.hz_glyph_scaling,
         }
     }
 
