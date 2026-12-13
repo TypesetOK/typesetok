@@ -51,6 +51,14 @@ pub struct FontMetrics {
     pub y_max: i16,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum FontOutlineKind {
+    #[default]
+    TrueType,
+    Cff,
+    Cff2,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EmbeddingPermission {
     Installable,
@@ -63,11 +71,9 @@ pub enum EmbeddingPermission {
 #[derive(Debug, Clone, PartialEq, Eq, Error, Serialize, Deserialize)]
 pub enum FontLoadError {
     #[error(
-        "Web font formats (WOFF/WOFF2) are not supported for PDF/X prepress; supply a TTF font."
+        "Web font formats (WOFF/WOFF2) are not supported for PDF/X prepress; supply an SFNT (.ttf/.otf/.ttc) font."
     )]
     RejectWoff,
-    #[error("OpenType CFF (.otf) PostScript outlines are not yet supported; supply a TrueType-flavored (.ttf) font with a 'glyf' table.")]
-    RejectCff,
     #[error("Invalid font binary: {0}")]
     InvalidFontBinary(String),
     #[error("Font OS/2 fsType=0x0002 restricts embedding (Restricted License); commercial PDF embedding prohibited.")]
@@ -80,6 +86,7 @@ pub enum FontLoadError {
 pub struct FontInspectionReport {
     pub family_name: String,
     pub postscript_name: Option<String>,
+    pub outline_kind: FontOutlineKind,
     pub weight: u16,
     pub is_bold: bool,
     pub is_italic: bool,
@@ -142,6 +149,8 @@ fn extract_name_string(face: &ttf_parser::Face<'_>, target_id: u16) -> Option<St
 pub struct FontData {
     pub family_name: String,
     pub raw_bytes: Arc<Vec<u8>>,
+    pub face_index: u32,
+    pub outline_kind: FontOutlineKind,
     pub metrics: FontMetrics,
 }
 
@@ -177,9 +186,21 @@ impl FontData {
             y_max: bbox.y_max,
         };
 
+        let outline_kind = if face.tables().glyf.is_some() {
+            FontOutlineKind::TrueType
+        } else if face.raw_face().table(ttf_parser::Tag::from_bytes(b"CFF ")).is_some() {
+            FontOutlineKind::Cff
+        } else if face.raw_face().table(ttf_parser::Tag::from_bytes(b"CFF2")).is_some() {
+            FontOutlineKind::Cff2
+        } else {
+            return Err("Failed to parse font: missing 'glyf', 'CFF ', or 'CFF2' outline table".to_string());
+        };
+
         Ok(Self {
             family_name: family_name.into(),
             raw_bytes: Arc::new(bytes),
+            face_index: 0,
+            outline_kind,
             metrics,
         })
     }
@@ -217,9 +238,17 @@ impl FontData {
                 "unitsPerEm is zero".to_string(),
             ));
         }
-        if face.tables().glyf.is_none() {
-            return Err(FontLoadError::RejectCff);
-        }
+        let outline_kind = if face.tables().glyf.is_some() {
+            FontOutlineKind::TrueType
+        } else if face.raw_face().table(ttf_parser::Tag::from_bytes(b"CFF ")).is_some() {
+            FontOutlineKind::Cff
+        } else if face.raw_face().table(ttf_parser::Tag::from_bytes(b"CFF2")).is_some() {
+            FontOutlineKind::Cff2
+        } else {
+            return Err(FontLoadError::InvalidFontBinary(
+                "missing 'glyf', 'CFF ', or 'CFF2' outline table".to_string(),
+            ));
+        };
 
         let fs_type = face
             .raw_face()
@@ -289,6 +318,7 @@ impl FontData {
         let report = FontInspectionReport {
             family_name: final_family.clone(),
             postscript_name,
+            outline_kind,
             weight,
             is_bold,
             is_italic,
@@ -319,6 +349,8 @@ impl FontData {
         let font_data = Self {
             family_name: final_family,
             raw_bytes: Arc::new(bytes.to_vec()),
+            face_index: 0,
+            outline_kind,
             metrics,
         };
         Ok((font_data, report))
@@ -1225,14 +1257,13 @@ mod tests {
         assert!(report.niqqud_coverage_pct > 90.0);
         assert!(report.taamim_coverage_pct > 80.0);
 
-        // 3. CFF-only font (no glyf table) rejected
+        // 3. CFF-only font (no glyf table, has CFF table) is accepted as FontOutlineKind::Cff
         let cff_like = patch_sfnt_table(EMBEDDED_NOTO_SERIF_HEBREW, b"glyf", |buf, rec, _| {
             buf[rec..rec + 4].copy_from_slice(b"CFF ");
         });
-        assert_eq!(
-            FontData::validate_and_inspect(&cff_like, "CFF").unwrap_err(),
-            FontLoadError::RejectCff
-        );
+        let (cff_font, cff_report) = FontData::validate_and_inspect(&cff_like, "CFF").unwrap();
+        assert_eq!(cff_font.outline_kind, FontOutlineKind::Cff);
+        assert_eq!(cff_report.outline_kind, FontOutlineKind::Cff);
 
         // 4. OS/2 fsType enforcement: 0x0002 Restricted -> Err, 0x0200 BitmapOnly -> Err, 0x0004/0x0008 -> Ok
         let restricted = patch_sfnt_table(EMBEDDED_NOTO_SERIF_HEBREW, b"OS/2", |buf, _, off| {
