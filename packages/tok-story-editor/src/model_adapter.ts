@@ -183,9 +183,10 @@ function buildTableNode(
       if (coveredCells.has(`${r}:${c}`)) continue;
       const cell = rowData.cells[c];
       const merge = mergeMap.get(`${r}:${c}`);
+      const spanCols = merge?.colSpan ?? 1;
       const colwidth =
-        table.colWidths && table.colWidths[c] !== undefined
-          ? [table.colWidths[c]]
+        table.colWidths && table.colWidths.length >= c + spanCols
+          ? table.colWidths.slice(c, c + spanCols)
           : null;
 
       const paraNode = schema.nodes.paragraph.create(
@@ -401,7 +402,9 @@ function extractTableData(tableNode: PMNode): TableBlockData {
       }
 
       if (r === 0 && Array.isArray(cellNode.attrs.colwidth) && cellNode.attrs.colwidth.length > 0) {
-        colWidths[colIdx] = cellNode.attrs.colwidth[0];
+        for (let k = 0; k < cellNode.attrs.colwidth.length; k++) {
+          colWidths[colIdx + k] = cellNode.attrs.colwidth[k];
+        }
         hasColWidths = true;
       }
 
@@ -434,6 +437,9 @@ function extractTableData(tableNode: PMNode): TableBlockData {
       if (cellNode.attrs.alignment) cellData.alignment = cellNode.attrs.alignment;
 
       cells.push(cellData);
+      for (let k = 1; k < colspan; k++) {
+        cells.push({ text: '' });
+      }
       colIdx += colspan;
     }
 
