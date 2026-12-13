@@ -292,7 +292,6 @@ export class TypesetOkApp {
     purgeAllDemoProjects();
 
     this.initUI();
-    void this.loadUserInstalledFonts();
     this.listenForNativeCloseRequest();
 
     i18n.onChange(() => this.applyLanguage());
@@ -1205,6 +1204,7 @@ export class TypesetOkApp {
     // Load plugins once the first frame is on screen: discovery/compilation happens
     // in the main process and must not compete with the initial paint.
     runWhenIdle(() => {
+      void this.loadUserInstalledFonts();
       this.pluginEngine.loadPlugins().catch(console.error);
       if (getHostBridge().has('listSystemFonts')) void discoverSystemFonts();
     });

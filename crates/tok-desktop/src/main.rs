@@ -43,6 +43,19 @@ fn find_startup_action_arg() -> Option<String> {
         .find_map(|arg| jumplist::parse_jump_action_arg(&arg))
 }
 
+fn initial_window_bg(settings: &std::collections::BTreeMap<String, String>) -> tauri::window::Color {
+    let is_dark = settings
+        .get("tok_theme_settings")
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+        .and_then(|v| v.get("paletteId").and_then(|p| p.as_str()).map(|s| s.to_string()))
+        .is_some_and(|p| p == "dark" || p == "midnight" || p == "obsidian");
+    if is_dark {
+        tauri::window::Color(0x18, 0x16, 0x13, 255)
+    } else {
+        tauri::window::Color(0xF4, 0xEF, 0xE4, 255)
+    }
+}
+
 fn build_init_script(bootstrap: &BootstrapPayload, trace_enabled: bool) -> String {
     let bootstrap_json = serde_json::to_string(bootstrap).unwrap_or_else(|_| "{}".to_string());
     let mut script = format!("window.__TOK_BOOTSTRAP__ = {bootstrap_json};\n");
@@ -205,6 +218,7 @@ fn main() {
             let webview_data_dir = user_data_dir.join("EBWebView");
             let _ = std::fs::create_dir_all(&webview_data_dir);
 
+            let bg_color = initial_window_bg(&bootstrap.settings);
             let win_builder =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .title("TypesetOK")
@@ -212,7 +226,9 @@ fn main() {
                     .min_inner_size(1024.0, 700.0)
                     .decorations(false)
                     .shadow(true)
-                    .visible(false)
+                    .maximized(true)
+                    .visible(true)
+                    .background_color(bg_color)
                     .data_directory(webview_data_dir)
                     .initialization_script(&init_script);
 
@@ -233,8 +249,6 @@ fn main() {
                     .is_some_and(|s| s.trace_enabled());
                 trace_milestone(trace_enabled, "main-ready-to-show", None);
                 if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.maximize();
-                    let _ = win.show();
                     let _ = win.set_focus();
                 }
                 trace_milestone(trace_enabled, "main-shown", None);
