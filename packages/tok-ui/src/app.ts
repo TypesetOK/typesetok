@@ -1216,9 +1216,8 @@ export class TypesetOkApp {
       if (e.key === 'F6') {
         e.preventDefault();
         if (this.hasOpenDocument) {
-          const order: WorkspaceMode[] = ['writing', 'normal', 'typesetting'];
-          const idx = order.indexOf(this.currentWorkspaceMode);
-          const nextMode = order[(idx + 1) % order.length];
+          const nextMode: WorkspaceMode =
+            this.currentWorkspaceMode === 'writing' ? 'typesetting' : 'writing';
           this.setWorkspaceMode(nextMode);
         }
         return;
@@ -1626,7 +1625,7 @@ export class TypesetOkApp {
       this.preflightModalInstance = new PreflightModal({
         onJumpToPage: (pageIndex) => {
           if (this.currentViewMode === 'story') {
-            this.setWorkspaceMode('normal');
+            this.setWorkspaceMode('typesetting');
           }
           this.canvas?.scrollToPage(pageIndex);
         },
@@ -1666,7 +1665,7 @@ export class TypesetOkApp {
             this.openFontManager();
           } else if (issue.page_number != null && issue.page_number > 0) {
             if (this.currentViewMode === 'story') {
-              this.setWorkspaceMode('normal');
+              this.setWorkspaceMode('typesetting');
             }
             this.canvas?.scrollToPage(issue.page_number - 1);
             this.preflightModalInstance?.hide();
@@ -2044,8 +2043,8 @@ export class TypesetOkApp {
           }
         },
         onJumpToParagraph: (paraId) => {
-          if (this.currentWorkspaceMode === 'typesetting') {
-            this.setWorkspaceMode('normal');
+          if (this.currentWorkspaceMode === 'typesetting' && this.currentViewMode === 'canvas') {
+            this.setViewMode('split');
           }
           const elTarget = this.storyEditor?.getElement().querySelector<HTMLElement>(`[data-para-id="${paraId}"]`);
           elTarget?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -5263,13 +5262,13 @@ export class TypesetOkApp {
     this.showToast(tf('toastTemplateSwitched', { name }));
   }
 
-  private currentWorkspaceMode: WorkspaceMode = 'normal';
+  private currentWorkspaceMode: WorkspaceMode = 'typesetting';
   private previewRestoreTemplate: TemplateType | null = null;
 
   private applyGuidedModeVisibility(mode: 'steps' | 'settings'): void {
     const isGuided = mode === 'steps';
     document.documentElement.dataset.guidedMode = mode;
-    if (this.currentWorkspaceMode === 'normal') {
+    if (this.currentWorkspaceMode === 'typesetting') {
       this.structureBar.element.style.display = isGuided ? 'none' : '';
     }
   }
@@ -5283,17 +5282,13 @@ export class TypesetOkApp {
       this.structureBar.element.style.display = 'none';
       this.setViewMode('story');
       this.topBar?.setViewMode('story');
-    } else if (mode === 'typesetting') {
-      this.structureBar.element.style.display = 'none';
-      this.inspector.element.style.display = 'none';
-      this.setViewMode('canvas');
-      this.topBar?.setViewMode('canvas');
     } else {
       const isGuided = this.inspector?.getPanelMode() === 'steps';
       this.structureBar.element.style.display = isGuided ? 'none' : '';
       this.inspector.element.style.display = '';
-      this.setViewMode('split');
-      this.topBar?.setViewMode('split');
+      const nextView: ViewMode = this.currentViewMode === 'split' ? 'split' : 'canvas';
+      this.setViewMode(nextView);
+      this.topBar?.setViewMode(nextView);
     }
   }
 

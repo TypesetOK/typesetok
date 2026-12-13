@@ -3,7 +3,7 @@ import { t, i18n } from '../i18n';
 import { el, icon, iconButton, kbd, button, appIcon } from '../ui';
 import { getHostBridge } from '../platform/hostBridge.js';
 
-export type WorkspaceMode = 'writing' | 'normal' | 'typesetting';
+export type WorkspaceMode = 'writing' | 'typesetting';
 
 export interface TopSystemBarCallbacks {
   onMenuAction: (action: string, data?: unknown) => void;
@@ -69,7 +69,7 @@ const MENU_ITEMS: MenuItem[] = [
 export class TopSystemBar {
   public element: HTMLElement;
   private currentMode: ViewMode = 'canvas';
-  private workspaceMode: WorkspaceMode = 'normal';
+  private workspaceMode: WorkspaceMode = 'typesetting';
   private callbacks: TopSystemBarCallbacks;
   private activeDropdown: HTMLElement | null = null;
   private activeAnchor: HTMLElement | null = null;
@@ -283,7 +283,6 @@ export class TopSystemBar {
 
     const wsModes: { id: WorkspaceMode; label: string }[] = [
       { id: 'writing', label: 'כתיבה' },
-      { id: 'normal', label: 'רגיל' },
       { id: 'typesetting', label: 'עימוד' }
     ];
     const wsGroup = el('div', 'tok-seg tok-seg-compact', { role: 'group', 'aria-label': 'מצב עבודה (F6)', 'data-tour': 'workspace-modes' });
@@ -298,13 +297,26 @@ export class TopSystemBar {
       wb.addEventListener('click', () => {
         if (this.workspaceMode === wm.id) return;
         this.workspaceMode = wm.id;
-        wsGroup.querySelectorAll('button').forEach((btn) => {
+        wsGroup.querySelectorAll('button[data-workspace-mode]').forEach((btn) => {
           btn.setAttribute('aria-pressed', String(btn.getAttribute('data-workspace-mode') === wm.id));
         });
         this.callbacks.onWorkspaceModeChange?.(wm.id);
       });
       wsGroup.appendChild(wb);
     }
+    const splitBtn = el('button', 'tok-seg-btn', {
+      type: 'button',
+      'aria-pressed': String(this.currentMode === 'split'),
+      'data-view-split': 'true',
+      title: 'תצוגה מפוצלת (כתיבה + עימוד)'
+    }, 'מפוצל');
+    splitBtn.addEventListener('click', () => {
+      const next: ViewMode = this.currentMode === 'split' ? (this.workspaceMode === 'writing' ? 'story' : 'canvas') : 'split';
+      this.currentMode = next;
+      splitBtn.setAttribute('aria-pressed', String(next === 'split'));
+      this.callbacks.onViewModeChange(next);
+    });
+    wsGroup.appendChild(splitBtn);
     start.appendChild(wsGroup);
 
     const search = el('button', 'tok-search-pill', { type: 'button', 'data-tour': 'command-palette', 'aria-keyshortcuts': 'Control+K' });
