@@ -978,17 +978,25 @@ impl PdfPrePressEngine {
         let [type0_font_id, cid_font_id, descriptor_id, font_file_id, tounicode_id] = ids;
         let base_font = Name(subset.font_name.as_bytes());
 
-        // FontFile2 Stream
+        // FontFile2 (TrueType) or FontFile3 /CIDFontType0C (OpenType CFF) Stream
         if compress {
             let compressed_font =
                 miniz_oxide::deflate::compress_to_vec_zlib(&subset.subset_bytes, 6);
             let mut font_stream = pdf.stream(font_file_id, &compressed_font);
             font_stream.filter(Filter::FlateDecode);
-            font_stream.pair(Name(b"Length1"), subset.subset_bytes.len() as i32);
+            if subset.is_cff {
+                font_stream.pair(Name(b"Subtype"), Name(b"CIDFontType0C"));
+            } else {
+                font_stream.pair(Name(b"Length1"), subset.subset_bytes.len() as i32);
+            }
             font_stream.finish();
         } else {
             let mut font_stream = pdf.stream(font_file_id, &subset.subset_bytes);
-            font_stream.pair(Name(b"Length1"), subset.subset_bytes.len() as i32);
+            if subset.is_cff {
+                font_stream.pair(Name(b"Subtype"), Name(b"CIDFontType0C"));
+            } else {
+                font_stream.pair(Name(b"Length1"), subset.subset_bytes.len() as i32);
+            }
             font_stream.finish();
         }
 
@@ -1007,12 +1015,20 @@ impl PdfPrePressEngine {
         descriptor.descent(subset.descender_1000);
         descriptor.cap_height(subset.cap_height_1000);
         descriptor.stem_v(80.0);
-        descriptor.font_file2(font_file_id);
+        if subset.is_cff {
+            descriptor.font_file3(font_file_id);
+        } else {
+            descriptor.font_file2(font_file_id);
+        }
         descriptor.finish();
 
         // CIDFont (Descendant Font)
         let mut cid_font = pdf.cid_font(cid_font_id);
-        cid_font.subtype(CidFontType::Type2);
+        cid_font.subtype(if subset.is_cff {
+            CidFontType::Type0
+        } else {
+            CidFontType::Type2
+        });
         cid_font.base_font(base_font);
         cid_font.system_info(SystemInfo {
             registry: Str(b"Adobe"),
@@ -1024,7 +1040,9 @@ impl PdfPrePressEngine {
         cid_font
             .widths()
             .consecutive(0, subset.cid_widths_1000.iter().copied());
-        cid_font.cid_to_gid_map_predefined(Name(b"Identity"));
+        if !subset.is_cff {
+            cid_font.cid_to_gid_map_predefined(Name(b"Identity"));
+        }
         cid_font.finish();
 
         // /ToUnicode CMap Stream
