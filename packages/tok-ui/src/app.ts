@@ -159,6 +159,7 @@ export class TypesetOkApp {
   private storyEditor!: StoryEditor;
   private inlineStoryEditor: StoryEditor | null = null;
   private inlineEditFlowId: string | null = null;
+  private inlineSyncTimer: ReturnType<typeof setTimeout> | null = null;
   private inlineOutsideClickHandler: ((e: MouseEvent) => void) | null = null;
   private storyContainer!: HTMLElement;
   private storyHeader!: HTMLElement;
@@ -2942,7 +2943,14 @@ export class TypesetOkApp {
       const story = updated || editor.getStory();
       this.documentState.flows[this.inlineEditFlowId] = story;
       if (this.inlineEditFlowId === this.activeFlowId && this.storyEditor) {
-        this.storyEditor.loadStory(story, false);
+        if (this.inlineSyncTimer) clearTimeout(this.inlineSyncTimer);
+        const targetFlow = this.inlineEditFlowId;
+        this.inlineSyncTimer = setTimeout(() => {
+          this.inlineSyncTimer = null;
+          if (targetFlow === this.activeFlowId && this.storyEditor) {
+            this.storyEditor.loadStory(this.documentState.flows[targetFlow] || story, false);
+          }
+        }, 250);
       }
       this.setDirty(true);
       this.scheduleWordCountUpdate();

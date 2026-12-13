@@ -83,6 +83,7 @@ export class ContextualInspector {
   private panelMode: InspectorPanelMode = 'steps';
   private completedWizardSteps: Set<number> = new Set();
   private activeTemplateId = 'prose';
+  private renderedStructureSig = '';
   private hoverPreviewTimer: ReturnType<typeof setTimeout> | null = null;
   private grepRules: GrepRuleData[] = getBuiltinGrepRules();
   private footnoteApparatuses: FootnoteApparatusConfigData[] = [];
@@ -202,6 +203,11 @@ export class ContextualInspector {
     // and could trap the app in a render loop, so skip identical states.
     const sig = JSON.stringify([mode, this.selectedFrame, this.typographySettings]);
     if (sig === this.lastModeSig) return;
+    const structSig = JSON.stringify([this.panelMode, this.activeTab, this.mode, this.isCollapsed, this.wizardStep]);
+    if (structSig === this.renderedStructureSig && this.patchVisibleFieldValues()) {
+      this.lastModeSig = sig;
+      return;
+    }
     this.render();
     this.lastModeSig = sig;
   }
@@ -227,6 +233,10 @@ export class ContextualInspector {
       };
     }
     if (this.mode === 'zero' || this.mode === 'text-edit') {
+      const structSig = JSON.stringify([this.panelMode, this.activeTab, this.mode, this.isCollapsed, this.wizardStep]);
+      if (structSig === this.renderedStructureSig && this.patchVisibleFieldValues()) {
+        return;
+      }
       this.render();
     }
   }
@@ -355,8 +365,33 @@ export class ContextualInspector {
 
   private lastModeSig = '';
 
+  private patchVisibleFieldValues(): boolean {
+    const body = this.element.querySelector<HTMLElement>('.tok-inspector-body');
+    if (!body) return false;
+    const setScrubber = (key: string, val: number, unit: string) => {
+      const inp = body.querySelector<HTMLInputElement>(`[data-focus-key="${key}"]`);
+      if (inp && document.activeElement !== inp) {
+        inp.value = formatScrubberValue(val, unit);
+      }
+    };
+    setScrubber('margin-top', this.documentSettings.marginTopMm, 'מ"מ');
+    setScrubber('margin-bottom', this.documentSettings.marginBottomMm, 'מ"מ');
+    setScrubber('margin-inside', this.documentSettings.marginInsideMm, 'מ"מ');
+    setScrubber('margin-outside', this.documentSettings.marginOutsideMm, 'מ"מ');
+    setScrubber('font-size', this.typographySettings.fontSizePt, 'pt');
+    setScrubber('line-height', this.typographySettings.lineHeightPt, 'pt');
+    return true;
+  }
+
   private render(): void {
     this.lastModeSig = '';
+    this.renderedStructureSig = JSON.stringify([
+      this.panelMode,
+      this.activeTab,
+      this.mode,
+      this.isCollapsed,
+      this.wizardStep,
+    ]);
     const prevBody = this.element.querySelector<HTMLElement>('.tok-inspector-body');
     if (prevBody) {
       this.savedScrollTop = prevBody.scrollTop;
