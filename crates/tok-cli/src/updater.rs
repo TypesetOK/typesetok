@@ -242,7 +242,12 @@ fn expected_cli_asset_name(version: &str) -> String {
 }
 
 fn build_http_agent(timeout_secs: u64) -> ureq::Agent {
+    let tls_config = ureq::tls::TlsConfig::builder()
+        .provider(ureq::tls::TlsProvider::NativeTls)
+        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+        .build();
     let config = ureq::Agent::config_builder()
+        .tls_config(tls_config)
         .timeout_global(Some(Duration::from_secs(timeout_secs)))
         .user_agent(format!("TypesetOK-CLI/{CURRENT_VERSION}"))
         .build();
