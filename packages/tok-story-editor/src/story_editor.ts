@@ -364,6 +364,38 @@ export class StoryEditor {
     toggleMark(markType)(this.view.state, (tr) => this.view.dispatch(tr));
   }
 
+  private mergeTextStyleAttrs(
+    existingAttrs: Record<string, any> | null | undefined,
+    format: Partial<CharacterFormat>
+  ): Record<string, any> {
+    return {
+      characterStyleId:
+        format.characterStyleId !== undefined
+          ? format.characterStyleId || null
+          : (existingAttrs?.characterStyleId ?? null),
+      fontFamily:
+        format.fontFamily !== undefined
+          ? format.fontFamily || null
+          : (existingAttrs?.fontFamily ?? null),
+      fontSizePt:
+        format.fontSizePt !== undefined
+          ? format.fontSizePt ?? null
+          : (existingAttrs?.fontSizePt ?? null),
+      fontScale:
+        format.fontScale !== undefined
+          ? format.fontScale ?? null
+          : (existingAttrs?.fontScale ?? null),
+      trackingEm:
+        format.trackingEm !== undefined
+          ? format.trackingEm ?? null
+          : (existingAttrs?.trackingEm ?? null),
+      color:
+        format.color !== undefined
+          ? format.color || null
+          : (existingAttrs?.color ?? null)
+    };
+  }
+
   public formatSelection(format: Partial<CharacterFormat>): void {
     const { state } = this.view;
     const { from, to, empty } = state.selection;
@@ -372,7 +404,18 @@ export class StoryEditor {
       tr.setMeta('addToHistory', false);
     }
 
-    const marksToAdd = formatToMarks(format as CharacterFormat, storySchema);
+    const textStyleType = storySchema.marks.textStyle;
+    const hasTextStylePatch =
+      format.characterStyleId !== undefined ||
+      format.fontFamily !== undefined ||
+      format.fontSizePt !== undefined ||
+      format.fontScale !== undefined ||
+      format.trackingEm !== undefined ||
+      format.color !== undefined;
+
+    const nonTextStyleMarks = formatToMarks(format as CharacterFormat, storySchema).filter(
+      (m) => m.type !== textStyleType
+    );
 
     if (empty) {
       if (format.fontWeight !== undefined && format.fontWeight < 600 && storySchema.marks.strong) {
@@ -384,8 +427,19 @@ export class StoryEditor {
       if (format.underline === false && storySchema.marks.underline) {
         tr = tr.removeStoredMark(storySchema.marks.underline);
       }
-      for (const m of marksToAdd) {
+      for (const m of nonTextStyleMarks) {
         tr = tr.addStoredMark(m);
+      }
+      if (hasTextStylePatch && textStyleType) {
+        const activeMarks = state.storedMarks || state.selection.$from.marks();
+        const existing = textStyleType.isInSet(activeMarks);
+        const merged = this.mergeTextStyleAttrs(existing?.attrs, format);
+        const hasAny = Object.values(merged).some((v) => v !== null && v !== undefined && v !== '');
+        if (hasAny) {
+          tr = tr.addStoredMark(textStyleType.create(merged));
+        } else if (existing) {
+          tr = tr.removeStoredMark(textStyleType);
+        }
       }
       this.view.dispatch(tr);
       return;
@@ -400,8 +454,24 @@ export class StoryEditor {
     if (format.underline === false && storySchema.marks.underline) {
       tr = tr.removeMark(from, to, storySchema.marks.underline);
     }
-    for (const m of marksToAdd) {
+    for (const m of nonTextStyleMarks) {
       tr = tr.addMark(from, to, m);
+    }
+    if (hasTextStylePatch && textStyleType) {
+      state.doc.nodesBetween(from, to, (node, pos) => {
+        if (!node.isText) return;
+        const segFrom = Math.max(from, pos);
+        const segTo = Math.min(to, pos + node.nodeSize);
+        if (segFrom >= segTo) return;
+        const existing = textStyleType.isInSet(node.marks);
+        const merged = this.mergeTextStyleAttrs(existing?.attrs, format);
+        const hasAny = Object.values(merged).some((v) => v !== null && v !== undefined && v !== '');
+        if (hasAny) {
+          tr = tr.addMark(segFrom, segTo, textStyleType.create(merged));
+        } else if (existing) {
+          tr = tr.removeMark(segFrom, segTo, textStyleType);
+        }
+      });
     }
 
     this.view.dispatch(tr);
