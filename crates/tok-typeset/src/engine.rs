@@ -1657,6 +1657,21 @@ impl TypesettingEngine {
                         found_glue = true;
                         break;
                     }
+                    LayoutItem::Penalty {
+                        width,
+                        flagged: true,
+                        ..
+                    } if *width > 0.0 && Some(i) == trailing_hyphen_idx => {
+                        let hyph_run = shaper.shape("-", meta[i].font_size, false).0;
+                        let n = hyph_run.glyphs.len();
+                        line_glyphs.extend(hyph_run.glyphs);
+                        glyph_fonts.extend(std::iter::repeat_n(meta[i].font, n));
+                        glyph_sizes.extend(std::iter::repeat_n(meta[i].font_size, n));
+                        glyph_colors.extend(std::iter::repeat_n(meta[i].color_index, n));
+                        glyph_underlines.extend(std::iter::repeat_n(meta[i].underline, n));
+                        glyph_italics.extend(std::iter::repeat_n(meta[i].italic, n));
+                        glyph_weights.extend(std::iter::repeat_n(meta[i].font_weight, n));
+                    }
                     LayoutItem::Penalty { .. } => {}
                 }
             }
@@ -1739,8 +1754,20 @@ impl TypesettingEngine {
                 && span.end > span.start
                 && matches!(items.get(span.end - 1), Some(LayoutItem::Penalty { penalty, .. })
                     if *penalty <= KnuthPlassBreaker::FORCED_BREAK_PENALTY);
+            let trailing_hyphen_idx = if span.end > span.start
+                && matches!(
+                    items.get(span.end - 1),
+                    Some(LayoutItem::Penalty { width, flagged: true, .. }) if *width > 0.0
+                ) {
+                Some(span.end - 1)
+            } else {
+                None
+            };
             let logical: Vec<(u8, usize)> = (span.start..span.end)
-                .filter(|&i| !matches!(items[i], LayoutItem::Penalty { .. }))
+                .filter(|&i| {
+                    !matches!(items[i], LayoutItem::Penalty { .. })
+                        || Some(i) == trailing_hyphen_idx
+                })
                 .map(|i| (meta[i].level, i))
                 .collect();
 
@@ -1751,6 +1778,11 @@ impl TypesettingEngine {
                 let run_text = match &items[i] {
                     LayoutItem::Box { text, .. } => text.as_str(),
                     LayoutItem::Glue { .. } => " ",
+                    LayoutItem::Penalty {
+                        width,
+                        flagged: true,
+                        ..
+                    } if *width > 0.0 && Some(i) == trailing_hyphen_idx => "-",
                     LayoutItem::Penalty { .. } => continue,
                 };
                 line_text.push_str(run_text);
@@ -1828,6 +1860,21 @@ impl TypesettingEngine {
                         glyph_underlines.push(meta[i].underline);
                         glyph_italics.push(meta[i].italic);
                         glyph_weights.push(meta[i].font_weight);
+                    }
+                    LayoutItem::Penalty {
+                        width,
+                        flagged: true,
+                        ..
+                    } if *width > 0.0 && Some(i) == trailing_hyphen_idx => {
+                        let hyph_run = shaper.shape("-", meta[i].font_size, false).0;
+                        let n = hyph_run.glyphs.len();
+                        line_glyphs.extend(hyph_run.glyphs);
+                        glyph_fonts.extend(std::iter::repeat_n(meta[i].font, n));
+                        glyph_sizes.extend(std::iter::repeat_n(meta[i].font_size, n));
+                        glyph_colors.extend(std::iter::repeat_n(meta[i].color_index, n));
+                        glyph_underlines.extend(std::iter::repeat_n(meta[i].underline, n));
+                        glyph_italics.extend(std::iter::repeat_n(meta[i].italic, n));
+                        glyph_weights.extend(std::iter::repeat_n(meta[i].font_weight, n));
                     }
                     LayoutItem::Penalty { .. } => {}
                 }
