@@ -403,6 +403,22 @@ export class TopSystemBar {
     center.appendChild(this.pageLabelEl);
 
     toolbar.appendChild(center);
+
+    const end = el('div', 'tok-top-side');
+    if (this.hasOpenDocument && this.callbacks.onExportPdf) {
+      end.appendChild(button(t('menuExportPdf'), {
+        className: 'tok-btn tok-btn-primary tok-btn-sm',
+        icon: 'export',
+        attrs: {
+          title: `${t('menuExportPdf')} (Ctrl+E)`,
+          'aria-keyshortcuts': 'Control+E',
+          'data-tour': 'export-top'
+        },
+        onClick: () => this.callbacks.onExportPdf?.()
+      }));
+    }
+    toolbar.appendChild(end);
+
     this.element.appendChild(toolbar);
   }
 
