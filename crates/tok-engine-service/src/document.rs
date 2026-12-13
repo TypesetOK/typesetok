@@ -286,6 +286,24 @@ pub fn save_package(
         None
     };
     let prev_pkg = existing_pkg.or(owned_existing.as_ref());
+    let font_mgr = build_font_manager(fonts_dir, prev_pkg);
+    save_package_with_font_manager(doc, manifest, output, prev_pkg, &font_mgr)
+}
+
+/// Atomically saves a [`DocumentModel`] into a `.tok` zip package reusing an existing [`FontManager`].
+pub fn save_package_with_font_manager(
+    doc: &DocumentModel,
+    manifest: TokManifest,
+    output: &Path,
+    existing_pkg: Option<&TokPackage>,
+    font_mgr: &FontManager,
+) -> Result<(), EngineServiceError> {
+    let owned_existing = if existing_pkg.is_none() && output.exists() {
+        TokPackage::open(output).ok().map(|(_, pkg)| pkg)
+    } else {
+        None
+    };
+    let prev_pkg = existing_pkg.or(owned_existing.as_ref());
 
     let mut pkg = TokPackage::new();
     pkg.manifest = manifest;
@@ -296,7 +314,6 @@ pub fn save_package(
         pkg.manifest.created_at = prev.manifest.created_at.clone();
     }
 
-    let font_mgr = build_font_manager(fonts_dir, prev_pkg);
     let referenced = collect_referenced_font_families(doc.root());
     for (face_name, font_data) in font_mgr.external_fonts() {
         let matches_ref = referenced.iter().any(|rf| {

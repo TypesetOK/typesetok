@@ -772,7 +772,9 @@ impl FontManager {
                 }
             }
 
-            let mut out = Vec::new();
+            use rayon::prelude::*;
+
+            let mut all_paths: Vec<PathBuf> = Vec::new();
             for dir in dirs {
                 let Ok(entries) = std::fs::read_dir(&dir) else {
                     continue;
@@ -784,36 +786,42 @@ impl FontManager {
                     .filter(|p| p.is_file() && is_font_file_name(p))
                     .collect();
                 paths.sort();
+                all_paths.extend(paths);
+            }
 
-                for path in paths {
-                    let Ok(bytes) = std::fs::read(&path) else {
-                        continue;
+            all_paths
+                .par_iter()
+                .flat_map(|path| {
+                    let Ok(bytes) = std::fs::read(path) else {
+                        return Vec::new();
                     };
                     let fallback = path
                         .file_stem()
                         .and_then(|s| s.to_str())
                         .unwrap_or("SystemFont");
-                    for (mut font_data, report) in FontData::validate_collection(&bytes, fallback) {
-                        let base_family = report.family_name.clone();
-                        let mut face_key = base_family.clone();
-                        if report.is_bold && !face_key.ends_with(BOLD_SUFFIX) {
-                            face_key.push_str(BOLD_SUFFIX);
-                        }
-                        if report.is_italic && !face_key.ends_with(" Italic") {
-                            face_key.push_str(" Italic");
-                        }
-                        font_data.family_name = face_key.clone();
-                        out.push((
-                            base_family,
-                            face_key,
-                            report.weight,
-                            Arc::new(font_data),
-                            report,
-                        ));
-                    }
-                }
-            }
-            out
+                    FontData::validate_collection(&bytes, fallback)
+                        .into_iter()
+                        .map(|(mut font_data, report)| {
+                            let base_family = report.family_name.clone();
+                            let mut face_key = base_family.clone();
+                            if report.is_bold && !face_key.ends_with(BOLD_SUFFIX) {
+                                face_key.push_str(BOLD_SUFFIX);
+                            }
+                            if report.is_italic && !face_key.ends_with(" Italic") {
+                                face_key.push_str(" Italic");
+                            }
+                            font_data.family_name = face_key.clone();
+                            (
+                                base_family,
+                                face_key,
+                                report.weight,
+                                Arc::new(font_data),
+                                report,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
         });
 
         for (base_family, face_key, weight, font_arc, report) in cached {

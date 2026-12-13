@@ -80,30 +80,47 @@ pub fn is_safe_mode_requested() -> bool {
 /// Lightweight TypeScript-to-JavaScript type stripper for user plugins,
 /// eliminating the 11.15 MB `esbuild.exe` runtime dependency.
 pub fn strip_typescript_types(ts_source: &str) -> String {
+    use std::sync::OnceLock;
+
+    static RE_IMPORT_TYPE: OnceLock<Regex> = OnceLock::new();
+    static RE_TYPE_ALIAS: OnceLock<Regex> = OnceLock::new();
+    static RE_INTERFACE: OnceLock<Regex> = OnceLock::new();
+    static RE_EXPORT_FN: OnceLock<Regex> = OnceLock::new();
+    static RE_PARAM_TYPE: OnceLock<Regex> = OnceLock::new();
+    static RE_RETURN_TYPE: OnceLock<Regex> = OnceLock::new();
+    static RE_AS_TYPE: OnceLock<Regex> = OnceLock::new();
+
     let mut out = ts_source.to_string();
 
     // Remove `import type ...;` lines
-    let re_import_type = Regex::new(r"(?m)^\s*import\s+type\s+[^;]+;\s*$").unwrap();
+    let re_import_type = RE_IMPORT_TYPE
+        .get_or_init(|| Regex::new(r"(?m)^\s*import\s+type\s+[^;]+;\s*$").unwrap());
     out = re_import_type.replace_all(&out, "").into_owned();
 
     // Remove `export type ...;` and `export interface ... { ... }`
-    let re_type_alias = Regex::new(
-        r"(?m)^\s*(?:export\s+)?type\s+[A-Za-z_$][\w$]*\s*(?:<[^>]*>)?\s*=\s*[^;]+;\s*$",
-    )
-    .unwrap();
+    let re_type_alias = RE_TYPE_ALIAS.get_or_init(|| {
+        Regex::new(
+            r"(?m)^\s*(?:export\s+)?type\s+[A-Za-z_$][\w$]*\s*(?:<[^>]*>)?\s*=\s*[^;]+;\s*$",
+        )
+        .unwrap()
+    });
     out = re_type_alias.replace_all(&out, "").into_owned();
 
-    let re_interface = Regex::new(r"(?s)(?:export\s+)?interface\s+[A-Za-z_$][\w$]*(?:\s*<[^>]*>)?(?:\s+extends\s+[^{]+)?\s*\{[^{}]*\}").unwrap();
+    let re_interface = RE_INTERFACE.get_or_init(|| {
+        Regex::new(r"(?s)(?:export\s+)?interface\s+[A-Za-z_$][\w$]*(?:\s*<[^>]*>)?(?:\s+extends\s+[^{]+)?\s*\{[^{}]*\}").unwrap()
+    });
     out = re_interface.replace_all(&out, "").into_owned();
 
     // Strip `export ` keyword if plugin uses `export function activate` / `export function deactivate`
-    let re_export_fn = Regex::new(r"(?m)^\s*export\s+(async\s+)?function\s+").unwrap();
+    let re_export_fn =
+        RE_EXPORT_FN.get_or_init(|| Regex::new(r"(?m)^\s*export\s+(async\s+)?function\s+").unwrap());
     out = re_export_fn.replace_all(&out, "${1}function ").into_owned();
 
     // Strip parameter & return type annotations on function signatures and arrow functions:
     // `(a: string, b?: number): void` -> `(a, b)`
-    let re_param_type =
-        Regex::new(r"([A-Za-z_$][\w$]*)\s*\??:\s*[A-Za-z_$][\w$.<>|\[\]\s]*(?:[,)])").unwrap();
+    let re_param_type = RE_PARAM_TYPE.get_or_init(|| {
+        Regex::new(r"([A-Za-z_$][\w$]*)\s*\??:\s*[A-Za-z_$][\w$.<>|\[\]\s]*(?:[,)])").unwrap()
+    });
     for _ in 0..4 {
         let next = re_param_type
             .replace_all(&out, |caps: &regex::Captures<'_>| {
@@ -120,11 +137,13 @@ pub fn strip_typescript_types(ts_source: &str) -> String {
     }
 
     // Strip return types before `{` or `=>`
-    let re_return_type = Regex::new(r"\)\s*:\s*[A-Za-z_$][\w$.<>|\[\]]*(\s*(?:\{|=>))").unwrap();
+    let re_return_type = RE_RETURN_TYPE
+        .get_or_init(|| Regex::new(r"\)\s*:\s*[A-Za-z_$][\w$.<>|\[\]]*(\s*(?:\{|=>))").unwrap());
     out = re_return_type.replace_all(&out, ")$1").into_owned();
 
     // Strip `as Type` assertions
-    let re_as_type = Regex::new(r"\s+as\s+(?:const|[A-Za-z_$][\w$.<>|\[\]]*)").unwrap();
+    let re_as_type = RE_AS_TYPE
+        .get_or_init(|| Regex::new(r"\s+as\s+(?:const|[A-Za-z_$][\w$.<>|\[\]]*)").unwrap());
     out = re_as_type.replace_all(&out, "").into_owned();
 
     out

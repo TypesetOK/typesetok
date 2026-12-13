@@ -1,6 +1,6 @@
 use crate::document::{
     build_font_manager, load_package_or_doc, manifest_for_root, parse_document_json,
-    run_builtin_plugins, save_package,
+    run_builtin_plugins,
 };
 use crate::error::EngineServiceError;
 use crate::export::{
@@ -451,17 +451,17 @@ impl WorkspaceSession {
     pub fn save_active_package(
         &self,
         output: &Path,
-        fonts_dir: Option<&Path>,
+        _fonts_dir: Option<&Path>,
     ) -> Result<(), EngineServiceError> {
         let doc = self.document.as_ref().ok_or_else(|| {
             EngineServiceError::Validation("No active document in workspace session".to_string())
         })?;
-        save_package(
+        crate::document::save_package_with_font_manager(
             doc,
             self.manifest.clone(),
             output,
             self.assets_package.as_ref(),
-            fonts_dir,
+            &self.engine.font_manager,
         )
     }
 
@@ -535,9 +535,61 @@ impl WorkspaceSession {
         assets_from: Option<&Path>,
         with_preflight: bool,
     ) -> Result<TypesetOutput, EngineServiceError> {
+        self.typeset_json_or_path_with_mode(
+            document_json,
+            input_path,
+            fonts_dir,
+            assets_from,
+            with_preflight,
+            false,
+            None,
+        )
+    }
+
+    /// Loads or parses a document target, syncs fonts/assets, and typesets incrementally when eligible.
+    #[allow(clippy::too_many_arguments)]
+    pub fn typeset_json_or_path_with_mode(
+        &mut self,
+        document_json: Option<&str>,
+        input_path: Option<&Path>,
+        fonts_dir: Option<&Path>,
+        assets_from: Option<&Path>,
+        with_preflight: bool,
+        incremental: bool,
+        modified_node_id: Option<NodeId>,
+    ) -> Result<TypesetOutput, EngineServiceError> {
         let doc =
             self.prepare_session_target(document_json, input_path, fonts_dir, assets_from, 20)?;
-        Ok(self.typeset_document(doc.root(), with_preflight))
+        let root = doc.root().clone();
+        let can_incremental = incremental
+            && self.last_document_id == Some(root.id)
+            && !self.last_pages.is_empty()
+            && self.engine.config() == &TypesettingEngineConfig::from_document_root(&root);
+        if can_incremental {
+            let (arc_pages, _diag) = self.typeset_incremental_owned(root, modified_node_id);
+            let mut pages: Vec<PageLayoutBox> =
+                arc_pages.iter().map(|p| (**p).clone()).collect();
+            if let Some(doc_ref) = self.document.as_ref() {
+                apply_footnote_separator_rules(doc_ref.root(), &mut pages);
+            }
+            let preflight = if with_preflight {
+                self.document.as_ref().map(|doc_ref| {
+                    evaluate_preflight(
+                        doc_ref.root(),
+                        &pages,
+                        &self.engine.font_manager,
+                        self.assets_package.as_ref(),
+                        &self.preflight_request,
+                    )
+                })
+            } else {
+                None
+            };
+            self.last_pages = pages.iter().cloned().map(Arc::new).collect();
+            Ok(TypesetOutput { pages, preflight })
+        } else {
+            Ok(self.typeset_document(&root, with_preflight))
+        }
     }
 
     /// Parses JSON document state, syncs external fonts/assets, and atomically writes a `.tok` package.
@@ -550,12 +602,12 @@ impl WorkspaceSession {
     ) -> Result<(), EngineServiceError> {
         let (doc, manifest) = parse_document_json(document_json)?;
         self.sync_fonts_and_assets(fonts_dir, assets_from, None);
-        save_package(
+        crate::document::save_package_with_font_manager(
             &doc,
             manifest.clone(),
             output_path,
             self.assets_package.as_ref(),
-            fonts_dir,
+            &self.engine.font_manager,
         )?;
         self.document = Some(doc);
         self.manifest = manifest;

@@ -845,39 +845,52 @@ impl PdfPrePressEngine {
             }
         }
 
-        // 5. Pages and Content Streams
+        // 5. Pages and Content Streams (generate & compress in parallel)
+        use rayon::prelude::*;
         let page_ids: Vec<Ref> = (0..iter_pages.len()).map(|_| alloc()).collect();
-        for (page_idx, p_box) in iter_pages.iter().enumerate() {
+        let page_payloads: Vec<(PrePressPageBoxes, Vec<u8>, Vec<u8>)> = iter_pages
+            .par_iter()
+            .map(|p_box| {
+                let page_boxes = PrePressPageBoxes::new(
+                    p_box.dimensions.width,
+                    p_box.dimensions.height,
+                    options.bleed_pt,
+                    options.slug_pt,
+                );
+                let content = Self::page_content(
+                    p_box,
+                    &page_boxes,
+                    options.draw_crop_marks,
+                    options.draw_registration_marks,
+                    options.draw_page_numbers,
+                    options.color_profile,
+                    &spot_colors,
+                    &image_xobjects,
+                    &options.ornament_assets,
+                    &embedded,
+                    &registry,
+                    &legacy_face,
+                );
+                let stream_bytes = if options.compress_streams {
+                    miniz_oxide::deflate::compress_to_vec_zlib(&content, 6)
+                } else {
+                    Vec::new()
+                };
+                (page_boxes, content, stream_bytes)
+            })
+            .collect();
+
+        for (page_idx, (_p_box, (page_boxes, content, compressed))) in
+            iter_pages.iter().zip(page_payloads.into_iter()).enumerate()
+        {
             let page_id = page_ids[page_idx];
             let content_id = alloc();
 
-            let page_boxes = PrePressPageBoxes::new(
-                p_box.dimensions.width,
-                p_box.dimensions.height,
-                options.bleed_pt,
-                options.slug_pt,
-            );
-
-            let content = Self::page_content(
-                p_box,
-                &page_boxes,
-                options.draw_crop_marks,
-                options.draw_registration_marks,
-                options.draw_page_numbers,
-                options.color_profile,
-                &spot_colors,
-                &image_xobjects,
-                &options.ornament_assets,
-                &embedded,
-                &registry,
-                &legacy_face,
-            );
             // Fingerprint (not a full hash: content streams can be huge).
             id_hash = fnv1a(id_hash, &(content.len() as u64).to_le_bytes());
             id_hash = fnv1a(id_hash, &content[..content.len().min(256)]);
             id_hash = fnv1a(id_hash, &content[content.len().saturating_sub(256)..]);
             if options.compress_streams {
-                let compressed = miniz_oxide::deflate::compress_to_vec_zlib(&content, 6);
                 pdf.stream(content_id, &compressed)
                     .filter(Filter::FlateDecode);
             } else {
