@@ -5,8 +5,8 @@
  * Built on ProseMirror for incremental transactions, full RTL/BiDi support, and O(changed) updates.
  */
 
-import { EditorState, Plugin, Selection, Transaction } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
+import { EditorState, Plugin, PluginKey, Selection, Transaction } from 'prosemirror-state';
+import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import { toggleMark } from 'prosemirror-commands';
 import { history, undo as pmUndo, redo as pmRedo, undoDepth, redoDepth } from 'prosemirror-history';
 import { dropCursor } from 'prosemirror-dropcursor';
@@ -57,6 +57,11 @@ export class StoryEditor {
   protected suppressEvents = false;
   protected undoHooks: Map<number, { onUndo?: () => void; onRedo?: () => void }> = new Map();
   protected redoHooks: Array<{ onUndo?: () => void; onRedo?: () => void }> = [];
+  protected showInvisibles = false;
+  protected virtualWindowSize = 0; // 0 = disabled (render all paragraphs)
+  protected virtualWindowStart = 0;
+  protected fullStoryBuffer: StoryParagraph[] | null = null;
+  private static readonly invisiblesPluginKey = new PluginKey('tokShowInvisibles');
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -93,10 +98,117 @@ export class StoryEditor {
       createUniqueParaIdPlugin(),
       createPastePlugin(),
       ...createKeymapPlugins(),
+      this.createInvisiblesPlugin(),
       tableEditing(),
       gapCursor(),
       dropCursor()
     ];
+  }
+
+  private createInvisiblesPlugin(): Plugin {
+    const self = this;
+    const INVISIBLE_MAP: Record<string, { label: string; title: string }> = {
+      '\u00A0': { label: '\u00B7', title: 'NBSP (U+00A0)' },
+      '\u2060': { label: '\u203F', title: 'Word Joiner (U+2060)' },
+      '\u00AD': { label: '\u00AC', title: 'Soft Hyphen (U+00AD)' },
+      '\u200F': { label: '\u21E4', title: 'RLM (U+200F)' },
+      '\u200E': { label: '\u21E5', title: 'LRM (U+200E)' },
+      '\u2028': { label: '\u21B5', title: 'Line Break (U+2028)' }
+    };
+
+    return new Plugin({
+      key: StoryEditor.invisiblesPluginKey,
+      props: {
+        decorations(state) {
+          if (!self.showInvisibles) return DecorationSet.empty;
+          const decos: Decoration[] = [];
+          state.doc.descendants((node, pos) => {
+            if (node.isText && node.text) {
+              for (let i = 0; i < node.text.length; i++) {
+                const ch = node.text[i];
+                const info = INVISIBLE_MAP[ch];
+                if (info) {
+                  decos.push(
+                    Decoration.widget(pos + i, () => {
+                      const span = document.createElement('span');
+                      span.className = 'tok-invisible-char';
+                      span.textContent = info.label;
+                      span.title = info.title;
+                      span.setAttribute('aria-hidden', 'true');
+                      span.style.cssText = 'color:#6366f1;opacity:0.7;font-size:0.75em;pointer-events:none;user-select:none;';
+                      return span;
+                    }, { side: 1 })
+                  );
+                }
+              }
+            } else if (node.type.name === 'paragraph') {
+              decos.push(
+                Decoration.widget(pos + node.nodeSize - 1, () => {
+                  const pilcrow = document.createElement('span');
+                  pilcrow.className = 'tok-invisible-pilcrow';
+                  pilcrow.textContent = '\u00B6';
+                  pilcrow.setAttribute('aria-hidden', 'true');
+                  pilcrow.style.cssText = 'color:#94a3b8;opacity:0.65;font-size:0.8em;pointer-events:none;user-select:none;margin-inline-start:2px;';
+                  return pilcrow;
+                }, { side: 1 })
+              );
+            }
+          });
+          return DecorationSet.create(state.doc, decos);
+        }
+      }
+    });
+  }
+
+  public setShowInvisibles(enabled: boolean): void {
+    if (this.showInvisibles === enabled) return;
+    this.showInvisibles = enabled;
+    (this.view.dom as HTMLElement).classList.toggle('tok-show-invisibles', enabled);
+    this.view.dispatch(this.view.state.tr.setMeta(StoryEditor.invisiblesPluginKey, enabled));
+  }
+
+  public getShowInvisibles(): boolean {
+    return this.showInvisibles;
+  }
+
+  /** Enables windowed paragraph virtualization when > 0 (e.g. 250 paragraphs per window). */
+  public setVirtualWindowSize(maxParagraphs: number): void {
+    this.virtualWindowSize = Math.max(0, Math.floor(maxParagraphs));
+  }
+
+  public getVisibleWindowRange(): { start: number; end: number; total: number } {
+    if (!this.fullStoryBuffer || this.virtualWindowSize <= 0) {
+      const len = this.view.state.doc.childCount;
+      return { start: 0, end: len, total: len };
+    }
+    const end = Math.min(this.fullStoryBuffer.length, this.virtualWindowStart + this.virtualWindowSize);
+    return { start: this.virtualWindowStart, end, total: this.fullStoryBuffer.length };
+  }
+
+  public shiftVirtualWindow(targetParaIndex: number): void {
+    if (!this.fullStoryBuffer || this.virtualWindowSize <= 0) return;
+    this.syncWindowedEdits();
+    const half = Math.floor(this.virtualWindowSize / 2);
+    const nextStart = Math.max(0, Math.min(Math.max(0, this.fullStoryBuffer.length - this.virtualWindowSize), targetParaIndex - half));
+    if (nextStart === this.virtualWindowStart) return;
+    this.virtualWindowStart = nextStart;
+    const slice = this.fullStoryBuffer.slice(nextStart, nextStart + this.virtualWindowSize);
+    const doc = storyToDoc(slice, storySchema);
+    const tr = this.view.state.tr.replaceWith(0, this.view.state.doc.content.size, doc.content);
+    tr.setMeta('addToHistory', false);
+    this.suppressEvents = true;
+    try {
+      this.view.dispatch(tr);
+    } finally {
+      this.suppressEvents = false;
+    }
+  }
+
+  private syncWindowedEdits(): void {
+    if (!this.fullStoryBuffer || this.virtualWindowSize <= 0) return;
+    const windowParas = docToStory(this.view.state.doc);
+    const end = Math.min(this.fullStoryBuffer.length, this.virtualWindowStart + this.virtualWindowSize);
+    this.fullStoryBuffer.splice(this.virtualWindowStart, end - this.virtualWindowStart, ...windowParas);
   }
 
   protected handleDispatch(tr: Transaction): void {
@@ -175,7 +287,23 @@ export class StoryEditor {
   }
 
   public loadStory(paragraphs: StoryParagraph[], resetHistory = true): void {
-    const doc = storyToDoc(paragraphs, storySchema);
+    let mounted = paragraphs;
+    if (this.virtualWindowSize > 0 && paragraphs.length > this.virtualWindowSize) {
+      this.fullStoryBuffer = paragraphs.map((p) => ({ ...p }));
+      this.virtualWindowStart = Math.min(
+        this.virtualWindowStart,
+        Math.max(0, paragraphs.length - this.virtualWindowSize)
+      );
+      mounted = this.fullStoryBuffer.slice(
+        this.virtualWindowStart,
+        this.virtualWindowStart + this.virtualWindowSize
+      );
+    } else {
+      this.fullStoryBuffer = null;
+      this.virtualWindowStart = 0;
+    }
+
+    const doc = storyToDoc(mounted, storySchema);
     if (resetHistory) {
       const nextState = EditorState.create({
         doc,
@@ -207,6 +335,10 @@ export class StoryEditor {
     if (freshFromDom && this.debounceTimer) {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
+    }
+    if (this.fullStoryBuffer && this.virtualWindowSize > 0) {
+      this.syncWindowedEdits();
+      return this.fullStoryBuffer;
     }
     return docToStory(this.view.state.doc);
   }

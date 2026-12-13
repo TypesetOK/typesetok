@@ -13,6 +13,10 @@ export interface FindOptions {
   matchCase?: boolean;
   ignoreNiqqud?: boolean;
   wholeWord?: boolean;
+  useRegex?: boolean;
+  styleIdFilter?: string;
+  boldFilter?: boolean;
+  italicFilter?: boolean;
 }
 
 export interface FindResult {
@@ -87,6 +91,43 @@ export function findAllInParagraphs(
   const matchCase = Boolean(options.matchCase);
   const ignoreNiqqud = Boolean(options.ignoreNiqqud);
   const wholeWord = Boolean(options.wholeWord);
+  const useRegex = Boolean(options.useRegex);
+
+  if (useRegex) {
+    let re: RegExp;
+    try {
+      const flags = matchCase ? 'gu' : 'giu';
+      re = new RegExp(options.query, flags);
+    } catch {
+      return results;
+    }
+    for (let paraIndex = 0; paraIndex < paragraphs.length; paraIndex++) {
+      const para = paragraphs[paraIndex];
+      if (!matchesStyleFilters(para, options)) continue;
+      const text = para.text || '';
+      if (!text) continue;
+      const u16ToChar = buildUtf16ToCharMap(text);
+      const chars = Array.from(text);
+      re.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(text)) !== null) {
+        if (m[0].length === 0) {
+          re.lastIndex++;
+          continue;
+        }
+        const start = u16ToChar[m.index];
+        const end = u16ToChar[m.index + m[0].length];
+        results.push({
+          paraId: para.id,
+          paraIndex,
+          start,
+          end,
+          matchedText: chars.slice(start, end).join('')
+        });
+      }
+    }
+    return results;
+  }
 
   let targetQuery = ignoreNiqqud ? stripHebrewMarks(options.query) : options.query;
   if (!targetQuery) return results;
@@ -100,6 +141,7 @@ export function findAllInParagraphs(
 
   for (let paraIndex = 0; paraIndex < paragraphs.length; paraIndex++) {
     const para = paragraphs[paraIndex];
+    if (!matchesStyleFilters(para, options)) continue;
     const text = para.text || '';
     if (!text) continue;
 
@@ -236,4 +278,90 @@ export function findPrevInParagraphs(
 
   // Wrap around to last match
   return all[all.length - 1];
+}
+
+function matchesStyleFilters(para: StoryParagraph, options: FindOptions): boolean {
+  if (options.styleIdFilter && para.styleId !== options.styleIdFilter) {
+    return false;
+  }
+  if (options.boldFilter !== undefined) {
+    const hasBold =
+      (para.patch?.fontWeight !== undefined && para.patch.fontWeight >= 600) ||
+      Boolean(para.spans?.some((s) => (s.format.fontWeight ?? 0) >= 600));
+    if (hasBold !== options.boldFilter) return false;
+  }
+  if (options.italicFilter !== undefined) {
+    const hasItalic = Boolean(para.spans?.some((s) => s.format.italic));
+    if (hasItalic !== options.italicFilter) return false;
+  }
+  return true;
+}
+
+function buildUtf16ToCharMap(text: string): Int32Array {
+  const chars = Array.from(text);
+  const map = new Int32Array(text.length + 1);
+  let u16 = 0;
+  for (let ci = 0; ci < chars.length; ci++) {
+    map[u16] = ci;
+    u16 += chars[ci].length;
+  }
+  map[text.length] = chars.length;
+  return map;
+}
+
+/**
+ * Replaces all matches in `paragraphs`, supporting GREP capture groups (`$1`, `$2`, ...).
+ * Returns `{ paragraphs, count }`.
+ */
+export function replaceAllInParagraphs(
+  paragraphs: StoryParagraph[],
+  options: FindOptions,
+  replacement: string
+): { paragraphs: StoryParagraph[]; count: number } {
+  if (!options.query) return { paragraphs, count: 0 };
+  let count = 0;
+  if (options.useRegex) {
+    let re: RegExp;
+    try {
+      re = new RegExp(options.query, options.matchCase ? 'gu' : 'giu');
+    } catch {
+      return { paragraphs, count: 0 };
+    }
+    const next = paragraphs.map((p) => {
+      if (!matchesStyleFilters(p, options) || !p.text) return p;
+      let localHits = 0;
+      const updated = p.text.replace(re, (...args) => {
+        localHits++;
+        return replacement.replace(/\$(\d+)/g, (_, idxStr) => {
+          const idx = Number(idxStr);
+          return typeof args[idx] === 'string' ? args[idx] : '';
+        });
+      });
+      if (localHits === 0) return p;
+      count += localHits;
+      return { ...p, text: updated };
+    });
+    return { paragraphs: next, count };
+  }
+
+  const matches = findAllInParagraphs(paragraphs, options);
+  if (matches.length === 0) return { paragraphs, count: 0 };
+  const byPara = new Map<string, FindResult[]>();
+  for (const m of matches) {
+    const arr = byPara.get(m.paraId) || [];
+    arr.push(m);
+    byPara.set(m.paraId, arr);
+  }
+  const next = paragraphs.map((p) => {
+    const list = byPara.get(p.id);
+    if (!list || list.length === 0) return p;
+    const chars = Array.from(p.text || '');
+    for (let i = list.length - 1; i >= 0; i--) {
+      const m = list[i];
+      chars.splice(m.start, m.end - m.start, ...Array.from(replacement));
+      count++;
+    }
+    return { ...p, text: chars.join('') };
+  });
+  return { paragraphs: next, count };
 }
