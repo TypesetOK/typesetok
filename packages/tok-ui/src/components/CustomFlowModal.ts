@@ -210,7 +210,8 @@ export class CustomFlowModal {
           name,
           role,
           color: this.selectedColor,
-          placement: this.selectedPlacement
+          placement: this.selectedPlacement,
+          preset: this.selectedPreset
         });
       }
     });

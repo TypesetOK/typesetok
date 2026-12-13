@@ -1858,6 +1858,14 @@ export class SpreadCanvas {
     if (typeof geometry.columnGapMm === 'number' && geometry.columnGapMm >= 0) {
       textEl.style.columnGap = `${geometry.columnGapMm}mm`;
     }
+    if (geometry.isLShaped && geometry.polygonVertices && geometry.polygonVertices.length >= 3) {
+      const polyPoints = geometry.polygonVertices
+        .map((v) => `${(v.xMm * MM_TO_PT).toFixed(1)}pt ${(v.yMm * MM_TO_PT).toFixed(1)}pt`)
+        .join(', ');
+      frame.style.clipPath = `polygon(${polyPoints})`;
+    } else if (geometry.isLShaped === false) {
+      frame.style.clipPath = '';
+    }
     if (typeof geometry.insetTopMm === 'number') textEl.style.paddingTop = `${geometry.insetTopMm}mm`;
     if (typeof geometry.insetBottomMm === 'number') textEl.style.paddingBottom = `${geometry.insetBottomMm}mm`;
     if (typeof geometry.insetRightMm === 'number') textEl.style.paddingRight = `${geometry.insetRightMm}mm`;

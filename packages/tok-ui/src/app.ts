@@ -2064,8 +2064,29 @@ export class TypesetOkApp {
       name: data.name,
       color: data.color,
       role: data.role,
-      placement: data.placement
+      placement: data.placement,
+      preset: data.preset
     };
+    if (data.preset === 'rashi-tosafot' || data.preset === 'shulchan-aruch') {
+      if (this.documentState.settings && this.documentState.settings.templateType === 'prose') {
+        this.documentState.settings.templateType = 'gemara';
+      }
+    } else if (data.preset === 'polygon-wrap') {
+      const overrides = (this.documentState as any).frameOverrides || ((this.documentState as any).frameOverrides = {});
+      overrides[`frame-${flowId}-0`] = {
+        id: `frame-${flowId}-0`,
+        flowId: flowId as any,
+        isLShaped: true,
+        polygonVertices: [
+          { xMm: 0, yMm: 0 },
+          { xMm: 120, yMm: 0 },
+          { xMm: 120, yMm: 80 },
+          { xMm: 60, yMm: 80 },
+          { xMm: 60, yMm: 180 },
+          { xMm: 0, yMm: 180 }
+        ]
+      };
+    }
 
     const newFlowItem: MultiFlowItem = {
       id: flowId,

@@ -1469,6 +1469,93 @@ export class ContextualInspector {
       onClick: () => this.callbacks.onAlignFrames('distribute-h')
     }));
     c.appendChild(alignDistCard);
+
+    // 4. L-Shape & Polygon Frame Geometry
+    const polyCard = this.createCard(isHe ? 'צורת מסגרת (L-Shape / מצולע)' : 'L-Shape & Polygon Frame');
+    polyCard.appendChild(switchRow(isHe ? 'הפעל מסגרת מצולעת / L-Shape' : 'Enable L-Shape / Polygon', Boolean(this.selectedFrame.isLShaped), (v) => {
+      this.selectedFrame.isLShaped = v;
+      if (v && (!this.selectedFrame.polygonVertices || this.selectedFrame.polygonVertices.length < 3)) {
+        const w = this.selectedFrame.widthMm || 120;
+        const h = this.selectedFrame.heightMm || 180;
+        this.selectedFrame.polygonVertices = [
+          { xMm: 0, yMm: 0 },
+          { xMm: w, yMm: 0 },
+          { xMm: w, yMm: Math.round(h * 0.45) },
+          { xMm: Math.round(w * 0.5), yMm: Math.round(h * 0.45) },
+          { xMm: Math.round(w * 0.5), yMm: h },
+          { xMm: 0, yMm: h }
+        ];
+      }
+      this.callbacks.onFrameChange({
+        id: this.selectedFrame.id,
+        isLShaped: this.selectedFrame.isLShaped,
+        polygonVertices: this.selectedFrame.polygonVertices
+      });
+      this.render();
+    }));
+    if (this.selectedFrame.isLShaped) {
+      const w = this.selectedFrame.widthMm || 120;
+      const h = this.selectedFrame.heightMm || 180;
+      const presetRow = el('div', undefined, { style: 'display:flex;gap:6px;flex-wrap:wrap;' });
+      presetRow.appendChild(button(isHe ? 'L ימני' : 'Right L', {
+        className: 'tok-btn tok-btn-sm',
+        onClick: () => {
+          this.selectedFrame.polygonVertices = [
+            { xMm: 0, yMm: 0 }, { xMm: w, yMm: 0 }, { xMm: w, yMm: h },
+            { xMm: Math.round(w * 0.5), yMm: h }, { xMm: Math.round(w * 0.5), yMm: Math.round(h * 0.45) }, { xMm: 0, yMm: Math.round(h * 0.45) }
+          ];
+          this.callbacks.onFrameChange({ id: this.selectedFrame.id, isLShaped: true, polygonVertices: this.selectedFrame.polygonVertices });
+          this.render();
+        }
+      }));
+      presetRow.appendChild(button(isHe ? 'L שמאלי' : 'Left L', {
+        className: 'tok-btn tok-btn-sm',
+        onClick: () => {
+          this.selectedFrame.polygonVertices = [
+            { xMm: 0, yMm: 0 }, { xMm: w, yMm: 0 }, { xMm: w, yMm: Math.round(h * 0.45) },
+            { xMm: Math.round(w * 0.5), yMm: Math.round(h * 0.45) }, { xMm: Math.round(w * 0.5), yMm: h }, { xMm: 0, yMm: h }
+          ];
+          this.callbacks.onFrameChange({ id: this.selectedFrame.id, isLShaped: true, polygonVertices: this.selectedFrame.polygonVertices });
+          this.render();
+        }
+      }));
+      polyCard.appendChild(presetRow);
+
+      const verts = this.selectedFrame.polygonVertices || [];
+      verts.forEach((v, idx) => {
+        const row = el('div', undefined, { style: 'display:flex;align-items:center;gap:4px;' });
+        row.appendChild(el('span', undefined, { style: 'font-size:11px;color:var(--tok-text-muted);width:20px;' }, `V${idx + 1}`));
+        const xIn = el('input', 'tok-input', { type: 'number', value: String(v.xMm), style: 'height:24px;font-size:11px;' }) as HTMLInputElement;
+        const yIn = el('input', 'tok-input', { type: 'number', value: String(v.yMm), style: 'height:24px;font-size:11px;' }) as HTMLInputElement;
+        xIn.onchange = () => {
+          v.xMm = parseFloat(xIn.value) || 0;
+          this.callbacks.onFrameChange({ id: this.selectedFrame.id, isLShaped: true, polygonVertices: [...verts] });
+        };
+        yIn.onchange = () => {
+          v.yMm = parseFloat(yIn.value) || 0;
+          this.callbacks.onFrameChange({ id: this.selectedFrame.id, isLShaped: true, polygonVertices: [...verts] });
+        };
+        row.append(xIn, yIn);
+        if (verts.length > 3) {
+          row.appendChild(iconButton('close', isHe ? 'הסר קודקוד' : 'Remove vertex', () => {
+            verts.splice(idx, 1);
+            this.callbacks.onFrameChange({ id: this.selectedFrame.id, isLShaped: true, polygonVertices: [...verts] });
+            this.render();
+          }, { size: 11, className: 'tok-btn tok-btn-ghost tok-btn-xs' }));
+        }
+        polyCard.appendChild(row);
+      });
+      polyCard.appendChild(button(isHe ? '+ הוסף קודקוד' : '+ Add Vertex', {
+        className: 'tok-btn tok-btn-sm',
+        onClick: () => {
+          verts.push({ xMm: Math.round(w * 0.5), yMm: Math.round(h * 0.5) });
+          this.selectedFrame.polygonVertices = verts;
+          this.callbacks.onFrameChange({ id: this.selectedFrame.id, isLShaped: true, polygonVertices: [...verts] });
+          this.render();
+        }
+      }));
+    }
+    c.appendChild(polyCard);
   }
 
   private appendTypographyCard(c: HTMLElement): void {
