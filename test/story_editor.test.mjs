@@ -13,7 +13,7 @@
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
-import * as path from 'node:path';
+import { JSDOM } from 'jsdom';
 
 // Setup minimal DOM mock in Node.js environment
 class MockNode {
@@ -173,47 +173,18 @@ class MockElement extends MockNode {
   removeEventListener() {}
 }
 
-// Attach globals
+// Attach JSDOM globals for ProseMirror EditorView
 if (typeof globalThis.document === 'undefined') {
-  globalThis.document = {
-    createElement(tag) { return new MockElement(tag); },
-    createTextNode(text) {
-      const n = new MockNode(3, '#text');
-      n._text = text;
-      return n;
-    },
-    createDocumentFragment() { return new MockNode(11, '#document-fragment'); },
-    createTreeWalker(root) {
-      const textNodes = [];
-      function collect(node) {
-        if (node.nodeType === 3) textNodes.push(node);
-        else {
-          for (const c of node.childNodes) collect(c);
-        }
-      }
-      collect(root);
-      let idx = 0;
-      return {
-        nextNode: () => (idx < textNodes.length ? textNodes[idx++] : null)
-      };
-    },
-    addEventListener() {},
-    removeEventListener() {}
-  };
-
-  globalThis.window = {
-    getSelection() {
-      return {
-        rangeCount: 0,
-        isCollapsed: true,
-        removeAllRanges() {},
-        addRange() {}
-      };
-    }
-  };
-
-  globalThis.NodeFilter = { SHOW_TEXT: 4 };
-  globalThis.Node = { ELEMENT_NODE: 1, TEXT_NODE: 3, DOCUMENT_FRAGMENT_NODE: 11 };
+  const dom = new JSDOM('<!doctype html><html><body></body></html>');
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  globalThis.Node = dom.window.Node;
+  globalThis.Element = dom.window.Element;
+  globalThis.HTMLElement = dom.window.HTMLElement;
+  globalThis.NodeFilter = dom.window.NodeFilter;
+  globalThis.MutationObserver = dom.window.MutationObserver;
+  globalThis.DOMParser = dom.window.DOMParser;
+  globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   globalThis.CSS = { escape: (s) => s.replace(/([^\w-])/g, '\\$1') };
 }
 
@@ -523,7 +494,8 @@ describe('Stage 11: DOM Converter Bidirectional Round-Trip', () => {
 
 describe('Stage 11: Long Document Scalability & Performance', () => {
   test('handles 1,000 paragraphs with selective O(1) paragraph updates', () => {
-    const container = new MockElement('div');
+    const container = document.createElement('div');
+    document.body.appendChild(container);
     const editor = new storyEditorModule.StoryEditor(container);
 
     const largeStory = [];
@@ -546,6 +518,7 @@ describe('Stage 11: Long Document Scalability & Performance', () => {
     assert.equal(retrieved[500].text, 'פסקה מספר 500 בטקסט הארוך עם ניקוד וטעמים');
 
     editor.destroy();
+    container.remove();
   });
 });
 
