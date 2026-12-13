@@ -140,13 +140,25 @@ export class WelcomeModal {
 
   private close(): void {
     if (!this.hasOpenDocument) {
-      if (this.callbacks.onExitApp) {
-        this.callbacks.onExitApp();
-      }
+      this.exitFromWindowButton();
       return;
     }
     this.hide();
     this.callbacks.onClose();
+  }
+
+  private exitFromWindowButton(): void {
+    const host = getHostBridge();
+    if (host.has('closeWindow')) {
+      void host.closeWindow();
+      return;
+    }
+    if (this.callbacks.onExitApp) {
+      this.callbacks.onExitApp();
+    } else if (this.hasOpenDocument) {
+      this.hide();
+      this.callbacks.onClose();
+    }
   }
 
   private updateClock(): void {
@@ -214,10 +226,10 @@ export class WelcomeModal {
       if (host.has('maximizeWindow')) void host.maximizeWindow();
     });
 
-    const closeLabel = t(this.hasOpenDocument ? 'returnToDocument' : 'exitApp');
-    const closeBtn = el('button', 'tok-win-btn tok-win-close', { type: 'button', title: `${closeLabel} (Esc)`, 'aria-label': closeLabel });
+    const closeLabel = t('exitApp');
+    const closeBtn = el('button', 'tok-win-btn tok-win-close', { type: 'button', title: closeLabel, 'aria-label': closeLabel });
     closeBtn.innerHTML = '<svg viewBox="0 0 10 10"><line x1="2" y1="2" x2="8" y2="8" stroke-width="1.2" stroke-linecap="round"/><line x1="8" y1="2" x2="2" y2="8" stroke-width="1.2" stroke-linecap="round"/></svg>';
-    closeBtn.addEventListener('click', () => this.close());
+    closeBtn.addEventListener('click', () => this.exitFromWindowButton());
 
     winControls.appendChild(minBtn);
     winControls.appendChild(maxBtn);
