@@ -267,7 +267,7 @@ impl WorkspaceSession {
         let doc = self.document.as_mut().ok_or_else(|| {
             EngineServiceError::Validation("No active document in workspace session".to_string())
         })?;
-        let mut root = (**doc.snapshot()).clone();
+        let mut root = (*doc.snapshot()).clone();
         let mut outline = root.outline.take().unwrap_or_default();
         let res = f(&mut outline);
         root.outline = Some(outline);

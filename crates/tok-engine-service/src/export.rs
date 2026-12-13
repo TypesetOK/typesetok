@@ -77,8 +77,10 @@ impl PdfRenderRequest {
         external_icc_bytes: Option<Vec<u8>>,
     ) -> Self {
         if imposition_booklet == Some(true) {
-            let mut imp = tok_pdf::imposition::ImpositionConfig::default();
-            imp.enabled = true;
+            let mut imp = tok_pdf::imposition::ImpositionConfig {
+                enabled: true,
+                ..Default::default()
+            };
             if let Some(rtl) = imposition_rtl {
                 imp.rtl_binding = rtl;
             }
@@ -239,6 +241,9 @@ pub fn render_pdf_bytes(
         imposition: req.imposition.clone(),
         rendering_intent: req.rendering_intent,
         external_icc_profile: req.external_icc_profile.clone(),
+        bookmarks: Vec::new(),
+        links: Vec::new(),
+        output_condition_identifier: None,
     };
 
     Ok(PdfPrePressEngine::export_pdf_with_fonts(

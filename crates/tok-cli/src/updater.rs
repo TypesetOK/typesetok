@@ -291,7 +291,23 @@ pub fn check_for_updates() -> CliUpdateCheck {
         }
     };
 
-    let json: serde_json::Value = match resp.body_mut().read_json() {
+    let body_text = match resp.body_mut().read_to_string() {
+        Ok(s) => s,
+        Err(e) => {
+            return CliUpdateCheck {
+                has_update: false,
+                current_version: CURRENT_VERSION.to_string(),
+                latest_version: CURRENT_VERSION.to_string(),
+                release_url: releases_page,
+                download_url: None,
+                download_file_name: None,
+                download_sha256: None,
+                error: Some(e.to_string()),
+            };
+        }
+    };
+
+    let json: serde_json::Value = match serde_json::from_str(&body_text) {
         Ok(v) => v,
         Err(e) => {
             return CliUpdateCheck {
@@ -405,7 +421,11 @@ fn download_and_verify_zip(
     file.flush()
         .map_err(|e| format!("Failed to flush temp zip: {e}"))?;
 
-    let actual_sha256 = format!("{:x}", hasher.finalize());
+    let actual_sha256: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     if !actual_sha256.eq_ignore_ascii_case(expected_sha256) {
         return Err(format!(
             "SHA-256 mismatch (expected {expected_sha256}, got {actual_sha256})"

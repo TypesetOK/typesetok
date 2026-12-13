@@ -273,7 +273,8 @@ impl TocLayoutEngine {
                         config.font_size_pt,
                         config.line_height_pt,
                     );
-                    if let Some(mut line) = shaped_lines.drain(..).next() {
+                    let first_line = shaped_lines.drain(..).next();
+                    if let Some(mut line) = first_line {
                         cursor_y += config.line_height_pt;
                         line.line_index = all_lines.len();
                         line.paragraph_id = Some(entry.target_node_id);

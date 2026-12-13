@@ -294,17 +294,22 @@ pub fn find_latin_hyphenation_points(
     // `padded` has a leading '.' at index 0, so word char `i` is at `padded_chars[i + 1]`.
     // Left minimum = 2 chars, right minimum = 3 chars.
     let n = char_offsets.len();
-    for i in 2..=n.saturating_sub(3) {
+    for (i, &(byte_off, _)) in char_offsets
+        .iter()
+        .enumerate()
+        .take(n.saturating_sub(3) + 1)
+        .skip(2)
+    {
         let score_idx = i + 1;
-        if score_idx < scores.len() && scores[score_idx] % 2 == 1 {
-            let byte_off = char_offsets[i].0;
-            if !points.iter().any(|p| p.byte_offset == byte_off) {
-                points.push(HyphenationPoint {
-                    byte_offset: byte_off,
-                    needs_hyphen_glyph: true,
-                    penalty: 50.0,
-                });
-            }
+        if score_idx < scores.len()
+            && scores[score_idx] % 2 == 1
+            && !points.iter().any(|p| p.byte_offset == byte_off)
+        {
+            points.push(HyphenationPoint {
+                byte_offset: byte_off,
+                needs_hyphen_glyph: true,
+                penalty: 50.0,
+            });
         }
     }
 

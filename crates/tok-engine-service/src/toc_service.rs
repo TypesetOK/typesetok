@@ -108,6 +108,7 @@ pub fn insert_toc_section(
                 (eng_cfg.page_width_pt - eng_cfg.margin_inner_pt - eng_cfg.margin_outer_pt)
                     .max(60.0);
             let is_rtl = doc.metadata.progression != tok_core::styles::Progression::Ltr;
+            let engine = TypesettingEngine::new(eng_cfg);
             let session = engine.font_manager.session(&config.font_family);
             let dot_str = config.dot_leader_char.to_string();
             let dot_w = session

@@ -192,7 +192,14 @@ impl TypesettingEngineConfig {
 
         let typo = root.metadata.typography_settings();
         config.optical_margin_enabled = typo.optical_margin_enabled;
-        config.masoretic_typography.enabled = typo.masoretic_typography;
+        if !typo.masoretic_typography {
+            config.masoretic_typography.enable_contextual_alternates = false;
+            config
+                .masoretic_typography
+                .enable_rare_cantillation_alternates = false;
+            config.masoretic_typography.enable_poetic_accents_emet = false;
+            config.masoretic_typography.enable_inverted_nun_feature = false;
+        }
         config.sidenote_margin_side = typo.sidenote_margin_side;
         config.hyphenation_policy = typo.hyphenation_policy;
 
@@ -467,7 +474,7 @@ impl TypesettingEngine {
             .cloned()
             .or_else(|| base_style.and_then(|s| s.last_line_constraint.clone()));
 
-        let hyphen_policy = paragraph
+        let _hyphen_policy = paragraph
             .style_patches
             .iter()
             .filter_map(|p| p.hyphenation_policy)
@@ -714,8 +721,8 @@ impl TypesettingEngine {
         let pad_x = 4.0_f32;
         let pad_y = 2.5_f32;
 
-        let mut built_rows: Vec<(f32, Vec<(usize, crate::geometry::PlacedTableCellBox)>, bool)> =
-            Vec::with_capacity(table.rows.len());
+        type BuiltTableRow = (f32, Vec<(usize, crate::geometry::PlacedTableCellBox)>, bool);
+        let mut built_rows: Vec<BuiltTableRow> = Vec::with_capacity(table.rows.len());
 
         for (r_idx, row) in table.rows.iter().enumerate() {
             let mut cell_boxes: Vec<(usize, f32, f32, Vec<LineBox>)> = Vec::with_capacity(num_cols);
@@ -2251,7 +2258,7 @@ impl TypesettingEngine {
 
             for (idx, np) in note_paras.iter().enumerate() {
                 let marker = app.format_marker(idx + 1);
-                let mut prefixed = np.clone();
+                let mut prefixed = (*np).clone();
                 prefixed.text = format!("{} {}", marker, np.text);
                 let mut nl = self.typeset_paragraph_shaped_with_style(
                     &prefixed,
@@ -2266,24 +2273,33 @@ impl TypesettingEngine {
 
             let mut cur_y = 0.0_f32;
             let mut page_lines: Vec<LineBox> = Vec::new();
-            let mut flush_page = |lines_buf: Vec<LineBox>, pages_out: &mut Vec<PageLayoutBox>| {
+            let flush_page = |lines_buf: Vec<LineBox>, pages_out: &mut Vec<PageLayoutBox>| {
                 let page_idx = pages_out.len();
-                let side = if page_idx % 2 == 0 {
+                let side = if page_idx.is_multiple_of(2) {
                     SpreadSide::Recto
                 } else {
                     SpreadSide::Verso
                 };
                 let rect = self.content_rect_for_side(side);
                 let frame = TextFrameBox {
-                    id: tok_core::id::NodeId::new(),
+                    frame_id: format!("frame_{}_{}", page_idx + 1, flow_id),
                     flow_id: flow_id.to_string(),
                     rect,
                     lines: lines_buf,
                 };
-                let mut p = PageLayoutBox::new(page_idx, side);
-                p.page_number_gematria =
-                    crate::gematria::GematriaEngine::to_hebrew_numeral(page_idx + 1);
-                p.frames.push(frame);
+                let gem = crate::gematria::GematriaEngine::to_hebrew_numeral(page_idx + 1);
+                let p = PageLayoutBox::new(
+                    page_idx,
+                    gem,
+                    PhysicalRect::new(
+                        0.0,
+                        0.0,
+                        self.config.page_width_pt,
+                        self.config.page_height_pt,
+                    ),
+                    vec![frame],
+                    None,
+                );
                 pages_out.push(p);
             };
 
@@ -2453,15 +2469,11 @@ impl TypesettingEngine {
                                 .font_manager
                                 .face_for(&eff.font_family, eff.font_weight);
                             let session = self.font_manager.session(&family);
-                            let is_rtl =
-                                doc.metadata.progression == tok_core::styles::Progression::Rtl;
                             let rebroken = Self::typeset_with_session_shaped_full(
                                 &session,
                                 para,
                                 base_style,
-                                &doc.character_styles,
                                 &profile,
-                                is_rtl,
                                 eff.font_size_pt,
                                 eff.line_height_pt,
                                 Some(&self.config.masoretic_typography),

@@ -926,6 +926,7 @@ fn map_ir_table(
         col_alignments: Vec::new(),
         merges,
         repeat_header,
+        allow_row_split: false,
     }
 }
 

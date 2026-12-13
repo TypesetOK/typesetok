@@ -846,11 +846,10 @@ impl PdfPrePressEngine {
         }
 
         // 5. Pages and Content Streams
-        let mut page_ids = Vec::with_capacity(iter_pages.len());
-        for p_box in iter_pages {
-            let page_id = alloc();
+        let page_ids: Vec<Ref> = (0..iter_pages.len()).map(|_| alloc()).collect();
+        for (page_idx, p_box) in iter_pages.iter().enumerate() {
+            let page_id = page_ids[page_idx];
             let content_id = alloc();
-            page_ids.push(page_id);
 
             let page_boxes = PrePressPageBoxes::new(
                 p_box.dimensions.width,
@@ -904,7 +903,7 @@ impl PdfPrePressEngine {
                         ));
                         annot.border(0.0, 0.0, 0.0, None);
                         annot
-                            .a()
+                            .action()
                             .action_type(pdf_writer::types::ActionType::GoTo)
                             .destination()
                             .page(target_page_ref)
