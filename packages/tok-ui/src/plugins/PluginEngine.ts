@@ -988,7 +988,7 @@ export class PluginEngine {
         case 'openModal': {
           const d = ctx.ui.openModal(String(payload.title || ''), (container) => {
             if (payload.html) {
-              container.innerHTML = String(payload.html);
+              container.replaceChildren(sanitizePluginModalHtml(String(payload.html)));
             } else {
               container.textContent = String(payload.text || '');
             }
@@ -1179,4 +1179,60 @@ export class PluginEngine {
       await host.openPluginsFolder();
     }
   }
+}
+
+const ALLOWED_PLUGIN_MODAL_TAGS = new Set([
+  'div', 'span', 'p', 'br', 'hr', 'strong', 'b', 'em', 'i', 'u', 's',
+  'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4',
+  'table', 'thead', 'tbody', 'tr', 'th', 'td', 'label', 'small',
+]);
+
+const ALLOWED_PLUGIN_MODAL_ATTRS = new Set([
+  'class', 'dir', 'lang', 'title', 'colspan', 'rowspan',
+]);
+
+function sanitizePluginModalHtml(rawHtml: string): DocumentFragment {
+  const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+  const fragment = document.createDocumentFragment();
+
+  const cloneSafeNode = (node: Node): Node | null => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return document.createTextNode(node.textContent ?? '');
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) {
+      return null;
+    }
+    const el = node as Element;
+    const tag = el.tagName.toLowerCase();
+    if (!ALLOWED_PLUGIN_MODAL_TAGS.has(tag)) {
+      if (tag === 'script' || tag === 'style' || tag === 'iframe' || tag === 'object' || tag === 'embed') {
+        return null;
+      }
+      const fallback = document.createDocumentFragment();
+      for (const child of Array.from(el.childNodes)) {
+        const safeChild = cloneSafeNode(child);
+        if (safeChild) fallback.appendChild(safeChild);
+      }
+      return fallback;
+    }
+
+    const safeEl = document.createElement(tag);
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      if (ALLOWED_PLUGIN_MODAL_ATTRS.has(name)) {
+        safeEl.setAttribute(name, attr.value);
+      }
+    }
+    for (const child of Array.from(el.childNodes)) {
+      const safeChild = cloneSafeNode(child);
+      if (safeChild) safeEl.appendChild(safeChild);
+    }
+    return safeEl;
+  };
+
+  for (const child of Array.from(doc.body.childNodes)) {
+    const safeChild = cloneSafeNode(child);
+    if (safeChild) fragment.appendChild(safeChild);
+  }
+  return fragment;
 }
