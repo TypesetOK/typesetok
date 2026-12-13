@@ -754,7 +754,18 @@ export class SpreadCanvas {
       }
     });
 
-    this.element.appendChild(this.capsuleEl);
+    this.capsuleEl.style.position = 'static';
+    this.capsuleEl.style.transform = 'none';
+    this.capsuleEl.style.boxShadow = 'none';
+    this.capsuleEl.style.background = 'transparent';
+    this.capsuleEl.style.border = '0';
+    this.capsuleEl.style.padding = '0';
+    if (this.zoomHud) {
+      this.zoomHud.appendChild(el('span', 'tok-stage-sep', { 'aria-hidden': 'true' }));
+      this.zoomHud.appendChild(this.capsuleEl);
+    } else {
+      this.element.appendChild(this.capsuleEl);
+    }
   }
 
   private updateZoomHud(): void {

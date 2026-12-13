@@ -503,6 +503,12 @@ export class TypesetOkApp {
         this.inspector.setMode(mode, frameData);
       },
       onRequestActionHud: (x, y, initialValues) => {
+        const isFullscreen = Boolean(document.fullscreenElement);
+        const inspectorHidden = this.inspector?.element.style.display === 'none';
+        if (!isFullscreen && !inspectorHidden) {
+          this.actionHud.hide();
+          return;
+        }
         const flowId = this.lastCanvasTarget?.flowId || this.activeFlowId || 'gemara';
         const paraId = this.lastCanvasTarget?.paraId;
         const flowParas = this.documentState?.flows?.[flowId] || [];
