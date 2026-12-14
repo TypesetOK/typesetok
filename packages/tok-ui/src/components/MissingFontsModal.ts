@@ -139,7 +139,7 @@ export class MissingFontsModal {
     const focusKey = this.modal.captureFocus();
     this.element.innerHTML = '';
 
-    const dialog = el('div', 'tok-dialog', { style: 'max-width:540px;width:90%;margin:auto;' });
+    const dialog = el('div', 'tok-dialog', { style: 'max-width:540px;width:90%;max-height:88vh;margin:auto;' });
 
     // Header
     const head = el('div', 'tok-dialog-head');
@@ -148,10 +148,10 @@ export class MissingFontsModal {
     dialog.appendChild(head);
 
     // Body
-    const body = el('div', 'tok-dialog-body');
+    const body = el('div', 'tok-dialog-body', { style: 'padding:18px 24px;overflow-y:auto;flex-direction:column;' });
     const wrap = el('div', undefined, {
       dir: i18n.getDirection(),
-      style: 'display:flex;flex-direction:column;gap:12px;'
+      style: 'display:flex;flex-direction:column;gap:12px;width:100%;'
     });
     wrap.appendChild(el('p', undefined, { style: 'margin:0;font-size:13px;color:var(--tok-text-secondary);line-height:1.5;' }, t('missingFontsDesc')));
 
@@ -176,7 +176,7 @@ export class MissingFontsModal {
       const selRow = el('div', undefined, { style: 'display:flex;align-items:center;gap:8px;' });
       selRow.appendChild(el('label', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);white-space:nowrap;' }, t('missingFontsReplaceWith')));
       const select = document.createElement('select');
-      select.className = 'tok-input';
+      select.className = 'tok-select';
       select.setAttribute('data-replace-font-for', fam);
       const selectedTarget = this.substitutions.get(fam) || avail[0]?.family || 'Frank Ruhl Libre';
       for (const f of avail) {

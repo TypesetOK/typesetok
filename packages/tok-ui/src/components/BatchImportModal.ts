@@ -365,11 +365,10 @@ export class BatchImportModal {
   }
 
   private render(): void {
+    const focusKey = this.modal.captureFocus();
     this.element.innerHTML = '';
 
     const dialog = el('div', 'tok-dialog tok-modal-card', {
-      role: 'dialog',
-      'aria-labelledby': 'tok-batch-import-h',
       style: 'max-width:860px;width:94%;max-height:88vh;margin:auto;display:flex;flex-direction:column;',
     });
 
@@ -379,7 +378,7 @@ export class BatchImportModal {
     });
     const titleWrap = el('div');
     titleWrap.appendChild(
-      el('h2', undefined, { id: 'tok-batch-import-h', style: 'margin:0 0 3px 0;font-size:18px;font-weight:700;' }, t('batchImportTitle'))
+      el('h2', undefined, { id: 'tok-batch-import-h', 'data-modal-title': 'true', style: 'margin:0 0 3px 0;font-size:18px;font-weight:700;' }, t('batchImportTitle'))
     );
     titleWrap.appendChild(
       el('p', undefined, { style: 'margin:0;font-size:12px;color:var(--tok-text-muted);' }, t('batchImportSubtitle'))
@@ -422,8 +421,8 @@ export class BatchImportModal {
     const sortWrap = el('div', undefined, { style: 'display:flex;align-items:center;gap:6px;margin-inline-start:auto;' });
     sortWrap.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-muted);' }, t('batchSortLabel')));
 
-    const sortSelect = el('select', 'tok-select', {
-      style: 'font-size:12px;padding:4px 8px;border-radius:6px;border:1px solid var(--tok-border-strong);background:var(--tok-bg-surface-1, #0f172a);color:var(--tok-text-primary);',
+    const sortSelect = el('select', 'tok-select tok-select-sm', {
+      style: 'font-size:12px;',
     }) as HTMLSelectElement;
     const sortOptions: { value: BatchSortMode; label: string }[] = [
       { value: 'natural', label: t('batchSortNatural') },
@@ -582,8 +581,8 @@ export class BatchImportModal {
 
     const modeWrap = el('label', undefined, { style: 'display:flex;align-items:center;gap:6px;' });
     modeWrap.appendChild(el('span', undefined, undefined, t('batchModeLabel')));
-    const modeSel = el('select', undefined, {
-      style: 'padding:4px 8px;border-radius:6px;border:1px solid var(--tok-border-strong);background:var(--tok-bg-surface-1, #0f172a);color:var(--tok-text-primary);font-size:12px;',
+    const modeSel = el('select', 'tok-select tok-select-sm', {
+      style: 'font-size:12px;',
     }) as HTMLSelectElement;
     const optSec = el('option', undefined, { value: 'split_sections' }, t('batchModeSections')) as HTMLOptionElement;
     const optCont = el('option', undefined, { value: 'stitch_continuous' }, t('batchModeContinuous')) as HTMLOptionElement;
@@ -622,8 +621,8 @@ export class BatchImportModal {
 
     if (this.hasOpenDocument) {
       const targetWrap = el('label', undefined, { style: 'display:flex;align-items:center;gap:6px;' });
-      const targetSel = el('select', undefined, {
-        style: 'padding:4px 8px;border-radius:6px;border:1px solid var(--tok-border-strong);background:var(--tok-bg-surface-1, #0f172a);color:var(--tok-text-primary);font-size:12px;',
+      const targetSel = el('select', 'tok-select tok-select-sm', {
+        style: 'font-size:12px;',
       }) as HTMLSelectElement;
       const tNew = el('option', undefined, { value: 'new' }, t('batchTargetNew')) as HTMLOptionElement;
       const tAppend = el('option', undefined, { value: 'append' }, t('batchTargetAppend')) as HTMLOptionElement;
@@ -679,6 +678,7 @@ export class BatchImportModal {
     dialog.appendChild(footer);
 
     this.element.appendChild(dialog);
+    this.modal.afterRender(focusKey);
   }
 
   private renderFileList(): void {

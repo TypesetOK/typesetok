@@ -240,13 +240,14 @@ export class TableEditorModal {
           colspan: mergeOrigin ? String(mergeOrigin.col_span) : '1',
           rowspan: mergeOrigin ? String(mergeOrigin.row_span) : '1',
           style: `border:1px solid var(--tok-border-subtle);padding:4px;background:${
-            this.isCellSelected(rIdx, cIdx) ? 'rgba(59,130,246,0.16)' : 'transparent'
+            this.isCellSelected(rIdx, cIdx) ? 'var(--tok-accent-soft)' : 'transparent'
           };`,
         });
         const inp = el('input', 'tok-input', {
           type: 'text',
           value: cell.text,
-          style: `width:100%;border:none;background:transparent;font-weight:${row.is_header ? '700' : '400'};`,
+          'data-focus-key': `cell-${rIdx}-${cIdx}`,
+          style: `width:100%;min-width:90px;border:none;background:transparent;color:var(--tok-text-primary);font-weight:${row.is_header ? '700' : '400'};`,
         }) as HTMLInputElement;
         inp.onclick = (e) => {
           if (e.shiftKey && this.selStart) {
@@ -266,7 +267,9 @@ export class TableEditorModal {
       tableEl.appendChild(tr);
     });
 
-    body.appendChild(tableEl);
+    const tableWrap = el('div', undefined, { style: 'width:100%;overflow-x:auto;' });
+    tableWrap.appendChild(tableEl);
+    body.appendChild(tableWrap);
     dialog.appendChild(body);
 
     const footer = el('div', 'tok-modal-footer', {

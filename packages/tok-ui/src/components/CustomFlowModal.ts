@@ -70,12 +70,11 @@ export class CustomFlowModal {
   }
 
   private render(): void {
+    const focusKey = this.modal.captureFocus();
     this.element.innerHTML = '';
 
     const dialog = el('div', 'tok-dialog tok-modal-card', {
-      role: 'dialog',
-      'aria-labelledby': 'tok-custom-flow-h',
-      style: 'max-width:560px;width:92%;margin:auto;'
+      style: 'max-width:560px;width:92%;max-height:90vh;margin:auto;'
     });
 
     // Header
@@ -83,7 +82,7 @@ export class CustomFlowModal {
       style: 'display:flex;align-items:center;justify-content:space-between;padding:16px 22px;border-bottom:1px solid var(--tok-border-subtle);'
     });
     const titleWrap = el('div');
-    titleWrap.appendChild(el('h2', undefined, { id: 'tok-custom-flow-h', style: 'margin:0 0 4px 0;font-size:17px;font-weight:700;' }, t('customFlowModalTitle')));
+    titleWrap.appendChild(el('h2', undefined, { id: 'tok-custom-flow-h', 'data-modal-title': 'true', style: 'margin:0 0 4px 0;font-size:17px;font-weight:700;' }, t('customFlowModalTitle')));
     titleWrap.appendChild(el('p', undefined, { style: 'margin:0;font-size:12px;color:var(--tok-text-muted);' }, t('customFlowModalSub')));
     head.appendChild(titleWrap);
 
@@ -170,7 +169,7 @@ export class CustomFlowModal {
     // 5. Tzurat HaDaf / Multi-Flow Engine Presets (multi_flow + co_pagination + polygon_flow)
     const presetGroup = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:6px;margin-top:4px;' });
     presetGroup.appendChild(el('label', undefined, { style: 'font-size:12px;font-weight:600;' }, 'תבניות צורת הדף (multi_flow / polygon_flow)'));
-    const presetsWrap = el('div', undefined, { style: 'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;' });
+    const presetsWrap = el('div', undefined, { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:6px;' });
     const tzuratPresets: Array<{ id: TzuratHaDafPreset; label: string; placement: FlowPlacementType }> = [
       { id: 'rashi-tosafot', label: 'רש״י / תוספות (גמרא)', placement: 'split-edges' },
       { id: 'shulchan-aruch', label: 'שו״ע ונושאי כלים', placement: 'split-edges' },
@@ -220,5 +219,6 @@ export class CustomFlowModal {
     dialog.appendChild(footer);
 
     this.element.appendChild(dialog);
+    this.modal.afterRender(focusKey);
   }
 }

@@ -106,20 +106,19 @@ export class ImportTemplateModal {
   }
 
   private render(): void {
+    const focusKey = this.modal.captureFocus();
     this.element.innerHTML = '';
     const res = this.currentResult;
     if (!res) return;
 
     const dialog = el('div', 'tok-dialog tok-modal-card', {
-      role: 'dialog',
-      'aria-labelledby': 'tok-import-tmpl-h',
-      style: 'max-width:580px;width:90%;margin:auto;'
+      style: 'max-width:580px;width:90%;max-height:90vh;margin:auto;'
     });
 
     // Header
     const head = el('div', 'tok-modal-header', { style: 'display:flex;align-items:center;justify-content:space-between;padding:18px 24px;border-bottom:1px solid var(--tok-border-subtle);' });
     const titleWrap = el('div');
-    const title = el('h2', undefined, { id: 'tok-import-tmpl-h', style: 'margin:0 0 4px 0;font-size:18px;font-weight:700;' }, this.isNewDocument ? t('newDocChooseTemplateTitle') : tf('importChooseTemplateTitle', { title: res.title }));
+    const title = el('h2', undefined, { id: 'tok-import-tmpl-h', 'data-modal-title': 'true', style: 'margin:0 0 4px 0;font-size:18px;font-weight:700;' }, this.isNewDocument ? t('newDocChooseTemplateTitle') : tf('importChooseTemplateTitle', { title: res.title }));
     const sub = el('p', undefined, { style: 'margin:0;font-size:12px;color:var(--tok-text-muted);' }, this.isNewDocument ? t('newDocChooseTemplateSub') : tf('importChooseTemplateSub', { count: res.paragraphCount }));
     titleWrap.appendChild(title);
     titleWrap.appendChild(sub);
@@ -130,7 +129,7 @@ export class ImportTemplateModal {
     dialog.appendChild(head);
 
     // Body: template grid or custom template creator
-    const body = el('div', 'tok-modal-body', { style: 'padding:16px 22px;display:flex;flex-direction:column;gap:8px;max-height:56vh;overflow-y:auto;' });
+    const body = el('div', 'tok-modal-body', { style: 'padding:16px 22px;display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;overflow-y:auto;' });
     const isEn = i18n.getLanguage() === 'en';
 
     if (this.isCreatingCustom) {
@@ -146,6 +145,7 @@ export class ImportTemplateModal {
       }));
       dialog.appendChild(footer);
       this.element.appendChild(dialog);
+      this.modal.afterRender(focusKey);
       return;
     }
 
@@ -170,7 +170,7 @@ export class ImportTemplateModal {
 
       const card = el('button', 'tok-template-option-btn', {
         type: 'button',
-        style: `display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-radius:10px;border:1px solid ${isRecommended ? '#10B981' : 'var(--tok-border-strong)'};background:var(--tok-bg-surface-2, #1E293B);color:var(--tok-text-primary);cursor:pointer;text-align:start;transition:all 0.15s ease;flex-shrink:0;`
+        style: `display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-radius:10px;border:1px solid ${isRecommended ? '#10B981' : 'var(--tok-border-strong)'};background:var(--tok-bg-surface-2);color:var(--tok-text-primary);cursor:pointer;text-align:start;transition:all 0.15s ease;flex-shrink:0;`
       });
 
       const info = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:3px;flex:1;min-width:0;' });
@@ -203,12 +203,12 @@ export class ImportTemplateModal {
       card.appendChild(arrow);
 
       card.addEventListener('mouseenter', () => {
-        card.style.borderColor = 'var(--tok-accent-primary, #3B82F6)';
-        card.style.background = 'var(--tok-accent-soft, rgba(59, 130, 246, 0.1))';
+        card.style.borderColor = 'var(--tok-accent-primary)';
+        card.style.background = 'var(--tok-accent-soft)';
       });
       card.addEventListener('mouseleave', () => {
         card.style.borderColor = isRecommended ? '#10B981' : 'var(--tok-border-strong)';
-        card.style.background = 'var(--tok-bg-surface-2, #1E293B)';
+        card.style.background = 'var(--tok-bg-surface-2)';
       });
 
       card.addEventListener('click', () => {
@@ -235,14 +235,14 @@ export class ImportTemplateModal {
         const card = el('div', 'tok-template-option-btn', {
           role: 'button',
           tabindex: '0',
-          style: 'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-radius:10px;border:1px solid var(--tok-border-strong);background:var(--tok-bg-surface-2, #1E293B);color:var(--tok-text-primary);cursor:pointer;text-align:start;transition:all 0.15s ease;flex-shrink:0;'
+          style: 'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-radius:10px;border:1px solid var(--tok-border-strong);background:var(--tok-bg-surface-2);color:var(--tok-text-primary);cursor:pointer;text-align:start;transition:all 0.15s ease;flex-shrink:0;'
         });
 
         const info = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:3px;flex:1;min-width:0;' });
         const optTitleRow = el('div', undefined, { style: 'display:flex;align-items:center;gap:8px;' });
         optTitleRow.appendChild(el('strong', undefined, { style: 'font-size:14px;font-weight:700;' }, ct.name));
         optTitleRow.appendChild(el('span', undefined, {
-          style: 'font-size:11px;font-weight:600;padding:2px 8px;border-radius:12px;background:rgba(139,92,246,0.16);color:#8B5CF6;'
+          style: 'font-size:11px;font-weight:600;padding:2px 8px;border-radius:12px;background:var(--tok-accent-soft);color:var(--tok-accent-text);'
         }, isEn ? 'Custom' : 'מותאמת אישית'));
         info.appendChild(optTitleRow);
         const descText = ct.description || `${ct.pageSize} · ${ct.columns} ${isEn ? 'col' : 'טורים'} · ${ct.fontFamily} ${ct.fontSizePt}pt`;
@@ -264,12 +264,12 @@ export class ImportTemplateModal {
         card.appendChild(actions);
 
         card.addEventListener('mouseenter', () => {
-          card.style.borderColor = 'var(--tok-accent-primary, #3B82F6)';
-          card.style.background = 'var(--tok-accent-soft, rgba(59, 130, 246, 0.1))';
+          card.style.borderColor = 'var(--tok-accent-primary)';
+          card.style.background = 'var(--tok-accent-soft)';
         });
         card.addEventListener('mouseleave', () => {
           card.style.borderColor = 'var(--tok-border-strong)';
-          card.style.background = 'var(--tok-bg-surface-2, #1E293B)';
+          card.style.background = 'var(--tok-bg-surface-2)';
         });
 
         const selectCustom = () => {
@@ -316,11 +316,12 @@ export class ImportTemplateModal {
     dialog.appendChild(footer);
 
     this.element.appendChild(dialog);
+    this.modal.afterRender(focusKey);
   }
 
   private renderCustomCreatorForm(container: HTMLElement, isEn: boolean): void {
     const fieldStyle = 'display:flex;flex-direction:column;gap:4px;font-size:12px;';
-    const inputStyle = 'padding:8px 10px;border-radius:6px;border:1px solid var(--tok-border-strong);background:var(--tok-bg-surface-2, #1E293B);color:var(--tok-text-primary);font-family:inherit;font-size:13px;';
+    const inputStyle = 'padding:8px 10px;border-radius:6px;border:1px solid var(--tok-border-strong);background:var(--tok-bg-surface-2);color:var(--tok-text-primary);font-family:inherit;font-size:13px;';
 
     const nameWrap = el('label', undefined, { style: fieldStyle });
     nameWrap.appendChild(el('span', undefined, { style: 'font-weight:600;' }, isEn ? 'Template Name *' : 'שם התבנית *'));
@@ -346,7 +347,7 @@ export class ImportTemplateModal {
 
     const baseWrap = el('label', undefined, { style: fieldStyle });
     baseWrap.appendChild(el('span', undefined, { style: 'font-weight:600;' }, isEn ? 'Base Layout' : 'מבנה בסיס'));
-    const baseSelect = el('select', undefined, { style: inputStyle }) as HTMLSelectElement;
+    const baseSelect = el('select', 'tok-select') as HTMLSelectElement;
     if (this.layoutRecommendation) {
       const rec = this.layoutRecommendation;
       const pct = formatConfidencePercent(rec.confidence);
@@ -370,7 +371,7 @@ export class ImportTemplateModal {
 
     const pageWrap = el('label', undefined, { style: fieldStyle });
     pageWrap.appendChild(el('span', undefined, { style: 'font-weight:600;' }, isEn ? 'Page Size' : 'גודל עמוד'));
-    const pageSelect = el('select', undefined, { style: inputStyle }) as HTMLSelectElement;
+    const pageSelect = el('select', 'tok-select') as HTMLSelectElement;
     for (const sz of ['17x24', 'A4', 'B5', 'Crown'] as const) {
       pageSelect.appendChild(el('option', undefined, { value: sz }, sz));
     }
@@ -388,7 +389,7 @@ export class ImportTemplateModal {
 
     const fontWrap = el('label', undefined, { style: fieldStyle });
     fontWrap.appendChild(el('span', undefined, { style: 'font-weight:600;' }, isEn ? 'Font' : 'גופן ראשי'));
-    const fontSelect = el('select', undefined, { style: inputStyle }) as HTMLSelectElement;
+    const fontSelect = el('select', 'tok-select') as HTMLSelectElement;
     for (const f of getAvailableFonts()) {
       fontSelect.appendChild(el('option', undefined, { value: f.family }, f.label));
     }
