@@ -1090,7 +1090,6 @@ impl TypesettingEngine {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     /// An opening word set at text size with a window under it ("hang first word") is bold,
     /// as the enlarged opening word is. Returns the paragraph with that weight added, or
     /// `None` when there is no window or the word already has a weight of its own.
@@ -1157,6 +1156,7 @@ impl TypesettingEngine {
         Some(p)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn typeset_with_session_shaped_full(
         session: &ShapingSession<'_>,
         paragraph: &ParagraphNode,
