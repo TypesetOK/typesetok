@@ -7,9 +7,18 @@ import type { PageNumberingSettings } from '../types';
 import { formatPageNumber } from '../gematria';
 import { t, tf, i18n } from '../i18n';
 import { el, icon, iconButton, button } from '../ui';
+import type { IconName } from '../icons';
 import { alignFrames, FrameAlignType, FrameRect } from '../utils/frameAlignment';
 import { hostSettings } from '../platform/hostSettings.js';
 import { fitJustifiedLines } from '../engine/lineFit';
+import {
+  getStageBarTier,
+  getCapsuleTier,
+  clampFloatingRect,
+  computeCapsulePopoverPosition,
+  computeCanvasPadding,
+  type StageBarTier
+} from '../utils/responsiveLayout';
 
 /**
  * Spread geometry for a right-to-left bound book.
@@ -55,8 +64,8 @@ export function fitZoom(viewportWidth: number, viewportHeight: number, pageWidth
   const pageHPx = pageHeight * ptToPx;
   const targetW = isSinglePage ? pageWPx : (2 * pageWPx);
 
-  const availW = Math.max(100, viewportWidth - 36);
-  const availH = Math.max(100, viewportHeight - 50);
+  const availW = Math.max(100, viewportWidth - 40);
+  const availH = Math.max(100, viewportHeight - 124);
 
   const z = Math.min(availW / targetW, availH / pageHPx) * 100;
   if (!Number.isFinite(z)) return 100;
@@ -189,8 +198,11 @@ export class SpreadCanvas {
   private baselineOffsetPt = 48;
   private pageNumbering: PageNumberingSettings | null = createDefaultPageNumbering();
   private resizeObserver: ResizeObserver | null = null;
+  private shellResizeObserver: ResizeObserver | null = null;
   private onWindowPointerMove: ((e: PointerEvent) => void) | null = null;
   private onWindowPointerUp: (() => void) | null = null;
+  private onDocPointerDown: ((e: PointerEvent) => void) | null = null;
+  private onDocKeyDown: ((e: KeyboardEvent) => void) | null = null;
   private sheetEntries: Map<number, { sheet: HTMLElement; page: PageDescriptor; position: number; hydrated: boolean }> = new Map();
   private rendererMode: RendererMode = 'dom';
   private canvasRenderers: Map<number, CanvasPageRenderer> = new Map();
@@ -238,6 +250,8 @@ export class SpreadCanvas {
 
     i18n.onChange(() => {
       this.scroller.setAttribute('aria-label', t('canvasAria'));
+      this.syncResponsiveBars();
+      this.updateStageBar();
       if (this.pages.length) this.renderSpreads();
     });
 
@@ -248,7 +262,31 @@ export class SpreadCanvas {
         }
       });
       this.resizeObserver.observe(this.scroller);
+
+      this.shellResizeObserver = new ResizeObserver(() => {
+        this.syncResponsiveBars();
+      });
+      this.shellResizeObserver.observe(this.element);
     }
+
+    this.onDocPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (this.capsulePopover && target && !this.capsuleEl.contains(target)) {
+        this.closeCapsulePopover();
+      }
+      if (this.stageMenuPopover && target && !this.zoomHud.contains(target)) {
+        this.closeStageMenu();
+      }
+    };
+    this.onDocKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (this.capsulePopover) this.closeCapsulePopover();
+        if (this.stageMenuPopover) this.closeStageMenu();
+      }
+    };
+    document.addEventListener('pointerdown', this.onDocPointerDown);
+    document.addEventListener('keydown', this.onDocKeyDown);
+    requestAnimationFrame(() => this.syncResponsiveBars());
   }
 
   public destroy(): void {
@@ -264,6 +302,10 @@ export class SpreadCanvas {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
     }
+    if (this.shellResizeObserver) {
+      this.shellResizeObserver.disconnect();
+      this.shellResizeObserver = null;
+    }
     if (this.onWindowPointerMove) {
       window.removeEventListener('pointermove', this.onWindowPointerMove);
       this.onWindowPointerMove = null;
@@ -271,6 +313,14 @@ export class SpreadCanvas {
     if (this.onWindowPointerUp) {
       window.removeEventListener('pointerup', this.onWindowPointerUp);
       this.onWindowPointerUp = null;
+    }
+    if (this.onDocPointerDown) {
+      document.removeEventListener('pointerdown', this.onDocPointerDown);
+      this.onDocPointerDown = null;
+    }
+    if (this.onDocKeyDown) {
+      document.removeEventListener('keydown', this.onDocKeyDown);
+      this.onDocKeyDown = null;
     }
     this.sheetEntries.clear();
     for (const r of this.canvasRenderers.values()) {
@@ -406,22 +456,51 @@ export class SpreadCanvas {
   private zoomHud!: HTMLElement;
   private zoomDisplayBtn!: HTMLButtonElement;
   private stageViewMode: StageViewMode = 'spread';
+  private stageTier: StageBarTier = 'full';
   private stagePageInput!: HTMLInputElement;
   private stageTotalEl!: HTMLElement;
   private stageViewBtns: Map<StageViewMode, HTMLButtonElement> = new Map();
+  private stageViewMenuBtns: Map<StageViewMode, HTMLButtonElement> = new Map();
+  private stageViewTriggerBtn?: HTMLButtonElement;
+  private stageViewTriggerLabel?: HTMLElement;
+  private stageViewTriggerIcon?: HTMLElement;
+  private stageMenuPopover: HTMLElement | null = null;
   private splitBookBtn?: HTMLButtonElement;
+  private splitBookMenuBtn?: HTMLButtonElement;
+  private splitBookActive = false;
 
   public getActivePageIndex(): number {
     return this.activePageIndex;
   }
 
   public setSplitBookActive(active: boolean): void {
+    this.splitBookActive = active;
     if (this.splitBookBtn) {
       this.splitBookBtn.setAttribute('aria-pressed', String(active));
     }
+    if (this.splitBookMenuBtn) {
+      this.splitBookMenuBtn.setAttribute('aria-pressed', String(active));
+    }
+    this.closeCapsulePopover();
+    this.closeStageMenu();
+    requestAnimationFrame(() => this.syncResponsiveBars());
   }
   private capsuleEl!: HTMLElement;
   private capsulePopover: HTMLElement | null = null;
+
+  private getStageViewMeta(mode: StageViewMode): { label: string; icon: IconName } {
+    const isHe = i18n.getLanguage() === 'he';
+    switch (mode) {
+      case 'page':
+        return { label: isHe ? 'עמוד' : 'Page', icon: 'pages' };
+      case 'spread':
+        return { label: isHe ? 'פריסה' : 'Spread', icon: 'templateBook' };
+      case 'grid':
+        return { label: isHe ? 'רשת' : 'Grid', icon: 'layers' };
+      case 'continuous':
+        return { label: isHe ? 'רציף' : 'Scroll', icon: 'list' };
+    }
+  }
 
   public setStageViewMode(mode: StageViewMode): void {
     if (this.stageViewMode === mode) return;
@@ -432,6 +511,11 @@ export class SpreadCanvas {
     this.stageViewBtns.forEach((btn, m) => {
       btn.setAttribute('aria-pressed', String(m === mode));
     });
+    this.stageViewMenuBtns.forEach((btn, m) => {
+      btn.setAttribute('aria-pressed', String(m === mode));
+    });
+    this.syncStageViewTrigger();
+    this.closeStageMenu();
     this.renderSpreads();
     if (mode === 'grid') {
       this.setZoom(35);
@@ -444,13 +528,31 @@ export class SpreadCanvas {
     return this.stageViewMode;
   }
 
+  private syncStageViewTrigger(): void {
+    const meta = this.getStageViewMeta(this.stageViewMode);
+    if (this.stageViewTriggerLabel) {
+      this.stageViewTriggerLabel.textContent = meta.label;
+    }
+    if (this.stageViewTriggerIcon) {
+      this.stageViewTriggerIcon.replaceChildren(icon(meta.icon, 13));
+    }
+    if (this.stageViewTriggerBtn) {
+      const isHe = i18n.getLanguage() === 'he';
+      this.stageViewTriggerBtn.title = isHe ? `תצוגת עמודים: ${meta.label}` : `Page View: ${meta.label}`;
+    }
+  }
+
   private updateStageBar(): void {
     if (this.stagePageInput) {
       this.stagePageInput.value = String(this.pages.length ? this.activePageIndex + 1 : 0);
       this.stagePageInput.max = String(Math.max(1, this.pages.length));
     }
     if (this.stageTotalEl) {
-      this.stageTotalEl.textContent = `מתוך ${this.pages.length}`;
+      const isCompact = this.stageTier !== 'full';
+      const isHe = i18n.getLanguage() === 'he';
+      this.stageTotalEl.textContent = isCompact
+        ? `/ ${this.pages.length}`
+        : `${isHe ? 'מתוך' : 'of'} ${this.pages.length}`;
     }
   }
 
@@ -704,6 +806,114 @@ export class SpreadCanvas {
     this.pageNumbering = settings ? { ...settings } : createDefaultPageNumbering();
   }
 
+  private closeCapsulePopover(): void {
+    if (this.capsulePopover) {
+      this.capsulePopover.remove();
+      this.capsulePopover = null;
+    }
+  }
+
+  private closeStageMenu(): void {
+    if (this.stageMenuPopover) {
+      this.stageMenuPopover.remove();
+      this.stageMenuPopover = null;
+    }
+    this.stageViewTriggerBtn?.setAttribute('aria-expanded', 'false');
+  }
+
+  private positionPopoverRelativeToHost(
+    popover: HTMLElement,
+    anchorBtn: HTMLElement,
+    hostBar: HTMLElement,
+    prefer: 'down' | 'up'
+  ): void {
+    popover.style.visibility = 'hidden';
+    hostBar.appendChild(popover);
+
+    const stageRect = this.element.getBoundingClientRect();
+    const hostRect = hostBar.getBoundingClientRect();
+    const anchorRect = anchorBtn.getBoundingClientRect();
+    const popWidth = popover.offsetWidth || 160;
+    const popHeight = popover.offsetHeight || 120;
+
+    if (stageRect.width > 0 && stageRect.height > 0) {
+      const pos = computeCapsulePopoverPosition({
+        anchorInContainer: {
+          left: anchorRect.left - stageRect.left,
+          top: anchorRect.top - stageRect.top,
+          width: anchorRect.width,
+          height: anchorRect.height
+        },
+        capsuleInContainer: {
+          left: hostRect.left - stageRect.left,
+          top: hostRect.top - stageRect.top,
+          width: hostRect.width,
+          height: hostRect.height
+        },
+        popoverWidth: popWidth,
+        popoverHeight: popHeight,
+        container: {
+          width: stageRect.width,
+          height: stageRect.height
+        },
+        prefer,
+        isRtl: i18n.getDirection() === 'rtl',
+        margin: 8,
+        gap: 8
+      });
+      popover.style.left = `${pos.left}px`;
+      popover.style.top = `${pos.top}px`;
+      popover.style.bottom = 'auto';
+      popover.dataset.direction = pos.direction;
+    }
+    popover.style.visibility = '';
+  }
+
+  private syncResponsiveBars(): void {
+    const w = this.element.clientWidth;
+    const h = this.element.clientHeight;
+    if (w <= 0) return;
+
+    const nextStageTier = getStageBarTier(w);
+    const nextCapsuleTier = getCapsuleTier(w);
+    const tierChanged = this.stageTier !== nextStageTier;
+    this.stageTier = nextStageTier;
+
+    this.element.dataset.stageTier = nextStageTier;
+    this.element.dataset.capsuleTier = nextCapsuleTier;
+
+    if (h > 0) {
+      const pad = computeCanvasPadding(w, h);
+      this.element.style.setProperty('--tok-canvas-pad-top', `${pad.top}px`);
+      this.element.style.setProperty('--tok-canvas-pad-bottom', `${pad.bottom}px`);
+      this.element.style.setProperty('--tok-canvas-pad-inline', `${pad.horizontal}px`);
+    }
+
+    if (tierChanged) {
+      this.updateStageBar();
+      this.closeStageMenu();
+    }
+
+    if (this.zoomHud && this.zoomHud.dataset.dragged === 'true' && h > 0) {
+      const stageRect = this.element.getBoundingClientRect();
+      const barRect = this.zoomHud.getBoundingClientRect();
+      if (stageRect.width > 0 && stageRect.height > 0 && barRect.width > 0) {
+        const clamped = clampFloatingRect(
+          {
+            left: parseFloat(this.zoomHud.style.left) || (barRect.left - stageRect.left),
+            top: parseFloat(this.zoomHud.style.top) || (barRect.top - stageRect.top),
+            width: barRect.width,
+            height: barRect.height
+          },
+          { width: stageRect.width, height: stageRect.height },
+          8
+        );
+        this.zoomHud.style.left = `${clamped.left}px`;
+        this.zoomHud.style.top = `${clamped.top}px`;
+      }
+    }
+  }
+
   private renderContainer(): void {
     this.scroller.innerHTML = '';
     this.scroller.setAttribute('aria-label', t('canvasAria'));
@@ -712,10 +922,10 @@ export class SpreadCanvas {
     this.zoomBox.appendChild(this.innerContainer);
     this.scroller.appendChild(this.zoomBox);
 
-    // Floating Editing Capsule at top center of the stage
+    // 1. Floating Editing Capsule independently anchored at top-center of stage
     this.buildStageCapsule();
 
-    // Floating Stage Bar centered at bottom of the stage (draggable)
+    // 2. Floating Stage Bar centered at bottom of the stage (draggable & responsive)
     this.zoomHud = el('div', 'tok-stage-bar', {
       role: 'toolbar',
       'aria-label': 'סרגל במה תחתון',
@@ -732,11 +942,11 @@ export class SpreadCanvas {
 
     const prevPageBtn = iconButton('chevronRight', 'עמוד קודם', () => {
       if (this.activePageIndex > 0) this.scrollToPage(this.activePageIndex - 1);
-    }, { size: 13, className: 'tok-btn tok-btn-ghost tok-btn-xs' });
+    }, { size: 13, className: 'tok-btn tok-btn-ghost tok-btn-xs tok-stage-icon-btn' });
     this.zoomHud.appendChild(prevPageBtn);
 
     const pageWrap = el('div', 'tok-stage-page-nav');
-    pageWrap.appendChild(el('span', undefined, undefined, 'עמוד'));
+    pageWrap.appendChild(el('span', 'tok-stage-page-word', undefined, 'עמוד'));
     this.stagePageInput = el('input', 'tok-stage-page-input', {
       type: 'number',
       min: '1',
@@ -753,27 +963,26 @@ export class SpreadCanvas {
       }
     });
     pageWrap.appendChild(this.stagePageInput);
-    this.stageTotalEl = el('span', undefined, undefined, `מתוך ${this.pages.length}`);
+    this.stageTotalEl = el('span', 'tok-stage-page-total', undefined, `מתוך ${this.pages.length}`);
     pageWrap.appendChild(this.stageTotalEl);
     this.zoomHud.appendChild(pageWrap);
 
     const nextPageBtn = iconButton('chevronLeft', 'עמוד הבא', () => {
       if (this.activePageIndex + 1 < this.pages.length) this.scrollToPage(this.activePageIndex + 1);
-    }, { size: 13, className: 'tok-btn tok-btn-ghost tok-btn-xs' });
+    }, { size: 13, className: 'tok-btn tok-btn-ghost tok-btn-xs tok-stage-icon-btn' });
     this.zoomHud.appendChild(nextPageBtn);
 
     this.zoomHud.appendChild(el('span', 'tok-stage-sep', { 'aria-hidden': 'true' }));
 
     const zoomOut = iconButton('minus', 'הקטנת תצוגה (Ctrl+-)', () => this.applyUserZoom(this.zoomPercent - 10), {
       size: 13,
-      attrs: { style: 'width:24px;height:24px;border-radius:50%;' }
+      className: 'tok-btn tok-btn-ghost tok-btn-xs tok-stage-round-btn'
     });
     this.zoomHud.appendChild(zoomOut);
 
-    this.zoomDisplayBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
+    this.zoomDisplayBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs tok-stage-zoom-val', {
       type: 'button',
-      title: 'איפוס ל-100% (Ctrl+0)',
-      style: 'font-size:11px;font-weight:600;min-width:40px;padding:0 3px;height:24px;'
+      title: 'איפוס ל-100% (Ctrl+0)'
     }, `${this.zoomPercent}%`) as HTMLButtonElement;
     this.zoomDisplayBtn.addEventListener('click', () => {
       if (this.zoomPercent === 100) this.fitToWindow();
@@ -783,50 +992,149 @@ export class SpreadCanvas {
 
     const zoomIn = iconButton('plus', 'הגדלת תצוגה (Ctrl++)', () => this.applyUserZoom(this.zoomPercent + 10), {
       size: 13,
-      attrs: { style: 'width:24px;height:24px;border-radius:50%;' }
+      className: 'tok-btn tok-btn-ghost tok-btn-xs tok-stage-round-btn'
     });
     this.zoomHud.appendChild(zoomIn);
 
-    const fitBtn = button('התאם לחלון', {
-      className: 'tok-btn tok-btn-ghost tok-btn-xs tok-guided-hide',
-      attrs: { title: 'התאמה מלאה לחלון', style: 'font-size:11px;padding:0 6px;height:24px;' },
-      onClick: () => this.fitToWindow()
+    const fitBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs tok-guided-hide tok-stage-fit-inline', {
+      type: 'button',
+      title: 'התאמה מלאה לחלון'
     });
+    fitBtn.appendChild(icon('fit', 13));
+    fitBtn.appendChild(el('span', 'tok-stage-fit-label', undefined, 'התאם לחלון'));
+    fitBtn.addEventListener('click', () => this.fitToWindow());
     this.zoomHud.appendChild(fitBtn);
 
     this.zoomHud.appendChild(el('span', 'tok-stage-sep tok-guided-hide', { 'aria-hidden': 'true' }));
 
-    const viewGroup = el('div', 'tok-seg tok-seg-compact tok-guided-hide', { role: 'group', 'aria-label': 'תצוגת עמודים' });
-    const views: { id: StageViewMode; label: string }[] = [
-      { id: 'page', label: 'עמוד' },
-      { id: 'spread', label: 'פריסה' },
-      { id: 'grid', label: 'רשת' },
-      { id: 'continuous', label: 'רציף' }
-    ];
+    // Full-width inline view mode segmented group (visible in 'full' tier >= 720px)
+    const inlineViewsWrap = el('div', 'tok-stage-views-inline tok-guided-hide');
+    const viewGroup = el('div', 'tok-seg tok-seg-compact', { role: 'group', 'aria-label': 'תצוגת עמודים' });
+    const viewOrder: StageViewMode[] = ['page', 'spread', 'grid', 'continuous'];
     this.stageViewBtns.clear();
-    for (const v of views) {
+    for (const viewId of viewOrder) {
+      const meta = this.getStageViewMeta(viewId);
       const vb = el('button', 'tok-seg-btn', {
         type: 'button',
-        'aria-pressed': String(this.stageViewMode === v.id)
-      }, v.label) as HTMLButtonElement;
-      vb.addEventListener('click', () => this.setStageViewMode(v.id));
-      this.stageViewBtns.set(v.id, vb);
+        'aria-pressed': String(this.stageViewMode === viewId)
+      }, meta.label) as HTMLButtonElement;
+      vb.addEventListener('click', () => this.setStageViewMode(viewId));
+      this.stageViewBtns.set(viewId, vb);
       viewGroup.appendChild(vb);
     }
-    this.zoomHud.appendChild(viewGroup);
+    inlineViewsWrap.appendChild(viewGroup);
 
     if (this.callbacks.onToggleSplitBook) {
-      const splitBookBtn = el('button', 'tok-seg-btn tok-guided-hide', {
+      const splitBookBtn = el('button', 'tok-seg-btn tok-stage-split-btn', {
         type: 'button',
-        'aria-pressed': 'false',
+        'aria-pressed': String(this.splitBookActive),
         title: i18n.getLanguage() === 'he' ? 'פיצול תצוגת ספר (שני מיקומים במקביל)' : 'Split Book View (two locations side by side)'
       }, i18n.getLanguage() === 'he' ? 'פיצול ספר' : 'Split Book') as HTMLButtonElement;
       splitBookBtn.addEventListener('click', () => this.callbacks.onToggleSplitBook?.());
       this.splitBookBtn = splitBookBtn;
-      this.zoomHud.appendChild(splitBookBtn);
+      inlineViewsWrap.appendChild(splitBookBtn);
     }
+    this.zoomHud.appendChild(inlineViewsWrap);
+
+    // Compact / Minimal popover trigger (visible when stage width < 720px)
+    const metaActive = this.getStageViewMeta(this.stageViewMode);
+    const trigger = el('button', 'tok-btn tok-btn-ghost tok-btn-xs tok-stage-view-trigger tok-guided-hide', {
+      type: 'button',
+      'aria-haspopup': 'true',
+      'aria-expanded': 'false'
+    }) as HTMLButtonElement;
+    const triggerIcon = el('span', 'tok-stage-trigger-icon');
+    triggerIcon.appendChild(icon(metaActive.icon, 13));
+    const triggerLabel = el('span', 'tok-stage-trigger-label', undefined, metaActive.label);
+    trigger.appendChild(triggerIcon);
+    trigger.appendChild(triggerLabel);
+    trigger.appendChild(icon('chevronUp', 11));
+    trigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleStageMenu(trigger);
+    });
+    this.stageViewTriggerBtn = trigger;
+    this.stageViewTriggerIcon = triggerIcon;
+    this.stageViewTriggerLabel = triggerLabel;
+    this.syncStageViewTrigger();
+    this.zoomHud.appendChild(trigger);
 
     this.element.appendChild(this.zoomHud);
+  }
+
+  private toggleStageMenu(anchorBtn: HTMLButtonElement): void {
+    if (this.stageMenuPopover) {
+      this.closeStageMenu();
+      return;
+    }
+    this.closeCapsulePopover();
+
+    const isHe = i18n.getLanguage() === 'he';
+    const pop = el('div', 'tok-stage-menu-popover', {
+      role: 'menu',
+      'aria-label': isHe ? 'מצב תצוגת עמודים' : 'Page View Options'
+    });
+    const preventStealFocus = (node: HTMLElement) => {
+      node.addEventListener('mousedown', (e) => e.preventDefault());
+    };
+
+    pop.appendChild(el('div', 'tok-stage-menu-heading', undefined, isHe ? 'תצוגת עמודים' : 'Page View'));
+
+    this.stageViewMenuBtns.clear();
+    const viewOrder: StageViewMode[] = ['page', 'spread', 'grid', 'continuous'];
+    for (const viewId of viewOrder) {
+      const meta = this.getStageViewMeta(viewId);
+      const item = el('button', 'tok-capsule-pop-item tok-stage-menu-item', {
+        type: 'button',
+        role: 'menuitemradio',
+        'aria-pressed': String(this.stageViewMode === viewId)
+      }) as HTMLButtonElement;
+      item.appendChild(icon(meta.icon, 13));
+      item.appendChild(el('span', undefined, undefined, meta.label));
+      preventStealFocus(item);
+      item.addEventListener('click', () => {
+        this.setStageViewMode(viewId);
+        this.closeStageMenu();
+      });
+      this.stageViewMenuBtns.set(viewId, item);
+      pop.appendChild(item);
+    }
+
+    pop.appendChild(el('div', 'tok-stage-menu-divider'));
+
+    const fitMenuItem = el('button', 'tok-capsule-pop-item tok-stage-menu-item', {
+      type: 'button',
+      role: 'menuitem'
+    });
+    fitMenuItem.appendChild(icon('fit', 13));
+    fitMenuItem.appendChild(el('span', undefined, undefined, isHe ? 'התאם לחלון' : 'Fit to Window'));
+    preventStealFocus(fitMenuItem);
+    fitMenuItem.addEventListener('click', () => {
+      this.fitToWindow();
+      this.closeStageMenu();
+    });
+    pop.appendChild(fitMenuItem);
+
+    if (this.callbacks.onToggleSplitBook) {
+      const splitMenuItem = el('button', 'tok-capsule-pop-item tok-stage-menu-item', {
+        type: 'button',
+        role: 'menuitemcheckbox',
+        'aria-pressed': String(this.splitBookActive)
+      }) as HTMLButtonElement;
+      splitMenuItem.appendChild(icon('split', 13));
+      splitMenuItem.appendChild(el('span', undefined, undefined, isHe ? 'פיצול ספר' : 'Split Book'));
+      preventStealFocus(splitMenuItem);
+      splitMenuItem.addEventListener('click', () => {
+        this.callbacks.onToggleSplitBook?.();
+        this.closeStageMenu();
+      });
+      this.splitBookMenuBtn = splitMenuItem;
+      pop.appendChild(splitMenuItem);
+    }
+
+    this.stageMenuPopover = pop;
+    anchorBtn.setAttribute('aria-expanded', 'true');
+    this.positionPopoverRelativeToHost(pop, anchorBtn, this.zoomHud, 'up');
   }
 
   private enableStageBarDrag(bar: HTMLElement, handle: HTMLElement): void {
@@ -837,6 +1145,7 @@ export class SpreadCanvas {
     let origTop = 0;
 
     const resetPos = () => {
+      delete bar.dataset.dragged;
       bar.style.left = '';
       bar.style.top = '';
       bar.style.bottom = '';
@@ -851,6 +1160,7 @@ export class SpreadCanvas {
     bar.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       const target = e.target as HTMLElement | null;
+      if (target?.closest('.tok-stage-menu-popover')) return;
       const onHandle = Boolean(target?.closest('.tok-stage-drag-handle'));
       const onInteractive = Boolean(target?.closest('button, input, select, a'));
       if (!onHandle && onInteractive) return;
@@ -865,6 +1175,7 @@ export class SpreadCanvas {
       origLeft = barRect.left - stageRect.left;
       origTop = barRect.top - stageRect.top;
 
+      bar.dataset.dragged = 'true';
       bar.style.left = `${origLeft}px`;
       bar.style.top = `${origTop}px`;
       bar.style.bottom = 'auto';
@@ -878,12 +1189,18 @@ export class SpreadCanvas {
       if (!dragging) return;
       const stageRect = this.element.getBoundingClientRect();
       const barRect = bar.getBoundingClientRect();
-      const maxLeft = Math.max(0, stageRect.width - barRect.width);
-      const maxTop = Math.max(0, stageRect.height - barRect.height);
-      const nextLeft = Math.min(maxLeft, Math.max(0, origLeft + (e.clientX - startX)));
-      const nextTop = Math.min(maxTop, Math.max(0, origTop + (e.clientY - startY)));
-      bar.style.left = `${nextLeft}px`;
-      bar.style.top = `${nextTop}px`;
+      const clamped = clampFloatingRect(
+        {
+          left: origLeft + (e.clientX - startX),
+          top: origTop + (e.clientY - startY),
+          width: barRect.width,
+          height: barRect.height
+        },
+        { width: stageRect.width, height: stageRect.height },
+        8
+      );
+      bar.style.left = `${clamped.left}px`;
+      bar.style.top = `${clamped.top}px`;
     });
 
     const stopDrag = (e: PointerEvent) => {
@@ -906,15 +1223,22 @@ export class SpreadCanvas {
       node.addEventListener('mousedown', (e) => e.preventDefault());
     };
 
-    const closePopover = () => {
-      if (this.capsulePopover) {
-        this.capsulePopover.remove();
-        this.capsulePopover = null;
+    const addCapsuleBtn = (
+      iconName: IconName,
+      label: string,
+      onClick: (btn: HTMLElement) => void,
+      trailingIcon?: IconName
+    ) => {
+      const btn = el('button', 'tok-capsule-btn', {
+        type: 'button',
+        title: label,
+        'aria-label': label
+      });
+      btn.appendChild(icon(iconName, 13));
+      btn.appendChild(el('span', 'tok-capsule-btn-label', undefined, label));
+      if (trailingIcon) {
+        btn.appendChild(icon(trailingIcon, 10));
       }
-    };
-
-    const addCapsuleBtn = (label: string, onClick: (btn: HTMLElement) => void) => {
-      const btn = el('button', 'tok-capsule-btn', { type: 'button' }, label);
       preventStealFocus(btn);
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -924,52 +1248,53 @@ export class SpreadCanvas {
       return btn;
     };
 
-    addCapsuleBtn(t('capsuleNote'), () => {
-      closePopover();
+    addCapsuleBtn('edit', t('capsuleNote'), () => {
+      this.closeCapsulePopover();
       this.callbacks.onInsertFootnote?.();
     });
 
-    addCapsuleBtn(t('capsuleChar'), (btn) => {
+    addCapsuleBtn('typography', t('capsuleChar'), (btn) => {
       if (this.capsulePopover?.dataset.kind === 'char') {
-        closePopover();
+        this.closeCapsulePopover();
         return;
       }
-      closePopover();
+      this.closeCapsulePopover();
+      this.closeStageMenu();
       const pop = el('div', 'tok-capsule-popover', { 'data-kind': 'char' });
-      const chars: { ch: string; title: string }[] = [
-        { ch: '׳', title: 'גרש' },
-        { ch: '״', title: 'גרשיים' },
-        { ch: '־', title: 'מקף עליון' },
-        { ch: '–', title: 'קו מפריד' },
-        { ch: '׃', title: 'סוף פסוק' },
-        { ch: '…', title: 'שלוש נקודות' },
-        { ch: '\u00A0', title: 'רווח קשיח' }
+      const chars: { ch: string; label: string; title: string }[] = [
+        { ch: '׳', label: '׳', title: 'גרש' },
+        { ch: '״', label: '״', title: 'גרשיים' },
+        { ch: '־', label: '־', title: 'מקף עליון' },
+        { ch: '–', label: '–', title: 'קו מפריד' },
+        { ch: '׃', label: '׃', title: 'סוף פסוק' },
+        { ch: '…', label: '…', title: 'שלוש נקודות' },
+        { ch: '\u00A0', label: 'רווח', title: 'רווח קשיח' }
       ];
       for (const item of chars) {
-        const cb = el('button', 'tok-capsule-pop-btn', { type: 'button', title: item.title }, item.ch === '\u00A0' ? '⎵' : item.ch);
+        const cb = el('button', 'tok-capsule-pop-btn', { type: 'button', title: item.title }, item.label);
         preventStealFocus(cb);
         cb.addEventListener('click', () => {
           this.callbacks.onInsertChar?.(item.ch);
-          closePopover();
+          this.closeCapsulePopover();
         });
         pop.appendChild(cb);
       }
       this.capsulePopover = pop;
-      this.capsuleEl.appendChild(pop);
-      pop.style.left = `${btn.offsetLeft}px`;
+      this.positionPopoverRelativeToHost(pop, btn, this.capsuleEl, 'down');
     });
 
-    addCapsuleBtn('תמונה', () => {
-      closePopover();
+    addCapsuleBtn('image', 'תמונה', () => {
+      this.closeCapsulePopover();
       this.callbacks.onInsertOrnament?.();
     });
 
-    addCapsuleBtn('סגנון ▾', (btn) => {
+    addCapsuleBtn('list', 'סגנון', (btn) => {
       if (this.capsulePopover?.dataset.kind === 'style') {
-        closePopover();
+        this.closeCapsulePopover();
         return;
       }
-      closePopover();
+      this.closeCapsulePopover();
+      this.closeStageMenu();
       const pop = el('div', 'tok-capsule-popover tok-capsule-popover-col', { 'data-kind': 'style' });
       const styles: { id: string; label: string }[] = [
         { id: 'body', label: 'גוף טקסט' },
@@ -983,33 +1308,15 @@ export class SpreadCanvas {
         preventStealFocus(sb);
         sb.addEventListener('click', () => {
           this.callbacks.onSetParagraphStyle?.(st.id);
-          closePopover();
+          this.closeCapsulePopover();
         });
         pop.appendChild(sb);
       }
       this.capsulePopover = pop;
-      this.capsuleEl.appendChild(pop);
-      pop.style.left = `${btn.offsetLeft}px`;
-    });
+      this.positionPopoverRelativeToHost(pop, btn, this.capsuleEl, 'down');
+    }, 'chevronDown');
 
-    document.addEventListener('pointerdown', (e) => {
-      if (this.capsulePopover && !this.capsuleEl.contains(e.target as Node)) {
-        closePopover();
-      }
-    });
-
-    this.capsuleEl.style.position = 'static';
-    this.capsuleEl.style.transform = 'none';
-    this.capsuleEl.style.boxShadow = 'none';
-    this.capsuleEl.style.background = 'transparent';
-    this.capsuleEl.style.border = '0';
-    this.capsuleEl.style.padding = '0';
-    if (this.zoomHud) {
-      this.zoomHud.appendChild(el('span', 'tok-stage-sep', { 'aria-hidden': 'true' }));
-      this.zoomHud.appendChild(this.capsuleEl);
-    } else {
-      this.element.appendChild(this.capsuleEl);
-    }
+    this.element.appendChild(this.capsuleEl);
   }
 
   private updateZoomHud(): void {
