@@ -1091,6 +1091,72 @@ impl TypesettingEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// An opening word set at text size with a window under it ("hang first word") is bold,
+    /// as the enlarged opening word is. Returns the paragraph with that weight added, or
+    /// `None` when there is no window or the word already has a weight of its own.
+    fn with_bold_opening_word(
+        paragraph: &ParagraphNode,
+        base_style: Option<&tok_core::styles::ParagraphStyle>,
+    ) -> Option<ParagraphNode> {
+        let hang = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.hang_first_word_lines)
+            .next_back()
+            .or_else(|| base_style.map(|s| s.hang_first_word_lines))
+            .unwrap_or(0);
+        if hang < 2 {
+            return None;
+        }
+        let chars: Vec<char> = paragraph.text.chars().collect();
+        let start = chars.iter().position(|c| !c.is_whitespace())?;
+        let end = chars[start..]
+            .iter()
+            .position(|c| c.is_whitespace() || *c == LINE_BREAK)
+            .map_or(chars.len(), |n| start + n);
+        if start >= end {
+            return None;
+        }
+        let overlapping: Vec<usize> = paragraph
+            .spans
+            .iter()
+            .enumerate()
+            .filter(|(_, sp)| sp.start < end && sp.end > start)
+            .map(|(i, _)| i)
+            .collect();
+        if overlapping
+            .iter()
+            .any(|&i| paragraph.spans[i].format.font_weight.is_some())
+        {
+            return None;
+        }
+        // The first span covering a character wins: the word's own spans go in front with
+        // bold added (their other formatting kept), and a plain bold span at the end covers
+        // the rest of the word.
+        let mut p = paragraph.clone();
+        let mut front = Vec::with_capacity(overlapping.len());
+        for i in overlapping {
+            let sp = &paragraph.spans[i];
+            let mut format = sp.format.clone();
+            format.font_weight = Some(tok_core::styles::FONT_WEIGHT_BOLD);
+            front.push(tok_core::spans::TextSpan::new(
+                sp.start.max(start),
+                sp.end.min(end),
+                format,
+            ));
+        }
+        p.spans.splice(0..0, front);
+        p.spans.push(tok_core::spans::TextSpan::new(
+            start,
+            end,
+            tok_core::styles::CharacterFormat {
+                font_weight: Some(tok_core::styles::FONT_WEIGHT_BOLD),
+                ..Default::default()
+            },
+        ));
+        Some(p)
+    }
+
     fn typeset_with_session_shaped_full(
         session: &ShapingSession<'_>,
         paragraph: &ParagraphNode,
@@ -1101,6 +1167,14 @@ impl TypesettingEngine {
         masoretic_config: Option<&crate::masoretic::MasoreticTypographyConfig>,
         justification_params: Option<&HebrewJustificationParams>,
     ) -> Vec<LineBox> {
+        let bold_opening;
+        let paragraph = match Self::with_bold_opening_word(paragraph, base_style) {
+            Some(p) => {
+                bold_opening = p;
+                &bold_opening
+            }
+            None => paragraph,
+        };
         let text = paragraph.text.as_str();
         if !profile.is_valid() {
             return Vec::new();
@@ -6346,6 +6420,36 @@ mod tests {
 
     /// The running header can be turned off; when on, it names the
     /// chapter heading in force (set by style, as the UI does) and sits in the top margin.
+    /// An opening word at text size with a window under it is set bold, as the enlarged one is.
+    #[test]
+    fn hanging_opening_word_is_bold() {
+        let text =
+            "בראשית ברא אלהים את השמים ואת הארץ והארץ היתה תהו ובהו וחשך על פני תהום ".repeat(4);
+        let mut para = ParagraphNode::new(FractionalIndex::initial(), "default-body", &text);
+        let plain = engine().typeset_paragraph(&para, 300.0, 12.0, 16.0);
+        para.style_patches.push(tok_core::styles::StylePatch {
+            hang_first_word_lines: Some(3),
+            ..Default::default()
+        });
+        let hung = engine().typeset_paragraph(&para, 300.0, 12.0, 16.0);
+        let first_word_bold = |lines: &[LineBox]| {
+            let first = &lines[0];
+            // RTL line: the first word is at the right end, in visual order the last glyphs.
+            first.glyphs.iter().rev().take(3).all(|g| {
+                g.fake_bold
+                    || first
+                        .font_of(g)
+                        .is_some_and(|f| f.to_ascii_lowercase().contains("bold"))
+            })
+        };
+        assert!(!first_word_bold(&plain));
+        assert!(first_word_bold(&hung));
+        let tail_bold = hung[0].glyphs.iter().take(3).any(|g| g.fake_bold);
+        assert!(!tail_bold, "only the opening word is bold");
+        // The page view paints from the visual runs.
+        assert!(hung[0].visual_runs.iter().any(|r| r.font_weight >= 700));
+    }
+
     #[test]
     fn running_header_follows_styled_heading() {
         let mut doc = DocumentRoot::new("ספר");
