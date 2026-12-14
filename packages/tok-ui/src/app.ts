@@ -12,7 +12,7 @@ import { SpreadCanvas, isRightHandPage, isRectoPage, groupIntoSpreads } from './
 import { ExportDialog, ExportOptions } from './components/ExportDialog';
 import { WelcomeModal } from './components/WelcomeModal';
 import { NewBookWizardModal, NewBookRequest, NewBookWizardOpenOptions, applyBookKindToParagraphs, bookKindSettings } from './components/NewBookWizardModal';
-import { addRecentProject, getRecentProjects, updateProjectClosedTime, removeRecentProject, isDemoProject, purgeAllDemoProjects, resolveTemplateIndex } from './services/recentProjectsStore';
+import { addRecentProject, getRecentProjects, updateProjectClosedTime, updateRecentProjectCover, removeRecentProject, isDemoProject, purgeAllDemoProjects, resolveTemplateIndex, buildCoverFieldsFromSettings } from './services/recentProjectsStore';
 import { CustomTemplate } from './services/customTemplatesStore';
 import { SettingsModal } from './components/SettingsModal';
 import { AboutModal } from './components/AboutModal';
@@ -781,6 +781,29 @@ export class TypesetOkApp {
         }
         if (settings.pageNumbering !== undefined) {
           this.canvas?.setPageNumbering(this.documentState.settings.pageNumbering);
+        }
+        if (
+          settings.coverImage !== undefined ||
+          settings.coverSubtitle !== undefined ||
+          settings.coverBinding !== undefined ||
+          settings.title !== undefined ||
+          settings.author !== undefined
+        ) {
+          if (settings.title && settings.title.trim()) {
+            this.documentTitle = settings.title.trim();
+            this.documentState.title = this.documentTitle;
+            this.showDocumentTitle(this.documentTitle, true);
+          }
+          const projectKey = this.currentFilePath || (this.documentTitle ? `${this.documentTitle}.tok` : '');
+          if (projectKey) {
+            updateRecentProjectCover(projectKey, {
+              ...(settings.title !== undefined ? { title: settings.title } : {}),
+              ...(settings.author !== undefined ? { author: settings.author } : {}),
+              ...(settings.coverImage !== undefined ? { coverImage: settings.coverImage || null } : {}),
+              ...(settings.coverSubtitle !== undefined ? { coverSubtitle: settings.coverSubtitle || null } : {}),
+              ...(settings.coverBinding !== undefined ? { coverBinding: settings.coverBinding } : {})
+            });
+          }
         }
         this.setDirty(true);
         this.scheduleRepaginate();
@@ -5065,6 +5088,7 @@ export class TypesetOkApp {
             templateId: this.documentState.templateType,
             templateName: this.documentState.settings?.customTemplateName,
             author: this.documentState.settings?.author,
+            ...buildCoverFieldsFromSettings(this.documentState.settings),
             lastSavedAt: new Date().toISOString()
           });
           this.clearDraftRecovery();
@@ -5107,6 +5131,7 @@ export class TypesetOkApp {
             templateId: this.documentState.templateType,
             templateName: this.documentState.settings?.customTemplateName,
             author: this.documentState.settings?.author,
+            ...buildCoverFieldsFromSettings(this.documentState.settings),
             lastSavedAt: new Date().toISOString()
           });
           this.clearDraftRecovery();
@@ -5195,6 +5220,7 @@ export class TypesetOkApp {
         templateId: this.documentState.templateType,
         templateName: this.documentState.settings?.customTemplateName,
         author: this.documentState.settings?.author,
+        ...buildCoverFieldsFromSettings(this.documentState.settings),
         lastSavedAt: new Date().toISOString()
       });
       this.showToast(tf('toastOpenFile', { path: displayTitle }));
@@ -5274,6 +5300,7 @@ export class TypesetOkApp {
       templateId: this.documentState.templateType,
       templateName: this.documentState.settings?.customTemplateName,
       author: this.documentState.settings?.author,
+      ...buildCoverFieldsFromSettings(this.documentState.settings),
       lastSavedAt: new Date().toISOString()
     });
     this.welcomeModal.setHasOpenDocument(true);
@@ -5462,6 +5489,7 @@ export class TypesetOkApp {
       templateId: activeTemplate,
       templateName: this.documentState.settings?.customTemplateName,
       author: this.documentState.settings?.author,
+      ...buildCoverFieldsFromSettings(this.documentState.settings),
       lastSavedAt: new Date().toISOString()
     });
 
@@ -6221,6 +6249,10 @@ export class TypesetOkApp {
         path: recentPath,
         pages: this.pages.length || previous?.pages || 1,
         template: previous?.template,
+        author: previous?.author ?? this.documentState.settings?.author,
+        coverImage: this.documentState.settings?.coverImage ?? previous?.coverImage,
+        coverSubtitle: this.documentState.settings?.coverSubtitle ?? previous?.coverSubtitle,
+        coverBinding: this.documentState.settings?.coverBinding ?? previous?.coverBinding,
         lastSavedAt: previous?.lastSavedAt || new Date().toISOString(),
         lastClosedAt: previous?.lastClosedAt
       });
