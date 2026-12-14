@@ -225,6 +225,65 @@ fn glyph_target(
     }
 }
 
+/// The running header to draw on a page, if any.
+fn visible_running_header(p: &PageLayoutBox) -> Option<&tok_typeset::geometry::RunningHeaderBox> {
+    if p.is_blank {
+        return None;
+    }
+    p.running_header
+        .as_ref()
+        .filter(|rh| !rh.suppressed && !rh.text.trim().is_empty())
+}
+
+/// Running header text in visual (left-to-right) order. Points are left out: the header is
+/// placed character by character, without shaping, so marks would not sit on their letters.
+/// Runs of digits and Latin letters keep their order inside right-to-left text.
+fn running_header_visual_chars(text: &str) -> Vec<char> {
+    let is_mark = |c: char| {
+        ('\u{0591}'..='\u{05C7}').contains(&c)
+            && !matches!(c, '\u{05BE}' | '\u{05C0}' | '\u{05C3}' | '\u{05C6}')
+    };
+    let chars: Vec<char> = text
+        .chars()
+        .map(|c| {
+            if c == tok_typeset::engine::LINE_BREAK {
+                ' '
+            } else {
+                c
+            }
+        })
+        .filter(|c| !is_mark(*c))
+        .collect();
+    let rtl = chars.iter().any(|c| ('\u{0590}'..='\u{05FF}').contains(c));
+    if !rtl {
+        return chars;
+    }
+    let is_ltr = |c: char| c.is_ascii_alphanumeric();
+    let mut runs: Vec<(bool, Vec<char>)> = Vec::new();
+    for c in chars {
+        let ltr = is_ltr(c);
+        match runs.last_mut() {
+            Some((run_ltr, run)) if *run_ltr == ltr => run.push(c),
+            _ => runs.push((ltr, vec![c])),
+        }
+    }
+    let mut out = Vec::new();
+    for (ltr, run) in runs.into_iter().rev() {
+        if ltr {
+            out.extend(run);
+        } else {
+            out.extend(run.into_iter().rev().map(|c| match c {
+                '(' => ')',
+                ')' => '(',
+                '[' => ']',
+                ']' => '[',
+                other => other,
+            }));
+        }
+    }
+    out
+}
+
 struct EmbeddedFont {
     resource: String,
     subset: SubsetFontResult,
@@ -576,6 +635,25 @@ impl PdfPrePressEngine {
                 );
                 if let Some((slot, gid)) = target {
                     registry.slots[slot].mark(gid, g.character);
+                }
+            }
+        }
+        for p in iter_pages {
+            if let Some(rh) = visible_running_header(p) {
+                let slot = if rh.font_family.is_empty() {
+                    registry.legacy()
+                } else {
+                    match registry.family(&rh.font_family) {
+                        Ok(slot) => slot,
+                        Err(_) => registry.legacy(),
+                    }
+                };
+                if let Ok(face) = ttf_parser::Face::parse(registry.slots[slot].data, 0) {
+                    for ch in running_header_visual_chars(&rh.text) {
+                        if let Some(gid) = face.glyph_index(ch) {
+                            registry.slots[slot].mark(gid.0, Some(ch));
+                        }
+                    }
                 }
             }
         }
@@ -1707,6 +1785,60 @@ impl PdfPrePressEngine {
             }
         }
 
+        if let Some(rh) = visible_running_header(p_box) {
+            let slot = registry
+                .by_family
+                .get(rh.font_family.as_str())
+                .copied()
+                .or(registry.legacy);
+            let font = slot.and_then(|s| embedded.get(s).map(|f| (s, f)));
+            if let Some((slot, font)) = font {
+                if let Ok(face) = ttf_parser::Face::parse(registry.slots[slot].data, 0) {
+                    let size = if rh.font_size_pt > 0.0 {
+                        rh.font_size_pt
+                    } else {
+                        10.0
+                    };
+                    let glyphs: Vec<(u16, f32)> = running_header_visual_chars(&rh.text)
+                        .into_iter()
+                        .filter_map(|ch| face.glyph_index(ch))
+                        .filter_map(|gid| font.cid(gid.0))
+                        .map(|cid| {
+                            let adv = font
+                                .subset
+                                .cid_widths_1000
+                                .get(usize::from(cid))
+                                .copied()
+                                .unwrap_or(500.0);
+                            (cid, adv / 1000.0 * size)
+                        })
+                        .collect();
+                    if !glyphs.is_empty() {
+                        if active_fill != default_black {
+                            content.set_fill_cmyk(0.0, 0.0, 0.0, 1.0);
+                            active_fill = default_black.clone();
+                        }
+                        let total: f32 = glyphs.iter().map(|(_, a)| *a).sum();
+                        let (left, right) = if rh.right_x > rh.left_x {
+                            (rh.left_x, rh.right_x)
+                        } else {
+                            (0.0, p_box.dimensions.width)
+                        };
+                        let mut pen_x = origin_x + (left + right - total) / 2.0;
+                        let y = origin_y + page_h - rh.baseline_y;
+                        content.begin_text();
+                        content.set_font(Name(font.resource.as_bytes()), size);
+                        for (cid, adv) in &glyphs {
+                            content.set_text_matrix([1.0, 0.0, 0.0, 1.0, pen_x, y]);
+                            content.show(Str(&cid.to_be_bytes()));
+                            pen_x += *adv;
+                        }
+                        content.end_text();
+                    }
+                }
+            }
+        }
+
         // Draw page number folio if enabled (either via PdfExportOptions or PageNumberRenderSpec)
         let should_draw_folio = (draw_page_numbers || p_box.page_number_style.is_some())
             && !p_box.page_number_gematria.is_empty();
@@ -1913,6 +2045,36 @@ mod tests {
         let decompressed = decompress_flate_streams(&bytes);
         let bt_count: usize = decompressed.iter().map(|st| count(st, b"BT\n")).sum();
         assert_eq!(bt_count, 1);
+    }
+
+    #[test]
+    fn running_header_is_drawn() {
+        let lines = typeset("מֵאֵימָתַי קוֹרִין אֶת שְׁמַע בְּעַרְבִית?", "Noto Serif Hebrew");
+        let plain = PdfExportOptions {
+            compress_streams: false,
+            ..PdfExportOptions::default()
+        };
+        let without = PdfPrePressEngine::export_pdf(&[page_with(lines.clone())], &plain).unwrap();
+        let mut page = page_with(lines);
+        page.running_header = Some(tok_typeset::geometry::RunningHeaderBox {
+            text: "פרק ראשון (12)".to_string(),
+            folio_text: String::new(),
+            is_recto: true,
+            folio_position: tok_core::header::HeaderFolioPosition::Omit,
+            suppressed: false,
+            height_pt: 18.0,
+            baseline_y: 36.0,
+            left_x: 50.0,
+            right_x: 450.0,
+            font_size_pt: 11.0,
+            font_family: "Noto Serif Hebrew".to_string(),
+        });
+        let with = PdfPrePressEngine::export_pdf(&[page], &plain).unwrap();
+        if let Ok(path) = std::env::var("TOK_HEADER_PDF") {
+            std::fs::write(path, &with).unwrap();
+        }
+        let count = |b: &[u8]| String::from_utf8_lossy(b).matches(" Tm").count();
+        assert!(count(&with) > count(&without));
     }
 
     #[test]

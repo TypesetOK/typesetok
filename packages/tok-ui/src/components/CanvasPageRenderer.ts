@@ -83,13 +83,19 @@ export class CanvasPageRenderer {
 
     // Draw running header
     if (page.running_header && !page.running_header.suppressed) {
-      ctx.fillStyle = '#334155';
-      ctx.font = '400 9pt "Frank Ruhl Libre", serif';
+      const rh = page.running_header;
+      // Engine placement when present (same as the PDF), else the fixed top band.
+      const placed = typeof rh.baseline_y === 'number' && rh.baseline_y > 0 && (rh.right_x ?? 0) > (rh.left_x ?? 0);
+      const size = placed && rh.font_size_pt ? rh.font_size_pt : 9;
+      const family = placed && rh.font_family ? `"${rh.font_family}", "Frank Ruhl Libre", serif` : '"Frank Ruhl Libre", serif';
+      ctx.fillStyle = placed ? '#000' : '#334155';
+      ctx.font = `400 ${size}pt ${family}`;
       ctx.textBaseline = 'alphabetic';
-      const headerY = Math.max(18, (page.running_header.height_pt || 24) * 0.75);
-      if (page.running_header.text) {
+      const headerY = placed ? rh.baseline_y! : Math.max(18, (rh.height_pt || 24) * 0.75);
+      if (rh.text) {
         ctx.textAlign = 'center';
-        ctx.fillText(page.running_header.text, pageWidth * 0.5, headerY);
+        const centerX = placed ? (rh.left_x! + rh.right_x!) / 2 : pageWidth * 0.5;
+        ctx.fillText(rh.text, centerX, headerY);
       }
       if (page.running_header.folio_text) {
         ctx.textAlign = page.running_header.is_recto ? 'left' : 'right';

@@ -1090,6 +1090,72 @@ impl TypesettingEngine {
         )
     }
 
+    /// An opening word set at text size with a window under it ("hang first word") is bold,
+    /// as the enlarged opening word is. Returns the paragraph with that weight added, or
+    /// `None` when there is no window or the word already has a weight of its own.
+    fn with_bold_opening_word(
+        paragraph: &ParagraphNode,
+        base_style: Option<&tok_core::styles::ParagraphStyle>,
+    ) -> Option<ParagraphNode> {
+        let hang = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.hang_first_word_lines)
+            .next_back()
+            .or_else(|| base_style.map(|s| s.hang_first_word_lines))
+            .unwrap_or(0);
+        if hang < 2 {
+            return None;
+        }
+        let chars: Vec<char> = paragraph.text.chars().collect();
+        let start = chars.iter().position(|c| !c.is_whitespace())?;
+        let end = chars[start..]
+            .iter()
+            .position(|c| c.is_whitespace() || *c == LINE_BREAK)
+            .map_or(chars.len(), |n| start + n);
+        if start >= end {
+            return None;
+        }
+        let overlapping: Vec<usize> = paragraph
+            .spans
+            .iter()
+            .enumerate()
+            .filter(|(_, sp)| sp.start < end && sp.end > start)
+            .map(|(i, _)| i)
+            .collect();
+        if overlapping
+            .iter()
+            .any(|&i| paragraph.spans[i].format.font_weight.is_some())
+        {
+            return None;
+        }
+        // The first span covering a character wins: the word's own spans go in front with
+        // bold added (their other formatting kept), and a plain bold span at the end covers
+        // the rest of the word.
+        let mut p = paragraph.clone();
+        let mut front = Vec::with_capacity(overlapping.len());
+        for i in overlapping {
+            let sp = &paragraph.spans[i];
+            let mut format = sp.format.clone();
+            format.font_weight = Some(tok_core::styles::FONT_WEIGHT_BOLD);
+            front.push(tok_core::spans::TextSpan::new(
+                sp.start.max(start),
+                sp.end.min(end),
+                format,
+            ));
+        }
+        p.spans.splice(0..0, front);
+        p.spans.push(tok_core::spans::TextSpan::new(
+            start,
+            end,
+            tok_core::styles::CharacterFormat {
+                font_weight: Some(tok_core::styles::FONT_WEIGHT_BOLD),
+                ..Default::default()
+            },
+        ));
+        Some(p)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn typeset_with_session_shaped_full(
         session: &ShapingSession<'_>,
@@ -1101,6 +1167,14 @@ impl TypesettingEngine {
         masoretic_config: Option<&crate::masoretic::MasoreticTypographyConfig>,
         justification_params: Option<&HebrewJustificationParams>,
     ) -> Vec<LineBox> {
+        let bold_opening;
+        let paragraph = match Self::with_bold_opening_word(paragraph, base_style) {
+            Some(p) => {
+                bold_opening = p;
+                &bold_opening
+            }
+            None => paragraph,
+        };
         let text = paragraph.text.as_str();
         if !profile.is_valid() {
             return Vec::new();
@@ -1693,6 +1767,8 @@ impl TypesettingEngine {
             }
         }
 
+        // Lines set beside the opening word's window (1..n), when there is one.
+        let mut window_lines = 0usize;
         // Apply hang_first_word_lines ("empty window" under the opening word) if >= 2.
         if hang_first_word_lines >= 2 {
             // Measure the first word (everything up to the first Glue) + one space.
@@ -1711,6 +1787,7 @@ impl TypesettingEngine {
             }
             if found_glue && first_word_w > 0.0 {
                 let n_lines = hang_first_word_lines as usize;
+                window_lines = n_lines;
                 let base_len = effective_profile.widths.len().max(1);
                 let last_w = *effective_profile.widths.last().unwrap_or(&300.0);
                 let last_off = *effective_profile.offsets.last().unwrap_or(&0.0);
@@ -1786,7 +1863,25 @@ impl TypesettingEngine {
         let total_lines = spans.len();
         let mut result_lines = Vec::with_capacity(total_lines);
 
-        for (idx, span) in spans.into_iter().enumerate() {
+        // Where the second word of the first line starts, after justification. Lines beside
+        // the window start exactly there: the window was cut at the natural space after the
+        // opening word, but justifying the first line widens (or narrows) that space.
+        let mut window_edge: Option<f32> = None;
+        for (idx, mut span) in spans.into_iter().enumerate() {
+            if let Some(edge) = window_edge.filter(|_| idx >= 1 && idx < window_lines) {
+                if is_rtl {
+                    let delta = span.x_offset + span.target_width - edge;
+                    if delta.abs() < font_size * 2.0 && span.target_width - delta > 10.0 {
+                        span.target_width -= delta;
+                    }
+                } else {
+                    let delta = edge - span.x_offset;
+                    if delta.abs() < font_size * 2.0 && span.target_width - delta > 10.0 {
+                        span.x_offset += delta;
+                        span.target_width -= delta;
+                    }
+                }
+            }
             let is_last = idx + 1 == total_lines;
             // A line that ends at a manual line break (U+2028) is set like a last line:
             // stretching it to the full measure leaves huge gaps between its few words.
@@ -2025,6 +2120,33 @@ impl TypesettingEngine {
                 }
             };
             let mut current_x = base_start_x + (line_x_shift - span.x_offset);
+            if idx == 0 && window_lines > 1 {
+                // Advance from the line's start edge to the second word: the opening word and
+                // the space after it (glyphs are in visual order, so RTL counts from the end).
+                let mut adv = 0.0_f32;
+                let mut found = false;
+                let mut add = |g: &PositionedGlyph| {
+                    if found {
+                        return;
+                    }
+                    adv += g.x_advance;
+                    if g.character == Some(' ') {
+                        found = true;
+                    }
+                };
+                if is_rtl {
+                    justified.glyphs.iter().rev().for_each(&mut add);
+                } else {
+                    justified.glyphs.iter().for_each(&mut add);
+                }
+                if found {
+                    window_edge = Some(if is_rtl {
+                        current_x + line_width - adv
+                    } else {
+                        current_x + adv
+                    });
+                }
+            }
             let glyph_boxes: Vec<GlyphBox> = justified
                 .glyphs
                 .into_iter()
@@ -2814,14 +2936,27 @@ impl TypesettingEngine {
 
         let mut para_meta: HashMap<
             tok_core::id::NodeId,
-            (usize, String, Option<tok_core::outline::HierarchyLevel>),
+            (
+                usize,
+                String,
+                Option<tok_core::outline::HierarchyLevel>,
+                bool,
+            ),
         > = HashMap::new();
         for (sec_idx, sec) in doc.sections.iter().enumerate() {
             for flow in &sec.flows {
                 for para in &flow.paragraphs {
+                    // The UI marks chapter headings by style ("heading-1", "style-gemara-heading")
+                    // rather than by outline level.
+                    let styled_heading = para.style_id.to_ascii_lowercase().contains("heading");
                     para_meta.insert(
                         para.id,
-                        (sec_idx, sec.name.clone(), para.heading_level.clone()),
+                        (
+                            sec_idx,
+                            sec.name.clone(),
+                            para.heading_level.clone(),
+                            styled_heading,
+                        ),
                     );
                 }
             }
@@ -2829,6 +2964,8 @@ impl TypesettingEngine {
 
         let mut prev_section_idx: Option<usize> = None;
         let mut active_marker: Option<String> = None;
+        // The chapter heading in force: the first heading on the page, else the last one before it.
+        let mut active_heading: Option<String> = None;
 
         for page in pages.iter_mut() {
             let is_recto = page.page_index % 2 == 0;
@@ -2836,12 +2973,14 @@ impl TypesettingEngine {
             let mut page_sec_title = String::new();
             let mut page_markers: Vec<String> = Vec::new();
             let mut outline_matches: Vec<(tok_core::outline::HierarchyLevel, String)> = Vec::new();
+            let mut page_headings: Vec<(tok_core::id::NodeId, String)> = Vec::new();
 
             for frame in &page.frames {
                 for line in &frame.lines {
                     let mut is_heading = false;
                     if let Some(pid) = line.paragraph_id {
-                        if let Some((sec_idx, sec_title, hl)) = para_meta.get(&pid) {
+                        if let Some((sec_idx, sec_title, hl, styled_heading)) = para_meta.get(&pid)
+                        {
                             if page_sec_idx.is_none() {
                                 page_sec_idx = Some(*sec_idx);
                                 page_sec_title = sec_title.clone();
@@ -2849,6 +2988,28 @@ impl TypesettingEngine {
                             if let Some(level) = hl {
                                 is_heading = true;
                                 outline_matches.push((level.clone(), line.text.trim().to_string()));
+                            }
+                            if hl.is_some() || *styled_heading {
+                                is_heading = true;
+                                let piece = line
+                                    .text
+                                    .replace(crate::engine::LINE_BREAK, " ")
+                                    .trim()
+                                    .to_string();
+                                match page_headings.last_mut() {
+                                    // A heading set on several lines reads as one title.
+                                    Some((last_id, text)) if *last_id == pid => {
+                                        if !piece.is_empty() {
+                                            text.push(' ');
+                                            text.push_str(&piece);
+                                        }
+                                    }
+                                    _ => {
+                                        if !piece.is_empty() {
+                                            page_headings.push((pid, piece));
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2862,6 +3023,13 @@ impl TypesettingEngine {
 
             if let Some(last_m) = page_markers.last() {
                 active_marker = Some(last_m.clone());
+            }
+            let page_heading = page_headings
+                .first()
+                .map(|(_, t)| t.clone())
+                .or_else(|| active_heading.clone());
+            if let Some((_, last_h)) = page_headings.last() {
+                active_heading = Some(last_h.clone());
             }
 
             let is_first_of_section = match (page_sec_idx, prev_section_idx) {
@@ -2917,7 +3085,9 @@ impl TypesettingEngine {
                 HeaderExtractionRule::Static(s) => s.clone(),
                 HeaderExtractionRule::DocumentTitle => doc.metadata.title.clone(),
                 HeaderExtractionRule::CurrentSectionTitle => {
-                    if page_sec_title.is_empty() {
+                    if let Some(h) = page_heading {
+                        h
+                    } else if page_sec_title.is_empty() {
                         doc.metadata.title.clone()
                     } else {
                         page_sec_title
@@ -2945,6 +3115,38 @@ impl TypesettingEngine {
                 _ => page.page_number_gematria.clone(),
             };
 
+            // The header sits in the top margin, centred over the text block, one line above it.
+            let (mut left_x, mut right_x, mut top_y) = (f32::MAX, f32::MIN, f32::MAX);
+            let mut font_family = String::new();
+            let mut body_size: Option<f32> = None;
+            for frame in &page.frames {
+                left_x = left_x.min(frame.rect.x);
+                right_x = right_x.max(frame.rect.x + frame.rect.width);
+                top_y = top_y.min(frame.rect.y);
+                if font_family.is_empty() {
+                    if let Some(line) = frame
+                        .lines
+                        .iter()
+                        .find(|l| !l.is_drop_cap && !l.glyphs.is_empty())
+                    {
+                        font_family = line.fonts.first().cloned().unwrap_or_default();
+                        body_size = Some(line.height / 1.45).filter(|s| *s > 0.0);
+                    }
+                }
+            }
+            if left_x > right_x {
+                left_x = 0.0;
+                right_x = page.dimensions.width;
+                top_y = page.dimensions.height * 0.1;
+            }
+            let font_size_pt = (body_size.unwrap_or(12.0) * 0.85).clamp(7.0, 14.0);
+            let gap = cfg.height_pt.max(font_size_pt * 1.2);
+            let baseline_y = if top_y - gap >= font_size_pt + 4.0 {
+                top_y - gap
+            } else {
+                (top_y * 0.5 + font_size_pt * 0.35).max(font_size_pt)
+            };
+
             page.running_header = Some(crate::geometry::RunningHeaderBox {
                 text,
                 folio_text,
@@ -2952,6 +3154,11 @@ impl TypesettingEngine {
                 folio_position,
                 suppressed,
                 height_pt: cfg.height_pt,
+                baseline_y,
+                left_x,
+                right_x,
+                font_size_pt,
+                font_family,
             });
         }
     }
@@ -6257,6 +6464,115 @@ mod tests {
             format!("א{}", crate::gematria::HEBREW_GERESH)
         );
         assert!(!pages[0].frames[0].lines.is_empty());
+    }
+
+    /// The running header can be turned off; when on, it names the
+    /// chapter heading in force (set by style, as the UI does) and sits in the top margin.
+    /// Lines beside the opening word's window start right under the first line's second
+    /// word, after that line was justified.
+    #[test]
+    fn window_lines_align_with_second_word() {
+        let text = "ולדינא נראה דמכלל ספק ברכות לא יצא מחמת דעת הבאה״ט ובדיעבד אינו חוזר ומברך אמנם מי שאכל גם מיני מזונות וגם שתה יין ובירך על המחיה לבד צריך לחזור ולברך ";
+        let mut para = ParagraphNode::new(FractionalIndex::initial(), "default-body", text);
+        para.style_patches.push(tok_core::styles::StylePatch {
+            hang_first_word_lines: Some(3),
+            ..Default::default()
+        });
+        for width in [180.0_f32, 200.0, 230.0, 260.0] {
+            let lines = engine().typeset_paragraph(&para, width, 12.0, 16.0);
+            assert!(lines.len() > 3);
+            let space = lines[0]
+                .glyphs
+                .iter()
+                .rev()
+                .find(|g| g.character == Some(' '))
+                .expect("space after the opening word");
+            let second_word_edge = space.x;
+            for line in &lines[1..3] {
+                let right = line
+                    .glyphs
+                    .iter()
+                    .map(|g| g.x + g.width)
+                    .fold(f32::MIN, f32::max);
+                assert!(
+                    (right - second_word_edge).abs() < 0.3,
+                    "width {width}: window line ends at {right}, second word at {second_word_edge}"
+                );
+            }
+        }
+    }
+
+    /// An opening word at text size with a window under it is set bold, as the enlarged one is.
+    #[test]
+    fn hanging_opening_word_is_bold() {
+        let text =
+            "בראשית ברא אלהים את השמים ואת הארץ והארץ היתה תהו ובהו וחשך על פני תהום ".repeat(4);
+        let mut para = ParagraphNode::new(FractionalIndex::initial(), "default-body", &text);
+        let plain = engine().typeset_paragraph(&para, 300.0, 12.0, 16.0);
+        para.style_patches.push(tok_core::styles::StylePatch {
+            hang_first_word_lines: Some(3),
+            ..Default::default()
+        });
+        let hung = engine().typeset_paragraph(&para, 300.0, 12.0, 16.0);
+        let first_word_bold = |lines: &[LineBox]| {
+            let first = &lines[0];
+            // RTL line: the first word is at the right end, in visual order the last glyphs.
+            first.glyphs.iter().rev().take(3).all(|g| {
+                g.fake_bold
+                    || first
+                        .font_of(g)
+                        .is_some_and(|f| f.to_ascii_lowercase().contains("bold"))
+            })
+        };
+        assert!(!first_word_bold(&plain));
+        assert!(first_word_bold(&hung));
+        let tail_bold = hung[0].glyphs.iter().take(3).any(|g| g.fake_bold);
+        assert!(!tail_bold, "only the opening word is bold");
+        // The page view paints from the visual runs.
+        assert!(hung[0].visual_runs.iter().any(|r| r.font_weight >= 700));
+    }
+
+    #[test]
+    fn running_header_follows_styled_heading() {
+        let mut doc = DocumentRoot::new("ספר");
+        let body = "מאימתי קורין את שמע בערבית משעה שהכהנים נכנסים לאכול בתרומתן ".repeat(8);
+        {
+            let flow = doc.sections[0].main_flow_mut().unwrap();
+            flow.add_paragraph(ParagraphNode::new(
+                FractionalIndex::new("a0"),
+                "heading-1",
+                "פרק ראשון",
+            ));
+            for i in 0..60 {
+                flow.add_paragraph(ParagraphNode::new(
+                    FractionalIndex::new(format!("b{:03}", i)),
+                    "default-body",
+                    &body,
+                ));
+            }
+        }
+        doc.metadata.document_settings = Some(serde_json::json!({ "runningHeaderEnabled": false }));
+        let pages = engine().typeset_document(&doc);
+        assert!(pages.len() > 2);
+        assert!(pages.iter().all(|p| p.running_header.is_none()));
+
+        doc.metadata.document_settings = Some(serde_json::json!({
+            "runningHeaderEnabled": true,
+            "runningHeader": { "rectoRule": "CurrentSectionTitle", "versoRule": "CurrentSectionTitle", "suppressFirstPage": true }
+        }));
+        let pages = engine().typeset_document(&doc);
+        let first = pages[0].running_header.as_ref().unwrap();
+        assert!(first.suppressed);
+        let second = pages[1].running_header.as_ref().unwrap();
+        assert!(!second.suppressed);
+        assert_eq!(second.text, "פרק ראשון");
+        let top = pages[1]
+            .frames
+            .iter()
+            .map(|f| f.rect.y)
+            .fold(f32::MAX, f32::min);
+        assert!(second.baseline_y > 0.0 && second.baseline_y < top);
+        assert!(second.right_x > second.left_x);
     }
 
     /// Regression: from the second line of a paragraph on, the paragraph-relative

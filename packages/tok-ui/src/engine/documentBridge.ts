@@ -243,6 +243,77 @@ export interface CharacterFormatJson {
 }
 
 export type FootnoteApparatusConfigJson = FootnoteApparatusConfigData;
+
+/** `tok_core::header::FootnoteApparatusConfig` as serde reads it. */
+export interface EngineFootnoteApparatusJson {
+  id: string;
+  title?: string;
+  flow_id?: string;
+  columns: number;
+  column_gap_pt: number;
+  numbering_scheme: unknown;
+  scope: 'ContinuousBook' | 'PerSection' | 'PerPage';
+  continuous_numbering: boolean;
+  separator_rule_width_pt: number;
+  separator_length_ratio?: number;
+  space_above_pt: number;
+  max_band_height_ratio: number;
+  font_family?: string;
+  font_size_pt?: number;
+  line_height_pt?: number;
+}
+
+/**
+ * The panel keeps apparatuses in its own shape; the engine needs every field of
+ * `FootnoteApparatusConfig`. Sending the panel shape made the whole document fail
+ * to parse, so the book typeset to nothing.
+ */
+export function apparatusToEngine(a: FootnoteApparatusConfigData): EngineFootnoteApparatusJson {
+  const scheme =
+    a.numbering_style === 'ArabicNumerals'
+      ? 'Arabic'
+      : { HebrewGematria: 'StandardPunctuation' };
+  return {
+    id: a.id,
+    title: a.name,
+    flow_id: a.id,
+    columns: Math.max(1, Math.round(a.columns || 1)),
+    column_gap_pt: a.column_gap_pt ?? 12,
+    numbering_scheme: scheme,
+    scope: 'PerPage',
+    continuous_numbering: false,
+    separator_rule_width_pt: a.draw_separator_rule === false ? 0 : 0.5,
+    ...(a.separator_length_ratio !== undefined ? { separator_length_ratio: a.separator_length_ratio } : {}),
+    space_above_pt: 8,
+    max_band_height_ratio: a.max_height_ratio ?? 0.35,
+    ...(a.font_family ? { font_family: a.font_family } : {}),
+    ...(a.font_size_pt ? { font_size_pt: a.font_size_pt } : {}),
+    ...(a.line_height_pt ? { line_height_pt: a.line_height_pt } : {})
+  };
+}
+
+/** Reads an apparatus in either shape (engine, or the panel shape older files may hold). */
+export function apparatusFromEngine(raw: unknown): FootnoteApparatusConfigData {
+  const a = (raw || {}) as Record<string, unknown>;
+  if (typeof a.numbering_style === 'string') return a as unknown as FootnoteApparatusConfigData;
+  const scheme = a.numbering_scheme;
+  const numbering_style: FootnoteApparatusConfigData['numbering_style'] =
+    scheme === 'Arabic' ? 'ArabicNumerals' : 'HebrewGematria';
+  const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+  return {
+    id: String(a.id ?? 'notes'),
+    name: String(a.title ?? a.id ?? ''),
+    numbering_style,
+    columns: num(a.columns, 1),
+    column_gap_pt: num(a.column_gap_pt, 12),
+    max_height_ratio: num(a.max_band_height_ratio, 0.35),
+    draw_separator_rule: num(a.separator_rule_width_pt, 0.5) > 0,
+    ...(typeof a.separator_length_ratio === 'number' ? { separator_length_ratio: a.separator_length_ratio } : {}),
+    ...(typeof a.font_family === 'string' ? { font_family: a.font_family } : {}),
+    ...(typeof a.font_size_pt === 'number' ? { font_size_pt: a.font_size_pt } : {}),
+    ...(typeof a.line_height_pt === 'number' ? { line_height_pt: a.line_height_pt } : {})
+  };
+}
 export type GrepRuleJson = GrepRuleData;
 
 /**
@@ -1152,7 +1223,7 @@ export interface DocumentRootJson {
   sections: SectionNodeJson[];
   outline?: DocumentOutlineJson;
   multi_flow_anchors?: MultiFlowAnchorMapJson;
-  footnote_apparatuses?: FootnoteApparatusConfigJson[];
+  footnote_apparatuses?: EngineFootnoteApparatusJson[];
   grep_rules?: GrepRuleJson[];
 }
 
@@ -1703,7 +1774,7 @@ export function documentStateToDocumentRoot(
     ],
     multi_flow_anchors: multiFlowAnchorsJson,
     footnote_apparatuses: state.footnoteApparatuses && state.footnoteApparatuses.length > 0
-      ? state.footnoteApparatuses
+      ? state.footnoteApparatuses.map(apparatusToEngine)
       : undefined,
     grep_rules: state.grepRules && state.grepRules.length > 0
       ? state.grepRules
@@ -1906,7 +1977,7 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
     styles: Object.keys(stylesMap).length > 0 ? stylesMap : undefined,
     multiFlowAnchors: multiFlowAnchors.length > 0 ? multiFlowAnchors : undefined,
     footnoteApparatuses: root.footnote_apparatuses && root.footnote_apparatuses.length > 0
-      ? root.footnote_apparatuses
+      ? root.footnote_apparatuses.map(apparatusFromEngine)
       : undefined,
     grepRules: root.grep_rules && root.grep_rules.length > 0
       ? root.grep_rules

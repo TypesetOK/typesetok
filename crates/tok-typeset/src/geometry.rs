@@ -305,6 +305,19 @@ pub struct RunningHeaderBox {
     pub folio_position: tok_core::header::HeaderFolioPosition,
     pub suppressed: bool,
     pub height_pt: f32,
+    /// Baseline of the header line, in page coordinates (top-down, pt).
+    #[serde(default)]
+    pub baseline_y: f32,
+    /// Horizontal extent of the text block the header is centred over.
+    #[serde(default)]
+    pub left_x: f32,
+    #[serde(default)]
+    pub right_x: f32,
+    #[serde(default)]
+    pub font_size_pt: f32,
+    /// Font of the body text on the page; empty when unknown.
+    #[serde(default)]
+    pub font_family: String,
 }
 
 impl PageLayoutBox {
