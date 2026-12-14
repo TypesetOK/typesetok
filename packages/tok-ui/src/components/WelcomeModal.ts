@@ -68,6 +68,7 @@ export class WelcomeModal {
   private clockTimer: ReturnType<typeof setInterval> | null = null;
   private clockTimeEl: HTMLElement | null = null;
   private clockDateEl: HTMLElement | null = null;
+  private footClockEl: HTMLElement | null = null;
 
   constructor(callbacks: WelcomeModalCallbacks) {
     this.callbacks = callbacks;
@@ -85,15 +86,15 @@ export class WelcomeModal {
     this.element.addEventListener('dragover', (e) => {
       if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
-      this.element.querySelector('.tok-book-more')?.classList.add('tok-drag');
+      this.element.querySelector('.tok-book-more, .tok-shelf-dropzone')?.classList.add('tok-drag');
     });
     this.element.addEventListener('dragleave', (e) => {
       if (e.target === this.element || !this.element.contains(e.relatedTarget as Node)) {
-        this.element.querySelector('.tok-book-more')?.classList.remove('tok-drag');
+        this.element.querySelector('.tok-book-more, .tok-shelf-dropzone')?.classList.remove('tok-drag');
       }
     });
     this.element.addEventListener('drop', (e) => {
-      this.element.querySelector('.tok-book-more')?.classList.remove('tok-drag');
+      this.element.querySelector('.tok-book-more, .tok-shelf-dropzone')?.classList.remove('tok-drag');
       const files = Array.from(e.dataTransfer?.files ?? []);
       if (!files.length) return;
       e.preventDefault();
@@ -168,6 +169,7 @@ export class WelcomeModal {
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
     this.clockTimeEl.textContent = `${hh}:${mm}`;
+    let dateText = now.toLocaleDateString('he-IL');
     try {
       const weekday = new Intl.DateTimeFormat('he-IL', { weekday: 'long' }).format(now);
       const parts = new Intl.DateTimeFormat('he-IL-u-ca-hebrew', {
@@ -181,13 +183,15 @@ export class WelcomeModal {
       if (dayNum > 0 && monthName && yearNum > 0) {
         const dayHeb = toHebrewGematria(dayNum);
         const yearHeb = toHebrewGematria(yearNum % 1000);
-        this.clockDateEl.textContent = `${weekday}, ${dayHeb} ב${monthName} ${yearHeb}`;
-        return;
+        dateText = `${weekday}, ${dayHeb} ב${monthName} ${yearHeb}`;
       }
     } catch {
       // Fallback to standard locale date
     }
-    this.clockDateEl.textContent = now.toLocaleDateString('he-IL');
+    this.clockDateEl.textContent = dateText;
+    if (this.footClockEl) {
+      this.footClockEl.textContent = `${hh}:${mm} · ${dateText}`;
+    }
   }
 
   private render(): void {
@@ -248,11 +252,17 @@ export class WelcomeModal {
     card.appendChild(head);
 
     const actions = el('div', 'tok-shelf-actions');
-    actions.appendChild(button(t('shelfCreateOrOpenBook'), {
+    actions.appendChild(button(t('shelfNewBook'), {
       className: 'tok-btn tok-btn-primary tok-shelf-big',
       icon: 'plus',
       attrs: { 'data-focus-key': 'new-book' },
       onClick: () => this.callbacks.onNewBook({ wordFirst: false })
+    }));
+    actions.appendChild(button(t('shelfOpenExistingBook'), {
+      className: 'tok-btn tok-shelf-big',
+      icon: 'folder',
+      attrs: { 'data-focus-key': 'open-book' },
+      onClick: () => this.callbacks.onOpenProject()
     }));
     card.appendChild(actions);
 
@@ -289,23 +299,26 @@ export class WelcomeModal {
     clockWrap.appendChild(this.clockTimeEl);
     clockWrap.appendChild(this.clockDateEl);
     this.element.appendChild(clockWrap);
-    this.updateClock();
-    if (this.clockTimer) clearInterval(this.clockTimer);
-    this.clockTimer = setInterval(() => this.updateClock(), 15_000);
 
-    // ---- Footer: user guide, version, settings and about ----
+    // ---- Footer: user guide, version, compact clock (narrow viewports), settings and about ----
     const foot = el('footer', 'tok-welcome-foot');
     const guide = button(t('userGuide'), { className: 'tok-link', icon: 'help', iconSize: 15, onClick: () => this.callbacks.onOpenGuide?.() });
     foot.appendChild(guide);
     const verSpan = el('span');
     fillAppVersion(verSpan, (v) => tf('welcomeVersion', { v }));
     foot.appendChild(verSpan);
+    this.footClockEl = el('span', 'tok-welcome-foot-clock', { 'aria-hidden': 'true' });
+    foot.appendChild(this.footClockEl);
     foot.appendChild(el('span', 'tok-grow'));
     const corner = el('div', 'tok-shelf-corner');
     corner.appendChild(button(t('sidebarSettings'), { className: 'tok-link', attrs: { 'data-focus-key': 'settings' }, onClick: () => this.callbacks.onOpenSettings?.() }));
     corner.appendChild(button(t('sidebarAbout'), { className: 'tok-link', attrs: { 'data-focus-key': 'about' }, onClick: () => this.callbacks.onOpenAbout?.() }));
     foot.appendChild(corner);
     this.element.appendChild(foot);
+
+    this.updateClock();
+    if (this.clockTimer) clearInterval(this.clockTimer);
+    this.clockTimer = setInterval(() => this.updateClock(), 15_000);
   }
 
   private drawShelf(): void {
@@ -325,10 +338,19 @@ export class WelcomeModal {
     }
     for (const rec of list) shelf.appendChild(this.bookCard(rec));
 
+    if (all.length === 0) {
+      const dropBtn = el('button', 'tok-dropzone tok-shelf-dropzone', { type: 'button', role: 'listitem', 'data-focus-key': 'shelf-more' });
+      dropBtn.appendChild(icon('upload', 18));
+      dropBtn.appendChild(el('span', undefined, undefined, t('shelfDropHint')));
+      dropBtn.addEventListener('click', () => this.callbacks.onOpenProject());
+      shelf.appendChild(dropBtn);
+      return;
+    }
+
     const more = el('button', 'tok-book tok-book-more', { type: 'button', role: 'listitem', 'data-focus-key': 'shelf-more' });
     more.appendChild(icon('upload', 18));
     more.appendChild(el('span', 'tok-book-more-label', undefined, t('shelfMoreBooks')));
-    more.appendChild(el('span', 'tok-book-more-hint', undefined, t('shelfDropHint')));
+    more.appendChild(el('span', 'tok-book-more-hint', undefined, t('shelfDropHintShort')));
     more.addEventListener('click', () => this.callbacks.onOpenProject());
     shelf.appendChild(more);
   }

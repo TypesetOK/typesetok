@@ -634,6 +634,15 @@
       border: 1px solid var(--tok-border-subtle); border-radius: 7px; background: var(--tok-bg-surface-2); font-size: 13px; font-weight: 500;
       white-space: nowrap; flex-shrink: 0; min-width: 0;
     }
+    .tok-story-color-btn {
+      position: relative; width: 24px; height: 24px; padding: 0;
+      display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 1px; cursor: pointer; overflow: hidden;
+    }
+    .tok-story-color-glyph { font-size: 12px; font-weight: 700; line-height: 1; color: var(--tok-text-primary); }
+    .tok-story-color-swatch { width: 14px; height: 3px; border-radius: 2px; }
+    .tok-story-color-native { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+    .tok-story-ui-zoom { display: inline-flex; align-items: center; gap: 2px; }
     .tok-story-find-bar { padding: 6px 10px; background: var(--tok-bg-surface-2); border-bottom: 1px solid var(--tok-border-subtle); flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; }
     .tok-find-badge { font-size: 11px; color: var(--tok-text-muted); padding: 0 4px; min-width: 60px; }
     .tok-story-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 clamp(16px, 4vw, 48px); }
@@ -720,11 +729,12 @@
     }
     .tok-inspector-top-bar {
       height: 44px; min-height: 44px; flex: none;
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 0 12px;
+      display: flex; align-items: center; gap: 8px;
+      padding: 0 10px;
       background: var(--tok-bg-surface-1);
       border-bottom: 1px solid var(--tok-border-subtle);
     }
+    .tok-inspector-top-bar .tok-seg { flex: 1; display: grid; grid-template-columns: 1fr 1fr; }
     .tok-inspector-bar.tok-collapsed .tok-inspector-top-bar {
       padding: 0; justify-content: center;
     }
@@ -855,11 +865,12 @@
        ========================================================================== */
     .tok-status-bar {
       height: var(--tok-status-height); min-height: var(--tok-status-height);
-      display: flex; align-items: center; gap: 18px; padding: 0 16px;
+      display: flex; align-items: center; gap: 10px; padding: 0 14px;
       background: var(--tok-bg-app); border-top: 1px solid var(--tok-border-subtle);
       font-size: 0.923rem; color: var(--tok-text-secondary);
       overflow-x: auto; scrollbar-width: none;
     }
+    .tok-status-sep { width: 1px; height: 14px; background: var(--tok-border-subtle); flex-shrink: 0; }
     .tok-status-bar::-webkit-scrollbar { display: none; }
     .tok-status-bar .tok-grow { flex: 1; }
     .tok-status-btn { border: none; background: transparent; padding: 0 4px; height: 22px; border-radius: 4px; display: inline-flex; align-items: center; gap: 6px; color: inherit; font-size: 0.923rem; white-space: nowrap; flex-shrink: 0; }
@@ -1077,38 +1088,44 @@
     .tok-welcome-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; justify-content: center; padding: 36px 56px; position: relative; z-index: 2; }
     .tok-welcome-clock {
       position: absolute;
-      left: 32px;
-      top: 72%;
-      transform: translateY(-50%);
+      left: 40px;
+      bottom: 60px;
       display: flex;
       flex-direction: column;
       align-items: flex-start;
-      gap: 4px;
-      padding: 12px 18px;
-      background: var(--tok-bg-surface-1);
-      border: 1px solid var(--tok-border-strong);
-      border-radius: var(--tok-radius, 10px);
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+      gap: 3px;
+      padding: 0;
+      background: transparent;
+      border: none;
+      box-shadow: none;
       pointer-events: none;
       user-select: none;
       color: var(--tok-text-secondary);
       z-index: 1;
     }
+    [dir="rtl"] .tok-welcome-clock {
+      align-items: flex-end;
+      text-align: left;
+    }
     .tok-welcome-clock-time {
-      font-size: 28px;
-      font-weight: 700;
-      line-height: 1.1;
+      font-size: 36px;
+      font-weight: 300;
+      line-height: 1.05;
       font-variant-numeric: tabular-nums;
       color: var(--tok-text-primary);
-      letter-spacing: -0.02em;
+      opacity: 0.82;
+      letter-spacing: -0.025em;
     }
     .tok-welcome-clock-date {
       font-size: 13px;
       font-weight: 500;
       color: var(--tok-text-secondary);
+      opacity: 0.85;
     }
+    .tok-welcome-foot-clock { display: none; font-variant-numeric: tabular-nums; color: var(--tok-text-muted); }
     @media (max-width: 1420px) {
       .tok-welcome-clock { display: none; }
+      .tok-welcome-foot-clock { display: inline; }
     }
     .tok-welcome-card { width: 100%; max-width: 1040px; display: flex; flex-direction: column; gap: 22px; }
     .tok-shelf-corner { display: flex; align-items: center; gap: 16px; margin-inline-end: 8px; font-size: 13px; }
@@ -1150,6 +1167,8 @@
     .tok-first-run-text span { font-size: 12px; color: var(--tok-text-secondary); }
     .tok-recent-empty { grid-column: 1 / -1; padding: 24px 12px; text-align: center; font-size: 13px; color: var(--tok-text-secondary); line-height: 1.6; }
     .tok-dropzone { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 14px 16px; border: 1.5px dashed var(--tok-border-strong); border-radius: 12px; color: var(--tok-text-secondary); text-align: center; font-size: 13px; transition: background 0.12s, border-color 0.12s; }
+    .tok-shelf-dropzone { grid-column: 1 / -1; width: 100%; max-width: 540px; margin: 4px auto 0; background: var(--tok-bg-surface-1); cursor: pointer; }
+    .tok-shelf-dropzone:hover, .tok-shelf-dropzone:focus-visible { border-color: var(--tok-accent-text); color: var(--tok-text-primary); }
 
     /* New Book wizard */
     .tok-wiz-modal { width: min(960px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
@@ -1221,6 +1240,8 @@
     .tok-dropzone.tok-drag { background: var(--tok-accent-soft); border-color: var(--tok-accent-text); color: var(--tok-accent-text); }
     .tok-welcome-foot { height: 40px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 24px; border-top: 1px solid var(--tok-border-subtle); font-size: 12px; color: var(--tok-text-secondary); }
     .tok-welcome-foot .tok-grow { flex: 1; }
+    .tok-welcome-foot .tok-link { color: var(--tok-text-secondary); transition: color 0.12s; }
+    .tok-welcome-foot .tok-link:hover { color: var(--tok-text-primary); text-decoration: none; }
     .tok-welcome-foot label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
     .tok-welcome-foot input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--tok-accent-primary); }
     .tok-link { border: none; background: transparent; padding: 0; color: var(--tok-accent-text); font-size: inherit; text-decoration: none; }
@@ -2548,11 +2569,6 @@
     }
 
     /* Dual-mode Contextual Inspector & Step-by-step Wizard */
-    .tok-insp-mode-bar {
-      padding: 6px 10px; border-bottom: 1px solid var(--tok-border-subtle);
-      background: var(--tok-bg-surface-2); display: flex; justify-content: center;
-    }
-    .tok-insp-mode-bar .tok-seg { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
     .tok-wiz-steps-wrap { display: flex; flex-direction: column; gap: 8px; padding: 10px; }
     .tok-wiz-prog-box {
       padding: 8px 10px; border-radius: var(--tok-radius); background: var(--tok-bg-surface-2);
