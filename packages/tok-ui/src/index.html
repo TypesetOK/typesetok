@@ -904,6 +904,8 @@
       opacity: 0; transition: opacity 0.22s ease, display 0.22s allow-discrete;
     }
     .tok-overlay.tok-open { display: flex; opacity: 1; }
+    .tok-docked-overlay { pointer-events: none; background: transparent; backdrop-filter: none; justify-content: flex-end; align-items: stretch; padding: 0; }
+    .tok-docked-overlay > .tok-dialog { pointer-events: auto; height: 100%; max-height: 100vh; width: min(400px, 92vw); max-width: 92vw; margin: 0; border-radius: 0; overflow-y: auto; box-shadow: var(--tok-shadow-modal); }
     @starting-style { .tok-overlay.tok-open { opacity: 0; } }
     .tok-dialog {
       max-width: calc(100vw - 48px); max-height: calc(100vh - 48px);
@@ -2820,8 +2822,17 @@
       border-color: var(--tok-accent-primary); color: var(--tok-accent-text); background: var(--tok-accent-soft);
     }
 
+    /* Shared 2-column & 2-up responsive modal helpers */
+    .tok-split-editor-body { padding: 16px 20px; display: grid; grid-template-columns: 215px minmax(0, 1fr); gap: 16px; max-height: 74vh; overflow-y: auto; }
+    .tok-split-editor-list { display: flex; flex-direction: column; gap: 8px; border-inline-end: 1px solid var(--tok-border-subtle); padding-inline-end: 14px; min-width: 0; }
+    .tok-two-col-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+
     /* 3-Column Proofreading Modal */
-    .tok-proof-col { min-height: 0; }
+    .tok-proof-grid { padding: 16px 20px; display: grid; grid-template-columns: 210px minmax(220px, 1fr) 280px; gap: 14px; overflow: hidden; flex: 1; min-height: 0; }
+    .tok-proof-col { min-height: 0; min-width: 0; }
+    .tok-proof-cat-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; border-inline-end: 1px solid var(--tok-border-subtle); padding-inline-end: 12px; }
+    .tok-proof-issue-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding: 0 4px; }
+    .tok-proof-opt-col { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; border-inline-start: 1px solid var(--tok-border-subtle); padding-inline-start: 12px; }
     .tok-proof-cat-btn {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
       padding: 8px 10px; border: 1px solid transparent; border-radius: var(--tok-radius-sm);
@@ -2985,6 +2996,42 @@
       }
       .tok-settings-version {
         display: none;
+      }
+      .tok-proof-grid {
+        grid-template-columns: 1fr;
+        overflow-y: auto;
+      }
+      .tok-proof-cat-list {
+        overflow-y: visible;
+        border-inline-end: none;
+        padding-inline-end: 0;
+        border-bottom: 1px solid var(--tok-border-subtle);
+        padding-bottom: 12px;
+      }
+      .tok-proof-issue-list {
+        overflow-y: visible;
+        padding: 0;
+      }
+      .tok-proof-opt-col {
+        overflow-y: visible;
+        border-inline-start: none;
+        padding-inline-start: 0;
+        border-top: 1px solid var(--tok-border-subtle);
+        padding-top: 12px;
+      }
+    }
+    @media (max-width: 720px) {
+      .tok-split-editor-body {
+        grid-template-columns: 1fr;
+      }
+      .tok-split-editor-list {
+        border-inline-end: none;
+        padding-inline-end: 0;
+        border-bottom: 1px solid var(--tok-border-subtle);
+        padding-bottom: 12px;
+      }
+      .tok-two-col-grid {
+        grid-template-columns: 1fr;
       }
     }
     :root[data-guided-mode="steps"] .tok-guided-hide,

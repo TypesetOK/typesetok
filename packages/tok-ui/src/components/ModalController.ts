@@ -26,12 +26,6 @@ export class ModalController {
     overlay.setAttribute('aria-modal', options.docked ? 'false' : 'true');
     if (options.docked) {
       overlay.classList.add('tok-docked-overlay');
-      overlay.style.pointerEvents = 'none';
-      overlay.style.background = 'transparent';
-      overlay.style.backdropFilter = 'none';
-      overlay.style.justifyContent = 'flex-end';
-      overlay.style.alignItems = 'stretch';
-      overlay.style.padding = '0';
     }
 
     // Listen on the document: after a re-render the focused node may be gone and
@@ -69,20 +63,6 @@ export class ModalController {
     const existingIdx = openModalStack.indexOf(this);
     if (existingIdx !== -1) openModalStack.splice(existingIdx, 1);
     openModalStack.push(this);
-    if (this.overlay.classList.contains('tok-docked-overlay')) {
-      const dialog = this.overlay.querySelector<HTMLElement>('.tok-dialog');
-      if (dialog) {
-        dialog.style.pointerEvents = 'auto';
-        dialog.style.height = '100%';
-        dialog.style.maxHeight = '100vh';
-        dialog.style.width = '400px';
-        dialog.style.maxWidth = '42vw';
-        dialog.style.margin = '0';
-        dialog.style.borderRadius = '0';
-        dialog.style.overflowY = 'auto';
-        dialog.style.boxShadow = '-4px 0 20px rgba(15, 23, 42, 0.14)';
-      }
-    }
     if (!this.overlay.contains(document.activeElement)) this.focusFirst();
   }
 

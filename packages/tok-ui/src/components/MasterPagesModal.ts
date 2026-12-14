@@ -41,7 +41,7 @@ export class MasterPagesModal {
   constructor(callbacks: MasterPagesModalCallbacks) {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-master-pages-overlay');
-    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: false, docked: true });
+    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
     i18n.onChange(() => {
       this.element.dir = i18n.getDirection();
       if (this.isVisible) this.render();
@@ -146,15 +146,12 @@ export class MasterPagesModal {
     head.appendChild(iconButton('close', isHe ? 'סגור' : 'Close', () => this.hide(), { size: 16 }));
     dialog.appendChild(head);
 
-    const body = el('div', 'tok-modal-form', {
+    const body = el('div', 'tok-modal-form tok-split-editor-body', {
       dir: i18n.getDirection(),
-      style: 'padding:16px 20px;display:grid;grid-template-columns:220px 1fr;gap:16px;max-height:74vh;overflow:auto;',
     });
 
     // Left list of Master Pages
-    const listCol = el('div', undefined, {
-      style: 'display:flex;flex-direction:column;gap:8px;border-inline-end:1px solid var(--tok-border-subtle);padding-inline-end:14px;',
-    });
+    const listCol = el('div', 'tok-split-editor-list');
     listCol.appendChild(el('strong', undefined, { style: 'font-size:13px;' }, 'רשימת עמודי אב'));
     this.masterPages.forEach((mp, idx) => {
       const btn = el(
@@ -162,6 +159,7 @@ export class MasterPagesModal {
         'tok-btn',
         {
           type: 'button',
+          'data-focus-key': `mp-${idx}`,
           style: `text-align:start;justify-content:space-between;padding:8px 10px;border-radius:6px;border:1px solid ${
             idx === this.selectedIdx ? 'var(--tok-accent-primary)' : 'var(--tok-border-subtle)'
           };background:${idx === this.selectedIdx ? 'var(--tok-bg-surface-2)' : 'transparent'};`,
@@ -212,9 +210,7 @@ export class MasterPagesModal {
         )
       );
 
-      const numGrid = el('div', undefined, {
-        style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px;',
-      });
+      const numGrid = el('div', 'tok-two-col-grid');
       const mkNum = (label: string, val: number | null | undefined, onSet: (n: number | null) => void) => {
         const wrap = el('div', 'tok-field');
         wrap.appendChild(el('label', 'tok-field-label', undefined, label));
@@ -279,7 +275,7 @@ export class MasterPagesModal {
             style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;',
           });
           row.appendChild(el('span', undefined, { style: 'font-size:12px;' }, sec.title));
-          const sel = el('select', 'tok-input', { style: 'width:190px;font-size:12px;' }) as HTMLSelectElement;
+          const sel = el('select', 'tok-select tok-select-sm', { style: 'flex:0 1 190px;min-width:120px;max-width:100%;font-size:12px;' }) as HTMLSelectElement;
           for (const mp of this.masterPages) {
             const opt = el('option', undefined, { value: mp.id }, mp.name) as HTMLOptionElement;
             if (mp.id === sec.master_page_id) opt.selected = true;

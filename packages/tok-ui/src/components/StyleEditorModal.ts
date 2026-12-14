@@ -23,7 +23,7 @@ export class StyleEditorModal {
   constructor(callbacks: StyleEditorModalCallbacks) {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-style-editor-overlay');
-    this.modal = new ModalController(this.element, () => this.cancel(), { closeOnBackdrop: false, docked: true });
+    this.modal = new ModalController(this.element, () => this.cancel(), { closeOnBackdrop: true });
 
     i18n.onChange(() => {
       this.element.dir = i18n.getDirection();
@@ -84,14 +84,13 @@ export class StyleEditorModal {
   }
 
   private render(): void {
+    const focusKey = this.modal.captureFocus();
     this.element.innerHTML = '';
     if (!this.draft) return;
     const d = this.draft;
     const isHe = i18n.getLanguage() === 'he';
 
     const dialog = el('div', 'tok-dialog tok-modal-card', {
-      role: 'dialog',
-      'aria-labelledby': 'tok-style-editor-h',
       style: 'max-width:520px;width:94%;margin:auto;max-height:90vh;display:flex;flex-direction:column;'
     });
 
@@ -100,7 +99,7 @@ export class StyleEditorModal {
       style: 'display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--tok-border-subtle);'
     });
     const titleWrap = el('div');
-    titleWrap.appendChild(el('h2', undefined, { id: 'tok-style-editor-h', style: 'margin:0 0 2px;font-size:16px;font-weight:700;' },
+    titleWrap.appendChild(el('h2', undefined, { id: 'tok-style-editor-h', 'data-modal-title': 'true', style: 'margin:0 0 2px;font-size:16px;font-weight:700;' },
       this.isNew ? (isHe ? 'יצירת סגנון חדש' : 'Create New Style') : (isHe ? `עריכת סגנון: ${d.name}` : `Edit Style: ${d.name}`)
     ));
     titleWrap.appendChild(el('p', undefined, { style: 'margin:0;font-size:11.5px;color:var(--tok-text-muted);' },
@@ -116,7 +115,8 @@ export class StyleEditorModal {
     });
 
     const previewBox = el('div', undefined, {
-      style: 'padding:12px 14px;border-radius:8px;border:1px solid var(--tok-border-subtle);background:var(--tok-bg-surface-2,rgba(0,0,0,0.03));min-height:54px;'
+      dir: isHe ? 'rtl' : 'ltr',
+      style: 'padding:12px 14px;border-radius:8px;border:1px solid var(--tok-border-subtle);background:var(--tok-paper, #FFFEFB);color:var(--tok-ink, #1A1814);min-height:54px;'
     });
     const previewText = el('div', undefined, undefined,
       isHe
@@ -130,7 +130,7 @@ export class StyleEditorModal {
       previewText.style.fontSize = `${d.fontSizePt}pt`;
       previewText.style.fontWeight = String(d.fontWeight);
       previewText.style.lineHeight = `${d.lineHeightPt || d.fontSizePt * 1.4}pt`;
-      previewText.style.color = d.color || '#000000';
+      previewText.style.color = d.color || 'var(--tok-ink, #1A1814)';
       previewText.style.textAlign =
         d.alignment === 'Center' ? 'center' :
         d.alignment === 'Left' ? 'left' :
@@ -147,7 +147,7 @@ export class StyleEditorModal {
     };
 
     const twoCol = (...children: HTMLElement[]): HTMLElement => {
-      const row = el('div', undefined, { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px;' });
+      const row = el('div', 'tok-two-col-grid');
       for (const ch of children) row.appendChild(ch);
       return row;
     };
@@ -158,7 +158,7 @@ export class StyleEditorModal {
       d.name = nameInput.value;
     });
 
-    const flowSel = el('select', 'tok-input') as HTMLSelectElement;
+    const flowSel = el('select', 'tok-select') as HTMLSelectElement;
     flowSel.appendChild(el('option', undefined, { value: '' }, isHe ? 'כל התזרימים (גלובלי)' : 'All Flows (Global)'));
     for (const f of this.flows) {
       const opt = el('option', undefined, { value: f.id }, f.name);
@@ -172,7 +172,7 @@ export class StyleEditorModal {
     body.appendChild(twoCol(fieldRow(isHe ? 'שם הסגנון' : 'Style Name', nameInput), fieldRow(isHe ? 'שיוך לתזרים' : 'Target Flow', flowSel)));
 
     // Row 2: Font Family + Font Weight
-    const fontSel = el('select', 'tok-input') as HTMLSelectElement;
+    const fontSel = el('select', 'tok-select') as HTMLSelectElement;
     const fonts = getAvailableFonts();
     if (!fonts.some((f) => f.family.toLowerCase() === d.fontFamily.toLowerCase())) {
       fontSel.appendChild(el('option', undefined, { value: d.fontFamily }, d.fontFamily));
@@ -187,7 +187,7 @@ export class StyleEditorModal {
       syncPreview();
     });
 
-    const weightSel = el('select', 'tok-input') as HTMLSelectElement;
+    const weightSel = el('select', 'tok-select') as HTMLSelectElement;
     const weights = [
       { v: 300, l: isHe ? 'דק (300)' : 'Light (300)' },
       { v: 400, l: isHe ? 'רגיל (400)' : 'Regular (400)' },
@@ -228,7 +228,7 @@ export class StyleEditorModal {
     body.appendChild(twoCol(fieldRow(isHe ? 'גודל גופן (pt)' : 'Font Size (pt)', sizeInput), fieldRow(isHe ? 'גובה שורה (pt)' : 'Line Height (pt)', lhInput)));
 
     // Row 4: Alignment + Color
-    const alignSel = el('select', 'tok-input') as HTMLSelectElement;
+    const alignSel = el('select', 'tok-select') as HTMLSelectElement;
     const aligns: Array<{ v: NonNullable<StyleToken['alignment']>; l: string }> = [
       { v: 'Justified', l: isHe ? 'מיושר לשני הצדדים' : 'Justified' },
       { v: 'Right', l: isHe ? 'ימין' : 'Right' },
@@ -325,5 +325,6 @@ export class StyleEditorModal {
     dialog.appendChild(foot);
 
     this.element.appendChild(dialog);
+    this.modal.afterRender(focusKey);
   }
 }

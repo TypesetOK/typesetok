@@ -40,7 +40,7 @@ export class TocModal {
   constructor(callbacks: TocModalCallbacks) {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-toc-overlay');
-    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: false, docked: true });
+    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
   }
 
   public show(): void {
@@ -152,9 +152,7 @@ export class TocModal {
     rowTitle.appendChild(titleInput);
     body.appendChild(rowTitle);
 
-    const grid = el('div', undefined, {
-      style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px;',
-    });
+    const grid = el('div', 'tok-two-col-grid');
 
     const modeField = selectField(
       'אופן פריסה',
@@ -187,9 +185,7 @@ export class TocModal {
     grid.appendChild(levelField);
     body.appendChild(grid);
 
-    const grid2 = el('div', undefined, {
-      style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px;',
-    });
+    const grid2 = el('div', 'tok-two-col-grid');
 
     if (this.config.mode === 'LineByLine') {
       const dotField = selectField(

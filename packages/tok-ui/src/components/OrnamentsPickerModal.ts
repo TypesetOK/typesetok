@@ -64,7 +64,7 @@ export class OrnamentsPickerModal {
     this.element.innerHTML = '';
 
     const dialog = el('div', 'tok-dialog tok-modal-card', {
-      style: 'max-width:520px;width:90%;margin:auto;'
+      style: 'max-width:520px;width:90%;max-height:88vh;margin:auto;'
     });
     const head = el('div', 'tok-modal-header', {
       style: 'display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--tok-border-subtle);'
@@ -73,7 +73,7 @@ export class OrnamentsPickerModal {
     head.appendChild(iconButton('close', 'סגור', () => this.hide(), { size: 16 }));
     dialog.appendChild(head);
 
-    const body = el('div', undefined, { dir: 'rtl', style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;' });
+    const body = el('div', 'tok-modal-body', { dir: 'rtl', style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;' });
 
     body.appendChild(el('div', 'tok-inspector-sub', undefined, 'עיטורים מובנים לספרי קודש'));
     const builtinGrid = el('div', undefined, { style: 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;' });

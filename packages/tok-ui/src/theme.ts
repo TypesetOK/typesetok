@@ -185,12 +185,6 @@ export const THEME_PALETTES: ThemePalette[] = [
     canvas: '#09090B', borderSubtle: '#2E2E33', borderStrong: '#52525B',
     textPrimary: '#FAFAFA', textSecondary: '#B4B4BB', textMuted: '#93939B',
     segBg: '#18181B', segActive: '#3F3F46', kbdBg: '#3F3F46', switchOff: '#5B5B63'
-  }),
-  darkPalette('indigo', 'אינדיגו (Royal Indigo)', 'אינדיגו עמוק עם נגיעות ירוקות', 'green', {
-    appBg: '#1E1B4B', surface1: '#2E285F', surface2: '#1E1B4B', surfaceHover: '#3B347A', elevated: '#352D70',
-    canvas: '#0F0D2B', borderSubtle: '#3730A3', borderStrong: '#6366F1',
-    textPrimary: '#EEF2FF', textSecondary: '#C7D2FE', textMuted: '#A5B4FC',
-    segBg: '#1E1B4B', segActive: '#3B347A', kbdBg: '#3B347A', switchOff: '#5B57A6'
   })
 ];
 

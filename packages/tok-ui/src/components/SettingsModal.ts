@@ -257,7 +257,7 @@ export class SettingsModal {
     container.appendChild(group(t('appearanceTheme'), themes));
 
     // The additional color themes
-    const more = el('div', 'tok-theme-grid', { role: 'radiogroup', 'aria-label': t('appearanceMoreThemes'), style: 'grid-template-columns:repeat(4,minmax(0,1fr))' });
+    const more = el('div', 'tok-theme-grid', { role: 'radiogroup', 'aria-label': t('appearanceMoreThemes'), style: 'grid-template-columns:repeat(auto-fit,minmax(130px,1fr))' });
     for (const p of THEME_PALETTES.filter((x) => x.id !== 'light' && x.id !== 'dark')) {
       const cardEl = this.themeCard(p.id, localizedPresetName(p.name), appMiniature(p, 120), settings.paletteId === p.id);
       cardEl.title = p.desc;
@@ -286,7 +286,7 @@ export class SettingsModal {
     container.appendChild(group(t('appearanceAccentColor'), swRow, t('appearanceAccentHint')));
 
     // Desk color & density
-    const two = el('div', undefined, { style: 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px' });
+    const two = el('div', undefined, { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:24px' });
     const toneSelect = selectField(
       t('appearanceCanvasTone'),
       CANVAS_TONE_PRESETS.map((p) => ({ value: p.value, label: localizedPresetName(p.name) })),

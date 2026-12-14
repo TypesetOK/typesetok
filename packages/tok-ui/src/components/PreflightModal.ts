@@ -204,7 +204,7 @@ export class PreflightModal {
   constructor(callbacks: PreflightModalCallbacks) {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-preflight-overlay');
-    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: false, docked: true });
+    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
     i18n.onChange(() => {
       if (this.isVisible) this.render();
     });
