@@ -7,7 +7,7 @@
 
 ; build-installer.mjs passes /DVERSION=<package.json version>
 !ifndef VERSION
-  !define VERSION "0.57.6"
+  !define VERSION "0.61.1"
 !endif
 
 Name "TypesetOK"
