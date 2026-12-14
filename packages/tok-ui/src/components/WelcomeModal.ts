@@ -18,6 +18,11 @@ import {
   removeRecentProject,
   renameRecentProject,
 } from '../services/recentProjectsStore';
+import {
+  resolveRecentBookCover,
+  torahCoverEmblemSvg,
+  type ResolvedBookCover
+} from '../utils/torahCover';
 
 export {
   RecentProject,
@@ -45,7 +50,7 @@ export interface WelcomeModalCallbacks {
 
 const SHELF_LIMIT = 12;
 
-/** Deterministic cover color from the book title: hsl(hue, 28%, 36%). */
+/** Deterministic hash value per book title (kept exported for deterministic cover selection & tests). */
 export function coverHue(title: string): number {
   return [...title].reduce((a, c) => (a * 31 + (c.codePointAt(0) || 0)) % 360, 20);
 }
@@ -355,20 +360,75 @@ export class WelcomeModal {
     shelf.appendChild(more);
   }
 
+  private renderTorahCoverFace(cover: HTMLElement, resolved: ResolvedBookCover): void {
+    cover.classList.remove('tok-book-cover-real');
+    cover.classList.add('tok-book-cover-torah');
+    cover.setAttribute('data-binding', resolved.binding.id);
+
+    const frame = el('div', 'tok-cover-frame');
+    const emblem = el('div', 'tok-cover-ornament');
+    emblem.innerHTML = torahCoverEmblemSvg(resolved.title);
+    frame.appendChild(emblem);
+
+    frame.appendChild(el('div', 'tok-cover-title', undefined, resolved.title));
+    if (resolved.subtitle) {
+      frame.appendChild(el('div', 'tok-cover-subtitle', undefined, resolved.subtitle));
+    }
+    frame.appendChild(el('div', 'tok-cover-rule'));
+    if (resolved.author) {
+      frame.appendChild(el('div', 'tok-cover-author', undefined, resolved.author));
+    }
+    cover.appendChild(frame);
+  }
+
   private bookCard(rec: RecentProject): HTMLElement {
     const title = bookTitle(rec);
+    const resolved = resolveRecentBookCover(rec);
     const item = el('div', 'tok-book', { role: 'listitem' });
     const open = el('button', 'tok-book-open', { type: 'button', title: rec.path || title, 'data-focus-key': `book-${rec.path || rec.name}` });
-    const cover = el('div', 'tok-book-cover', { 'aria-hidden': 'true' });
-    cover.style.background = `hsl(${coverHue(title)} 28% 36%)`;
-    cover.appendChild(el('div', 'tok-cover-rule'));
-    cover.appendChild(el('div', 'tok-cover-title', undefined, title));
-    cover.appendChild(el('div', 'tok-cover-author', undefined, rec.author || ''));
+
+    const cover = el('div', 'tok-book-cover', {
+      'aria-hidden': 'true',
+      'data-binding': resolved.binding.id
+    });
+    cover.style.setProperty('--tok-cover-bg-top', resolved.binding.bgTop);
+    cover.style.setProperty('--tok-cover-bg-bottom', resolved.binding.bgBottom);
+    cover.style.setProperty('--tok-cover-spine', resolved.binding.spineBg);
+    cover.style.setProperty('--tok-cover-foil', resolved.binding.foil);
+    cover.style.setProperty('--tok-cover-foil-soft', resolved.binding.foilSoft);
+    cover.style.setProperty('--tok-cover-ink', resolved.binding.ink);
+    cover.style.setProperty('--tok-cover-ink-muted', resolved.binding.inkMuted);
+
+    cover.appendChild(el('div', 'tok-cover-spine'));
+    cover.appendChild(el('div', 'tok-cover-pages-edge'));
+
+    if (resolved.kind === 'real' && resolved.imageSrc) {
+      cover.classList.add('tok-book-cover-real');
+      const img = el('img', 'tok-cover-real-img', {
+        src: resolved.imageSrc,
+        alt: resolved.title,
+        referrerpolicy: 'no-referrer',
+        loading: 'lazy'
+      }) as HTMLImageElement;
+      img.addEventListener('error', () => {
+        img.remove();
+        this.renderTorahCoverFace(cover, resolved);
+      });
+      cover.appendChild(img);
+    } else {
+      this.renderTorahCoverFace(cover, resolved);
+    }
+
     open.appendChild(cover);
     const nameSpan = el('span', 'tok-book-name', undefined, title);
     open.appendChild(nameSpan);
-    open.appendChild(el('span', 'tok-book-meta', undefined, tf('welcomePagesCount', { n: rec.pages })));
-    if (rec.time) open.appendChild(el('span', 'tok-book-meta', undefined, rec.time));
+    const pagesText = typeof rec.pages === 'number' && Number.isFinite(rec.pages)
+      ? tf('welcomePagesCount', { n: rec.pages })
+      : '';
+    const metaText = [pagesText, rec.time].filter(Boolean).join(' · ');
+    if (metaText) {
+      open.appendChild(el('span', 'tok-book-meta', undefined, metaText));
+    }
     open.addEventListener('click', () => {
       this.hide();
       this.callbacks.onOpenProject(rec.path || rec.name);

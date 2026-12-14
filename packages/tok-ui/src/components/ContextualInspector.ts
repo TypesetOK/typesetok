@@ -19,6 +19,13 @@ import { IconName } from '../icons';
 import { t, tf, i18n } from '../i18n';
 import { el, icon, button, iconButton, switchRow, segmented, selectField } from '../ui';
 import { DOCUMENT_FONTS, DEFAULT_DOCUMENT_FONT, FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR, getAvailableFonts, onFontsChanged } from '../fonts';
+import {
+  TORAH_BINDINGS,
+  TORAH_BINDING_ORDER,
+  resolveRecentBookCover,
+  resizeCoverImageFile,
+  type TorahBindingChoice
+} from '../utils/torahCover';
 
 /**
  * Parses a scrubber field such as "11.5 pt", "-3 מ"מ" or "12,5". Returns null when no
@@ -220,6 +227,9 @@ export class ContextualInspector {
     this.lastMultiFlowSig = '';
     this.lastModeSig = '';
     this.documentSettings.title = 'מסמך ללא שם';
+    this.documentSettings.coverImage = undefined;
+    this.documentSettings.coverSubtitle = undefined;
+    this.documentSettings.coverBinding = 'auto';
     this.render();
   }
 
@@ -299,8 +309,12 @@ export class ContextualInspector {
       };
     }
     if (this.mode === 'zero' || this.mode === 'text-edit') {
+      const hasCoverUpdate =
+        settings.coverImage !== undefined ||
+        settings.coverBinding !== undefined ||
+        settings.coverSubtitle !== undefined;
       const structSig = JSON.stringify([this.panelMode, this.activeTab, this.mode, this.isCollapsed, this.wizardStep]);
-      if (structSig === this.renderedStructureSig && this.patchVisibleFieldValues()) {
+      if (!hasCoverUpdate && structSig === this.renderedStructureSig && this.patchVisibleFieldValues()) {
         return;
       }
       this.renderFromExternalUpdate();
@@ -880,6 +894,20 @@ export class ContextualInspector {
       });
       tRow.appendChild(tIn);
       container.appendChild(tRow);
+
+      const aRow = el('div', 'tok-wiz-field-row');
+      aRow.appendChild(el('label', undefined, undefined, t('wizAuthor')));
+      const aIn = el('input', 'tok-input', { type: 'text', value: this.documentSettings.author || '' }) as HTMLInputElement;
+      aIn.addEventListener('change', () => {
+        const trimmed = aIn.value.trim();
+        this.documentSettings.author = trimmed || undefined;
+        this.callbacks.onDocumentChange({ author: trimmed });
+        this.completedWizardSteps.add(7);
+      });
+      aRow.appendChild(aIn);
+      container.appendChild(aRow);
+
+      this.appendCoverControls(container);
     } else if (stepNum === 8) {
       container.appendChild(button('הגדרות מספור ותוכן עניינים', {
         className: 'tok-btn tok-btn-sm',
@@ -1114,8 +1142,158 @@ export class ContextualInspector {
     c.appendChild(card);
   }
 
+  private appendCoverControls(host: HTMLElement): void {
+    const isHe = i18n.getLanguage() === 'he';
+    const resolved = resolveRecentBookCover({
+      name: this.documentSettings.title || 'ספר',
+      title: this.documentSettings.title,
+      author: this.documentSettings.author,
+      templateId: this.documentSettings.templateType,
+      coverImage: this.documentSettings.coverImage,
+      coverSubtitle: this.documentSettings.coverSubtitle,
+      coverBinding: this.documentSettings.coverBinding
+    });
+
+    // Preview + active status row
+    const previewRow = el('div', 'tok-insp-cover-row');
+    const thumb = el('div', 'tok-insp-cover-thumb', {
+      'aria-hidden': 'true',
+      style: `background:linear-gradient(155deg, ${resolved.binding.bgTop}, ${resolved.binding.bgBottom});`
+    });
+    if (resolved.kind === 'real' && resolved.imageSrc) {
+      const img = el('img', undefined, {
+        src: resolved.imageSrc,
+        alt: resolved.title,
+        referrerpolicy: 'no-referrer'
+      });
+      img.addEventListener('error', () => img.remove());
+      thumb.appendChild(img);
+    } else {
+      thumb.appendChild(el('span', undefined, {
+        style: `width:22px;height:1px;background:${resolved.binding.foil};opacity:0.75;`
+      }));
+    }
+    previewRow.appendChild(thumb);
+
+    const statusCol = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;' });
+    statusCol.appendChild(el('div', undefined, { style: 'font-size:12px;font-weight:600;color:var(--tok-text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' },
+      resolved.kind === 'real' ? t('inspCoverRealActive') : (isHe ? resolved.binding.labelHe : resolved.binding.labelEn)
+    ));
+    statusCol.appendChild(el('div', 'tok-inspector-sub', { style: 'margin:0;' }, t('inspCoverDesc')));
+    previewRow.appendChild(statusCol);
+    host.appendChild(previewRow);
+
+    // Binding leather color selector
+    const currentChoice: TorahBindingChoice = this.documentSettings.coverBinding || 'auto';
+    host.appendChild(el('div', 'tok-inspector-sub', undefined, t('inspCoverBinding')));
+    const swatches = el('div', 'tok-insp-cover-swatches', { role: 'group', 'aria-label': t('inspCoverBinding') });
+    const autoBtn = el('button', 'tok-cover-swatch-btn tok-cover-swatch-auto', {
+      type: 'button',
+      'aria-pressed': String(currentChoice === 'auto'),
+      'data-cover-binding': 'auto',
+      title: t('inspCoverBindingAuto')
+    }, t('inspCoverBindingAuto'));
+    autoBtn.addEventListener('click', () => {
+      this.documentSettings.coverBinding = 'auto';
+      this.callbacks.onDocumentChange({ coverBinding: 'auto' });
+      this.completedWizardSteps.add(7);
+      this.render();
+    });
+    swatches.appendChild(autoBtn);
+
+    for (const bid of TORAH_BINDING_ORDER) {
+      const preset = TORAH_BINDINGS[bid];
+      const label = isHe ? preset.labelHe : preset.labelEn;
+      const btn = el('button', 'tok-cover-swatch-btn', {
+        type: 'button',
+        'aria-label': label,
+        'aria-pressed': String(currentChoice === bid),
+        'data-cover-binding': bid,
+        title: label,
+        style: `background:linear-gradient(155deg, ${preset.bgTop}, ${preset.bgBottom});`
+      });
+      btn.addEventListener('click', () => {
+        this.documentSettings.coverBinding = bid;
+        this.callbacks.onDocumentChange({ coverBinding: bid });
+        this.completedWizardSteps.add(7);
+        this.render();
+      });
+      swatches.appendChild(btn);
+    }
+    host.appendChild(swatches);
+
+    // Optional subtitle on cover
+    const subWrap = el('div', 'tok-field');
+    subWrap.appendChild(el('label', 'tok-field-label', undefined, t('inspCoverSubtitle')));
+    const subIn = el('input', 'tok-input', {
+      type: 'text',
+      value: this.documentSettings.coverSubtitle || '',
+      placeholder: t('inspCoverSubtitlePlaceholder'),
+      'data-focus-key': 'cover-subtitle'
+    }) as HTMLInputElement;
+    subIn.addEventListener('change', () => {
+      const trimmed = subIn.value.trim();
+      this.documentSettings.coverSubtitle = trimmed || undefined;
+      this.callbacks.onDocumentChange({ coverSubtitle: trimmed || '' });
+      this.completedWizardSteps.add(7);
+      this.render();
+    });
+    subWrap.appendChild(subIn);
+    host.appendChild(subWrap);
+
+    // Upload real cover image / remove image
+    const fileInput = el('input', 'tok-visually-hidden', {
+      type: 'file',
+      accept: 'image/png,image/jpeg,image/webp,image/svg+xml',
+      'aria-label': t('inspCoverUpload')
+    }) as HTMLInputElement;
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      try {
+        const dataUrl = await resizeCoverImageFile(file);
+        if (!dataUrl || !dataUrl.startsWith('data:image/')) return;
+        this.documentSettings.coverImage = dataUrl;
+        this.callbacks.onDocumentChange({ coverImage: dataUrl });
+        this.completedWizardSteps.add(7);
+        this.render();
+      } catch (err) {
+        console.warn('[TOK] Failed to read cover image:', err);
+      }
+    });
+
+    const actionRow = el('div', 'tok-cover-action-row');
+    actionRow.appendChild(fileInput);
+    actionRow.appendChild(button(resolved.kind === 'real' ? t('inspCoverReplace') : t('inspCoverUpload'), {
+      className: 'tok-btn tok-btn-secondary tok-btn-sm',
+      icon: 'image',
+      iconSize: 13,
+      attrs: { 'data-action': 'choose-cover-image' },
+      onClick: () => fileInput.click()
+    }));
+    if (resolved.kind === 'real') {
+      actionRow.appendChild(button(t('inspCoverRemove'), {
+        className: 'tok-btn tok-btn-ghost tok-btn-sm',
+        icon: 'trash',
+        iconSize: 13,
+        attrs: { 'data-action': 'remove-cover-image' },
+        onClick: () => {
+          this.documentSettings.coverImage = undefined;
+          this.callbacks.onDocumentChange({ coverImage: '' });
+          this.render();
+        }
+      }));
+    }
+    host.appendChild(actionRow);
+  }
+
   private appendDocumentSection(c: HTMLElement): void {
     this.appendSacredWizardCard(c);
+
+    // 0. Shelf Book Cover & Binding
+    const coverCard = this.createCard(t('inspCoverTitle'));
+    this.appendCoverControls(coverCard);
+    c.appendChild(coverCard);
 
     // 1. Page size
     const sizeCard = this.createCard(t('inspPageSize'));

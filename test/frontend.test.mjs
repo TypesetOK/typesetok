@@ -2396,12 +2396,13 @@ describe('Start shelf and New Book wizard', () => {
     assert.ok(paras[4].patch.dropCap.enabled);
   });
 
-  test('cover colors are deterministic per title', async () => {
+  test('cover colors are deterministic per title and use Torah bindings or real cover images', async () => {
     const { coverHue } = await loadTs('packages/tok-ui/src/components/WelcomeModal.ts');
     assert.strictEqual(coverHue('שערי תשובה'), coverHue('שערי תשובה'));
     assert.notStrictEqual(coverHue('שערי תשובה'), coverHue('קונטרס'));
     const welcome = read('packages/tok-ui/src/components/WelcomeModal.ts');
-    assert.ok(welcome.includes('hsl(${coverHue(title)} 28% 36%)'));
+    assert.ok(welcome.includes('resolveRecentBookCover(rec)'));
+    assert.ok(welcome.includes('tok-book-cover-real') && welcome.includes('tok-book-cover-torah'));
   });
 
   test('a missing shelf file offers locate or remove, and the app routes "does not exist" errors to it', () => {
