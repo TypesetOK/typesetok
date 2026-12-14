@@ -20,7 +20,7 @@
     "package:installer": "node scripts/build-installer.mjs",
     "package:installer:tauri": "node scripts/build-installer.mjs --tauri --dual",
     "test:desktop": "cargo test -p tok-desktop",
-    "test:unit": "node --test test/frontend.test.mjs test/host_bridge.test.mjs test/milestone_features.test.mjs test/story_editor.test.mjs test/story_editor_prosemirror.test.mjs test/importer.test.mjs test/lifecycle_flow.test.mjs test/issue20_regression.test.mjs test/whats_new_system.test.mjs test/release_notes.test.mjs test/otzaria_integration.test.mjs test/architectural_completion.test.mjs test/offline_updater.test.mjs test/ui_services_and_adapter.test.mjs test/responsive_layout.test.mjs",
+    "test:unit": "node --test test/frontend.test.mjs test/host_bridge.test.mjs test/milestone_features.test.mjs test/story_editor.test.mjs test/story_editor_prosemirror.test.mjs test/importer.test.mjs test/lifecycle_flow.test.mjs test/issue20_regression.test.mjs test/whats_new_system.test.mjs test/release_notes.test.mjs test/otzaria_integration.test.mjs test/architectural_completion.test.mjs test/offline_updater.test.mjs test/ui_services_and_adapter.test.mjs test/responsive_layout.test.mjs test/torah_cover.test.mjs",
     "test:integration": "node --test test/cli_integration.test.mjs test/phase3_integration.test.mjs test/outcome_validation.test.mjs test/geometric_fidelity.test.mjs",
     "test:e2e": "node test/run_e2e_suite.mjs",
     "test": "npm run test:unit && npm run test:integration",
