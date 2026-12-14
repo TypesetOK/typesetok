@@ -33,7 +33,7 @@ export class CharacterStyleEditorModal {
   constructor(callbacks: CharacterStyleEditorCallbacks) {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-char-style-overlay');
-    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: false, docked: true });
+    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
 
     i18n.onChange(() => {
       this.element.dir = i18n.getDirection();
@@ -66,6 +66,7 @@ export class CharacterStyleEditorModal {
   }
 
   private render(): void {
+    const focusKey = this.modal.captureFocus();
     const isHe = i18n.getLanguage() === 'he';
     this.element.innerHTML = '';
 
@@ -94,6 +95,7 @@ export class CharacterStyleEditorModal {
     this.styles.forEach((st, idx) => {
       const btn = el('button', 'tok-btn', {
         type: 'button',
+        'data-focus-key': `char-${idx}`,
         style: `text-align:start;justify-content:space-between;padding:8px 10px;border-radius:6px;border:1px solid ${
           idx === this.selectedIdx ? 'var(--tok-accent-primary)' : 'var(--tok-border-subtle)'
         };background:${idx === this.selectedIdx ? 'var(--tok-bg-surface-2)' : 'transparent'};`
@@ -163,7 +165,7 @@ export class CharacterStyleEditorModal {
       fontWrap.appendChild(fontSel);
       editCol.appendChild(fontWrap);
 
-      const grid = el('div', undefined, { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px;' });
+      const grid = el('div', 'tok-two-col-grid');
       const sizeWrap = el('div', 'tok-field');
       sizeWrap.appendChild(el('label', 'tok-field-label', undefined, isHe ? 'גודל גופן (נק׳, 0 לירושה)' : 'Font Size (pt, 0 inherit)'));
       const sizeIn = el('input', 'tok-input', { type: 'number', step: '0.5', min: '0', max: '72', value: String(cur.fontSizePt ?? 0) }) as HTMLInputElement;
@@ -256,5 +258,6 @@ export class CharacterStyleEditorModal {
     }));
     dialog.appendChild(foot);
     this.element.appendChild(dialog);
+    this.modal.afterRender(focusKey);
   }
 }

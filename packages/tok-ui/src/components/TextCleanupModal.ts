@@ -45,7 +45,7 @@ export class TextCleanupModal {
   constructor(callbacks: TextCleanupModalCallbacks) {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-cleanup-overlay');
-    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: false, docked: true });
+    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
 
     i18n.onChange(() => {
       if (this.isVisible) this.render();
@@ -103,16 +103,12 @@ export class TextCleanupModal {
     card.appendChild(head);
 
     // Body: 3-column Proofreading & Cleanup layout
-    const body = el('div', 'tok-dialog-body tok-proof-grid', {
-      style: 'padding:16px 20px;display:grid;grid-template-columns:210px 1fr 270px;gap:14px;overflow:hidden;flex:1;min-height:420px;'
-    });
+    const body = el('div', 'tok-dialog-body tok-proof-grid');
 
     const issuesByCat = this.scanProofIssues();
 
     // Column 1: 6 Hebrew/Torah Proofreading Categories
-    const catCol = el('div', 'tok-proof-col', {
-      style: 'display:flex;flex-direction:column;gap:6px;overflow-y:auto;border-inline-end:1px solid var(--tok-border-subtle);padding-inline-end:12px;'
-    });
+    const catCol = el('div', 'tok-proof-col tok-proof-cat-list');
     catCol.appendChild(el('strong', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);margin-bottom:4px;' }, 'קטגוריות הגהה'));
 
     const categories: { id: ProofCategory; label: string }[] = [
@@ -128,7 +124,8 @@ export class TextCleanupModal {
       const count = (issuesByCat[cat.id] || []).length;
       const btn = el('button', `tok-proof-cat-btn${this.activeCategory === cat.id ? ' is-active' : ''}`, {
         type: 'button',
-        'aria-pressed': String(this.activeCategory === cat.id)
+        'aria-pressed': String(this.activeCategory === cat.id),
+        'data-focus-key': `cat-${cat.id}`
       });
       btn.appendChild(el('span', undefined, undefined, cat.label));
       btn.appendChild(el('span', 'tok-proof-count', undefined, String(count)));
@@ -148,9 +145,7 @@ export class TextCleanupModal {
     body.appendChild(catCol);
 
     // Column 2: Detected issues in active category
-    const listCol = el('div', 'tok-proof-col', {
-      style: 'display:flex;flex-direction:column;gap:8px;overflow-y:auto;padding:0 4px;'
-    });
+    const listCol = el('div', 'tok-proof-col tok-proof-issue-list');
     const catIssues = issuesByCat[this.activeCategory] || [];
     const listHead = el('div', undefined, { style: 'display:flex;align-items:center;justify-content:space-between;' });
     listHead.appendChild(el('strong', undefined, { style: 'font-size:13px;' },
@@ -199,17 +194,15 @@ export class TextCleanupModal {
     body.appendChild(listCol);
 
     // Column 3: Batch cleanup options & summary
-    const optCol = el('div', 'tok-proof-col', {
-      style: 'display:flex;flex-direction:column;gap:12px;overflow-y:auto;border-inline-start:1px solid var(--tok-border-subtle);padding-inline-start:12px;'
-    });
+    const optCol = el('div', 'tok-proof-col tok-proof-opt-col');
 
     // 1. Scope selection
     const scopeBox = el('div', 'tok-cleanup-section', {
-      style: 'background:var(--tok-bg-surface-2, #1E293B);border:1px solid var(--tok-border-subtle);border-radius:6px;padding:10px 14px;display:flex;flex-direction:column;gap:8px;'
+      style: 'background:var(--tok-bg-surface-2);border:1px solid var(--tok-border-subtle);border-radius:6px;padding:10px 14px;display:flex;flex-direction:column;gap:8px;'
     });
     scopeBox.appendChild(el('span', undefined, { style: 'font-weight:600;font-size:12px;color:var(--tok-text-primary);' }, t('textCleanupScope')));
 
-    const scopeRow = el('div', undefined, { style: 'display:flex;gap:16px;font-size:12px;' });
+    const scopeRow = el('div', undefined, { style: 'display:flex;flex-wrap:wrap;gap:10px 16px;font-size:12px;' });
 
     const activeFlowLabel = `${t('textCleanupScopeActive')} (${this.context?.activeFlowDisplayName || ''})`;
     const activeRadio = this.createRadio('tok-cleanup-scope', 'activeFlow', this.options.scope === 'activeFlow', activeFlowLabel, (v) => {
@@ -275,7 +268,7 @@ export class TextCleanupModal {
 
     // 3. Dibur HaMatchil section
     const diburBox = el('div', 'tok-cleanup-section', {
-      style: 'background:var(--tok-bg-surface-2, #1E293B);border:1px solid var(--tok-border-subtle);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;'
+      style: 'background:var(--tok-bg-surface-2);border:1px solid var(--tok-border-subtle);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;'
     });
 
     diburBox.appendChild(
@@ -319,7 +312,7 @@ export class TextCleanupModal {
 
     // 3b. Unified Sacred-text Proofreading, Continuity & Personal Dictionary
     const sacredBox = el('div', 'tok-cleanup-section', {
-      style: 'background:var(--tok-bg-surface-2, #1E293B);border:1px solid var(--tok-border-subtle);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;'
+      style: 'background:var(--tok-bg-surface-2);border:1px solid var(--tok-border-subtle);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;'
     });
     const sacredResults = el('div', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);display:flex;flex-direction:column;gap:4px;max-height:140px;overflow:auto;' });
     let spellcheckOn = document.documentElement.dataset.sacredSpellcheck === 'on';
@@ -442,7 +435,7 @@ export class TextCleanupModal {
 
     // Footer actions
     const footer = el('div', 'tok-dialog-foot', {
-      style: 'padding:14px 22px;border-top:1px solid var(--tok-border-subtle);display:flex;justify-content:flex-end;gap:10px;'
+      style: 'height:auto;min-height:58px;padding:12px 22px;border-top:1px solid var(--tok-border-subtle);display:flex;justify-content:flex-end;gap:10px;'
     });
 
     footer.appendChild(button(t('textCleanupCancel'), {
