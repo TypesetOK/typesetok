@@ -1186,7 +1186,7 @@ export class TypesetOkApp {
   }
 
   private createSidebarResizer(cssVar: string, minPx: number, maxPx: number, isStartSide: boolean): HTMLElement {
-    const handle = el('div', 'tok-sidebar-resizer', {
+    const handle = el('div', `tok-sidebar-resizer ${isStartSide ? 'tok-structure-resizer' : 'tok-inspector-resizer'}`, {
       role: 'separator',
       'aria-orientation': 'vertical',
       title: 'גרור לשינוי רוחב הסרגל'
@@ -1210,9 +1210,11 @@ export class TypesetOkApp {
         handle.classList.remove('is-resizing');
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
       };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
     });
     return handle;
   }

@@ -787,21 +787,22 @@ export class SpreadCanvas {
     });
     this.zoomHud.appendChild(zoomIn);
 
-    const fitBtn = button('התאם לחלון', {
+    const isHe = i18n.getLanguage() === 'he';
+    const fitBtn = button(isHe ? 'התאם לחלון' : 'Fit', {
       className: 'tok-btn tok-btn-ghost tok-btn-xs tok-guided-hide',
-      attrs: { title: 'התאמה מלאה לחלון', style: 'font-size:11px;padding:0 6px;height:22px;' },
+      attrs: { title: isHe ? 'התאמה מלאה לחלון' : 'Fit to window', style: 'font-size:11px;padding:0 6px;height:22px;' },
       onClick: () => this.fitToWindow()
     });
     this.zoomHud.appendChild(fitBtn);
 
     this.zoomHud.appendChild(el('span', 'tok-stage-sep tok-guided-hide', { 'aria-hidden': 'true' }));
 
-    const viewGroup = el('div', 'tok-seg tok-seg-compact tok-guided-hide', { role: 'group', 'aria-label': 'תצוגת עמודים' });
+    const viewGroup = el('div', 'tok-seg tok-seg-compact tok-guided-hide', { role: 'group', 'aria-label': isHe ? 'תצוגת עמודים' : 'Page view' });
     const views: { id: StageViewMode; label: string }[] = [
-      { id: 'page', label: 'עמוד' },
-      { id: 'spread', label: 'פריסה' },
-      { id: 'grid', label: 'רשת' },
-      { id: 'continuous', label: 'רציף' }
+      { id: 'page', label: isHe ? 'עמוד' : 'Page' },
+      { id: 'spread', label: isHe ? 'פריסה' : 'Spread' },
+      { id: 'grid', label: isHe ? 'רשת' : 'Grid' },
+      { id: 'continuous', label: isHe ? 'רציף' : 'Continuous' }
     ];
     this.stageViewBtns.clear();
     for (const v of views) {
@@ -956,15 +957,17 @@ export class SpreadCanvas {
       }
       this.capsulePopover = pop;
       this.capsuleEl.appendChild(pop);
-      pop.style.left = `${btn.offsetLeft}px`;
+      const maxLeft = Math.max(4, this.capsuleEl.clientWidth - pop.offsetWidth - 4);
+      pop.style.left = `${Math.max(4, Math.min(btn.offsetLeft, maxLeft))}px`;
     });
 
-    addCapsuleBtn('תמונה', () => {
+    const isHeCap = i18n.getLanguage() === 'he';
+    addCapsuleBtn(isHeCap ? 'תמונה' : 'Image', () => {
       closePopover();
       this.callbacks.onInsertOrnament?.();
     });
 
-    addCapsuleBtn('סגנון ▾', (btn) => {
+    addCapsuleBtn(isHeCap ? 'סגנון ▾' : 'Style ▾', (btn) => {
       if (this.capsulePopover?.dataset.kind === 'style') {
         closePopover();
         return;
@@ -972,11 +975,11 @@ export class SpreadCanvas {
       closePopover();
       const pop = el('div', 'tok-capsule-popover tok-capsule-popover-col', { 'data-kind': 'style' });
       const styles: { id: string; label: string }[] = [
-        { id: 'body', label: 'גוף טקסט' },
-        { id: 'heading-1', label: 'כותרת ראשית' },
-        { id: 'heading-2', label: 'כותרת משנה' },
-        { id: 'quote', label: 'ציטוט' },
-        { id: 'footnote', label: 'הערה' }
+        { id: 'body', label: isHeCap ? 'גוף טקסט' : 'Body Text' },
+        { id: 'heading-1', label: isHeCap ? 'כותרת ראשית' : 'Heading 1' },
+        { id: 'heading-2', label: isHeCap ? 'כותרת משנה' : 'Heading 2' },
+        { id: 'quote', label: isHeCap ? 'ציטוט' : 'Quote' },
+        { id: 'footnote', label: isHeCap ? 'הערה' : 'Footnote' }
       ];
       for (const st of styles) {
         const sb = el('button', 'tok-capsule-pop-item', { type: 'button' }, st.label);
@@ -989,7 +992,8 @@ export class SpreadCanvas {
       }
       this.capsulePopover = pop;
       this.capsuleEl.appendChild(pop);
-      pop.style.left = `${btn.offsetLeft}px`;
+      const maxLeft = Math.max(4, this.capsuleEl.clientWidth - pop.offsetWidth - 4);
+      pop.style.left = `${Math.max(4, Math.min(btn.offsetLeft, maxLeft))}px`;
     });
 
     document.addEventListener('pointerdown', (e) => {

@@ -1101,7 +1101,7 @@
       font-weight: 500;
       color: var(--tok-text-secondary);
     }
-    @media (max-width: 1180px) {
+    @media (max-width: 1420px) {
       .tok-welcome-clock { display: none; }
     }
     .tok-welcome-card { width: 100%; max-width: 1040px; display: flex; flex-direction: column; gap: 22px; }
@@ -1381,7 +1381,7 @@
 
     /* Updates Header */
     .tok-drawer-head {
-      height: 50px;
+      height: 54px;
       flex: none;
       display: flex;
       align-items: center;
@@ -1390,12 +1390,23 @@
       border-bottom: 1px solid var(--tok-border-subtle);
       background: var(--tok-bg-surface-2);
     }
+    .tok-drawer-head h2 {
+      font-size: 15px;
+      font-weight: 600;
+      margin: 0;
+      color: var(--tok-text-primary);
+    }
+    .tok-drawer-head p {
+      font-size: 12px;
+      color: var(--tok-text-secondary);
+      margin: 0;
+    }
     .tok-drawer-head-icon {
       width: 30px;
       height: 30px;
       border-radius: 8px;
-      background: rgba(30, 74, 158, 0.12);
-      color: #1E4A9E;
+      background: var(--tok-accent-soft);
+      color: var(--tok-accent-text);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -1454,13 +1465,13 @@
       color: var(--tok-text-primary);
     }
     .tok-filter-chip-active {
-      background: #1E4A9E;
-      color: #ffffff;
-      border-color: #1E4A9E;
+      background: var(--tok-accent-primary);
+      color: var(--tok-on-accent);
+      border-color: var(--tok-accent-primary);
     }
     .tok-filter-chip-active:hover {
-      background: #183b7e;
-      color: #ffffff;
+      background: var(--tok-accent-hover);
+      color: var(--tok-on-accent);
     }
 
     /* Drawer Body & Cards */
@@ -1501,7 +1512,7 @@
       border-inline-start: 4px solid #7c3aed;
     }
     .tok-changelog-minor {
-      border-inline-start: 4px solid #1E4A9E;
+      border-inline-start: 4px solid var(--tok-accent-primary);
     }
     .tok-changelog-card-header {
       display: flex;
@@ -1621,11 +1632,13 @@
       text-align: center;
       box-sizing: border-box;
     }
-    .tok-update-pill-features { background: rgba(124, 58, 237, 0.12); color: #7c3aed; }
-    .tok-update-pill-typography { background: rgba(180, 83, 9, 0.12); color: #b45309; }
-    .tok-update-pill-improvements { background: rgba(30, 74, 158, 0.12); color: #1e4a9e; }
-    .tok-update-pill-fixes { background: rgba(21, 128, 61, 0.12); color: #15803d; }
-    .tok-update-pill-performance { background: rgba(2, 132, 199, 0.12); color: #0284c7; }
+    .tok-update-pill-features { background: rgba(124, 58, 237, 0.14); color: #6d28d9; }
+    .tok-update-pill-typography { background: var(--tok-warning-soft); color: var(--tok-status-warning); }
+    .tok-update-pill-improvements { background: var(--tok-accent-soft); color: var(--tok-accent-text); }
+    .tok-update-pill-fixes { background: var(--tok-success-soft); color: var(--tok-status-success); }
+    .tok-update-pill-performance { background: rgba(2, 132, 199, 0.14); color: #0369a1; }
+    [data-theme="dark"] .tok-update-pill-features { background: rgba(139, 92, 246, 0.22); color: #c4b5fd; }
+    [data-theme="dark"] .tok-update-pill-performance { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
 
     .tok-badge-major {
       background: #7c3aed;
@@ -1636,8 +1649,8 @@
       font-size: 11px;
     }
     .tok-badge-info {
-      background: rgba(30, 74, 158, 0.12);
-      color: #1e4a9e;
+      background: var(--tok-accent-soft);
+      color: var(--tok-accent-text);
       padding: 2px 8px;
       font-weight: 600;
       border-radius: 10px;
@@ -2611,7 +2624,12 @@
         transform: none;
         max-width: 220px;
       }
-      .tok-search-pill span {
+      .tok-search-pill {
+        width: 30px;
+        padding: 0;
+        justify-content: center;
+      }
+      .tok-search-pill > span:not(.tok-icon-wrap) {
         display: none;
       }
       .tok-status-bar .tok-guided-hide {
@@ -2619,7 +2637,9 @@
       }
     }
     :root[data-guided-mode="steps"] .tok-guided-hide,
-    :root[data-guided-mode="steps"] .tok-structure {
+    :root[data-guided-mode="steps"] .tok-structure,
+    :root[data-guided-mode="steps"] .tok-structure-resizer,
+    .tok-inspector-resizer:has(+ .tok-inspector-bar.tok-collapsed) {
       display: none !important;
     }
   </style>

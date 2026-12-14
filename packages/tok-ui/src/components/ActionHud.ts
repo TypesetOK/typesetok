@@ -114,12 +114,14 @@ export class ActionHud {
     } else {
       // Position smartly: if selection is high up, put HUD below it; otherwise put it well above with clearance
       const maxLeft = Math.max(10, window.innerWidth - width - 10);
+      const maxTop = Math.max(45, window.innerHeight - height - 10);
       const targetLeft = Math.min(maxLeft, Math.max(10, x - width / 2));
       let targetTop = y - 56;
       if (targetTop < 50) {
         // Place below the click so it never disappears off-screen or covers text
         targetTop = y + 32;
       }
+      targetTop = Math.min(maxTop, Math.max(45, targetTop));
       this.element.style.left = `${targetLeft}px`;
       this.element.style.top = `${targetTop}px`;
     }
