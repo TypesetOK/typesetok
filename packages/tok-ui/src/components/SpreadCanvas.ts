@@ -765,15 +765,15 @@ export class SpreadCanvas {
     this.zoomHud.appendChild(el('span', 'tok-stage-sep', { 'aria-hidden': 'true' }));
 
     const zoomOut = iconButton('minus', 'הקטנת תצוגה (Ctrl+-)', () => this.applyUserZoom(this.zoomPercent - 10), {
-      size: 13,
-      attrs: { style: 'width:24px;height:24px;border-radius:50%;' }
+      size: 12,
+      attrs: { style: 'width:22px;height:22px;border-radius:50%;' }
     });
     this.zoomHud.appendChild(zoomOut);
 
     this.zoomDisplayBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
       type: 'button',
       title: 'איפוס ל-100% (Ctrl+0)',
-      style: 'font-size:11px;font-weight:600;min-width:40px;padding:0 3px;height:24px;'
+      style: 'font-size:11px;font-weight:600;min-width:36px;padding:0 3px;height:22px;'
     }, `${this.zoomPercent}%`) as HTMLButtonElement;
     this.zoomDisplayBtn.addEventListener('click', () => {
       if (this.zoomPercent === 100) this.fitToWindow();
@@ -782,14 +782,14 @@ export class SpreadCanvas {
     this.zoomHud.appendChild(this.zoomDisplayBtn);
 
     const zoomIn = iconButton('plus', 'הגדלת תצוגה (Ctrl++)', () => this.applyUserZoom(this.zoomPercent + 10), {
-      size: 13,
-      attrs: { style: 'width:24px;height:24px;border-radius:50%;' }
+      size: 12,
+      attrs: { style: 'width:22px;height:22px;border-radius:50%;' }
     });
     this.zoomHud.appendChild(zoomIn);
 
     const fitBtn = button('התאם לחלון', {
       className: 'tok-btn tok-btn-ghost tok-btn-xs tok-guided-hide',
-      attrs: { title: 'התאמה מלאה לחלון', style: 'font-size:11px;padding:0 6px;height:24px;' },
+      attrs: { title: 'התאמה מלאה לחלון', style: 'font-size:11px;padding:0 6px;height:22px;' },
       onClick: () => this.fitToWindow()
     });
     this.zoomHud.appendChild(fitBtn);
@@ -998,18 +998,7 @@ export class SpreadCanvas {
       }
     });
 
-    this.capsuleEl.style.position = 'static';
-    this.capsuleEl.style.transform = 'none';
-    this.capsuleEl.style.boxShadow = 'none';
-    this.capsuleEl.style.background = 'transparent';
-    this.capsuleEl.style.border = '0';
-    this.capsuleEl.style.padding = '0';
-    if (this.zoomHud) {
-      this.zoomHud.appendChild(el('span', 'tok-stage-sep', { 'aria-hidden': 'true' }));
-      this.zoomHud.appendChild(this.capsuleEl);
-    } else {
-      this.element.appendChild(this.capsuleEl);
-    }
+    this.element.appendChild(this.capsuleEl);
   }
 
   private updateZoomHud(): void {
