@@ -1078,6 +1078,11 @@
       flex-direction: column;
       align-items: flex-start;
       gap: 4px;
+      padding: 12px 18px;
+      background: var(--tok-bg-surface-1);
+      border: 1px solid var(--tok-border-strong);
+      border-radius: var(--tok-radius, 10px);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
       pointer-events: none;
       user-select: none;
       color: var(--tok-text-secondary);
@@ -1483,6 +1488,9 @@
       display: flex;
       flex-direction: column;
       gap: 10px;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
       transition: box-shadow 0.15s ease, border-color 0.15s ease;
     }
     .tok-changelog-card:hover {
@@ -1560,12 +1568,18 @@
       font-weight: 600;
       color: var(--tok-text-primary);
       margin: 0;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .tok-changelog-entry-summary {
       font-size: 12.5px;
       color: var(--tok-text-secondary);
       line-height: 1.5;
       margin: 0;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .tok-changelog-changes-list {
       list-style: none;
@@ -1584,6 +1598,9 @@
     }
     .tok-changelog-change-text {
       flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
       color: var(--tok-text-primary);
     }
 
@@ -1724,6 +1741,8 @@
     }
     .tok-major-body {
       flex: 1;
+      min-height: 0;
+      min-width: 0;
       overflow-y: auto;
       padding: 10px 12px;
       display: flex;
@@ -1734,12 +1753,18 @@
       font-size: 12.5px;
       font-weight: 600;
       color: var(--tok-text-primary);
+      min-width: 0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .tok-major-summary {
       font-size: 12px;
       color: var(--tok-text-secondary);
       line-height: 1.4;
       margin: 0;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .tok-major-list {
       list-style: none;
@@ -1748,6 +1773,7 @@
       display: flex;
       flex-direction: column;
       gap: 7px;
+      min-width: 0;
     }
     .tok-major-item {
       display: flex;
@@ -1755,6 +1781,7 @@
       gap: 7px;
       font-size: 11.5px;
       color: var(--tok-text-secondary);
+      min-width: 0;
     }
     .tok-major-item > .tok-icon-wrap {
       color: var(--tok-accent-primary);
@@ -1762,20 +1789,29 @@
       margin-top: 2px;
     }
     .tok-major-item-text {
+      flex: 1;
       display: flex;
       flex-direction: column;
       gap: 1px;
       min-width: 0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .tok-major-item-title {
       font-size: 12px;
       font-weight: 600;
       color: var(--tok-text-primary);
+      min-width: 0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .tok-major-item-desc {
       font-size: 11.5px;
       color: var(--tok-text-secondary);
       line-height: 1.35;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .tok-major-foot {
       display: flex;
@@ -2361,7 +2397,7 @@
     }
     .tok-capsule-btn:hover { background: var(--tok-bg-surface-hover); color: var(--tok-text-primary); }
     .tok-capsule-popover {
-      position: absolute; top: calc(100% + 6px);
+      position: absolute; bottom: calc(100% + 8px);
       display: flex; align-items: center; gap: 3px; padding: 6px;
       background: var(--tok-bg-elevated); border: 1px solid var(--tok-border-strong);
       border-radius: var(--tok-radius); box-shadow: var(--tok-shadow-float); z-index: 30;

@@ -102,62 +102,29 @@ jobs:
           $tag = "${{ needs.check-release.outputs.tag_name }}"
           Compress-Archive -Path target/release/tok-cli.exe -DestinationPath "tok-cli-${tag}-windows-x64.zip"
 
-      - name: Package Standalone Desktop App (Windows Tauri v2)
-        shell: pwsh
-        run: |
-          $tag = "${{ needs.check-release.outputs.tag_name }}"
-          $ver = $tag.TrimStart('v')
-          node scripts/build-desktop-bundle.mjs
-          $bundlePath = "dist/TypesetOK-${tag}-windows-x64"
-          if (-not (Test-Path $bundlePath)) {
-            $bundlePath = "dist/TypesetOK-v${ver}-windows-x64"
-          }
-          Compress-Archive -Path $bundlePath -DestinationPath "TypesetOK-${tag}-windows-desktop-app.zip"
-
-      # Download the full offline WebView2 Runtime installer
-      - name: Download WebView2 Offline Installer
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path "dist/redist" | Out-Null
-          Invoke-WebRequest `
-            -Uri "https://go.microsoft.com/fwlink/?linkid=2124701" `
-            -OutFile "dist/redist/MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
-
-      # Build both the regular and offline installers
-      - name: Compile Official Windows Installers (Inno Setup)
+      # Build the standard Windows installer (without offline WebView2 or portable zip)
+      - name: Compile Official Windows Installer (Inno Setup)
         shell: pwsh
         run: |
           $tag = "${{ needs.check-release.outputs.tag_name }}"
           $ver = $tag.TrimStart('v')
 
-          node scripts/build-installer.mjs --dual
+          node scripts/build-installer.mjs
 
           $setupSrc = "dist/TypesetOK-v${ver}-Setup-x64.exe"
-          $offlineSrc = "dist/TypesetOK-v${ver}-Setup-Offline-x64.exe"
 
           if (-not (Test-Path $setupSrc)) {
             throw "Standard installer not found: $setupSrc"
           }
 
-          if (-not (Test-Path $offlineSrc)) {
-            throw "Offline installer not found: $offlineSrc"
-          }
-
           Copy-Item $setupSrc "TypesetOK-${tag}-Setup.exe"
-          Copy-Item $offlineSrc "TypesetOK-${tag}-Setup-Offline.exe"
 
-      # Upload both installers
-      - name: Upload Windows Installer artifacts
+      # Upload installer
+      - name: Upload Windows Installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows-installer
-          path: TypesetOK-*-Setup*.exe
-
-      - name: Upload Desktop App artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: desktop-app
-          path: TypesetOK-*-windows-desktop-app.zip
+          path: TypesetOK-*-Setup.exe
 
       - name: Upload binary artifact
         uses: actions/upload-artifact@v4
@@ -166,46 +133,11 @@ jobs:
           path: tok-cli-*-windows-x64.zip
 
   # ──────────────────────────────────────────────
-  # 2. Build Frontend & UI Workbench Distribution
-  # ──────────────────────────────────────────────
-  build-frontend:
-    name: Build Frontend UI Distribution
-    needs: [check-release]
-    if: needs.check-release.outputs.should_release == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-
-      - name: Install dependencies
-        run: npm install
-
-      - name: Build TypeScript packages & UI bundle
-        run: npm run build
-
-      - name: Package UI distribution bundle
-        run: |
-          mkdir -p dist-package
-          cp -r packages/tok-ui/dist-tauri dist-package/ui
-          cp -r assets dist-package/assets
-          cp README.md LICENSE.md dist-package/
-          tar -czvf "typesetok-desktop-workbench-${{ needs.check-release.outputs.tag_name }}.tar.gz" dist-package
-
-      - name: Upload UI artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: workbench-bundle
-          path: typesetok-desktop-workbench-*.tar.gz
-
-  # ──────────────────────────────────────────────
-  # 3. Create GitHub Release & Attach Assets
+  # 2. Create GitHub Release & Attach Assets
   # ──────────────────────────────────────────────
   create-release:
     name: Create GitHub Release
-    needs: [check-release, build-binaries, build-frontend]
+    needs: [check-release, build-binaries]
     if: needs.check-release.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     steps:

@@ -956,7 +956,7 @@ export class SpreadCanvas {
       }
       this.capsulePopover = pop;
       this.capsuleEl.appendChild(pop);
-      pop.style.insetInlineStart = `${btn.offsetLeft}px`;
+      pop.style.left = `${btn.offsetLeft}px`;
     });
 
     addCapsuleBtn('תמונה', () => {
@@ -989,7 +989,7 @@ export class SpreadCanvas {
       }
       this.capsulePopover = pop;
       this.capsuleEl.appendChild(pop);
-      pop.style.insetInlineStart = `${btn.offsetLeft}px`;
+      pop.style.left = `${btn.offsetLeft}px`;
     });
 
     document.addEventListener('pointerdown', (e) => {

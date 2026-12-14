@@ -620,9 +620,14 @@ export class TypesetOkApp {
         const activeEl = document.activeElement as HTMLElement | null;
         if (activeEl && (activeEl.isContentEditable || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'INPUT')) {
           document.execCommand('insertText', false, ch);
-        } else if (this.storyEditor) {
+        } else if (this.inlineStoryEditor) {
+          this.inlineStoryEditor.getElement().focus();
+          document.execCommand('insertText', false, ch);
+        } else if (this.storyContainer.style.display !== 'none' && this.storyEditor) {
           this.storyEditor.getElement().focus();
           document.execCommand('insertText', false, ch);
+        } else {
+          this.showToast('לחץ פעמיים על פסקה כדי להוסיף תו');
         }
       },
       onInsertOrnament: () => {
@@ -636,7 +641,21 @@ export class TypesetOkApp {
           activeEditor.setParagraphStyle(sel.paraId, styleId);
           this.setDirty(true);
           this.scheduleRepaginate();
+          return;
         }
+        const targetFlowId = this.lastCanvasTarget?.flowId || this.activeFlowId || 'body';
+        const story = this.documentState.flows[targetFlowId];
+        const targetId = this.lastCanvasTarget?.paraId;
+        const para = targetId && story ? story.find((p) => p.id === targetId) : undefined;
+        if (para) {
+          this.markModifiedParagraph(para.id);
+          para.styleId = styleId;
+          if (this.storyEditor) this.storyEditor.loadStory(story);
+          this.setDirty(true);
+          this.scheduleRepaginate();
+          return;
+        }
+        this.showToast('בחר פסקה לעדכון סגנון');
       }
     });
 

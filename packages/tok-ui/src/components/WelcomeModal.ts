@@ -64,6 +64,7 @@ export class WelcomeModal {
   private modal: ModalController;
   private query = '';
   private shelf: HTMLElement | null = null;
+  private searchWrap: HTMLElement | null = null;
   private clockTimer: ReturnType<typeof setInterval> | null = null;
   private clockTimeEl: HTMLElement | null = null;
   private clockDateEl: HTMLElement | null = null;
@@ -258,6 +259,7 @@ export class WelcomeModal {
     const shelfHead = el('div', 'tok-shelf-bar');
     shelfHead.appendChild(el('h2', undefined, { id: 'tok-recent-h' }, t('shelfRecentBooks')));
     const searchWrap = el('label', 'tok-shelf-search');
+    this.searchWrap = searchWrap;
     searchWrap.appendChild(icon('search', 14));
     const search = el('input', 'tok-input', {
       type: 'search',
@@ -311,6 +313,9 @@ export class WelcomeModal {
     if (!shelf) return;
     shelf.replaceChildren();
     const all = getRecentProjects();
+    if (this.searchWrap) {
+      this.searchWrap.style.display = all.length > 0 ? '' : 'none';
+    }
     const q = this.query.trim().toLowerCase();
     const matches = all.filter((r) => !q || bookTitle(r).toLowerCase().includes(q) || (r.author || '').toLowerCase().includes(q));
     const list = q ? matches : matches.slice(0, SHELF_LIMIT);

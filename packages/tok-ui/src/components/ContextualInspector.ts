@@ -84,7 +84,7 @@ export class ContextualInspector {
   private callbacks: InspectorCallbacks;
   private isCollapsed = false;
   private wizardStep = 1;
-  private panelMode: InspectorPanelMode = 'settings';
+  private panelMode: InspectorPanelMode = 'steps';
   private completedWizardSteps: Set<number> = new Set();
   private activeTemplateId = 'prose';
   private renderedStructureSig = '';
