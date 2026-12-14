@@ -1767,6 +1767,8 @@ impl TypesettingEngine {
             }
         }
 
+        // Lines set beside the opening word's window (1..n), when there is one.
+        let mut window_lines = 0usize;
         // Apply hang_first_word_lines ("empty window" under the opening word) if >= 2.
         if hang_first_word_lines >= 2 {
             // Measure the first word (everything up to the first Glue) + one space.
@@ -1785,6 +1787,7 @@ impl TypesettingEngine {
             }
             if found_glue && first_word_w > 0.0 {
                 let n_lines = hang_first_word_lines as usize;
+                window_lines = n_lines;
                 let base_len = effective_profile.widths.len().max(1);
                 let last_w = *effective_profile.widths.last().unwrap_or(&300.0);
                 let last_off = *effective_profile.offsets.last().unwrap_or(&0.0);
@@ -1860,7 +1863,25 @@ impl TypesettingEngine {
         let total_lines = spans.len();
         let mut result_lines = Vec::with_capacity(total_lines);
 
-        for (idx, span) in spans.into_iter().enumerate() {
+        // Where the second word of the first line starts, after justification. Lines beside
+        // the window start exactly there: the window was cut at the natural space after the
+        // opening word, but justifying the first line widens (or narrows) that space.
+        let mut window_edge: Option<f32> = None;
+        for (idx, mut span) in spans.into_iter().enumerate() {
+            if let Some(edge) = window_edge.filter(|_| idx >= 1 && idx < window_lines) {
+                if is_rtl {
+                    let delta = span.x_offset + span.target_width - edge;
+                    if delta.abs() < font_size * 2.0 && span.target_width - delta > 10.0 {
+                        span.target_width -= delta;
+                    }
+                } else {
+                    let delta = edge - span.x_offset;
+                    if delta.abs() < font_size * 2.0 && span.target_width - delta > 10.0 {
+                        span.x_offset += delta;
+                        span.target_width -= delta;
+                    }
+                }
+            }
             let is_last = idx + 1 == total_lines;
             // A line that ends at a manual line break (U+2028) is set like a last line:
             // stretching it to the full measure leaves huge gaps between its few words.
@@ -2099,6 +2120,33 @@ impl TypesettingEngine {
                 }
             };
             let mut current_x = base_start_x + (line_x_shift - span.x_offset);
+            if idx == 0 && window_lines > 1 {
+                // Advance from the line's start edge to the second word: the opening word and
+                // the space after it (glyphs are in visual order, so RTL counts from the end).
+                let mut adv = 0.0_f32;
+                let mut found = false;
+                let mut add = |g: &PositionedGlyph| {
+                    if found {
+                        return;
+                    }
+                    adv += g.x_advance;
+                    if g.character == Some(' ') {
+                        found = true;
+                    }
+                };
+                if is_rtl {
+                    justified.glyphs.iter().rev().for_each(&mut add);
+                } else {
+                    justified.glyphs.iter().for_each(&mut add);
+                }
+                if found {
+                    window_edge = Some(if is_rtl {
+                        current_x + line_width - adv
+                    } else {
+                        current_x + adv
+                    });
+                }
+            }
             let glyph_boxes: Vec<GlyphBox> = justified
                 .glyphs
                 .into_iter()
@@ -6420,6 +6468,40 @@ mod tests {
 
     /// The running header can be turned off; when on, it names the
     /// chapter heading in force (set by style, as the UI does) and sits in the top margin.
+    /// Lines beside the opening word's window start right under the first line's second
+    /// word, after that line was justified.
+    #[test]
+    fn window_lines_align_with_second_word() {
+        let text = "ולדינא נראה דמכלל ספק ברכות לא יצא מחמת דעת הבאה״ט ובדיעבד אינו חוזר ומברך אמנם מי שאכל גם מיני מזונות וגם שתה יין ובירך על המחיה לבד צריך לחזור ולברך ";
+        let mut para = ParagraphNode::new(FractionalIndex::initial(), "default-body", text);
+        para.style_patches.push(tok_core::styles::StylePatch {
+            hang_first_word_lines: Some(3),
+            ..Default::default()
+        });
+        for width in [180.0_f32, 200.0, 230.0, 260.0] {
+            let lines = engine().typeset_paragraph(&para, width, 12.0, 16.0);
+            assert!(lines.len() > 3);
+            let space = lines[0]
+                .glyphs
+                .iter()
+                .rev()
+                .find(|g| g.character == Some(' '))
+                .expect("space after the opening word");
+            let second_word_edge = space.x;
+            for line in &lines[1..3] {
+                let right = line
+                    .glyphs
+                    .iter()
+                    .map(|g| g.x + g.width)
+                    .fold(f32::MIN, f32::max);
+                assert!(
+                    (right - second_word_edge).abs() < 0.3,
+                    "width {width}: window line ends at {right}, second word at {second_word_edge}"
+                );
+            }
+        }
+    }
+
     /// An opening word at text size with a window under it is set bold, as the enlarged one is.
     #[test]
     fn hanging_opening_word_is_bold() {
