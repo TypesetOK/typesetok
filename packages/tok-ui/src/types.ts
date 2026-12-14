@@ -11,6 +11,12 @@ export interface DocumentSettings {
   title: string;
   /** Author name; written to the document metadata on save. */
   author?: string;
+  /** Real book cover image (data URL or asset path) shown on the shelf and preserved in document metadata. */
+  coverImage?: string;
+  /** Optional subtitle stamped beneath the book title on the bound shelf cover. */
+  coverSubtitle?: string;
+  /** Binding leather/cloth style preset ('auto' picks deterministically from the curated Torah palette). */
+  coverBinding?: 'auto' | 'burgundy' | 'navy' | 'mahogany' | 'obsidian' | 'olive';
   pageSize: '17x24' | 'A4' | 'B5' | 'Crown' | '15x21' | '12x17' | 'A5' | 'Custom';
   pageWidthMm: number;
   pageHeightMm: number;

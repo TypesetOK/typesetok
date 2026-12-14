@@ -1,5 +1,7 @@
 import { i18n } from '../i18n';
 import { hostSettings } from '../platform/hostSettings.js';
+import type { DocumentSettings } from '../types.js';
+import { isTorahBindingId, isValidCoverImageSrc, type TorahBindingChoice } from '../utils/torahCover.js';
 
 export interface RecentProject {
   name: string;
@@ -12,6 +14,9 @@ export interface RecentProject {
   templateId?: string;
   templateName?: string;
   author?: string;
+  coverImage?: string;
+  coverSubtitle?: string;
+  coverBinding?: TorahBindingChoice;
 }
 
 const TEMPLATE_ID_TO_INDEX: Record<string, number> = {
@@ -25,6 +30,50 @@ const TEMPLATE_ID_TO_INDEX: Record<string, number> = {
 export function resolveTemplateIndex(templateId?: string): number {
   if (!templateId) return 0;
   return TEMPLATE_ID_TO_INDEX[templateId] ?? 2; // default to 'prose' (index 2) if unknown/blank
+}
+
+export function buildCoverFieldsFromSettings(settings?: Partial<DocumentSettings>): {
+  coverImage?: string;
+  coverSubtitle?: string;
+  coverBinding?: TorahBindingChoice;
+} {
+  if (!settings) return {};
+  const image = isValidCoverImageSrc(settings.coverImage) ? settings.coverImage.trim() : undefined;
+  const subtitle = typeof settings.coverSubtitle === 'string' && settings.coverSubtitle.trim()
+    ? settings.coverSubtitle.trim()
+    : undefined;
+  const binding: TorahBindingChoice | undefined = settings.coverBinding === 'auto' || isTorahBindingId(settings.coverBinding)
+    ? settings.coverBinding
+    : undefined;
+  return {
+    ...(image ? { coverImage: image } : {}),
+    ...(subtitle ? { coverSubtitle: subtitle } : {}),
+    ...(binding ? { coverBinding: binding } : {})
+  };
+}
+
+function saveRecentProjectsSafe(list: RecentProject[]): void {
+  const capped = list.slice(0, 50);
+  try {
+    hostSettings.set('tok_recent_projects', JSON.stringify(capped));
+    return;
+  } catch (err) {
+    // If localStorage quota is tight due to embedded cover data URLs, strip coverImage
+    // from the oldest entries first while keeping the newest items intact.
+    const trimmed = capped.map((item) => ({ ...item }));
+    for (let i = trimmed.length - 1; i >= 0; i--) {
+      if (trimmed[i].coverImage) {
+        delete trimmed[i].coverImage;
+        try {
+          hostSettings.set('tok_recent_projects', JSON.stringify(trimmed));
+          return;
+        } catch {
+          // keep pruning older cover images
+        }
+      }
+    }
+    console.warn('[WELCOME] Failed to persist recent projects:', err);
+  }
 }
 
 const DUMMY_PROJECT_NAMES = new Set([
@@ -188,6 +237,9 @@ export function addRecentProject(entry: {
   templateId?: string;
   templateName?: string;
   author?: string;
+  coverImage?: string;
+  coverSubtitle?: string;
+  coverBinding?: TorahBindingChoice;
   lastSavedAt?: string;
   lastClosedAt?: string;
 }): void {
@@ -197,8 +249,20 @@ export function addRecentProject(entry: {
   try {
     const nowIso = new Date().toISOString();
     const saved = entry.lastSavedAt || nowIso;
-    const list = getRecentProjects().filter((p) => p.name !== entry.name && p.path !== entry.path);
-    const resolvedIdx = entry.template ?? (entry.templateId ? resolveTemplateIndex(entry.templateId) : 0);
+    const existingAll = getRecentProjects();
+    const prev = existingAll.find((p) => (entry.path && p.path === entry.path) || p.name === entry.name);
+    const list = existingAll.filter((p) => p.name !== entry.name && p.path !== entry.path);
+    const resolvedIdx = entry.template ?? (entry.templateId ? resolveTemplateIndex(entry.templateId) : (prev?.template ?? 0));
+    const coverImage = entry.coverImage !== undefined
+      ? (isValidCoverImageSrc(entry.coverImage) ? entry.coverImage.trim() : undefined)
+      : prev?.coverImage;
+    const coverSubtitle = entry.coverSubtitle !== undefined
+      ? (entry.coverSubtitle.trim() || undefined)
+      : prev?.coverSubtitle;
+    const coverBinding = entry.coverBinding !== undefined
+      ? entry.coverBinding
+      : prev?.coverBinding;
+
     list.unshift({
       name: entry.name,
       path: entry.path,
@@ -209,11 +273,61 @@ export function addRecentProject(entry: {
       template: resolvedIdx,
       ...(entry.templateId ? { templateId: entry.templateId } : {}),
       ...(entry.templateName ? { templateName: entry.templateName } : {}),
-      ...(entry.author ? { author: entry.author } : {})
+      ...(entry.author ? { author: entry.author } : {}),
+      ...(coverImage ? { coverImage } : {}),
+      ...(coverSubtitle ? { coverSubtitle } : {}),
+      ...(coverBinding && coverBinding !== 'auto' ? { coverBinding } : {})
     });
-    hostSettings.set('tok_recent_projects', JSON.stringify(list.slice(0, 50)));
+    saveRecentProjectsSafe(list);
   } catch (err) {
     console.warn('[WELCOME] Failed to save recent project:', err);
+  }
+}
+
+export function updateRecentProjectCover(
+  nameOrPath: string,
+  cover: {
+    title?: string;
+    author?: string;
+    coverImage?: string | null;
+    coverSubtitle?: string | null;
+    coverBinding?: TorahBindingChoice;
+  }
+): void {
+  if (!nameOrPath) return;
+  try {
+    const list = getRecentProjects();
+    let changed = false;
+    for (const p of list) {
+      if (p.path === nameOrPath || p.name === nameOrPath || p.name === `${nameOrPath}.tok`) {
+        if (cover.title && cover.title.trim()) {
+          p.name = `${cover.title.trim().replace(/\.tok$/i, '')}.tok`;
+        }
+        if (cover.author !== undefined) {
+          if (cover.author.trim()) p.author = cover.author.trim();
+          else delete p.author;
+        }
+        if (cover.coverImage === null || cover.coverImage === '') {
+          delete p.coverImage;
+        } else if (cover.coverImage !== undefined && isValidCoverImageSrc(cover.coverImage)) {
+          p.coverImage = cover.coverImage.trim();
+        }
+        if (cover.coverSubtitle === null || cover.coverSubtitle === '') {
+          delete p.coverSubtitle;
+        } else if (cover.coverSubtitle !== undefined) {
+          p.coverSubtitle = cover.coverSubtitle.trim();
+        }
+        if (cover.coverBinding !== undefined) {
+          if (cover.coverBinding === 'auto') delete p.coverBinding;
+          else p.coverBinding = cover.coverBinding;
+        }
+        changed = true;
+        break;
+      }
+    }
+    if (changed) saveRecentProjectsSafe(list);
+  } catch (err) {
+    console.warn('[WELCOME] Failed to update recent project cover:', err);
   }
 }
 
@@ -227,7 +341,7 @@ export function updateProjectClosedTime(nameOrPath: string): void {
         break;
       }
     }
-    hostSettings.set('tok_recent_projects', JSON.stringify(list));
+    saveRecentProjectsSafe(list);
   } catch (err) {
     console.warn('[WELCOME] Failed to update recent projects:', err);
   }
@@ -237,7 +351,7 @@ export function removeRecentProject(nameOrPath: string): void {
   if (!nameOrPath) return;
   try {
     const list = getRecentProjects().filter((p) => p.name !== nameOrPath && p.path !== nameOrPath);
-    hostSettings.set('tok_recent_projects', JSON.stringify(list));
+    saveRecentProjectsSafe(list);
   } catch (err) {
     console.warn('[WELCOME] Failed to update recent projects:', err);
   }
@@ -253,7 +367,7 @@ export function renameRecentProject(oldName: string, newName: string): void {
       }
       return p;
     });
-    hostSettings.set('tok_recent_projects', JSON.stringify(list));
+    saveRecentProjectsSafe(list);
   } catch (err) {
     console.warn('[WELCOME] Failed to update recent projects:', err);
   }
