@@ -2581,3 +2581,100 @@ describe('Color tokens', () => {
   });
 });
 
+describe('Regression: Warm Paper default theme without Indigo palette and modal layout fixes', () => {
+  test('Indigo palette is removed and Warm Paper remains the default in theme.ts and index.html', async () => {
+    const { DEFAULT_THEME_SETTINGS, THEME_PALETTES, ACCENT_PRESETS, sanitizeThemeSettings } = await loadTs('packages/tok-ui/src/theme.ts');
+    assert.equal(DEFAULT_THEME_SETTINGS.paletteId, 'warm-paper');
+    assert.equal(THEME_PALETTES[0].id, 'warm-paper');
+    assert.equal(DEFAULT_THEME_SETTINGS.accentColor, ACCENT_PRESETS[0].value);
+    assert.equal(THEME_PALETTES.some((p) => p.id === 'indigo'), false);
+    assert.equal(sanitizeThemeSettings({ paletteId: 'indigo' }, DEFAULT_THEME_SETTINGS).paletteId, 'warm-paper');
+
+    const html = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/index.html'), 'utf8');
+    assert.match(html, /<html[^>]+data-theme="light"/);
+    assert.match(html, /--tok-bg-app:\s*#F4EFE4;/);
+    assert.match(html, /--tok-bg-surface-1:\s*#FBF8F2;/);
+  });
+
+  test('wide multi-column and editor modals open centered (not squashed into docked side strips)', () => {
+    const centeredModals = [
+      'packages/tok-ui/src/components/TextCleanupModal.ts',
+      'packages/tok-ui/src/components/MasterPagesModal.ts',
+      'packages/tok-ui/src/components/CharacterStyleEditorModal.ts',
+      'packages/tok-ui/src/components/PreflightModal.ts',
+      'packages/tok-ui/src/components/TocModal.ts',
+      'packages/tok-ui/src/components/StyleEditorModal.ts',
+    ];
+    for (const rel of centeredModals) {
+      const src = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+      assert.ok(!/docked\s*:\s*true/.test(src), `${rel} must not use docked: true`);
+    }
+  });
+
+  test('StyleEditorModal renders preview on paper background and every modal has a modal title', () => {
+    const styleEditorSrc = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/components/StyleEditorModal.ts'), 'utf8');
+    assert.match(styleEditorSrc, /background:var\(--tok-paper/);
+
+    const titledModals = [
+      'StyleEditorModal.ts',
+      'BatchImportModal.ts',
+      'CustomFlowModal.ts',
+      'ImportTemplateModal.ts',
+      'TextCleanupModal.ts',
+      'MissingFontsModal.ts',
+      'OrnamentsPickerModal.ts',
+      'TableEditorModal.ts',
+    ];
+    for (const name of titledModals) {
+      const src = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/components', name), 'utf8');
+      assert.ok(src.includes('data-modal-title'), `${name} should mark its heading with data-modal-title`);
+    }
+  });
+
+  test('TextCleanupModal renders 3-column proofreading grid centered and stays interactive across category clicks', async () => {
+    const { JSDOM } = await import('jsdom');
+    const dom = new JSDOM('<!doctype html><html dir="rtl" lang="he"><body></body></html>');
+    const prev = {
+      document: globalThis.document,
+      window: globalThis.window,
+      HTMLElement: globalThis.HTMLElement,
+      HTMLInputElement: globalThis.HTMLInputElement,
+      HTMLSelectElement: globalThis.HTMLSelectElement,
+      CSS: globalThis.CSS,
+    };
+    globalThis.document = dom.window.document;
+    globalThis.window = dom.window;
+    globalThis.HTMLElement = dom.window.HTMLElement;
+    globalThis.HTMLInputElement = dom.window.HTMLInputElement;
+    globalThis.HTMLSelectElement = dom.window.HTMLSelectElement;
+    globalThis.CSS = { escape: (v) => String(v) };
+    try {
+      const { TextCleanupModal } = await loadTs('packages/tok-ui/src/components/TextCleanupModal.ts');
+      const modal = new TextCleanupModal({ onApply: () => {} });
+      dom.window.document.body.appendChild(modal.element);
+      modal.show({
+        activeFlowId: 'main',
+        activeFlowDisplayName: 'גוף הספר',
+        getParagraphs: () => [{ id: 'p1', text: 'שלום  עולם (בדיקה' }],
+      });
+      assert.equal(modal.element.classList.contains('tok-docked-overlay'), false);
+      assert.equal(modal.element.classList.contains('tok-open'), true);
+      assert.ok(modal.element.querySelector('.tok-proof-grid'));
+      const catBtns = modal.element.querySelectorAll('.tok-proof-cat-btn');
+      assert.equal(catBtns.length, 6);
+      catBtns[1].click();
+      const activeBtn = modal.element.querySelector('.tok-proof-cat-btn.is-active');
+      assert.ok(activeBtn);
+      assert.equal(activeBtn.getAttribute('data-focus-key'), 'cat-spaces');
+      assert.equal(modal.element.querySelectorAll('.tok-proof-issue-card').length, 1);
+      assert.equal(modal.element.getAttribute('aria-modal'), 'true');
+    } finally {
+      globalThis.document = prev.document;
+      globalThis.window = prev.window;
+      globalThis.HTMLElement = prev.HTMLElement;
+      globalThis.HTMLInputElement = prev.HTMLInputElement;
+      globalThis.HTMLSelectElement = prev.HTMLSelectElement;
+      globalThis.CSS = prev.CSS;
+    }
+  });
+});
