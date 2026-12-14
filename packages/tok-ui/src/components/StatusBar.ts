@@ -162,7 +162,7 @@ export class StatusBar {
     this.pageText.textContent = this.pageLabel;
     if (this.layoutText && this.layoutDot) {
       if (this.layoutState === 'typesetting') {
-        this.layoutDot.style.background = 'var(--tok-accent, #3B82F6)';
+        this.layoutDot.style.background = 'var(--tok-accent-primary)';
         this.layoutText.textContent = 'מעמד כעת...';
       } else if (this.layoutState === 'pending') {
         this.layoutDot.style.background = 'var(--tok-status-warning, #F59E0B)';
