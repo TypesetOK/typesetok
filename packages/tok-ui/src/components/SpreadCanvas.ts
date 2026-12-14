@@ -252,6 +252,7 @@ export class SpreadCanvas {
       this.scroller.setAttribute('aria-label', t('canvasAria'));
       this.syncResponsiveBars();
       this.updateStageBar();
+      this.syncStageViewTrigger();
       if (this.pages.length) this.renderSpreads();
     });
 
