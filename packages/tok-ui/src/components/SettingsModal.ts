@@ -130,8 +130,6 @@ export class SettingsModal {
     this.element.dir = i18n.getDirection();
 
     const card = el('div', 'tok-dialog tok-settings-card');
-    card.style.width = '880px';
-    card.style.height = '690px';
 
     // Header
     const head = el('div', 'tok-dialog-head');
