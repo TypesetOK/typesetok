@@ -150,7 +150,7 @@ export class TopSystemBar {
     const nameEl = this.element.querySelector('.tok-doc-title-name');
     if (nameEl && this.documentTitle) {
       const cleanTitle = this.documentTitle.replace(/\.tok$/i, '');
-      nameEl.textContent = isDirty ? `• ${cleanTitle}` : cleanTitle;
+      nameEl.textContent = cleanTitle;
     }
     if (this.saveBadgeEl) {
       this.saveBadgeEl.textContent = isDirty ? t('topBarUnsaved') : t('topBarSaved');
@@ -401,7 +401,7 @@ export class TopSystemBar {
       style: 'cursor: pointer; border-radius: 3px; padding: 1px 4px;'
     } : {
       style: 'opacity: 0.65; padding: 1px 4px;'
-    }, hasDoc && this.isDirty ? `• ${cleanTitle}` : cleanTitle);
+    }, cleanTitle);
     if (hasDoc) {
       titleSpan.addEventListener('dblclick', (e) => {
         e.stopPropagation();

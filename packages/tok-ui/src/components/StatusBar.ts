@@ -45,7 +45,6 @@ export class StatusBar {
   private layoutText!: HTMLElement;
   private unitBtn!: HTMLButtonElement;
   private unit: DisplayUnit = 'mm';
-  private zoomSelect!: HTMLSelectElement;
   private whatsNewBell?: UpdatesBellButton;
   private otzariaBtn?: HTMLButtonElement;
   private otzariaText?: HTMLElement;
@@ -185,22 +184,6 @@ export class StatusBar {
       this.preflightStatus === 'clean' ? t('statusPreflightClean')
         : this.preflightStatus === 'warning' ? t('statusPreflightWarnings')
           : t('statusPreflightErrors');
-
-    // A zoom value that is not a preset (e.g. "fit to window") still needs an option to show.
-    this.zoomSelect.querySelectorAll('option[data-custom]').forEach((o) => {
-      if ((o as HTMLOptionElement).value !== String(this.zoom)) o.remove();
-    });
-    if (!ZOOM_PRESETS.includes(this.zoom) && !this.zoomSelect.querySelector(`option[value="${this.zoom}"]`)) {
-      const opt = this.createZoomOption(this.zoom);
-      opt.dataset.custom = '';
-      const after = Array.from(this.zoomSelect.options).find((o) => parseInt(o.value, 10) > this.zoom);
-      this.zoomSelect.insertBefore(opt, after ?? null);
-    }
-    this.zoomSelect.value = String(this.zoom);
-  }
-
-  private createZoomOption(z: number): HTMLOptionElement {
-    return el('option', undefined, { value: String(z) }, `${z}%`);
   }
 
   private build(): void {
@@ -220,6 +203,7 @@ export class StatusBar {
       aboutBtn.appendChild(el('span', undefined, undefined, t('sidebarAbout')));
       aboutBtn.addEventListener('click', () => this.callbacks.onOpenAbout?.());
       this.element.appendChild(aboutBtn);
+      this.element.appendChild(el('span', 'tok-status-sep', { 'aria-hidden': 'true' }));
     }
 
     // Page indicator: opens the page view (it does NOT open command search)
@@ -254,6 +238,7 @@ export class StatusBar {
     this.flowText = el('strong', undefined, { style: 'font-weight:600;color:var(--tok-text-primary)' });
     flowItem.appendChild(this.flowText);
     this.element.appendChild(flowItem);
+    this.element.appendChild(el('span', 'tok-status-sep tok-guided-hide', { 'aria-hidden': 'true' }));
 
     const layoutStatus = el('span', 'tok-status-layout tok-guided-hide', {
       style: 'display:inline-flex;align-items:center;gap:5px;color:var(--tok-text-muted);font-size:11.5px;'
@@ -311,8 +296,6 @@ export class StatusBar {
     this.busyItem.appendChild(this.busyText);
     this.element.appendChild(this.busyItem);
 
-    this.element.appendChild(el('span', 'tok-guided-hide', undefined, t('statusJustificationRules')));
-
     this.pfItem = el('button', 'tok-status-btn', { type: 'button', 'data-tour': 'preflight' });
     this.pfItem.appendChild(el('span', 'tok-dot', { 'aria-hidden': 'true' }));
     this.pfText = el('span', undefined, { style: 'font-weight:500' });
@@ -320,17 +303,10 @@ export class StatusBar {
     this.pfItem.addEventListener('click', () => this.callbacks.onPreflightClick());
     this.element.appendChild(this.pfItem);
 
-    this.zoomSelect = el('select', 'tok-status-btn tok-guided-hide', { 'aria-label': t('statusZoom'), title: t('statusZoom'), style: 'cursor:pointer' });
-    for (const z of ZOOM_PRESETS) this.zoomSelect.appendChild(this.createZoomOption(z));
-    this.zoomSelect.addEventListener('change', () => {
-      const z = parseInt(this.zoomSelect.value, 10);
-      if (!Number.isFinite(z)) return;
-      this.zoom = z;
-      this.callbacks.onZoomChange(z);
-    });
-    this.element.appendChild(this.zoomSelect);
-
     // Far left (end in RTL): What's New next to Settings, then Settings at far left
+    if (this.callbacks.onOpenWhatsNew || this.callbacks.onOpenSettings) {
+      this.element.appendChild(el('span', 'tok-status-sep', { 'aria-hidden': 'true' }));
+    }
     if (this.callbacks.onOpenWhatsNew) {
       this.whatsNewBell = new UpdatesBellButton({
         onClick: () => this.callbacks.onOpenWhatsNew?.(),

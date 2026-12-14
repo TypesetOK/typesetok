@@ -502,7 +502,7 @@ export class ContextualInspector {
 
     const mainCol = el('div', 'tok-inspector-main');
 
-    // 1. Top bar of inspector
+    // 1. Unified compact top bar: collapse button + mode switch (Step-by-step vs Settings)
     const topBar = el('div', 'tok-inspector-top-bar');
 
     const collapseBtn = el('button', 'tok-btn tok-btn-ghost tok-insp-toggle-btn', {
@@ -515,18 +515,6 @@ export class ContextualInspector {
     collapseBtn.addEventListener('click', () => this.toggleCollapse());
     topBar.appendChild(collapseBtn);
 
-    const titleWrap = el('div', 'tok-insp-header-title-wrap');
-    const modeIcon: IconName = this.mode === 'text-edit' ? 'typography' : this.mode === 'text-frame' ? 'ruler' : 'pages';
-    titleWrap.appendChild(icon(modeIcon, 14));
-    const titleEl = el('span', 'tok-insp-header-title', undefined, t('inspInspectorTitle'));
-    titleWrap.appendChild(titleEl);
-    topBar.appendChild(titleWrap);
-    topBar.appendChild(el('span', undefined, { style: 'width:28px;' }));
-
-    mainCol.appendChild(topBar);
-
-    // Dual-mode toggle: Step-by-step vs Settings
-    const modeBar = el('div', 'tok-insp-mode-bar');
     const modeSeg = el('div', 'tok-seg tok-seg-compact', { role: 'tablist', 'aria-label': 'מצב פאנל עיצוב' });
     const stepsTabBtn = el('button', 'tok-seg-btn', {
       type: 'button',
@@ -556,8 +544,9 @@ export class ContextualInspector {
     });
     modeSeg.appendChild(stepsTabBtn);
     modeSeg.appendChild(settingsTabBtn);
-    modeBar.appendChild(modeSeg);
-    mainCol.appendChild(modeBar);
+    topBar.appendChild(modeSeg);
+
+    mainCol.appendChild(topBar);
 
     // 2. Scrollable Body (fixed list of tools, never hidden by context)
     const body = el('div', 'tok-inspector-body');

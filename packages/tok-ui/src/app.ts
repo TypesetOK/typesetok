@@ -550,7 +550,9 @@ export class TypesetOkApp {
       onRequestActionHud: (x, y, initialValues) => {
         const isFullscreen = Boolean(document.fullscreenElement);
         const inspectorHidden = this.inspector?.element.style.display === 'none';
-        if (!isFullscreen && !inspectorHidden) {
+        const inspectorCollapsed = this.inspector?.isInspectorCollapsed?.() ?? false;
+        const isStepsMode = this.inspector?.getPanelMode?.() === 'steps';
+        if (isStepsMode || (!isFullscreen && !inspectorHidden && !inspectorCollapsed)) {
           this.actionHud.hide();
           return;
         }
@@ -3570,31 +3572,10 @@ export class TypesetOkApp {
     bar.appendChild(this.storyFlowChip);
     bar.appendChild(el('span', 'tok-divider-v', { 'aria-hidden': 'true', style: 'height:18px' }));
 
-    // History controls
-    const undoBtn = iconButton('undo', 'ביטול פעולה (Ctrl+Z)', () => this.runEditCommand('undo'), {
-      size: 14,
-      className: 'tok-btn tok-btn-ghost tok-btn-xs'
-    });
-    undoBtn.setAttribute('aria-label', 'ביטול פעולה (Ctrl+Z)');
-    undoBtn.setAttribute('aria-disabled', 'true');
-    const redoBtn = iconButton('redo', 'ביצוע חוזר (Ctrl+Y)', () => this.runEditCommand('redo'), {
-      size: 14,
-      className: 'tok-btn tok-btn-ghost tok-btn-xs'
-    });
-    redoBtn.setAttribute('aria-label', 'ביצוע חוזר (Ctrl+Y)');
-    redoBtn.setAttribute('aria-disabled', 'true');
+    // Sync editor history state with TopSystemBar undo/redo controls
     this.storyEditor.onHistoryChange((canUndo, canRedo) => {
-      undoBtn.disabled = !canUndo;
-      redoBtn.disabled = !canRedo;
-      undoBtn.setAttribute('aria-disabled', String(!canUndo));
-      redoBtn.setAttribute('aria-disabled', String(!canRedo));
-      undoBtn.style.opacity = canUndo ? '1' : '0.4';
-      redoBtn.style.opacity = canRedo ? '1' : '0.4';
       this.topBar?.setHistoryState(canUndo, canRedo);
     });
-    bar.appendChild(undoBtn);
-    bar.appendChild(redoBtn);
-    bar.appendChild(el('span', 'tok-divider-v', { 'aria-hidden': 'true', style: 'height:18px' }));
 
     // Text formatting controls
     this.storyBoldBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
@@ -3722,20 +3703,26 @@ export class TypesetOkApp {
     textLargerBtn.addEventListener('click', () => stepStoryTextSize(1));
     bar.appendChild(textLargerBtn);
 
-    // Text color picker
-    this.storyTextColorInput = el('input', undefined, {
+    // Themed text color picker
+    const colorWrap = el('label', 'tok-btn tok-btn-ghost tok-btn-xs tok-story-color-btn', {
+      title: 'צבע טקסט',
+      'aria-label': 'צבע טקסט'
+    });
+    const colorGlyph = el('span', 'tok-story-color-glyph', undefined, 'א');
+    const colorBar = el('span', 'tok-story-color-swatch', { style: 'background:#1B1A17;' });
+    this.storyTextColorInput = el('input', 'tok-story-color-native', {
       type: 'color',
       value: '#1B1A17',
-      title: 'צבע טקסט',
-      'aria-label': 'צבע טקסט',
-      style: 'width:24px;height:24px;padding:1px;border:1px solid var(--tok-border-strong);border-radius:4px;background:transparent;cursor:pointer;'
+      'aria-label': 'צבע טקסט'
     }) as HTMLInputElement;
     this.storyTextColorInput.addEventListener('input', () => {
       const color = this.storyTextColorInput?.value;
       if (!color) return;
+      colorBar.style.background = color;
       this.applyQuickFormatting({ color }, { color });
     });
-    bar.appendChild(this.storyTextColorInput);
+    colorWrap.append(colorGlyph, colorBar, this.storyTextColorInput);
+    bar.appendChild(colorWrap);
 
     // Alignment controls
     const alignRightBtn = iconButton('alignRight', 'יישור לימין', () => {
@@ -3814,26 +3801,28 @@ export class TypesetOkApp {
     }, { size: 14, className: 'tok-btn tok-btn-ghost tok-btn-xs' });
     bar.appendChild(cleanupBtn);
 
-    bar.appendChild(el('span', 'tok-divider-v', { 'aria-hidden': 'true', style: 'height:18px' }));
+    bar.appendChild(el('span', 'tok-grow'));
 
-    // Typography size buttons
+    // Editor UI zoom controls (visually separated from document font size)
+    const uiZoomGroup = el('div', 'tok-story-ui-zoom', { title: 'גודל תצוגה בעורך (לא משפיע על ההדפסה)' });
     const fontSmallerBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
       type: 'button',
-      title: 'הקטנת גודל טקסט בעורך (Ctrl+-)',
-      style: 'min-width:26px;height:26px;padding:0 5px;font-size:12px;font-weight:700;line-height:1;display:flex;align-items:center;justify-content:center;'
+      title: 'הקטנת גודל תצוגה בעורך (Ctrl+-)',
+      'aria-label': 'הקטנת גודל תצוגה בעורך',
+      style: 'min-width:22px;height:22px;padding:0 4px;font-size:11px;font-weight:600;color:var(--tok-text-secondary);'
     }, 'א⁻');
     fontSmallerBtn.addEventListener('click', () => this.setStoryFont(this.storyFontPx - 1));
-    bar.appendChild(fontSmallerBtn);
-
     const fontLargerBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
       type: 'button',
-      title: 'הגדלת גודל טקסט בעורך (Ctrl++)',
-      style: 'min-width:26px;height:26px;padding:0 5px;font-size:12px;font-weight:700;line-height:1;display:flex;align-items:center;justify-content:center;'
+      title: 'הגדלת גודל תצוגה בעורך (Ctrl++)',
+      'aria-label': 'הגדלת גודל תצוגה בעורך',
+      style: 'min-width:22px;height:22px;padding:0 4px;font-size:11px;font-weight:600;color:var(--tok-text-secondary);'
     }, 'א⁺');
     fontLargerBtn.addEventListener('click', () => this.setStoryFont(this.storyFontPx + 1));
-    bar.appendChild(fontLargerBtn);
+    uiZoomGroup.append(fontSmallerBtn, fontLargerBtn);
+    bar.appendChild(uiZoomGroup);
 
-    bar.appendChild(el('span', 'tok-grow'));
+    bar.appendChild(el('span', 'tok-divider-v', { 'aria-hidden': 'true', style: 'height:18px' }));
     this.storyWordCount = el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-muted)' });
     bar.appendChild(this.storyWordCount);
     bar.appendChild(button(t('storyShowOnPage'), {
