@@ -1,6 +1,7 @@
 import { t, i18n } from '../i18n';
 import { el, icon, iconButton, selectField } from '../ui';
 import { DOCUMENT_FONTS, DEFAULT_DOCUMENT_FONT, getAvailableFonts } from '../fonts';
+import { clampFloatingRect } from '../utils/responsiveLayout';
 
 export interface ActionHudCallbacks {
   onFontChange: (fontFamily: string) => void;
@@ -61,10 +62,31 @@ export class ActionHud {
       }
     });
 
-    // Window drag event listeners
+    // Window drag & resize listeners
     window.addEventListener('pointermove', (e) => this.onPointerMove(e));
     window.addEventListener('pointerup', () => this.onPointerUp());
     window.addEventListener('pointercancel', () => this.onPointerUp());
+    window.addEventListener('resize', () => this.clampIntoViewport());
+  }
+
+  private clampIntoViewport(): void {
+    if (!this.isVisible) return;
+    const width = this.element.offsetWidth || 320;
+    const height = this.element.offsetHeight || 40;
+    const curLeft = parseFloat(this.element.style.left) || this.element.offsetLeft || 10;
+    const curTop = parseFloat(this.element.style.top) || this.element.offsetTop || 50;
+    const clamped = clampFloatingRect(
+      { left: curLeft, top: Math.max(46, curTop), width, height },
+      { width: window.innerWidth, height: window.innerHeight },
+      8
+    );
+    const top = Math.max(46, clamped.top);
+    this.element.style.left = `${clamped.left}px`;
+    this.element.style.top = `${top}px`;
+    if (this.userHasMoved) {
+      this.customLeft = clamped.left;
+      this.customTop = top;
+    }
   }
 
   public setAvailableStyles(styles: Array<{ value: string; label: string }>): void {
@@ -102,15 +124,17 @@ export class ActionHud {
     this.render();
 
     this.element.style.display = 'flex';
-    const width = this.element.offsetWidth || 380;
+    const width = this.element.offsetWidth || 320;
     const height = this.element.offsetHeight || 42;
 
     if (this.userHasMoved && this.customLeft !== null && this.customTop !== null) {
-      // Keep at the user's preferred location so it doesn't obstruct their view
-      const maxLeft = Math.max(10, window.innerWidth - width - 10);
-      const maxTop = Math.max(45, window.innerHeight - height - 10);
-      this.element.style.left = `${Math.min(maxLeft, Math.max(10, this.customLeft))}px`;
-      this.element.style.top = `${Math.min(maxTop, Math.max(45, this.customTop))}px`;
+      const clamped = clampFloatingRect(
+        { left: this.customLeft, top: Math.max(46, this.customTop), width, height },
+        { width: window.innerWidth, height: window.innerHeight },
+        8
+      );
+      this.element.style.left = `${clamped.left}px`;
+      this.element.style.top = `${Math.max(46, clamped.top)}px`;
     } else {
       // Position smartly: if selection is high up, put HUD below it; otherwise put it well above with clearance
       const maxLeft = Math.max(10, window.innerWidth - width - 10);
@@ -118,7 +142,6 @@ export class ActionHud {
       const targetLeft = Math.min(maxLeft, Math.max(10, x - width / 2));
       let targetTop = y - 56;
       if (targetTop < 50) {
-        // Place below the click so it never disappears off-screen or covers text
         targetTop = y + 32;
       }
       targetTop = Math.min(maxTop, Math.max(45, targetTop));
@@ -192,8 +215,8 @@ export class ActionHud {
       this.currentFont = value;
       this.callbacks.onFontChange(value);
     }, { title: t('hudFont') });
-    fontSelect.style.minWidth = '115px';
-    fontSelect.style.flexShrink = '0';
+    fontSelect.style.minWidth = '92px';
+    fontSelect.style.flexShrink = '1';
     this.element.appendChild(fontSelect);
 
     this.element.appendChild(this.createDivider());

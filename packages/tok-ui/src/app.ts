@@ -82,6 +82,7 @@ import { layoutToPageDescriptors, PreflightReport, readTypesetResponse } from '.
 
 import { toHebrewGematria, formatGemaraDafAmud, formatPageNumber } from './gematria';
 import { normalizeHebrew, normalizeQuotes, findHolyNames } from './plugins/hebrew-utils';
+import { computeResponsiveSidebarWidths } from './utils/responsiveLayout';
 export { toHebrewGematria };
 
 /** Runs `fn` after the next paint, when the renderer is idle (max ~1s later). */
@@ -183,6 +184,12 @@ export class TypesetOkApp {
   private splitDivider!: HTMLElement;
 
   private panelOpenBeforeSplit: boolean | null = null;
+  private desiredStructureWidth = 236;
+  private desiredInspectorWidth = 300;
+  private customStructureWidth = false;
+  private customInspectorWidth = false;
+  private maxStructureDragWidth = 380;
+  private maxInspectorDragWidth = 480;
   private documentTitle = '';
   private currentFilePath: string | null = null;
   private workbench!: HTMLElement;
@@ -287,6 +294,11 @@ export class TypesetOkApp {
 
     // Apply theme & language
     themeManager.applyTheme();
+    this.syncDensityDefaults(themeManager.getSettings().density);
+    themeManager.onChange((settings) => {
+      this.syncDensityDefaults(settings.density);
+      this.syncResponsiveChrome();
+    });
 
     // Purge any legacy sample or demo projects from storage immediately
     purgeAllDemoProjects();
@@ -300,6 +312,7 @@ export class TypesetOkApp {
       (window as any).appInstance = this;
       (window as any).__tokIsDirty = false;
       window.addEventListener('beforeunload', this.onBeforeUnload);
+      window.addEventListener('resize', () => this.syncResponsiveChrome());
     }
   }
 
@@ -517,11 +530,17 @@ export class TypesetOkApp {
       onChangeTemplate: () => this.promptChangeDocumentTemplate(),
       onOpenSettings: () => this.settingsModal.show(),
       onOpenAbout: () => this.aboutModal.show(),
-      onActiveTabChange: () => this.updateStoryToolbar(),
-      onPanelToggle: () => this.updateStoryToolbar()
+      onActiveTabChange: () => {
+        this.updateStoryToolbar();
+        this.syncResponsiveChrome();
+      },
+      onPanelToggle: () => {
+        this.updateStoryToolbar();
+        this.syncResponsiveChrome();
+      }
     });
     this.workbench.appendChild(this.structureBar.element);
-    this.workbench.appendChild(this.createSidebarResizer('--tok-structure-width', 170, 380, true));
+    this.workbench.appendChild(this.createSidebarResizer('--tok-structure-width', 156, 380, true));
 
     // 3b. Center: Spread Canvas
     this.canvas = new SpreadCanvas({
@@ -1028,6 +1047,7 @@ export class TypesetOkApp {
       onOpenSettings: () => this.settingsModal.show(),
       onOpenWhatsNew: () => this.openWhatsNew(),
       onPanelModeChange: (mode) => this.applyGuidedModeVisibility(mode),
+      onToggleCollapse: () => this.syncResponsiveChrome(),
       onMultiFlowAnchorsChange: (anchors) => {
         this.documentState.multiFlowAnchors = anchors;
         this.setDirty(true);
@@ -1065,7 +1085,7 @@ export class TypesetOkApp {
         this.scheduleRepaginate();
       }
     });
-    this.workbench.appendChild(this.createSidebarResizer('--tok-inspector-width', 240, 480, false));
+    this.workbench.appendChild(this.createSidebarResizer('--tok-inspector-width', 200, 480, false));
     this.workbench.appendChild(this.inspector.element);
     this.inspector.setFlows(this.structureBar.getFlows());
 
@@ -1081,6 +1101,7 @@ export class TypesetOkApp {
 
     this.initStatusBar();
     this.applyGuidedModeVisibility(this.inspector.getPanelMode());
+    this.syncResponsiveChrome();
   }
 
   private initStatusBar(): void {
@@ -1159,6 +1180,50 @@ export class TypesetOkApp {
     this.bindKeyboardShortcuts();
   }
 
+  private syncDensityDefaults(density: 'spacious' | 'comfortable' | 'compact'): void {
+    const map = {
+      spacious: { panel: 256, inspector: 316 },
+      comfortable: { panel: 236, inspector: 300 },
+      compact: { panel: 216, inspector: 280 }
+    }[density] || { panel: 236, inspector: 300 };
+    if (!this.customStructureWidth) this.desiredStructureWidth = map.panel;
+    if (!this.customInspectorWidth) this.desiredInspectorWidth = map.inspector;
+  }
+
+  private syncResponsiveChrome(): void {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (!this.structureBar || !this.inspector) return;
+
+    const vw = window.innerWidth || 1280;
+    const guidedSteps = this.inspector.getPanelMode() === 'steps';
+    const hasStructure = !guidedSteps && this.structureBar.element.style.display !== 'none';
+    const hasInspector = this.currentViewMode !== 'story' && this.inspector.element.style.display !== 'none';
+
+    const layout = computeResponsiveSidebarWidths({
+      viewportWidth: vw,
+      hasStructure,
+      hasInspector,
+      structureCollapsed: !this.structureBar.isPanelOpen(),
+      inspectorCollapsed: this.inspector.isInspectorCollapsed(),
+      isSplitView: this.currentViewMode === 'split',
+      desiredStructureWidth: this.desiredStructureWidth,
+      desiredInspectorWidth: this.desiredInspectorWidth
+    });
+
+    this.maxStructureDragWidth = layout.maxStructureWidth;
+    this.maxInspectorDragWidth = layout.maxInspectorWidth;
+
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--tok-structure-width', `${layout.structureWidth}px`);
+    rootStyle.setProperty('--tok-inspector-width', `${layout.inspectorWidth}px`);
+    if (layout.structureRailWidth > 0) {
+      rootStyle.setProperty('--tok-rail-width', `${layout.structureRailWidth}px`);
+    }
+    if (layout.inspectorRailWidth > 0) {
+      rootStyle.setProperty('--tok-insp-rail-width', `${layout.inspectorRailWidth}px`);
+    }
+  }
+
   private toggleSplitBookView(): void {
     this.splitBookActive = !this.splitBookActive;
     this.canvas?.setSplitBookActive(this.splitBookActive);
@@ -1203,7 +1268,18 @@ export class TypesetOkApp {
       const onMove = (ev: PointerEvent) => {
         const dx = ev.clientX - startX;
         const sign = isStartSide ? (isRtl ? -1 : 1) : (isRtl ? 1 : -1);
-        const nextW = Math.round(Math.max(minPx, Math.min(maxPx, startW + dx * sign)));
+        const liveMax = Math.max(
+          minPx,
+          Math.min(maxPx, isStartSide ? this.maxStructureDragWidth : this.maxInspectorDragWidth)
+        );
+        const nextW = Math.round(Math.max(minPx, Math.min(liveMax, startW + dx * sign)));
+        if (isStartSide) {
+          this.customStructureWidth = true;
+          this.desiredStructureWidth = nextW;
+        } else {
+          this.customInspectorWidth = true;
+          this.desiredInspectorWidth = nextW;
+        }
         document.documentElement.style.setProperty(cssVar, `${nextW}px`);
       };
       const onUp = () => {
@@ -1211,6 +1287,7 @@ export class TypesetOkApp {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
+        this.syncResponsiveChrome();
       };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
@@ -5643,6 +5720,7 @@ export class TypesetOkApp {
     }
     this.structureBar.element.style.display = '';
     this.inspector.element.style.display = '';
+    this.syncResponsiveChrome();
   }
 
   public setWorkspaceMode(mode: WorkspaceMode): void {
@@ -5692,6 +5770,7 @@ export class TypesetOkApp {
       this.structureBar.setPanelOpen(this.panelOpenBeforeSplit);
       this.panelOpenBeforeSplit = null;
     }
+    this.syncResponsiveChrome();
     if (mode !== 'canvas') this.updateStoryToolbar();
     if (mode === 'split' || mode === 'canvas') {
       requestAnimationFrame(() => {

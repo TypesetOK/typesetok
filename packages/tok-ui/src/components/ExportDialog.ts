@@ -166,10 +166,7 @@ export class ExportDialog {
     const isEn = i18n.getLanguage() === 'en';
     const o = this.options;
 
-    const card = el('div', 'tok-dialog');
-    card.style.width = '920px';
-    card.style.maxWidth = '96vw';
-    card.style.maxHeight = '92vh';
+    const card = el('div', 'tok-dialog tok-export-card');
 
     // Header
     const head = el('div', 'tok-dialog-head');
@@ -320,7 +317,6 @@ export class ExportDialog {
 
     // ---- Real page preview and a short print check ----
     const side = el('aside', 'tok-export-side', { 'aria-label': t('exportCheckAria') });
-    side.style.width = '340px';
     const preview = el('div', 'tok-export-preview', { role: 'img', 'aria-label': `${t('exportPreview')}: ${this.context.spreadLabels.join(' – ')}` });
     preview.appendChild(this.buildPagePreview());
     side.appendChild(preview);
