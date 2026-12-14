@@ -44,7 +44,6 @@ function buildDownloadSection(tag) {
     '### קובצי הורדה',
     '',
     `- **מומלץ – מתקין ל-Windows:** \`TypesetOK-${tag}-Setup.exe\``,
-    `- **גרסה ניידת:** \`TypesetOK-${tag}-windows-desktop-app.zip\``,
     `- **ממשק שורת הפקודה (CLI):** \`tok-cli-${tag}-windows-x64.zip\``,
     `- **חבילת קוד המקור:** \`typesetok-desktop-workbench-${tag}.tar.gz\``
   ].join('\n');

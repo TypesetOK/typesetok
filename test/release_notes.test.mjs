@@ -36,7 +36,7 @@ describe('Release Notes Generator', () => {
     assert.ok(result.body.includes('## TypesetOK (TOK) v0.36.6'));
     assert.ok(result.body.includes('האצת עימוד חי'));
     assert.ok(result.body.includes('TypesetOK-v0.36.6-Setup.exe'));
-    assert.ok(result.body.includes('TypesetOK-v0.36.6-windows-desktop-app.zip'));
+    assert.equal(result.body.includes('TypesetOK-v0.36.6-windows-desktop-app.zip'), false);
     assert.ok(result.body.includes('tok-cli-v0.36.6-windows-x64.zip'));
     assert.ok(result.body.includes('typesetok-desktop-workbench-v0.36.6.tar.gz'));
     assert.equal(result.body.includes('PR #30'), false);
