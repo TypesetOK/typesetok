@@ -2362,30 +2362,36 @@
 
     /* Floating Stage Bar & Editing Capsule */
     .tok-stage-bar {
-      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
-      z-index: 25; display: flex; align-items: center; gap: 6px; padding: 4px 10px;
+      position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+      z-index: 25; display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+      gap: 4px; padding: 3px 8px; max-width: calc(100% - 24px);
       background: var(--tok-bg-surface-1); border: 1px solid var(--tok-border-strong);
-      border-radius: 999px; box-shadow: var(--tok-shadow-float);
-      backdrop-filter: blur(8px); user-select: none; white-space: nowrap;
+      border-radius: 18px; box-shadow: var(--tok-shadow-float);
+      backdrop-filter: blur(8px); user-select: none;
     }
     .tok-stage-drag-handle {
       display: inline-flex; align-items: center; justify-content: center;
-      width: 14px; height: 22px; color: var(--tok-text-muted);
+      width: 12px; height: 20px; color: var(--tok-text-muted);
       cursor: grab; flex: none; opacity: 0.7;
     }
     .tok-stage-drag-handle:hover { opacity: 1; color: var(--tok-text-primary); }
     .tok-stage-bar.is-dragging .tok-stage-drag-handle,
     .tok-stage-drag-handle:active { cursor: grabbing; }
-    .tok-stage-page-nav { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--tok-text-secondary); }
+    .tok-stage-page-nav { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--tok-text-secondary); white-space: nowrap; }
     .tok-stage-page-input {
-      width: 44px; height: 22px; text-align: center; font-size: 12px; font-weight: 600;
+      width: 36px; height: 20px; text-align: center; font-size: 11.5px; font-weight: 600;
       background: var(--tok-bg-surface-2); border: 1px solid var(--tok-border-subtle);
       border-radius: 5px; color: var(--tok-text-primary);
     }
-    .tok-stage-sep { width: 1px; height: 16px; background: var(--tok-border-subtle); margin: 0 2px; }
+    .tok-stage-sep { width: 1px; height: 14px; background: var(--tok-border-subtle); margin: 0 1px; }
+    .tok-stage-bar .tok-seg-compact .tok-seg-btn,
+    .tok-stage-bar > .tok-seg-btn {
+      height: 22px; padding: 0 7px; font-size: 11.5px; border-radius: 5px; white-space: nowrap;
+    }
     .tok-stage-capsule {
       position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
-      z-index: 25; display: flex; align-items: center; gap: 2px; padding: 3px 6px;
+      z-index: 25; display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+      gap: 2px; padding: 3px 6px; max-width: calc(100% - 24px);
       background: var(--tok-bg-surface-1); border: 1px solid var(--tok-border-strong);
       border-radius: 999px; box-shadow: var(--tok-shadow-float);
       backdrop-filter: blur(8px); user-select: none;
@@ -2397,7 +2403,7 @@
     }
     .tok-capsule-btn:hover { background: var(--tok-bg-surface-hover); color: var(--tok-text-primary); }
     .tok-capsule-popover {
-      position: absolute; bottom: calc(100% + 8px);
+      position: absolute; top: calc(100% + 6px);
       display: flex; align-items: center; gap: 3px; padding: 6px;
       background: var(--tok-bg-elevated); border: 1px solid var(--tok-border-strong);
       border-radius: var(--tok-radius); box-shadow: var(--tok-shadow-float); z-index: 30;
