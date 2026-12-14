@@ -92,6 +92,7 @@ export class TopSystemBar {
   private workspaceMode: WorkspaceMode = 'typesetting';
   private callbacks: TopSystemBarCallbacks;
   private activeDropdown: HTMLElement | null = null;
+  private activeSubmenu: HTMLElement | null = null;
   private activeAnchor: HTMLElement | null = null;
   private documentTitle = '';
   private hasOpenDocument = false;
@@ -489,11 +490,15 @@ export class TopSystemBar {
     }
 
     const rows: HTMLButtonElement[] = [];
-    let activeSubmenu: HTMLElement | null = null;
+    let activeSubOwner: HTMLElement | null = null;
     const closeSubmenu = () => {
-      if (activeSubmenu) {
-        activeSubmenu.remove();
-        activeSubmenu = null;
+      if (this.activeSubmenu) {
+        this.activeSubmenu.remove();
+        this.activeSubmenu = null;
+      }
+      if (activeSubOwner) {
+        activeSubOwner.setAttribute('aria-expanded', 'false');
+        activeSubOwner = null;
       }
     };
     const isRtl = i18n.getDirection() === 'rtl';
@@ -520,7 +525,7 @@ export class TopSystemBar {
           closeSubmenu();
           const sub = el('div', 'tok-quick-menu tok-quick-submenu', {
             role: 'menu',
-            style: `position:absolute;top:0;${isRtl ? 'right:100%;margin-right:2px;' : 'left:100%;margin-left:2px;'}min-width:210px;z-index:201;`
+            style: 'position:fixed;top:0;left:0;min-width:210px;z-index:1000;'
           });
           for (const child of item.children) {
             const cRow = el('button', 'tok-quick-menu-item', { type: 'button', role: 'menuitem', tabindex: '-1' });
@@ -533,8 +538,21 @@ export class TopSystemBar {
             });
             sub.appendChild(cRow);
           }
-          subWrap.appendChild(sub);
-          activeSubmenu = sub;
+          hostEl.appendChild(sub);
+          const ddRect = dropdown.getBoundingClientRect();
+          const rowRect = row.getBoundingClientRect();
+          const subW = sub.offsetWidth || 210;
+          const subH = sub.offsetHeight || 160;
+          const preferredLeft = isRtl ? ddRect.left - subW - 4 : ddRect.right + 4;
+          const fallbackLeft = isRtl ? ddRect.right + 4 : ddRect.left - subW - 4;
+          const left = preferredLeft >= 8 && preferredLeft + subW <= window.innerWidth - 8
+            ? preferredLeft
+            : Math.max(8, Math.min(window.innerWidth - subW - 8, fallbackLeft));
+          const top = Math.max(8, Math.min(window.innerHeight - subH - 8, rowRect.top));
+          sub.style.left = `${left}px`;
+          sub.style.top = `${top}px`;
+          this.activeSubmenu = sub;
+          activeSubOwner = row;
           row.setAttribute('aria-expanded', 'true');
         };
 
@@ -544,9 +562,8 @@ export class TopSystemBar {
         });
         row.addEventListener('click', (ev) => {
           ev.stopPropagation();
-          if (activeSubmenu && subWrap.contains(activeSubmenu)) {
+          if (activeSubOwner === row && this.activeSubmenu) {
             closeSubmenu();
-            row.setAttribute('aria-expanded', 'false');
           } else {
             openSub();
           }
@@ -599,6 +616,10 @@ export class TopSystemBar {
   }
 
   private closeDropdown(): void {
+    if (this.activeSubmenu) {
+      this.activeSubmenu.remove();
+      this.activeSubmenu = null;
+    }
     if (this.activeDropdown) {
       this.activeDropdown.remove();
       this.activeDropdown = null;

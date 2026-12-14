@@ -1107,7 +1107,7 @@
       font-weight: 500;
       color: var(--tok-text-secondary);
     }
-    @media (max-width: 1180px) {
+    @media (max-width: 1420px) {
       .tok-welcome-clock { display: none; }
     }
     .tok-welcome-card { width: 100%; max-width: 1040px; display: flex; flex-direction: column; gap: 22px; }
@@ -1388,7 +1388,7 @@
 
     /* Updates Header */
     .tok-drawer-head {
-      height: 50px;
+      height: 54px;
       flex: none;
       display: flex;
       align-items: center;
@@ -1397,12 +1397,23 @@
       border-bottom: 1px solid var(--tok-border-subtle);
       background: var(--tok-bg-surface-2);
     }
+    .tok-drawer-head h2 {
+      font-size: 15px;
+      font-weight: 600;
+      margin: 0;
+      color: var(--tok-text-primary);
+    }
+    .tok-drawer-head p {
+      font-size: 12px;
+      color: var(--tok-text-secondary);
+      margin: 0;
+    }
     .tok-drawer-head-icon {
       width: 30px;
       height: 30px;
       border-radius: 8px;
-      background: rgba(30, 74, 158, 0.12);
-      color: #1E4A9E;
+      background: var(--tok-accent-soft);
+      color: var(--tok-accent-text);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -1461,13 +1472,13 @@
       color: var(--tok-text-primary);
     }
     .tok-filter-chip-active {
-      background: #1E4A9E;
-      color: #ffffff;
-      border-color: #1E4A9E;
+      background: var(--tok-accent-primary);
+      color: var(--tok-on-accent);
+      border-color: var(--tok-accent-primary);
     }
     .tok-filter-chip-active:hover {
-      background: #183b7e;
-      color: #ffffff;
+      background: var(--tok-accent-hover);
+      color: var(--tok-on-accent);
     }
 
     /* Drawer Body & Cards */
@@ -1508,7 +1519,7 @@
       border-inline-start: 4px solid #7c3aed;
     }
     .tok-changelog-minor {
-      border-inline-start: 4px solid #1E4A9E;
+      border-inline-start: 4px solid var(--tok-accent-primary);
     }
     .tok-changelog-card-header {
       display: flex;
@@ -1628,11 +1639,13 @@
       text-align: center;
       box-sizing: border-box;
     }
-    .tok-update-pill-features { background: rgba(124, 58, 237, 0.12); color: #7c3aed; }
-    .tok-update-pill-typography { background: rgba(180, 83, 9, 0.12); color: #b45309; }
-    .tok-update-pill-improvements { background: rgba(30, 74, 158, 0.12); color: #1e4a9e; }
-    .tok-update-pill-fixes { background: rgba(21, 128, 61, 0.12); color: #15803d; }
-    .tok-update-pill-performance { background: rgba(2, 132, 199, 0.12); color: #0284c7; }
+    .tok-update-pill-features { background: rgba(124, 58, 237, 0.14); color: #6d28d9; }
+    .tok-update-pill-typography { background: var(--tok-warning-soft); color: var(--tok-status-warning); }
+    .tok-update-pill-improvements { background: var(--tok-accent-soft); color: var(--tok-accent-text); }
+    .tok-update-pill-fixes { background: var(--tok-success-soft); color: var(--tok-status-success); }
+    .tok-update-pill-performance { background: rgba(2, 132, 199, 0.14); color: #0369a1; }
+    [data-theme="dark"] .tok-update-pill-features { background: rgba(139, 92, 246, 0.22); color: #c4b5fd; }
+    [data-theme="dark"] .tok-update-pill-performance { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
 
     .tok-badge-major {
       background: #7c3aed;
@@ -1643,8 +1656,8 @@
       font-size: 11px;
     }
     .tok-badge-info {
-      background: rgba(30, 74, 158, 0.12);
-      color: #1e4a9e;
+      background: var(--tok-accent-soft);
+      color: var(--tok-accent-text);
       padding: 2px 8px;
       font-weight: 600;
       border-radius: 10px;
@@ -2369,37 +2382,39 @@
 
     /* Floating Stage Bar & Editing Capsule */
     .tok-stage-bar {
-      position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
-      max-width: calc(100% - 16px);
-      z-index: 25; display: flex; align-items: center; gap: 5px; padding: 4px 10px;
-      background: color-mix(in srgb, var(--tok-bg-surface-1) 92%, transparent);
-      border: 1px solid var(--tok-border-strong);
-      border-radius: 999px; box-shadow: var(--tok-shadow-float);
-      backdrop-filter: blur(10px); user-select: none; white-space: nowrap;
+      position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+      z-index: 25; display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+      gap: 4px; padding: 3px 8px; max-width: calc(100% - 24px);
+      background: var(--tok-bg-surface-1); border: 1px solid var(--tok-border-strong);
+      border-radius: 18px; box-shadow: var(--tok-shadow-float);
+      backdrop-filter: blur(8px); user-select: none;
     }
     .tok-stage-bar > * { flex-shrink: 0; }
     .tok-stage-drag-handle {
       display: inline-flex; align-items: center; justify-content: center;
-      width: 14px; height: 22px; color: var(--tok-text-muted);
+      width: 12px; height: 20px; color: var(--tok-text-muted);
       cursor: grab; flex: none; opacity: 0.7;
     }
     .tok-stage-drag-handle:hover { opacity: 1; color: var(--tok-text-primary); }
     .tok-stage-bar.is-dragging .tok-stage-drag-handle,
     .tok-stage-drag-handle:active { cursor: grabbing; }
-    .tok-stage-icon-btn, .tok-stage-round-btn { width: 24px; height: 24px; padding: 0; }
+    .tok-stage-icon-btn, .tok-stage-round-btn { width: 22px; height: 22px; padding: 0; }
     .tok-stage-round-btn { border-radius: 50%; }
-    .tok-stage-zoom-val { font-size: 11px; font-weight: 600; min-width: 38px; padding: 0 3px; height: 24px; font-variant-numeric: tabular-nums; }
-    .tok-stage-fit-inline { height: 24px; padding: 0 6px; font-size: 11px; gap: 4px; }
-    .tok-stage-page-nav { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--tok-text-secondary); }
+    .tok-stage-zoom-val { font-size: 11px; font-weight: 600; min-width: 36px; padding: 0 3px; height: 22px; font-variant-numeric: tabular-nums; }
+    .tok-stage-fit-inline { height: 22px; padding: 0 6px; font-size: 11px; gap: 4px; }
+    .tok-stage-page-nav { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--tok-text-secondary); white-space: nowrap; }
     .tok-stage-page-input {
-      width: 42px; height: 22px; text-align: center; font-size: 12px; font-weight: 600;
+      width: 36px; height: 20px; text-align: center; font-size: 11.5px; font-weight: 600;
       background: var(--tok-bg-surface-2); border: 1px solid var(--tok-border-subtle);
       border-radius: 5px; color: var(--tok-text-primary);
     }
-    .tok-stage-sep { width: 1px; height: 16px; background: var(--tok-border-subtle); margin: 0 2px; flex: none; }
+    .tok-stage-sep { width: 1px; height: 14px; background: var(--tok-border-subtle); margin: 0 1px; flex: none; }
+    .tok-stage-bar .tok-seg-compact .tok-seg-btn,
+    .tok-stage-bar > .tok-seg-btn {
+      height: 22px; padding: 0 7px; font-size: 11.5px; border-radius: 5px; white-space: nowrap;
+    }
     .tok-stage-views-inline { display: inline-flex; align-items: center; gap: 4px; }
-    .tok-stage-views-inline .tok-seg-btn { height: 24px; padding: 0 8px; font-size: 11.5px; }
-    .tok-stage-view-trigger { display: none; gap: 5px; height: 24px; padding: 0 8px; font-size: 11.5px; font-weight: 600; border: 1px solid var(--tok-border-subtle); border-radius: 999px; background: var(--tok-bg-surface-2); color: var(--tok-text-primary); }
+    .tok-stage-view-trigger { display: none; gap: 5px; height: 22px; padding: 0 8px; font-size: 11.5px; font-weight: 600; border: 1px solid var(--tok-border-subtle); border-radius: 999px; background: var(--tok-bg-surface-2); color: var(--tok-text-primary); }
     .tok-stage-view-trigger:hover { background: var(--tok-bg-surface-hover); }
 
     /* Adaptive Stage Tiers (driven by ResizeObserver on .tok-canvas-shell) */
@@ -2417,7 +2432,7 @@
       display: none;
     }
     .tok-canvas-shell[data-stage-tier="compact"] .tok-stage-fit-inline {
-      width: 24px; padding: 0;
+      width: 22px; padding: 0;
     }
     .tok-canvas-shell[data-stage-tier="minimal"] .tok-stage-bar {
       gap: 3px; padding: 3px 7px;
@@ -2466,11 +2481,10 @@
 
     /* Independent Top Floating Editing Capsule */
     .tok-stage-capsule {
-      position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
-      max-width: calc(100% - 16px);
-      z-index: 26; display: flex; align-items: center; gap: 2px; padding: 3px 6px;
-      background: color-mix(in srgb, var(--tok-bg-surface-1) 92%, transparent);
-      border: 1px solid var(--tok-border-strong);
+      position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+      z-index: 25; display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+      gap: 2px; padding: 3px 6px; max-width: calc(100% - 24px);
+      background: var(--tok-bg-surface-1); border: 1px solid var(--tok-border-strong);
       border-radius: 999px; box-shadow: var(--tok-shadow-float);
       backdrop-filter: blur(10px); user-select: none; white-space: nowrap;
     }
@@ -2495,7 +2509,7 @@
     }
 
     .tok-capsule-popover {
-      position: absolute;
+      position: absolute; top: calc(100% + 6px);
       display: flex; align-items: center; flex-wrap: wrap; gap: 3px; padding: 6px;
       max-width: calc(100vw - 24px);
       background: var(--tok-bg-elevated); border: 1px solid var(--tok-border-strong);
@@ -2717,13 +2731,13 @@
       .tok-doc-title-page, .tok-doc-title-sep {
         display: none;
       }
-      .tok-search-pill span:not(.tok-icon-wrap) {
-        display: none;
-      }
       .tok-search-pill {
-        width: 32px;
+        width: 30px;
         padding: 0;
         justify-content: center;
+      }
+      .tok-search-pill > span:not(.tok-icon-wrap) {
+        display: none;
       }
       .tok-status-bar .tok-guided-hide {
         display: none !important;
@@ -2761,7 +2775,9 @@
       }
     }
     :root[data-guided-mode="steps"] .tok-guided-hide,
-    :root[data-guided-mode="steps"] .tok-structure {
+    :root[data-guided-mode="steps"] .tok-structure,
+    :root[data-guided-mode="steps"] .tok-structure-resizer,
+    .tok-inspector-resizer:has(+ .tok-inspector-bar.tok-collapsed) {
       display: none !important;
     }
   </style>

@@ -58,6 +58,7 @@ export const GLYPH_PALETTE_ITEMS: GlyphPaletteItem[] = [
 export class GlyphPaletteModal {
   private overlay: HTMLElement | null = null;
   private onSelectChar: (ch: string) => void;
+  private escHandler: ((e: KeyboardEvent) => void) | null = null;
 
   constructor(onSelectChar: (ch: string) => void) {
     this.onSelectChar = onSelectChar;
@@ -66,26 +67,29 @@ export class GlyphPaletteModal {
   public show(): void {
     if (this.overlay) return;
     const overlay = document.createElement('div');
-    overlay.className = 'tok-modal-backdrop';
+    overlay.className = 'tok-overlay tok-open';
     overlay.dir = 'rtl';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.45);display:flex;align-items:center;justify-content:center;z-index:1200;';
 
     const dialog = document.createElement('div');
-    dialog.className = 'tok-modal tok-glyph-palette-modal';
-    dialog.style.cssText = 'background:var(--tok-surface,#fff);color:var(--tok-ink,#0f172a);border-radius:10px;width:540px;max-width:94vw;max-height:80vh;display:flex;flex-direction:column;box-shadow:0 18px 48px rgba(0,0,0,0.24);overflow:hidden;';
+    dialog.className = 'tok-dialog tok-glyph-palette-modal';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.style.cssText = 'width:540px;max-width:94vw;max-height:80vh;';
 
     const header = document.createElement('div');
-    header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--tok-border,#e2e8f0);font-weight:600;';
+    header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--tok-border-subtle);font-weight:600;flex:none;';
     header.innerHTML = '<span>לוח גליפים, ניקוד, טעמים ותווים מיוחדים</span>';
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
+    closeBtn.className = 'tok-icon-btn';
+    closeBtn.setAttribute('aria-label', 'סגור');
     closeBtn.textContent = '×';
-    closeBtn.style.cssText = 'background:none;border:none;font-size:20px;cursor:pointer;color:inherit;padding:2px 6px;';
+    closeBtn.style.cssText = 'font-size:20px;line-height:1;';
     closeBtn.addEventListener('click', () => this.hide());
     header.appendChild(closeBtn);
 
     const body = document.createElement('div');
-    body.style.cssText = 'padding:12px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;';
+    body.style.cssText = 'padding:14px 18px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;';
 
     const sections: Array<{ key: GlyphPaletteItem['category']; title: string }> = [
       { key: 'niqqud', title: 'ניקוד' },
@@ -98,7 +102,7 @@ export class GlyphPaletteModal {
       const group = document.createElement('div');
       const label = document.createElement('div');
       label.textContent = sec.title;
-      label.style.cssText = 'font-size:12px;font-weight:600;color:var(--tok-ink-soft,#475569);margin-bottom:6px;';
+      label.style.cssText = 'font-size:12px;font-weight:600;color:var(--tok-text-secondary);margin-bottom:6px;';
       group.appendChild(label);
 
       const grid = document.createElement('div');
@@ -107,9 +111,9 @@ export class GlyphPaletteModal {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.title = `${item.name} (${item.codepoint})`;
-        btn.style.cssText = 'display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px 4px;border:1px solid var(--tok-border,#cbd5e1);border-radius:6px;background:var(--tok-surface-subtle,#f8fafc);cursor:pointer;font-family:"Frank Ruhl Libre",serif;';
+        btn.style.cssText = 'display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px 4px;border:1px solid var(--tok-border-strong);border-radius:6px;background:var(--tok-bg-surface-2);color:var(--tok-text-primary);cursor:pointer;font-family:"Frank Ruhl Libre",serif;';
         const preview = item.category === 'niqqud' || item.category === 'teamim' ? `\u05D0${item.char}` : item.char;
-        btn.innerHTML = `<span style="font-size:18px;line-height:1.2;">${preview}</span><span style="font-size:9px;color:#64748b;font-family:sans-serif;margin-top:2px;">${item.codepoint}</span>`;
+        btn.innerHTML = `<span style="font-size:18px;line-height:1.2;">${preview}</span><span style="font-size:9px;color:var(--tok-text-muted);font-family:sans-serif;margin-top:2px;">${item.codepoint}</span>`;
         btn.addEventListener('click', () => {
           this.onSelectChar(item.char);
         });
@@ -125,11 +129,22 @@ export class GlyphPaletteModal {
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay) this.hide();
     });
+    this.escHandler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.hide();
+      }
+    };
+    document.addEventListener('keydown', this.escHandler);
     document.body.appendChild(overlay);
     this.overlay = overlay;
   }
 
   public hide(): void {
+    if (this.escHandler) {
+      document.removeEventListener('keydown', this.escHandler);
+      this.escHandler = null;
+    }
     this.overlay?.remove();
     this.overlay = null;
   }

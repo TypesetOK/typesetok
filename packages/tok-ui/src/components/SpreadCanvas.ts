@@ -6,7 +6,7 @@ import { SelectionMode, TextFrameData, createDefaultPageNumbering } from '../typ
 import type { PageNumberingSettings } from '../types';
 import { formatPageNumber } from '../gematria';
 import { t, tf, i18n } from '../i18n';
-import { el, icon, iconButton, button } from '../ui';
+import { el, icon, iconButton } from '../ui';
 import type { IconName } from '../icons';
 import { alignFrames, FrameAlignType, FrameRect } from '../utils/frameAlignment';
 import { hostSettings } from '../platform/hostSettings.js';
@@ -975,7 +975,7 @@ export class SpreadCanvas {
     this.zoomHud.appendChild(el('span', 'tok-stage-sep', { 'aria-hidden': 'true' }));
 
     const zoomOut = iconButton('minus', 'הקטנת תצוגה (Ctrl+-)', () => this.applyUserZoom(this.zoomPercent - 10), {
-      size: 13,
+      size: 12,
       className: 'tok-btn tok-btn-ghost tok-btn-xs tok-stage-round-btn'
     });
     this.zoomHud.appendChild(zoomOut);
@@ -991,17 +991,18 @@ export class SpreadCanvas {
     this.zoomHud.appendChild(this.zoomDisplayBtn);
 
     const zoomIn = iconButton('plus', 'הגדלת תצוגה (Ctrl++)', () => this.applyUserZoom(this.zoomPercent + 10), {
-      size: 13,
+      size: 12,
       className: 'tok-btn tok-btn-ghost tok-btn-xs tok-stage-round-btn'
     });
     this.zoomHud.appendChild(zoomIn);
 
+    const isHe = i18n.getLanguage() === 'he';
     const fitBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs tok-guided-hide tok-stage-fit-inline', {
       type: 'button',
-      title: 'התאמה מלאה לחלון'
+      title: isHe ? 'התאמה מלאה לחלון' : 'Fit to window'
     });
-    fitBtn.appendChild(icon('fit', 13));
-    fitBtn.appendChild(el('span', 'tok-stage-fit-label', undefined, 'התאם לחלון'));
+    fitBtn.appendChild(icon('fit', 12));
+    fitBtn.appendChild(el('span', 'tok-stage-fit-label', undefined, isHe ? 'התאם לחלון' : 'Fit'));
     fitBtn.addEventListener('click', () => this.fitToWindow());
     this.zoomHud.appendChild(fitBtn);
 
@@ -1009,7 +1010,7 @@ export class SpreadCanvas {
 
     // Full-width inline view mode segmented group (visible in 'full' tier >= 720px)
     const inlineViewsWrap = el('div', 'tok-stage-views-inline tok-guided-hide');
-    const viewGroup = el('div', 'tok-seg tok-seg-compact', { role: 'group', 'aria-label': 'תצוגת עמודים' });
+    const viewGroup = el('div', 'tok-seg tok-seg-compact', { role: 'group', 'aria-label': isHe ? 'תצוגת עמודים' : 'Page view' });
     const viewOrder: StageViewMode[] = ['page', 'spread', 'grid', 'continuous'];
     this.stageViewBtns.clear();
     for (const viewId of viewOrder) {
@@ -1283,12 +1284,13 @@ export class SpreadCanvas {
       this.positionPopoverRelativeToHost(pop, btn, this.capsuleEl, 'down');
     });
 
-    addCapsuleBtn('image', 'תמונה', () => {
+    const isHeCap = i18n.getLanguage() === 'he';
+    addCapsuleBtn('image', isHeCap ? 'תמונה' : 'Image', () => {
       this.closeCapsulePopover();
       this.callbacks.onInsertOrnament?.();
     });
 
-    addCapsuleBtn('list', 'סגנון', (btn) => {
+    addCapsuleBtn('list', isHeCap ? 'סגנון' : 'Style', (btn) => {
       if (this.capsulePopover?.dataset.kind === 'style') {
         this.closeCapsulePopover();
         return;
@@ -1297,11 +1299,11 @@ export class SpreadCanvas {
       this.closeStageMenu();
       const pop = el('div', 'tok-capsule-popover tok-capsule-popover-col', { 'data-kind': 'style' });
       const styles: { id: string; label: string }[] = [
-        { id: 'body', label: 'גוף טקסט' },
-        { id: 'heading-1', label: 'כותרת ראשית' },
-        { id: 'heading-2', label: 'כותרת משנה' },
-        { id: 'quote', label: 'ציטוט' },
-        { id: 'footnote', label: 'הערה' }
+        { id: 'body', label: isHeCap ? 'גוף טקסט' : 'Body Text' },
+        { id: 'heading-1', label: isHeCap ? 'כותרת ראשית' : 'Heading 1' },
+        { id: 'heading-2', label: isHeCap ? 'כותרת משנה' : 'Heading 2' },
+        { id: 'quote', label: isHeCap ? 'ציטוט' : 'Quote' },
+        { id: 'footnote', label: isHeCap ? 'הערה' : 'Footnote' }
       ];
       for (const st of styles) {
         const sb = el('button', 'tok-capsule-pop-item', { type: 'button' }, st.label);
