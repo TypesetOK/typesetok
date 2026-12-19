@@ -98,15 +98,14 @@ const ALIGNMENT_META: ReadonlyArray<{
   value: StoryAlignmentValue;
   icon: IconName;
   labelKey: Parameters<typeof t>[0];
-  shortLabelHe: string;
-  shortLabelEn: string;
+  shortLabelKey: Parameters<typeof t>[0];
 }> = [
-  { value: 'Right', icon: 'alignRight', labelKey: 'storyAlignRight', shortLabelHe: 'ימין', shortLabelEn: 'Right' },
-  { value: 'Center', icon: 'alignCenter', labelKey: 'storyAlignCenter', shortLabelHe: 'מרכז', shortLabelEn: 'Center' },
-  { value: 'Left', icon: 'alignLeft', labelKey: 'storyAlignLeft', shortLabelHe: 'שמאל', shortLabelEn: 'Left' },
-  { value: 'Justified', icon: 'alignJustify', labelKey: 'storyAlignJustify', shortLabelHe: 'דו-צדדי', shortLabelEn: 'Justify' },
-  { value: 'JustifiedAll', icon: 'alignJustifyAll', labelKey: 'storyAlignJustifyAll', shortLabelHe: 'יישור מלא', shortLabelEn: 'Justify all' },
-  { value: 'InvertedGoblet', icon: 'alignGoblet', labelKey: 'storyAlignGoblet', shortLabelHe: 'גביע הפוך', shortLabelEn: 'Goblet' }
+  { value: 'Right', icon: 'alignRight', labelKey: 'storyAlignRight', shortLabelKey: 'storyAlignRightShort' },
+  { value: 'Center', icon: 'alignCenter', labelKey: 'storyAlignCenter', shortLabelKey: 'storyAlignCenterShort' },
+  { value: 'Left', icon: 'alignLeft', labelKey: 'storyAlignLeft', shortLabelKey: 'storyAlignLeftShort' },
+  { value: 'Justified', icon: 'alignJustify', labelKey: 'storyAlignJustify', shortLabelKey: 'storyAlignJustifyShort' },
+  { value: 'JustifiedAll', icon: 'alignJustifyAll', labelKey: 'storyAlignJustifyAll', shortLabelKey: 'storyAlignJustifyAllShort' },
+  { value: 'InvertedGoblet', icon: 'alignGoblet', labelKey: 'storyAlignGoblet', shortLabelKey: 'storyAlignGobletShort' }
 ];
 
 function mk<K extends keyof HTMLElementTagNameMap>(
@@ -145,7 +144,7 @@ export class StoryToolbar {
   // Cached state for instant popover rendering and sync
   private flows: StoryToolbarFlowItem[] = [];
   private activeFlowId = 'gemara';
-  private activeFlowName = 'גמרא';
+  private activeFlowName = '';
   private activeFlowColor = 'var(--tok-accent-text)';
   private formatState: StoryToolbarFormatState = {
     bold: false,
@@ -639,10 +638,11 @@ export class StoryToolbar {
   public setFormatState(next: Partial<StoryToolbarFormatState>): void {
     this.formatState = { ...this.formatState, ...next };
     this.syncFormatUI();
-    if (this.openPopover === 'align') this.renderAlignPopoverBody();
-    if (this.openPopover === 'format') this.renderFormatPopoverBody();
-    if (this.openPopover === 'color') this.renderColorPopoverBody();
-    if (this.openPopover === 'size') this.renderSizePopoverBody();
+    if (!this.popoverEl) return;
+    if (this.openPopover === 'align') this.syncAlignPopoverUI(this.popoverEl);
+    if (this.openPopover === 'format') this.syncFormatPopoverUI(this.popoverEl);
+    if (this.openPopover === 'color') this.syncColorSectionUI(this.popoverEl);
+    if (this.openPopover === 'size') this.syncSizePopoverUI(this.popoverEl);
   }
 
   public setStats(next: Partial<StoryToolbarStatsState>): void {
@@ -933,6 +933,7 @@ export class StoryToolbar {
       const opt = mk('button', `tok-st-size-opt${active ? ' is-active' : ''}`, {
         type: 'button',
         role: 'option',
+        'data-pt': String(pt),
         'aria-selected': String(active)
       }, `${pt}`);
       opt.addEventListener('click', () => {
@@ -944,18 +945,73 @@ export class StoryToolbar {
     this.popoverEl.appendChild(grid);
   }
 
+  private syncSizePopoverUI(root: ParentNode): void {
+    root.querySelectorAll<HTMLButtonElement>('.tok-st-size-opt').forEach((opt) => {
+      const pt = Number(opt.dataset.pt);
+      const active = Number.isFinite(pt) && Math.abs(this.formatState.fontSizePt - pt) < 0.05;
+      opt.classList.toggle('is-active', active);
+      opt.setAttribute('aria-selected', String(active));
+    });
+  }
+
+  private syncColorSectionUI(root: ParentNode): void {
+    const activeHex = (this.formatState.color || '').toLowerCase();
+    root.querySelectorAll<HTMLButtonElement>('.tok-st-color-swatch').forEach((sw) => {
+      const active = Boolean(activeHex) && sw.dataset.hex === activeHex;
+      sw.classList.toggle('is-active', active);
+      sw.setAttribute('aria-pressed', String(active));
+    });
+    const nativeInput = root.querySelector<HTMLInputElement>('.tok-st-color-native');
+    if (nativeInput && document.activeElement !== nativeInput) {
+      const nextVal = this.formatState.color && /^#[0-9a-f]{6}$/i.test(this.formatState.color)
+        ? this.formatState.color
+        : '#1B1A17';
+      if (nativeInput.value.toLowerCase() !== nextVal.toLowerCase()) {
+        nativeInput.value = nextVal;
+      }
+    }
+  }
+
+  private syncFormatPopoverUI(root: ParentNode): void {
+    const map: Record<string, boolean> = {
+      bold: this.formatState.bold,
+      italic: this.formatState.italic,
+      underline: this.formatState.underline
+    };
+    root.querySelectorAll<HTMLButtonElement>('button[data-fmt]').forEach((btn) => {
+      const key = btn.dataset.fmt;
+      if (key && key in map) {
+        this.setToggleState(btn, map[key]);
+      }
+    });
+    this.syncColorSectionUI(root);
+  }
+
+  private syncAlignPopoverUI(root: ParentNode): void {
+    root.querySelectorAll<HTMLButtonElement>('button[data-align]').forEach((btn) => {
+      this.setToggleState(btn, btn.dataset.align === this.formatState.alignment);
+    });
+    const centerLast = root.querySelector<HTMLButtonElement>('button[data-para="centerLastLine"]');
+    if (centerLast) this.setToggleState(centerLast, this.formatState.centerLastLine);
+    const rtlBtn = root.querySelector<HTMLButtonElement>('button[data-para="Rtl"]');
+    if (rtlBtn) this.setToggleState(rtlBtn, this.formatState.direction === 'Rtl');
+    const ltrBtn = root.querySelector<HTMLButtonElement>('button[data-para="Ltr"]');
+    if (ltrBtn) this.setToggleState(ltrBtn, this.formatState.direction === 'Ltr');
+  }
+
   private buildColorSection(closeOnPick: boolean): HTMLElement {
     const frag = mk('div', 'tok-st-color-section');
     frag.appendChild(mk('div', 'tok-st-pop-title', undefined, t('storyColorPresets')));
 
-    const isHe = i18n.getLanguage() === 'he';
     const grid = mk('div', 'tok-st-color-grid');
     for (const preset of EDITOR_TEXT_COLOR_PRESETS) {
+      const label = t(preset.labelKey);
       const active = (this.formatState.color || '').toLowerCase() === preset.hex.toLowerCase();
       const sw = mk('button', `tok-st-color-swatch${active ? ' is-active' : ''}`, {
         type: 'button',
-        title: isHe ? preset.labelHe : preset.labelEn,
-        'aria-label': isHe ? preset.labelHe : preset.labelEn,
+        'data-hex': preset.hex.toLowerCase(),
+        title: label,
+        'aria-label': label,
         'aria-pressed': String(active)
       });
       sw.style.background = preset.hex;
@@ -1007,8 +1063,11 @@ export class StoryToolbar {
 
     const row = mk('div', 'tok-st-pop-icon-row');
     const bBtn = this.makeIconBtn('bold', t('storyBold'), () => this.callbacks.onToggleFormat('bold'));
+    bBtn.dataset.fmt = 'bold';
     const iBtn = this.makeIconBtn('italic', t('storyItalic'), () => this.callbacks.onToggleFormat('italic'));
+    iBtn.dataset.fmt = 'italic';
     const uBtn = this.makeIconBtn('underline', t('storyUnderline'), () => this.callbacks.onToggleFormat('underline'));
+    uBtn.dataset.fmt = 'underline';
     const cBtn = this.makeIconBtn('clearFormat', t('storyClearFormat'), (ev) => {
       this.callbacks.onClearFormat(ev.shiftKey);
       this.closePopover();
@@ -1027,19 +1086,19 @@ export class StoryToolbar {
     this.popoverEl.appendChild(mk('div', 'tok-st-pop-title', undefined, t('storyAlignGroup')));
 
     const grid = mk('div', 'tok-st-align-grid');
-    const isHe = i18n.getLanguage() === 'he';
     for (const meta of ALIGNMENT_META) {
       const active = this.formatState.alignment === meta.value;
       const fullLabel = t(meta.labelKey);
       const btn = mk('button', `tok-st-align-opt${active ? ' is-active' : ''}`, {
         type: 'button',
+        'data-align': meta.value,
         title: fullLabel,
         'aria-label': fullLabel,
         'aria-pressed': String(active)
       });
       btn.append(
         createIconElement(meta.icon, 17),
-        mk('span', 'tok-st-align-opt-label', undefined, isHe ? meta.shortLabelHe : meta.shortLabelEn)
+        mk('span', 'tok-st-align-opt-label', undefined, t(meta.shortLabelKey))
       );
       btn.addEventListener('click', () => {
         this.callbacks.onSelectAlignment(meta.value);
@@ -1055,16 +1114,19 @@ export class StoryToolbar {
     const centerLastBtn = this.makeIconBtn('centerLastLine', t('storyCenterLastLine'), () => {
       this.callbacks.onToggleCenterLastLine();
     });
+    centerLastBtn.dataset.para = 'centerLastLine';
     this.setToggleState(centerLastBtn, this.formatState.centerLastLine);
     const outdentBtn = this.makeIconBtn('outdent', t('storyOutdent'), () => this.callbacks.onOutdent());
     const indentBtn = this.makeIconBtn('indent', t('storyIndent'), () => this.callbacks.onIndent());
     const rtlBtn = this.makeIconBtn('directionRtl', t('storyDirectionRtl'), () => {
       this.callbacks.onToggleDirection('Rtl');
     });
+    rtlBtn.dataset.para = 'Rtl';
     this.setToggleState(rtlBtn, this.formatState.direction === 'Rtl');
     const ltrBtn = this.makeIconBtn('directionLtr', t('storyDirectionLtr'), () => {
       this.callbacks.onToggleDirection('Ltr');
     });
+    ltrBtn.dataset.para = 'Ltr';
     this.setToggleState(ltrBtn, this.formatState.direction === 'Ltr');
     paraRow.append(centerLastBtn, outdentBtn, indentBtn, rtlBtn, ltrBtn);
 

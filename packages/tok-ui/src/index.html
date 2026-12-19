@@ -970,7 +970,7 @@
     .tok-story-editor-content p { margin: 0 0 14px; padding: 4px 12px; margin-inline: -12px; border-radius: 6px; position: relative; transition: background-color 180ms ease; }
     .tok-story-editor-content p[data-align="JustifiedAll"] { text-align: justify; text-align-last: justify; }
     .tok-story-editor-content p[data-align="InvertedGoblet"] { text-align: center; text-wrap: balance; }
-    .tok-story-editor-content p[data-center-last-line="1"] { text-align-last: center; }
+    .tok-story-editor-content p[data-center-last-line="1"]:not([data-align="JustifiedAll"]) { text-align-last: center; }
     .tok-story-editor-content p.tok-current { background: var(--tok-accent-soft); }
     .tok-story-editor-content p.tok-current::before { content: ''; position: absolute; top: 8px; bottom: 8px; inset-inline-start: -10px; width: 3px; border-radius: 2px; background: var(--tok-accent-text); }
     .tok-story-scroll[data-tok-contrast-polarity="dark"] .tok-story-editor-content p.tok-current { background: rgba(255, 255, 255, 0.08); }

@@ -45,6 +45,21 @@ import {
 
 export { StoryParagraph, StorySelection, FindOptions, FindResult };
 
+function mergeParagraphPatch(
+  current: ParagraphStylePatch | null | undefined,
+  update: Partial<ParagraphStylePatch>
+): ParagraphStylePatch | null {
+  const merged: Record<string, unknown> = { ...(current || {}) };
+  for (const [key, value] of Object.entries(update)) {
+    if (value === undefined) {
+      delete merged[key];
+    } else {
+      merged[key] = value;
+    }
+  }
+  return Object.keys(merged).length > 0 ? (merged as ParagraphStylePatch) : null;
+}
+
 export class StoryEditor {
   protected container: HTMLElement;
   protected view: EditorView;
@@ -646,8 +661,7 @@ export class StoryEditor {
     if (!match) return;
 
     const currentPatch = (match.node.attrs.patch as ParagraphStylePatch | null) || {};
-    const merged: ParagraphStylePatch = { ...currentPatch, ...patch };
-    const nextPatch = Object.keys(merged).length > 0 ? merged : null;
+    const nextPatch = mergeParagraphPatch(currentPatch, patch);
 
     const tr = this.view.state.tr.setNodeMarkup(match.pos, undefined, {
       ...match.node.attrs,
@@ -679,7 +693,7 @@ export class StoryEditor {
             const prevPatch = (node.attrs.patch || {}) as ParagraphStylePatch;
             tr.setNodeMarkup(pos, undefined, {
               ...node.attrs,
-              patch: { ...prevPatch, ...patch }
+              patch: mergeParagraphPatch(prevPatch, patch)
             });
             changed = true;
           }

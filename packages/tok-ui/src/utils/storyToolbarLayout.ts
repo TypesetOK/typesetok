@@ -28,23 +28,34 @@ export const STORY_FONT_SIZE_PRESETS: readonly number[] = [
 
 export interface EditorColorPreset {
   hex: string;
-  labelHe: string;
-  labelEn: string;
+  labelKey:
+    | 'storyColorInkBlack'
+    | 'storyColorDarkSepia'
+    | 'storyColorParchmentBrown'
+    | 'storyColorDeepBurgundy'
+    | 'storyColorEmphasisRed'
+    | 'storyColorBookNavy'
+    | 'storyColorForestGreen'
+    | 'storyColorQuoteGray'
+    | 'storyColorDarkOchre'
+    | 'storyColorAmber'
+    | 'storyColorWhite'
+    | 'storyColorLightGold';
 }
 
 export const EDITOR_TEXT_COLOR_PRESETS: readonly EditorColorPreset[] = [
-  { hex: '#1B1A17', labelHe: 'דיו שחור', labelEn: 'Ink black' },
-  { hex: '#3D352E', labelHe: 'חום ספיה כהה', labelEn: 'Dark sepia' },
-  { hex: '#5C3A21', labelHe: 'חום קלף', labelEn: 'Parchment brown' },
-  { hex: '#7A1C1C', labelHe: 'בורדו כהה', labelEn: 'Deep burgundy' },
-  { hex: '#B91C1C', labelHe: 'אדום הדגשה', labelEn: 'Emphasis red' },
-  { hex: '#1E3A5F', labelHe: 'כחול ספר', labelEn: 'Book navy' },
-  { hex: '#1F5E3B', labelHe: 'ירוק זית כהה', labelEn: 'Forest green' },
-  { hex: '#4B5563', labelHe: 'אפור ציטוט', labelEn: 'Quote gray' },
-  { hex: '#9A6700', labelHe: 'זהב כהה', labelEn: 'Dark ochre' },
-  { hex: '#D97706', labelHe: 'ענבר', labelEn: 'Amber' },
-  { hex: '#FFFFFF', labelHe: 'לבן', labelEn: 'White' },
-  { hex: '#F6E8C3', labelHe: 'זהב בהיר', labelEn: 'Light gold' }
+  { hex: '#1B1A17', labelKey: 'storyColorInkBlack' },
+  { hex: '#3D352E', labelKey: 'storyColorDarkSepia' },
+  { hex: '#5C3A21', labelKey: 'storyColorParchmentBrown' },
+  { hex: '#7A1C1C', labelKey: 'storyColorDeepBurgundy' },
+  { hex: '#B91C1C', labelKey: 'storyColorEmphasisRed' },
+  { hex: '#1E3A5F', labelKey: 'storyColorBookNavy' },
+  { hex: '#1F5E3B', labelKey: 'storyColorForestGreen' },
+  { hex: '#4B5563', labelKey: 'storyColorQuoteGray' },
+  { hex: '#9A6700', labelKey: 'storyColorDarkOchre' },
+  { hex: '#D97706', labelKey: 'storyColorAmber' },
+  { hex: '#FFFFFF', labelKey: 'storyColorWhite' },
+  { hex: '#F6E8C3', labelKey: 'storyColorLightGold' }
 ];
 
 /**

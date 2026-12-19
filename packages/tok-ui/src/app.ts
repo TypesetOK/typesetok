@@ -1776,6 +1776,7 @@ export class TypesetOkApp {
     if (typeof document !== 'undefined') {
       document.removeEventListener('selectionchange', this.onDocumentSelectionChange);
     }
+    this.storyToolbar?.destroy();
     this.storyEditor?.destroy();
     this.canvas?.destroy();
   }
@@ -3635,9 +3636,8 @@ export class TypesetOkApp {
         const sel = this.storyEditor?.getStorySelection();
         if (!sel) return;
         if (color === null) {
-          if (!sel.isCollapsed) {
-            this.storyEditor.formatSelection({ color: undefined });
-          } else {
+          this.storyEditor.formatSelection({ color: '' });
+          if (sel.isCollapsed) {
             this.storyEditor.setParagraphPatch(sel.paraId, { color: undefined });
           }
         } else {

@@ -149,8 +149,137 @@ describe('Story Editor alignment DOM round-trip', () => {
       assert.equal(p2.style.textAlign, 'center');
       const back2 = extractPatchFromElement(p2);
       assert.equal(back2.alignment, 'InvertedGoblet');
+
+      // Switching alignment clears stale inline textAlignLast and relies on data-align/data-center-last-line
+      p1.style.textAlignLast = 'center';
+      applyPatchToElement(p1, { alignment: 'JustifiedAll', centerLastLine: true });
+      assert.equal(p1.dataset.align, 'JustifiedAll');
+      assert.equal(p1.dataset.centerLastLine, '1');
+      assert.equal(p1.style.textAlign, 'justify');
+      assert.ok(p1.style.textAlignLast === '' || p1.style.textAlignLast === 'auto', `expected cleared textAlignLast, got ${p1.style.textAlignLast}`);
+
+      const indexHtml = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/index.html'), 'utf8');
+      assert.match(indexHtml, /p\[data-center-last-line="1"\]:not\(\[data-align="JustifiedAll"\]\)\s*\{\s*text-align-last:\s*center;\s*\}/);
     } finally {
       globalThis.document = prevDoc;
+    }
+  });
+});
+
+describe('StoryToolbar color reset and in-place popover updates', () => {
+  test('setFormatState preserves native color input DOM node while updating swatch state', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="host"></div></body></html>');
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    const prevRaf = globalThis.requestAnimationFrame;
+    const prevHTMLElement = globalThis.HTMLElement;
+    const prevNode = globalThis.Node;
+    globalThis.document = dom.window.document;
+    globalThis.window = dom.window;
+    globalThis.HTMLElement = dom.window.HTMLElement;
+    globalThis.Node = dom.window.Node;
+    globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
+    try {
+      const { StoryToolbar } = await loadTsModule('packages/tok-ui/src/components/StoryToolbar.ts');
+      const noop = () => {};
+      const toolbar = new StoryToolbar({
+        onSelectFlow: noop,
+        onManageFlows: noop,
+        onToggleFormat: noop,
+        onClearFormat: noop,
+        onSelectFontFamily: noop,
+        onSelectFontSize: noop,
+        onSelectColor: noop,
+        onSelectAlignment: noop,
+        onToggleCenterLastLine: noop,
+        onIndent: noop,
+        onOutdent: noop,
+        onToggleDirection: noop,
+        onOpenFindReplace: noop,
+        onOpenCleanupWizard: noop,
+        onStepUiZoom: noop,
+        onOpenStatsDialog: noop,
+        onShowOnPage: noop
+      });
+      dom.window.document.getElementById('host').appendChild(toolbar.element);
+
+      // Open color popover and capture native input reference
+      const colorBtn = toolbar.element.querySelector('.tok-st-color-btn');
+      colorBtn.click();
+      const inputBefore = dom.window.document.querySelector('.tok-st-popover .tok-st-color-native');
+      assert.ok(inputBefore, 'native color input should exist in open popover');
+
+      toolbar.setFormatState({ color: '#B91C1C' });
+      const inputAfter = dom.window.document.querySelector('.tok-st-popover .tok-st-color-native');
+      assert.equal(inputAfter, inputBefore, 'native color input node must not be replaced on format sync');
+      assert.equal(inputAfter.value.toLowerCase(), '#b91c1c');
+      const activeSwatch = dom.window.document.querySelector('.tok-st-popover .tok-st-color-swatch[data-hex="#b91c1c"]');
+      assert.ok(activeSwatch.classList.contains('is-active'));
+
+      // Same check for collapsed Format popover
+      toolbar.closePopover();
+      const fmtBtn = toolbar.element.querySelector('.tok-st-format-trigger');
+      fmtBtn.click();
+      const fmtInputBefore = dom.window.document.querySelector('.tok-st-popover .tok-st-color-native');
+      toolbar.setFormatState({ bold: true, color: '#1E3A5F' });
+      const fmtInputAfter = dom.window.document.querySelector('.tok-st-popover .tok-st-color-native');
+      assert.equal(fmtInputAfter, fmtInputBefore, 'format popover color input must stay mounted');
+      const boldBtn = dom.window.document.querySelector('.tok-st-popover button[data-fmt="bold"]');
+      assert.ok(boldBtn.classList.contains('is-active'));
+
+      toolbar.destroy();
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+      globalThis.HTMLElement = prevHTMLElement;
+      globalThis.Node = prevNode;
+      globalThis.requestAnimationFrame = prevRaf;
+    }
+  });
+
+  test('setParagraphPatch removes undefined keys and formatSelection clears color with empty string', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="ed"></div></body></html>');
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    const prevNode = globalThis.Node;
+    const prevHTMLElement = globalThis.HTMLElement;
+    const prevGetSelection = dom.window.getSelection;
+    globalThis.document = dom.window.document;
+    globalThis.window = dom.window;
+    globalThis.Node = dom.window.Node;
+    globalThis.HTMLElement = dom.window.HTMLElement;
+    // ProseMirror expects DOM helpers present in jsdom
+    if (!dom.window.document.createRange) {
+      dom.window.document.createRange = () => ({
+        setStart: () => {},
+        setEnd: () => {},
+        getClientRects: () => [],
+        getBoundingClientRect: () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
+      });
+    }
+    try {
+      const { StoryEditor } = await loadTsModule('packages/tok-story-editor/src/story_editor.ts');
+      const editor = new StoryEditor(dom.window.document.getElementById('ed'));
+      editor.loadStory([
+        { id: 'p1', text: 'שלום עולם', spans: [{ start: 0, end: 4, format: { color: '#B91C1C' } }], patch: { color: '#7A1C1C' } }
+      ]);
+
+      editor.setParagraphPatch('p1', { color: undefined });
+      const paraAfter = editor.getParagraph('p1');
+      assert.equal(paraAfter.patch, undefined, 'patch should be dropped when its only key is cleared');
+
+      // Select "שלום" (offsets 0..4) and clear color via empty string
+      editor.setStorySelection({ paraId: 'p1', start: 0, end: 4, isCollapsed: false });
+      editor.formatSelection({ color: '' });
+      const spansAfter = editor.getParagraph('p1').spans || [];
+      assert.equal(spansAfter.some((s) => Boolean(s.format?.color)), false, 'color mark must be removed');
+      editor.destroy();
+    } finally {
+      dom.window.getSelection = prevGetSelection;
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+      globalThis.Node = prevNode;
+      globalThis.HTMLElement = prevHTMLElement;
     }
   });
 });

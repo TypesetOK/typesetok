@@ -30,6 +30,11 @@ export function applyPatchToElement(pEl: HTMLElement, patch?: ParagraphStylePatc
         : patch.alignment === 'InvertedGoblet'
           ? 'center'
           : patch.alignment.toLowerCase();
+    // Let CSS rules on [data-align] / [data-center-last-line] control text-align-last
+    // so changing alignment never leaves a stale inline override.
+    if (pEl.style.textAlignLast && pEl.style.textAlignLast !== 'auto') {
+      pEl.style.textAlignLast = '';
+    }
   }
   if (patch.direction) {
     pEl.dir = patch.direction.toLowerCase();
@@ -73,6 +78,9 @@ export function applyPatchToElement(pEl: HTMLElement, patch?: ParagraphStylePatc
   }
   if (patch.centerLastLine !== undefined) {
     pEl.dataset.centerLastLine = patch.centerLastLine ? '1' : '0';
+    if (pEl.style.textAlignLast && pEl.style.textAlignLast !== 'auto') {
+      pEl.style.textAlignLast = '';
+    }
   }
 }
 
