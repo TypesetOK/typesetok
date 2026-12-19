@@ -55,6 +55,13 @@ import { showOtzariaMatchModal } from './components/OtzariaMatchModal.js';
 import { showOtzariaContextMenu, closeOtzariaContextMenu, ensureOtzariaStyles } from './components/OtzariaContextMenu.js';
 import { PageDescriptor } from 'tok-viewer';
 import { ViewMode, MultiFlowItem, StyleToken, DocumentSettings, TypographySettings } from './types';
+import { StoryToolbar, type StoryAlignmentValue, type StoryDirectionValue } from './components/StoryToolbar';
+import {
+  computeComfortableEditorSurface,
+  computeParagraphContrastBackdrop,
+  getRelativeLuminance,
+  parseCssColorToRgb
+} from './utils/editorContrast';
 import { i18n, t, tf } from './i18n';
 import { themeManager } from './theme';
 import { FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR, getAvailableFonts, DOCUMENT_FONTS, getSafeFontStack, registerFontFamily, discoverSystemFonts, onFontsChanged } from './fonts';
@@ -168,15 +175,10 @@ export class TypesetOkApp {
   private inlineOutsideClickHandler: ((e: MouseEvent) => void) | null = null;
   private storyContainer!: HTMLElement;
   private storyHeader!: HTMLElement;
-  private storyFlowChip!: HTMLButtonElement;
-  private storyWordCount!: HTMLElement;
+  private storyScrollEl?: HTMLElement;
+  private storyToolbar?: StoryToolbar;
   private storyFontPx = 19;
-  private storyBoldBtn?: HTMLButtonElement;
-  private storyItalicBtn?: HTMLButtonElement;
-  private storyUnderlineBtn?: HTMLButtonElement;
-  private storyFontFamilySelect?: HTMLSelectElement;
-  private storyTextSizeBadge?: HTMLSpanElement;
-  private storyTextColorInput?: HTMLInputElement;
+  private lastContrastState: { adjusted: boolean; ratio?: number } = { adjusted: false };
   private lastCanvasTarget: { flowId: string; paraId?: string; selectedText?: string } | null = null;
   private findBar?: HTMLElement;
   private findInput?: HTMLInputElement;
@@ -298,6 +300,7 @@ export class TypesetOkApp {
     themeManager.onChange((settings) => {
       this.syncDensityDefaults(settings.density);
       this.syncResponsiveChrome();
+      this.updateEditorContrast();
     });
 
     // Purge any legacy sample or demo projects from storage immediately
@@ -687,6 +690,7 @@ export class TypesetOkApp {
 
     this.storyHeader = el('h2', 'tok-visually-hidden', { id: 'tok-story-title' }, t('appStoryEditorTitle'));
     const storyScroll = el('div', 'tok-story-scroll');
+    this.storyScrollEl = storyScroll;
     this.storyEditor = new StoryEditor(storyScroll);
     const syncStoryToDocument = (paragraphs?: StoryParagraph[]) => {
       const selParaId = this.storyEditor.getStorySelection()?.paraId;
@@ -726,9 +730,12 @@ export class TypesetOkApp {
     document.addEventListener('selectionchange', this.onDocumentSelectionChange);
 
     this.storyContainer.appendChild(this.storyHeader);
-    this.storyContainer.appendChild(this.buildStoryToolbar());
+    const toolbar = this.buildStoryToolbar();
+    this.storyContainer.appendChild(toolbar.element);
+    this.storyContainer.appendChild(toolbar.subbarElement);
     this.storyContainer.appendChild(this.buildFindReplaceBar());
     this.storyContainer.appendChild(storyScroll);
+    toolbar.observeContainer(this.storyContainer);
 
 
     this.splitDivider = this.buildSplitDivider();
@@ -3581,283 +3588,128 @@ export class TypesetOkApp {
     }
   }
 
-  private buildStoryToolbar(): HTMLElement {
-    const bar = el('div', 'tok-story-toolbar', { role: 'toolbar', 'aria-label': t('storyToolbar') });
-    this.storyFlowChip = el('button', 'tok-chip-select', { type: 'button' });
-    this.storyFlowChip.addEventListener('click', () => {
-      if (this.structureBar?.isPanelOpen() && this.structureBar?.getActiveTab() === 'flows') {
-        this.structureBar.setPanelOpen(false);
-      } else {
-        this.structureBar?.showTab('flows');
-      }
-      this.updateStoryToolbar();
-    });
-    bar.appendChild(this.storyFlowChip);
-    bar.appendChild(el('span', 'tok-divider-v', { 'aria-hidden': 'true', style: 'height:18px' }));
-
+  private buildStoryToolbar(): StoryToolbar {
     // Sync editor history state with TopSystemBar undo/redo controls
     this.storyEditor.onHistoryChange((canUndo, canRedo) => {
       this.topBar?.setHistoryState(canUndo, canRedo);
     });
 
-    // Text formatting controls
-    this.storyBoldBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
-      type: 'button',
-      title: 'הדגשה (Ctrl+B)',
-      'aria-label': 'הדגשה (Ctrl+B)',
-      'aria-pressed': 'false',
-      style: 'font-weight:700;min-width:24px;height:24px;padding:0;font-size:13px;'
-    }, 'B');
-    this.storyBoldBtn.addEventListener('click', () => {
-      this.storyEditor.toggleFormatSelection('bold');
-      this.updateFormattingToolbarState();
-      this.syncAndScheduleRepaginate();
-    });
-    bar.appendChild(this.storyBoldBtn);
-
-    this.storyItalicBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
-      type: 'button',
-      title: 'נטוי (Ctrl+I)',
-      'aria-label': 'נטוי (Ctrl+I)',
-      'aria-pressed': 'false',
-      style: 'font-style:italic;min-width:24px;height:24px;padding:0;font-size:13px;'
-    }, 'I');
-    this.storyItalicBtn.addEventListener('click', () => {
-      this.storyEditor.toggleFormatSelection('italic');
-      this.updateFormattingToolbarState();
-      this.syncAndScheduleRepaginate();
-    });
-    bar.appendChild(this.storyItalicBtn);
-
-    this.storyUnderlineBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
-      type: 'button',
-      title: 'קו תחתי (Ctrl+U)',
-      'aria-label': 'קו תחתי (Ctrl+U)',
-      'aria-pressed': 'false',
-      style: 'text-decoration:underline;min-width:24px;height:24px;padding:0;font-size:13px;'
-    }, 'U');
-    this.storyUnderlineBtn.addEventListener('click', () => {
-      this.storyEditor.toggleFormatSelection('underline');
-      this.updateFormattingToolbarState();
-      this.syncAndScheduleRepaginate();
-    });
-    bar.appendChild(this.storyUnderlineBtn);
-
-    const clearFmtBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
-      type: 'button',
-      title: 'ניקוי עיצוב תווים (Ctrl+\\)',
-      'aria-label': 'ניקוי עיצוב תווים (Ctrl+\\)',
-      style: 'min-width:24px;height:24px;padding:0;font-size:11px;font-weight:600;'
-    }, 'Tx');
-    clearFmtBtn.addEventListener('click', (e: MouseEvent) => {
-      this.storyEditor.clearFormattingSelection(e.shiftKey);
-      this.updateFormattingToolbarState();
-      this.syncAndScheduleRepaginate();
-    });
-    bar.appendChild(clearFmtBtn);
-
-    bar.appendChild(el('span', 'tok-divider-v', { 'aria-hidden': 'true', style: 'height:18px' }));
-
-    // Font Family selector
-    this.storyFontFamilySelect = el('select', 'tok-select tok-select-xs', {
-      title: 'גופן מקטע / פיסקה',
-      'aria-label': 'גופן מקטע / פיסקה',
-      style: 'height:24px;font-size:11px;padding-inline:6px 24px;min-width:90px;max-width:140px;background-color:var(--tok-bg-surface-2);color:var(--tok-text-primary);border:1px solid var(--tok-border-strong);border-radius:4px;'
-    }) as HTMLSelectElement;
-    const fillStoryFontOptions = () => {
-      const select = this.storyFontFamilySelect;
-      if (!select) return;
-      const current = select.value;
-      select.replaceChildren();
-      for (const font of getAvailableFonts()) {
-        const opt = el('option', undefined, { value: font.family }, font.family) as HTMLOptionElement;
-        select.appendChild(opt);
-      }
-      if (current) select.value = current;
-    };
-    fillStoryFontOptions();
-    // System / user-installed fonts are found after startup: keep the list current without a refresh.
-    onFontsChanged(fillStoryFontOptions);
-    this.storyFontFamilySelect.addEventListener('change', () => {
-      const chosenFont = this.storyFontFamilySelect?.value;
-      if (!chosenFont) return;
-      const sel = this.storyEditor?.getStorySelection();
-      if (sel) {
-        if (!sel.isCollapsed) {
-          this.storyEditor.formatSelection({ fontFamily: chosenFont });
+    const toolbar = new StoryToolbar({
+      onSelectFlow: (flowId) => {
+        this.switchActiveFlow(flowId);
+      },
+      onManageFlows: () => {
+        if (this.structureBar?.isPanelOpen() && this.structureBar?.getActiveTab() === 'flows') {
+          this.structureBar.setPanelOpen(false);
         } else {
-          this.storyEditor.setParagraphPatch(sel.paraId, { fontFamily: chosenFont });
+          this.structureBar?.showTab('flows');
+        }
+        this.updateStoryToolbar();
+      },
+      onToggleFormat: (style) => {
+        this.storyEditor.toggleFormatSelection(style);
+        this.updateFormattingToolbarState();
+        this.syncAndScheduleRepaginate();
+      },
+      onClearFormat: (clearParagraphPatch) => {
+        this.storyEditor.clearFormattingSelection(clearParagraphPatch);
+        this.updateFormattingToolbarState();
+        this.syncAndScheduleRepaginate();
+      },
+      onSelectFontFamily: (chosenFont) => {
+        const sel = this.storyEditor?.getStorySelection();
+        if (sel) {
+          if (!sel.isCollapsed) {
+            this.storyEditor.formatSelection({ fontFamily: chosenFont });
+          } else {
+            this.storyEditor.setParagraphPatch(sel.paraId, { fontFamily: chosenFont });
+          }
+          this.updateFormattingToolbarState();
+          this.syncAndScheduleRepaginate();
+        }
+      },
+      onSelectFontSize: (nextSize) => {
+        this.applyQuickFormatting({ fontSizePt: nextSize }, { fontSizePt: nextSize });
+      },
+      onSelectColor: (color) => {
+        const sel = this.storyEditor?.getStorySelection();
+        if (!sel) return;
+        if (color === null) {
+          if (!sel.isCollapsed) {
+            this.storyEditor.formatSelection({ color: undefined });
+          } else {
+            this.storyEditor.setParagraphPatch(sel.paraId, { color: undefined });
+          }
+        } else {
+          this.applyQuickFormatting({ color }, { color });
+          return;
         }
         this.updateFormattingToolbarState();
         this.syncAndScheduleRepaginate();
-      }
-    });
-    bar.appendChild(this.storyFontFamilySelect);
-
-    // Real text size controls (pt) for selected text or paragraph
-    const stepStoryTextSize = (deltaPt: number) => {
-      const sel = this.storyEditor?.getStorySelection();
-      const fmt = this.storyEditor?.getSelectionFormat() || {};
-      const p = sel ? this.storyEditor.getParagraph(sel.paraId) : null;
-      const curSize = fmt.fontSizePt ?? p?.patch?.fontSizePt ?? (this.activeFlowId === 'gemara' ? 15 : 11);
-      const nextSize = Math.max(6, Math.min(96, Math.round((curSize + deltaPt) * 10) / 10));
-      this.applyQuickFormatting({ fontSizePt: nextSize }, { fontSizePt: nextSize });
-    };
-    const textSmallerBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
-      type: 'button',
-      title: 'הקטנת גודל גופן בטקסט (pt)',
-      'aria-label': 'הקטנת גודל גופן בטקסט',
-      style: 'min-width:24px;height:24px;padding:0 4px;font-size:11px;font-weight:700;'
-    }, 'A⁻');
-    textSmallerBtn.addEventListener('click', () => stepStoryTextSize(-1));
-    bar.appendChild(textSmallerBtn);
-
-    this.storyTextSizeBadge = el('span', undefined, {
-      style: 'font-size:11px;font-variant-numeric:tabular-nums;color:var(--tok-text-secondary);min-width:30px;text-align:center;'
-    }, '15pt') as HTMLSpanElement;
-    bar.appendChild(this.storyTextSizeBadge);
-
-    const textLargerBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
-      type: 'button',
-      title: 'הגדלת גודל גופן בטקסט (pt)',
-      'aria-label': 'הגדלת גודל גופן בטקסט',
-      style: 'min-width:24px;height:24px;padding:0 4px;font-size:12px;font-weight:700;'
-    }, 'A⁺');
-    textLargerBtn.addEventListener('click', () => stepStoryTextSize(1));
-    bar.appendChild(textLargerBtn);
-
-    // Themed text color picker
-    const colorWrap = el('label', 'tok-btn tok-btn-ghost tok-btn-xs tok-story-color-btn', {
-      title: 'צבע טקסט',
-      'aria-label': 'צבע טקסט'
-    });
-    const colorGlyph = el('span', 'tok-story-color-glyph', undefined, 'א');
-    const colorBar = el('span', 'tok-story-color-swatch', { style: 'background:#1B1A17;' });
-    this.storyTextColorInput = el('input', 'tok-story-color-native', {
-      type: 'color',
-      value: '#1B1A17',
-      'aria-label': 'צבע טקסט'
-    }) as HTMLInputElement;
-    this.storyTextColorInput.addEventListener('input', () => {
-      const color = this.storyTextColorInput?.value;
-      if (!color) return;
-      colorBar.style.background = color;
-      this.applyQuickFormatting({ color }, { color });
-    });
-    colorWrap.append(colorGlyph, colorBar, this.storyTextColorInput);
-    bar.appendChild(colorWrap);
-
-    // Alignment controls
-    const alignRightBtn = iconButton('alignRight', 'יישור לימין', () => {
-      const sel = this.storyEditor.getStorySelection();
-      if (sel) {
-        this.storyEditor.setParagraphPatch(sel.paraId, { alignment: 'Right' });
+      },
+      onSelectAlignment: (alignment: StoryAlignmentValue) => {
+        const sel = this.storyEditor.getStorySelection();
+        if (sel) {
+          this.storyEditor.setParagraphPatch(sel.paraId, { alignment });
+          this.updateFormattingToolbarState();
+          this.syncAndScheduleRepaginate();
+        }
+      },
+      onToggleCenterLastLine: () => {
+        const sel = this.storyEditor.getStorySelection();
+        if (!sel) return;
+        const p = this.storyEditor.getParagraph(sel.paraId);
+        const nextVal = !Boolean(p?.patch?.centerLastLine);
+        this.storyEditor.setParagraphPatch(sel.paraId, { centerLastLine: nextVal });
         this.updateFormattingToolbarState();
         this.syncAndScheduleRepaginate();
-      }
-    }, { size: 14, className: 'tok-btn tok-btn-ghost tok-btn-xs' });
-
-    const alignCenterBtn = iconButton('alignCenter', 'יישור למרכז', () => {
-      const sel = this.storyEditor.getStorySelection();
-      if (sel) {
-        this.storyEditor.setParagraphPatch(sel.paraId, { alignment: 'Center' });
-        this.updateFormattingToolbarState();
-        this.syncAndScheduleRepaginate();
-      }
-    }, { size: 14, className: 'tok-btn tok-btn-ghost tok-btn-xs' });
-
-    const alignLeftBtn = iconButton('alignLeft', 'יישור לשמאל', () => {
-      const sel = this.storyEditor.getStorySelection();
-      if (sel) {
-        this.storyEditor.setParagraphPatch(sel.paraId, { alignment: 'Left' });
-        this.updateFormattingToolbarState();
-        this.syncAndScheduleRepaginate();
-      }
-    }, { size: 14, className: 'tok-btn tok-btn-ghost tok-btn-xs' });
-
-    const alignJustifyBtn = iconButton('alignJustify', 'יישור לשני הצדדים', () => {
-      const sel = this.storyEditor.getStorySelection();
-      if (sel) {
-        this.storyEditor.setParagraphPatch(sel.paraId, { alignment: 'Justified' });
-        this.updateFormattingToolbarState();
-        this.syncAndScheduleRepaginate();
-      }
-    }, { size: 14, className: 'tok-btn tok-btn-ghost tok-btn-xs' });
-
-    bar.appendChild(alignRightBtn);
-    bar.appendChild(alignCenterBtn);
-    bar.appendChild(alignLeftBtn);
-    bar.appendChild(alignJustifyBtn);
-
-    const outdentBtn = iconButton('chevronRight', 'הזחה החוצה (Shift+Tab)', () => {
-      const sel = this.storyEditor.getStorySelection();
-      if (sel) {
-        this.storyEditor.outdentParagraph(sel.paraId);
-        this.updateFormattingToolbarState();
-        this.syncAndScheduleRepaginate();
-      }
-    }, { size: 14, className: 'tok-btn tok-btn-ghost tok-btn-xs' });
-
-    const indentBtn = iconButton('chevronLeft', 'הזחה פנימה (Tab)', () => {
-      const sel = this.storyEditor.getStorySelection();
-      if (sel) {
-        this.storyEditor.indentParagraph(sel.paraId);
-        this.updateFormattingToolbarState();
-        this.syncAndScheduleRepaginate();
-      }
-    }, { size: 14, className: 'tok-btn tok-btn-ghost tok-btn-xs' });
-
-    bar.appendChild(outdentBtn);
-    bar.appendChild(indentBtn);
-
-    bar.appendChild(el('span', 'tok-divider-v', { 'aria-hidden': 'true', style: 'height:18px' }));
-
-    // Find & replace button
-    const findToggleBtn = iconButton('search', 'חיפוש והחלפה (Ctrl+F)', () => {
-      this.toggleFindReplaceBar();
-    }, { size: 14, className: 'tok-btn tok-btn-ghost tok-btn-xs' });
-    bar.appendChild(findToggleBtn);
-
-    // Text cleanup & Dibur HaMatchil wizard button
-    const cleanupBtn = iconButton('sparkle', 'אשף ניקוי טקסט ודיבור המתחיל (Ctrl+Shift+C)', () => {
-      this.openTextCleanupWizard();
-    }, { size: 14, className: 'tok-btn tok-btn-ghost tok-btn-xs' });
-    bar.appendChild(cleanupBtn);
-
-    bar.appendChild(el('span', 'tok-grow'));
-
-    // Editor UI zoom controls (visually separated from document font size)
-    const uiZoomGroup = el('div', 'tok-story-ui-zoom', { title: 'גודל תצוגה בעורך (לא משפיע על ההדפסה)' });
-    const fontSmallerBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
-      type: 'button',
-      title: 'הקטנת גודל תצוגה בעורך (Ctrl+-)',
-      'aria-label': 'הקטנת גודל תצוגה בעורך',
-      style: 'min-width:22px;height:22px;padding:0 4px;font-size:11px;font-weight:600;color:var(--tok-text-secondary);'
-    }, 'א⁻');
-    fontSmallerBtn.addEventListener('click', () => this.setStoryFont(this.storyFontPx - 1));
-    const fontLargerBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
-      type: 'button',
-      title: 'הגדלת גודל תצוגה בעורך (Ctrl++)',
-      'aria-label': 'הגדלת גודל תצוגה בעורך',
-      style: 'min-width:22px;height:22px;padding:0 4px;font-size:11px;font-weight:600;color:var(--tok-text-secondary);'
-    }, 'א⁺');
-    fontLargerBtn.addEventListener('click', () => this.setStoryFont(this.storyFontPx + 1));
-    uiZoomGroup.append(fontSmallerBtn, fontLargerBtn);
-    bar.appendChild(uiZoomGroup);
-
-    bar.appendChild(el('span', 'tok-divider-v', { 'aria-hidden': 'true', style: 'height:18px' }));
-    this.storyWordCount = el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-muted)' });
-    bar.appendChild(this.storyWordCount);
-    bar.appendChild(button(t('storyShowOnPage'), {
-      className: 'tok-btn tok-btn-ghost tok-btn-sm tok-flip-rtl',
-      onClick: () => {
+      },
+      onOutdent: () => {
+        const sel = this.storyEditor.getStorySelection();
+        if (sel) {
+          this.storyEditor.outdentParagraph(sel.paraId);
+          this.updateFormattingToolbarState();
+          this.syncAndScheduleRepaginate();
+        }
+      },
+      onIndent: () => {
+        const sel = this.storyEditor.getStorySelection();
+        if (sel) {
+          this.storyEditor.indentParagraph(sel.paraId);
+          this.updateFormattingToolbarState();
+          this.syncAndScheduleRepaginate();
+        }
+      },
+      onToggleDirection: (dir: StoryDirectionValue) => {
+        const sel = this.storyEditor.getStorySelection();
+        if (sel) {
+          this.storyEditor.setParagraphPatch(sel.paraId, { direction: dir });
+          this.updateFormattingToolbarState();
+          this.syncAndScheduleRepaginate();
+        }
+      },
+      onOpenFindReplace: () => {
+        this.toggleFindReplaceBar();
+      },
+      onOpenCleanupWizard: () => {
+        this.openTextCleanupWizard();
+      },
+      onStepUiZoom: (deltaPx) => {
+        this.setStoryFont(this.storyFontPx + deltaPx);
+      },
+      onOpenStatsDialog: () => {
+        this.openTextStatsDialog();
+      },
+      onShowOnPage: () => {
         this.setViewMode('canvas');
         this.topBar.setViewMode('canvas');
         this.canvas.scrollToPage(this.activePageIndex);
       }
-    }));
+    });
+
+    this.storyToolbar = toolbar;
     this.updateStoryToolbar();
-    return bar;
+    return toolbar;
   }
 
   private buildFindReplaceBar(): HTMLElement {
@@ -4048,39 +3900,35 @@ export class TypesetOkApp {
   }
 
   private updateFormattingToolbarState(): void {
-    if (!this.storyBoldBtn || !this.storyItalicBtn || !this.storyUnderlineBtn || !this.storyEditor) return;
+    if (!this.storyEditor) return;
     const fmt = this.storyEditor.getSelectionFormat();
     const sel = this.storyEditor.getStorySelection();
     const selPara = sel ? this.storyEditor.getParagraph(sel.paraId) : null;
     const isBold = ((fmt.fontWeight ?? (sel?.isCollapsed ? selPara?.patch?.fontWeight : undefined) ?? 400) >= 600);
     const isItalic = Boolean(fmt.italic);
     const isUnderline = Boolean(fmt.underline);
+    const targetFamily = fmt.fontFamily || selPara?.patch?.fontFamily || (this.activeFlowId === 'gemara' ? 'Frank Ruhl Libre' : 'Noto Rashi Hebrew');
+    const targetSize = fmt.fontSizePt ?? selPara?.patch?.fontSizePt ?? (this.activeFlowId === 'gemara' ? 15 : 11);
+    const targetColor = fmt.color || selPara?.patch?.color || null;
+    const targetAlign = (selPara?.patch?.alignment || 'Justified') as StoryAlignmentValue;
+    const targetDir = (selPara?.patch?.direction === 'Ltr' ? 'Ltr' : 'Rtl') as StoryDirectionValue;
+    const targetCenterLast = Boolean(selPara?.patch?.centerLastLine);
 
-    this.storyBoldBtn.style.background = isBold ? 'var(--tok-bg-surface-hover)' : '';
-    this.storyItalicBtn.style.background = isItalic ? 'var(--tok-bg-surface-hover)' : '';
-    this.storyUnderlineBtn.style.background = isUnderline ? 'var(--tok-bg-surface-hover)' : '';
-    this.storyBoldBtn.setAttribute('aria-pressed', String(isBold));
-    this.storyItalicBtn.setAttribute('aria-pressed', String(isItalic));
-    this.storyUnderlineBtn.setAttribute('aria-pressed', String(isUnderline));
-
-    if (this.storyFontFamilySelect) {
-      const targetFamily = fmt.fontFamily || selPara?.patch?.fontFamily || (this.activeFlowId === 'gemara' ? 'Frank Ruhl Libre' : 'Noto Rashi Hebrew');
-      if (targetFamily) {
-        this.storyFontFamilySelect.value = targetFamily;
-      }
+    if (this.storyToolbar) {
+      this.storyToolbar.setFormatState({
+        bold: isBold,
+        italic: isItalic,
+        underline: isUnderline,
+        fontFamily: targetFamily,
+        fontSizePt: targetSize,
+        color: targetColor,
+        alignment: targetAlign,
+        direction: targetDir,
+        centerLastLine: targetCenterLast
+      });
     }
 
-    if (this.storyTextSizeBadge) {
-      const sz = fmt.fontSizePt ?? selPara?.patch?.fontSizePt ?? (this.activeFlowId === 'gemara' ? 15 : 11);
-      this.storyTextSizeBadge.textContent = `${Math.round(sz * 10) / 10}pt`;
-    }
-
-    if (this.storyTextColorInput) {
-      const col = fmt.color || selPara?.patch?.color;
-      if (col && /^#[0-9a-f]{6}$/i.test(col)) {
-        this.storyTextColorInput.value = col;
-      }
-    }
+    this.updateEditorContrast(targetColor);
 
     if (this.inspector && this.currentViewMode !== 'canvas') {
       if (sel && selPara) {
@@ -4117,6 +3965,77 @@ export class TypesetOkApp {
   }
 
   /**
+   * Adapts the Story Editor canvas subtly to maintain calm, comfortable contrast
+   * against the selected text color (never leaving vivid red on harsh yellow cream),
+   * and applies a gentle backdrop cushion only to paragraphs that clash individually.
+   */
+  private updateEditorContrast(activeColorOverride?: string | null): void {
+    const scrollEl = this.storyScrollEl;
+    const editorEl = this.storyEditor?.getElement();
+    if (!scrollEl || !editorEl) return;
+
+    const palette = themeManager.getResolvedPalette();
+    const cssBase = getComputedStyle(document.documentElement).getPropertyValue('--tok-bg-surface-1').trim();
+    const baseSurface = cssBase || palette.surface1;
+    const isDarkTheme = document.documentElement.dataset.theme === 'dark' || palette.dark;
+
+    let activeColor = activeColorOverride;
+    if (activeColor === undefined && this.storyEditor) {
+      const fmt = this.storyEditor.getSelectionFormat();
+      const sel = this.storyEditor.getStorySelection();
+      const selPara = sel ? this.storyEditor.getParagraph(sel.paraId) : null;
+      activeColor = fmt.color || selPara?.patch?.color || null;
+    }
+
+    const res = computeComfortableEditorSurface(activeColor, baseSurface, isDarkTheme);
+    if (res.adjusted && res.background) {
+      scrollEl.style.backgroundColor = res.background;
+      const bgRgb = parseCssColorToRgb(res.background);
+      const isAdjustedDark = bgRgb ? getRelativeLuminance(bgRgb) < 0.42 : isDarkTheme;
+      scrollEl.dataset.tokContrastPolarity = isAdjustedDark ? 'dark' : 'light';
+      editorEl.style.color = isAdjustedDark ? '#ECE9E2' : '#1B1A17';
+      editorEl.style.caretColor = res.caretColor || '';
+      this.lastContrastState = { adjusted: true, ratio: res.contrastRatio };
+    } else {
+      scrollEl.style.backgroundColor = '';
+      delete scrollEl.dataset.tokContrastPolarity;
+      editorEl.style.color = '';
+      editorEl.style.caretColor = '';
+      this.lastContrastState = { adjusted: false, ratio: res.contrastRatio };
+    }
+
+    const effectiveCanvas = (res.adjusted && res.background) ? res.background : baseSurface;
+    const paraNodes = editorEl.querySelectorAll<HTMLElement>('p[data-para-id]');
+    paraNodes.forEach((pEl) => {
+      const paraId = pEl.dataset.paraId;
+      const para = paraId ? this.storyEditor.getParagraph(paraId) : null;
+      const paraColor = para?.patch?.color;
+      if (!paraColor) {
+        if (pEl.dataset.tokContrastBg === '1') {
+          pEl.style.backgroundColor = '';
+          delete pEl.dataset.tokContrastBg;
+        }
+        return;
+      }
+      const cushion = computeParagraphContrastBackdrop(paraColor, effectiveCanvas);
+      if (cushion) {
+        pEl.style.backgroundColor = cushion;
+        pEl.dataset.tokContrastBg = '1';
+      } else if (pEl.dataset.tokContrastBg === '1') {
+        pEl.style.backgroundColor = '';
+        delete pEl.dataset.tokContrastBg;
+      }
+    });
+
+    if (this.storyToolbar) {
+      this.storyToolbar.setStats({
+        contrastAdjusted: this.lastContrastState.adjusted,
+        contrastRatio: this.lastContrastState.ratio
+      });
+    }
+  }
+
+  /**
    * With no paragraph selected, the opening word and last line switches show the
    * active flow's paragraphs, not just the last value clicked in the inspector.
    */
@@ -4140,29 +4059,42 @@ export class TypesetOkApp {
 
 
   private updateStoryToolbar(): void {
-    if (!this.storyFlowChip) return;
-    const flow = this.structureBar?.getFlows().find((f) => f.id === this.activeFlowId);
-    const name = this.flowDisplayName(this.activeFlowId || 'gemara');
-    this.storyFlowChip.replaceChildren();
-    const sw = el('span', 'tok-swatch', { 'aria-hidden': 'true', style: 'width:8px;height:8px;border-radius:2px' });
-    sw.style.background = flow?.color ?? 'var(--tok-accent-text)';
-    this.storyFlowChip.appendChild(sw);
-    this.storyFlowChip.appendChild(el('span', undefined, undefined, name));
+    if (!this.storyToolbar) return;
+    const activeId = this.activeFlowId || 'gemara';
+    const rawFlows = this.structureBar?.getFlows() || [];
+    const flowItems = rawFlows.map((f) => {
+      const fParas = this.documentState.flows[f.id] || (f.id === 'gemara' ? (this.documentState.flows as Record<string, StoryParagraph[] | undefined>).main : undefined) || [];
+      return {
+        id: f.id,
+        name: this.flowDisplayName(f.id),
+        color: f.color || 'var(--tok-accent-text)',
+        paraCount: fParas.length
+      };
+    });
+    const activeFlow = flowItems.find((f) => f.id === activeId);
+    const name = this.flowDisplayName(activeId);
+    this.storyToolbar.setFlows(flowItems, activeId, name, activeFlow?.color);
 
-    // Item 10: When flows panel is open, do not show opening arrow
-    const isFlowsOpen = Boolean(this.structureBar?.isPanelOpen() && this.structureBar?.getActiveTab() === 'flows');
-    if (!isFlowsOpen) {
-      this.storyFlowChip.appendChild(icon('chevronDown', 12));
-    }
-    this.storyFlowChip.setAttribute('aria-label', tf('storyFlowChip', { name }));
-    this.storyFlowChip.title = t('structureFlowsTitle');
-    const words = this.storyEditor ? this.storyEditor.getStory().reduce((sum: number, p: StoryParagraph) => sum + getParagraphWordCount(p.id, p.text), 0) : 0;
-    this.storyWordCount.textContent = tf('storyWordsCount', { n: words.toLocaleString() });
+    const story = this.storyEditor ? this.storyEditor.getStory() : [];
+    const words = story.reduce((sum: number, p: StoryParagraph) => sum + getParagraphWordCount(p.id, p.text), 0);
+    const chars = story.reduce((sum: number, p: StoryParagraph) => sum + (p.text ? p.text.length : 0), 0);
+    const paras = story.filter((p: StoryParagraph) => (p.text || '').trim().length > 0).length;
+
+    this.storyToolbar.setStats({
+      words,
+      chars,
+      paras,
+      uiFontPx: this.storyFontPx,
+      contrastAdjusted: this.lastContrastState.adjusted,
+      contrastRatio: this.lastContrastState.ratio
+    });
+    this.updateEditorContrast();
   }
 
   private setStoryFont(px: number): void {
     this.storyFontPx = Math.max(13, Math.min(32, px));
     this.storyEditor.setFontSize(this.storyFontPx);
+    this.storyToolbar?.setStats({ uiFontPx: this.storyFontPx });
   }
 
   /** Vertical divider between editor and pages in split view (drag or arrow keys). */
