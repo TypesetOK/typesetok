@@ -67,6 +67,12 @@ export interface RunningHeaderBox {
   folio_position?: string;
   suppressed: boolean;
   height_pt: number;
+  /** Engine placement (pt, top-down): baseline over the text block, in the top margin. */
+  baseline_y?: number;
+  left_x?: number;
+  right_x?: number;
+  font_size_pt?: number;
+  font_family?: string;
 }
 
 export interface LineBox {
@@ -615,14 +621,21 @@ const BUILTIN_ORNAMENT_SVGS: Record<string, string> = {
       const folio = rh.folio_position !== 'Omit' && rh.folio_text ? rh.folio_text.trim() : '';
       const headerText = (rh.text || '').trim();
       const pos = rh.folio_position || 'OuterMargin';
+      // Where the engine placed the header (the PDF uses the same numbers); older
+      // layouts without placement keep the fixed band at the top of the page.
+      const placed = typeof rh.baseline_y === 'number' && rh.baseline_y > 0 && (rh.right_x ?? 0) > (rh.left_x ?? 0);
+      const rhSize = placed && rh.font_size_pt ? rh.font_size_pt : 9;
+      const rhBox = placed
+        ? `top: ${(rh.baseline_y! - rhSize).toFixed(2)}pt; left: ${rh.left_x!.toFixed(2)}pt; width: ${(rh.right_x! - rh.left_x!).toFixed(2)}pt; height: ${(rhSize * 1.3).toFixed(2)}pt; line-height: ${(rhSize * 1.3).toFixed(2)}pt; font-size: ${rhSize.toFixed(2)}pt; font-family: ${formatEngineFont(rh.font_family || undefined, true).fontFamily}; color: #000;`
+        : `top: 10pt; left: 48pt; right: 48pt; height: ${rhH}pt; line-height: ${rhH}pt; font-family: ${ENGINE_FONT_STACK}; font-size: 9pt; color: var(--tok-ink-soft, #444); border-bottom: 0.4pt solid rgba(40,40,40,0.22);`;
       if (!folio || pos === 'Centered') {
         const combined = folio && headerText ? `${headerText} · ${folio}` : (headerText || folio);
-        runningHeaderHtml = `<div class="tok-running-header" data-layer-id="decorations" data-recto="${rh.is_recto ? 'true' : 'false'}" style="position: absolute; top: 10pt; left: 48pt; right: 48pt; height: ${rhH}pt; line-height: ${rhH}pt; text-align: center; font-family: ${ENGINE_FONT_STACK}; font-size: 9pt; color: var(--tok-ink-soft, #444); direction: rtl; pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 0.4pt solid rgba(40,40,40,0.22);">${escapeHtml(combined)}</div>`;
+        runningHeaderHtml = `<div class="tok-running-header" data-layer-id="decorations" data-recto="${rh.is_recto ? 'true' : 'false'}" style="position: absolute; ${rhBox} text-align: center; direction: rtl; pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(combined)}</div>`;
       } else {
         const folioOnLeft = (pos === 'OuterMargin' && rh.is_recto) || (pos === 'InnerSpine' && !rh.is_recto);
         const leftSlot = folioOnLeft ? `<span class="tok-rh-folio" style="flex:0 0 auto;">${escapeHtml(folio)}</span>` : '<span style="flex:0 0 auto;"></span>';
         const rightSlot = !folioOnLeft ? `<span class="tok-rh-folio" style="flex:0 0 auto;">${escapeHtml(folio)}</span>` : '<span style="flex:0 0 auto;"></span>';
-        runningHeaderHtml = `<div class="tok-running-header" data-layer-id="decorations" data-recto="${rh.is_recto ? 'true' : 'false'}" style="position: absolute; top: 10pt; left: 48pt; right: 48pt; height: ${rhH}pt; line-height: ${rhH}pt; display: flex; align-items: center; justify-content: space-between; gap: 8pt; font-family: ${ENGINE_FONT_STACK}; font-size: 9pt; color: var(--tok-ink-soft, #444); direction: ltr; pointer-events: none; border-bottom: 0.4pt solid rgba(40,40,40,0.22);">${leftSlot}<span class="tok-rh-text" dir="rtl" style="flex:1;min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(headerText)}</span>${rightSlot}</div>`;
+        runningHeaderHtml = `<div class="tok-running-header" data-layer-id="decorations" data-recto="${rh.is_recto ? 'true' : 'false'}" style="position: absolute; ${rhBox} display: flex; align-items: center; justify-content: space-between; gap: 8pt; direction: ltr; pointer-events: none;">${leftSlot}<span class="tok-rh-text" dir="rtl" style="flex:1;min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(headerText)}</span>${rightSlot}</div>`;
       }
     }
 
