@@ -30,7 +30,7 @@ flate2 = "1.1"
 base64 = "0.23"
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "native-tls"] }
 futures-util = "0.3"
-ed25519-dalek = { version = "2", features = ["std"] }
+ed25519-dalek = "3"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

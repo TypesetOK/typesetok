@@ -1,6 +1,7 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -438,20 +439,29 @@ describe('Phase 0 Host Bridge & Persistent Settings', () => {
 
   test('11. Tauri frontend dist rewrites assets/CSP cleanly while keeping Electron src/index.html intact', () => {
     const srcHtmlBefore = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/index.html'), 'utf-8');
-    const result = buildTauriFrontendDist(rootDir, path.join(rootDir, 'packages/tok-ui'));
-    const srcHtmlAfter = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/index.html'), 'utf-8');
-    assert.equal(srcHtmlAfter, srcHtmlBefore, 'src/index.html must never be mutated');
-    assert.ok(srcHtmlAfter.includes('../../../assets/icon.png'));
+    const tempOutDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tok-tauri-dist-'));
+    try {
+      const result = buildTauriFrontendDist(
+        rootDir,
+        path.join(rootDir, 'packages/tok-ui'),
+        tempOutDir
+      );
+      const srcHtmlAfter = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/index.html'), 'utf-8');
+      assert.equal(srcHtmlAfter, srcHtmlBefore, 'src/index.html must never be mutated');
+      assert.ok(srcHtmlAfter.includes('../../../assets/icon.png'));
 
-    const tauriHtml = fs.readFileSync(path.join(result.tauriDistDir, 'index.html'), 'utf-8');
-    assert.equal(tauriHtml.includes('../../../assets/'), false, 'dist-tauri/index.html must rewrite all ../../../assets/');
-    assert.ok(tauriHtml.includes('./assets/icon.png'));
-    assert.ok(tauriHtml.includes('http://ipc.localhost'));
-    assert.ok(tauriHtml.includes('http://tok-asset.localhost'));
-    assert.ok(fs.existsSync(path.join(result.tauriDistDir, 'renderer.js')));
-    assert.ok(result.copiedAssets.length >= 16);
-    for (const rel of result.copiedAssets) {
-      assert.ok(fs.existsSync(path.join(result.tauriDistDir, 'assets', rel)), `Missing copied asset: ${rel}`);
+      const tauriHtml = fs.readFileSync(path.join(result.tauriDistDir, 'index.html'), 'utf-8');
+      assert.equal(tauriHtml.includes('../../../assets/'), false, 'dist-tauri/index.html must rewrite all ../../../assets/');
+      assert.ok(tauriHtml.includes('./assets/icon.png'));
+      assert.ok(tauriHtml.includes('http://ipc.localhost'));
+      assert.ok(tauriHtml.includes('http://tok-asset.localhost'));
+      assert.ok(fs.existsSync(path.join(result.tauriDistDir, 'renderer.js')));
+      assert.ok(result.copiedAssets.length >= 16);
+      for (const rel of result.copiedAssets) {
+        assert.ok(fs.existsSync(path.join(result.tauriDistDir, 'assets', rel)), `Missing copied asset: ${rel}`);
+      }
+    } finally {
+      fs.rmSync(tempOutDir, { recursive: true, force: true });
     }
   });
 

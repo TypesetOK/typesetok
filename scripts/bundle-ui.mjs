@@ -30,7 +30,8 @@ function replaceCspDirective(csp, directiveName, nextValue) {
  */
 export function buildTauriFrontendDist(
   rootDir = defaultRootDir,
-  uiDir = path.join(rootDir, 'packages/tok-ui')
+  uiDir = path.join(rootDir, 'packages/tok-ui'),
+  tauriDistDir = path.join(uiDir, 'dist-tauri')
 ) {
   const distDir = path.join(uiDir, 'dist');
   const rendererSrc = path.join(distDir, 'renderer.js');
@@ -77,7 +78,6 @@ export function buildTauriFrontendDist(
   html = html.replace(CSP_META_RE, `$1${nextCsp}$5`);
   html = html.replaceAll('../../../assets/', './assets/');
 
-  const tauriDistDir = path.join(uiDir, 'dist-tauri');
   fs.rmSync(tauriDistDir, { recursive: true, force: true });
   fs.mkdirSync(tauriDistDir, { recursive: true });
 
