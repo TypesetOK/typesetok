@@ -23,12 +23,18 @@ export function ptToPx(pt: number): number {
 export function applyPatchToElement(pEl: HTMLElement, patch?: ParagraphStylePatch): void {
   if (!patch) return;
   if (patch.alignment) {
+    pEl.dataset.align = patch.alignment;
     pEl.style.textAlign =
       patch.alignment === 'Justified' || patch.alignment === 'JustifiedAll'
         ? 'justify'
         : patch.alignment === 'InvertedGoblet'
           ? 'center'
           : patch.alignment.toLowerCase();
+    // Let CSS rules on [data-align] / [data-center-last-line] control text-align-last
+    // so changing alignment never leaves a stale inline override.
+    if (pEl.style.textAlignLast && pEl.style.textAlignLast !== 'auto') {
+      pEl.style.textAlignLast = '';
+    }
   }
   if (patch.direction) {
     pEl.dir = patch.direction.toLowerCase();
@@ -72,6 +78,9 @@ export function applyPatchToElement(pEl: HTMLElement, patch?: ParagraphStylePatc
   }
   if (patch.centerLastLine !== undefined) {
     pEl.dataset.centerLastLine = patch.centerLastLine ? '1' : '0';
+    if (pEl.style.textAlignLast && pEl.style.textAlignLast !== 'auto') {
+      pEl.style.textAlignLast = '';
+    }
   }
 }
 
@@ -80,10 +89,24 @@ export function extractPatchFromElement(pEl: HTMLElement): ParagraphStylePatch |
   const patch: ParagraphStylePatch = {};
   let hasPatch = false;
 
+  const dataAlign = pEl.dataset.align;
   const textAlign = pEl.style.textAlign;
-  if (textAlign) {
-    if (textAlign === 'justify') patch.alignment = 'Justified';
-    else if (textAlign === 'right') patch.alignment = 'Right';
+  if (
+    dataAlign === 'Justified' ||
+    dataAlign === 'JustifiedAll' ||
+    dataAlign === 'InvertedGoblet' ||
+    dataAlign === 'Right' ||
+    dataAlign === 'Left' ||
+    dataAlign === 'Center'
+  ) {
+    patch.alignment = dataAlign;
+    hasPatch = true;
+  } else if (textAlign) {
+    if (textAlign === 'justify-all') {
+      patch.alignment = 'JustifiedAll';
+    } else if (textAlign === 'justify') {
+      patch.alignment = pEl.style.textAlignLast === 'justify' ? 'JustifiedAll' : 'Justified';
+    } else if (textAlign === 'right') patch.alignment = 'Right';
     else if (textAlign === 'left') patch.alignment = 'Left';
     else if (textAlign === 'center') patch.alignment = 'Center';
     hasPatch = true;

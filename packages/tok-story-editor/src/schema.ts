@@ -30,6 +30,11 @@ export function buildParagraphStyleString(patch?: ParagraphStylePatch | null): s
   const parts: string[] = [];
   const align = alignmentToCss(patch.alignment);
   if (align) parts.push(`text-align: ${align}`);
+  if (patch.alignment === 'JustifiedAll') {
+    parts.push('text-align-last: justify');
+  } else if (patch.centerLastLine) {
+    parts.push('text-align-last: center');
+  }
   if (patch.firstLineIndentPt !== undefined) parts.push(`text-indent: ${patch.firstLineIndentPt}pt`);
   if (patch.indentStartPt !== undefined) parts.push(`margin-inline-start: ${patch.indentStartPt}pt`);
   if (patch.indentEndPt !== undefined) parts.push(`margin-inline-end: ${patch.indentEndPt}pt`);
@@ -47,10 +52,25 @@ export function extractPatchFromDomElement(el: HTMLElement): ParagraphStylePatch
   const patch: ParagraphStylePatch = {};
   let hasPatch = false;
 
-  const align = cssToAlignment(el.style?.textAlign || '');
-  if (align) {
-    patch.alignment = align;
+  const dataAlign = el.dataset?.align || el.getAttribute?.('data-align');
+  if (
+    dataAlign === 'Justified' ||
+    dataAlign === 'JustifiedAll' ||
+    dataAlign === 'InvertedGoblet' ||
+    dataAlign === 'Right' ||
+    dataAlign === 'Left' ||
+    dataAlign === 'Center'
+  ) {
+    patch.alignment = dataAlign;
     hasPatch = true;
+  } else {
+    const rawAlign = cssToAlignment(el.style?.textAlign || '');
+    if (rawAlign) {
+      patch.alignment = rawAlign === 'Justified' && el.style?.textAlignLast === 'justify'
+        ? 'JustifiedAll'
+        : rawAlign;
+      hasPatch = true;
+    }
   }
 
   const dir = el.dir || el.getAttribute?.('dir');
@@ -215,6 +235,10 @@ const baseNodes: Record<string, NodeSpec> = {
         attrs.dir = patch.direction.toLowerCase();
       } else {
         attrs.dir = 'rtl';
+      }
+
+      if (patch?.alignment) {
+        attrs['data-align'] = patch.alignment;
       }
 
       const styleStr = buildParagraphStyleString(patch);

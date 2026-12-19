@@ -67,6 +67,16 @@ export type IconName =
   | 'chevronLeft'
   | 'chevronRight'
   | 'bold'
+  | 'italic'
+  | 'underline'
+  | 'clearFormat'
+  | 'indent'
+  | 'outdent'
+  | 'directionRtl'
+  | 'directionLtr'
+  | 'centerLastLine'
+  | 'tools'
+  | 'textSize'
   | 'history'
   | 'edit'
   | 'list'
@@ -409,6 +419,88 @@ const ICONS_SVG: Record<IconName, string> = {
   bold: `
     <svg viewBox="0 0 20 20" fill="currentColor">
       <path d="M5.5 3.5h5.2a3.5 3.5 0 0 1 2.3 6.1A3.7 3.7 0 0 1 11.5 16.5H5.5V3.5zm2.8 2.2v3.6h2.4a1.8 1.8 0 0 0 0-3.6H8.3zm0 5.8v3.6H12a1.8 1.8 0 0 0 0-3.6H8.3z"/>
+    </svg>
+  `,
+  italic: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="8.5" y1="4" x2="14.5" y2="4"/>
+      <line x1="5.5" y1="16" x2="11.5" y2="16"/>
+      <line x1="11.5" y1="4" x2="8.5" y2="16"/>
+    </svg>
+  `,
+  underline: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 3.5v6a4 4 0 0 0 8 0v-6"/>
+      <line x1="4.5" y1="16.5" x2="15.5" y2="16.5"/>
+    </svg>
+  `,
+  clearFormat: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="4" y1="4.5" x2="13.5" y2="4.5"/>
+      <line x1="8.8" y1="4.5" x2="6.5" y2="14.5"/>
+      <line x1="4.5" y1="14.5" x2="9.5" y2="14.5"/>
+      <line x1="12" y1="11" x2="16.5" y2="15.5"/>
+      <line x1="16.5" y1="11" x2="12" y2="15.5"/>
+    </svg>
+  `,
+  indent: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="3" y1="4.5" x2="17" y2="4.5"/>
+      <line x1="3" y1="8.5" x2="12" y2="8.5"/>
+      <line x1="3" y1="12.5" x2="12" y2="12.5"/>
+      <line x1="3" y1="16.5" x2="17" y2="16.5"/>
+      <polyline points="16.5 8 13.8 10.5 16.5 13"/>
+    </svg>
+  `,
+  outdent: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="3" y1="4.5" x2="17" y2="4.5"/>
+      <line x1="3" y1="8.5" x2="12" y2="8.5"/>
+      <line x1="3" y1="12.5" x2="12" y2="12.5"/>
+      <line x1="3" y1="16.5" x2="17" y2="16.5"/>
+      <polyline points="14 8 16.8 10.5 14 13"/>
+    </svg>
+  `,
+  directionRtl: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9.5 4h5v8.5"/>
+      <path d="M9.5 4a3 3 0 0 0 0 6h2.5"/>
+      <line x1="12" y1="4" x2="12" y2="12.5"/>
+      <line x1="15.5" y1="15.5" x2="4.5" y2="15.5"/>
+      <polyline points="7 13 4.5 15.5 7 18"/>
+    </svg>
+  `,
+  directionLtr: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8.5 4h5v8.5"/>
+      <path d="M8.5 4a3 3 0 0 0 0 6H11"/>
+      <line x1="11" y1="4" x2="11" y2="12.5"/>
+      <line x1="4.5" y1="15.5" x2="15.5" y2="15.5"/>
+      <polyline points="13 13 15.5 15.5 13 18"/>
+    </svg>
+  `,
+  centerLastLine: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+      <line x1="3" y1="4.5" x2="17" y2="4.5"/>
+      <line x1="3" y1="8.5" x2="17" y2="8.5"/>
+      <line x1="3" y1="12.5" x2="17" y2="12.5"/>
+      <line x1="6.5" y1="16.5" x2="13.5" y2="16.5"/>
+    </svg>
+  `,
+  tools: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="3" y1="6" x2="17" y2="6"/>
+      <circle cx="7" cy="6" r="2" fill="var(--tok-bg-surface-1, #fff)"/>
+      <line x1="3" y1="14" x2="17" y2="14"/>
+      <circle cx="13" cy="14" r="2" fill="var(--tok-bg-surface-1, #fff)"/>
+    </svg>
+  `,
+  textSize: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="3.5" y1="5" x2="12.5" y2="5"/>
+      <line x1="8" y1="5" x2="8" y2="15.5"/>
+      <line x1="12.5" y1="10.5" x2="17.5" y2="10.5"/>
+      <line x1="15" y1="10.5" x2="15" y2="15.5"/>
     </svg>
   `,
   history: `
