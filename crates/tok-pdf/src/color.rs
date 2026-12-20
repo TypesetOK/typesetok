@@ -305,18 +305,66 @@ impl ColorManagementEngine {
     /// Generates a binary ICC v2.4 `prtr` `CMYK -> Lab` Output Profile for embedding in the
     /// PDF/X `DestOutputProfile` stream (`N = 4`).
     ///
-    /// The profile carries real colour transforms (`A2B0..2` and `B2A0..2`, both `lut16Type`) so
-    /// that colour-managed viewers can build a transform from it. They come from a generic
-    /// subtractive model (see `assets/icc/gen_icc_luts.py`), not from a measured press condition,
-    /// and the description says so.
+    /// Each [`IccProfileId`] embeds its own distinct `A2B0..2`, `B2A0..2`, `gamt`, `wtpt`,
+    /// and `desc` tags generated from published ISO 12647-2 / CGATS TR 001 / TR 016 press
+    /// parameters (see `assets/icc/gen_icc_luts.py`). These are deterministic analytical
+    /// characterization LUTs, not licensed third-party measured `.icc` files.
     pub fn generate_icc_profile_bytes(profile: IccProfileId) -> Vec<u8> {
-        // CMYK -> Lab and Lab -> CMYK `lut16Type` tag data.
-        const A2B_LUT: &[u8] = include_bytes!("../assets/icc/a2b.bin");
-        const B2A_LUT: &[u8] = include_bytes!("../assets/icc/b2a.bin");
-        // Lab -> gamut distance (0 inside the gamut); ICC v2 requires it for LUT-based output.
-        const GAMT: &[u8] = include_bytes!("../assets/icc/gamt.bin");
+        const FOGRA39_A2B: &[u8] = include_bytes!("../assets/icc/fogra39_a2b.bin");
+        const FOGRA39_B2A: &[u8] = include_bytes!("../assets/icc/fogra39_b2a.bin");
+        const FOGRA39_GAMT: &[u8] = include_bytes!("../assets/icc/fogra39_gamt.bin");
 
-        let desc_str = format!("TypesetOK approximation of {}", profile.info());
+        const FOGRA51_A2B: &[u8] = include_bytes!("../assets/icc/fogra51_a2b.bin");
+        const FOGRA51_B2A: &[u8] = include_bytes!("../assets/icc/fogra51_b2a.bin");
+        const FOGRA51_GAMT: &[u8] = include_bytes!("../assets/icc/fogra51_gamt.bin");
+
+        const ISO_V2_A2B: &[u8] = include_bytes!("../assets/icc/iso_coated_v2_a2b.bin");
+        const ISO_V2_B2A: &[u8] = include_bytes!("../assets/icc/iso_coated_v2_b2a.bin");
+        const ISO_V2_GAMT: &[u8] = include_bytes!("../assets/icc/iso_coated_v2_gamt.bin");
+
+        const GRACOL_A2B: &[u8] = include_bytes!("../assets/icc/gracol2013_a2b.bin");
+        const GRACOL_B2A: &[u8] = include_bytes!("../assets/icc/gracol2013_b2a.bin");
+        const GRACOL_GAMT: &[u8] = include_bytes!("../assets/icc/gracol2013_gamt.bin");
+
+        const SWOP_A2B: &[u8] = include_bytes!("../assets/icc/swop2006_a2b.bin");
+        const SWOP_B2A: &[u8] = include_bytes!("../assets/icc/swop2006_b2a.bin");
+        const SWOP_GAMT: &[u8] = include_bytes!("../assets/icc/swop2006_gamt.bin");
+
+        let (a2b_lut, b2a_lut, gamt_lut, media_wtpt): (&[u8], &[u8], &[u8], [u32; 3]) =
+            match profile {
+                IccProfileId::Fogra39 => (
+                    FOGRA39_A2B,
+                    FOGRA39_B2A,
+                    FOGRA39_GAMT,
+                    [0x0000_EEB8, 0x0000_F72A, 0x0000_CB9C], // ~D50 coated paper
+                ),
+                IccProfileId::Fogra51 => (
+                    FOGRA51_A2B,
+                    FOGRA51_B2A,
+                    FOGRA51_GAMT,
+                    [0x0000_F24B, 0x0000_FA9E, 0x0000_D8AE], // OBA-brightened PSO Coated v3
+                ),
+                IccProfileId::IsoCoatedV2 => (
+                    ISO_V2_A2B,
+                    ISO_V2_B2A,
+                    ISO_V2_GAMT,
+                    [0x0000_EDE0, 0x0000_F61F, 0x0000_CA25], // ISO Coated v2 300%
+                ),
+                IccProfileId::Gracol2013 => (
+                    GRACOL_A2B,
+                    GRACOL_B2A,
+                    GRACOL_GAMT,
+                    [0x0000_F0EC, 0x0000_F95D, 0x0000_D456], // GRACoL 2013 CRPC6
+                ),
+                IccProfileId::Swop2006 => (
+                    SWOP_A2B,
+                    SWOP_B2A,
+                    SWOP_GAMT,
+                    [0x0000_E792, 0x0000_EF2D, 0x0000_BB7A], // SWOP v2 warmer web stock
+                ),
+            };
+
+        let desc_str = format!("TypesetOK analytical model for {}", profile.info());
         let cprt_str = "Copyright TypesetOK Pre-Press Color Engine (ISO 15076-1)";
 
         // Build `desc` tag (type 'desc', textDescriptionType)
@@ -338,16 +386,16 @@ impl ColorManagementEngine {
         cprt_tag.extend_from_slice(cprt_str.as_bytes());
         cprt_tag.push(0);
 
-        // Build `wtpt` tag (type 'XYZ ', D50 standard illuminant: X=0.9642, Y=1.0000, Z=0.8249)
+        // Build `wtpt` tag (type 'XYZ ', profile-specific media white point in s15Fixed16)
         let mut wtpt_tag = Vec::with_capacity(20);
         wtpt_tag.extend_from_slice(b"XYZ ");
         wtpt_tag.extend_from_slice(&[0u8; 4]);
-        wtpt_tag.extend_from_slice(&0x0000_F6D6u32.to_be_bytes()); // 0.9642 in s15Fixed16
-        wtpt_tag.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // 1.0000 in s15Fixed16
-        wtpt_tag.extend_from_slice(&0x0000_D32Du32.to_be_bytes()); // 0.8249 in s15Fixed16
+        wtpt_tag.extend_from_slice(&media_wtpt[0].to_be_bytes());
+        wtpt_tag.extend_from_slice(&media_wtpt[1].to_be_bytes());
+        wtpt_tag.extend_from_slice(&media_wtpt[2].to_be_bytes());
 
         // Distinct data blocks, stored in this order. Every block starts on a 4-byte boundary.
-        let blocks: [&[u8]; 6] = [&desc_tag, &cprt_tag, &wtpt_tag, A2B_LUT, B2A_LUT, GAMT];
+        let blocks: [&[u8]; 6] = [&desc_tag, &cprt_tag, &wtpt_tag, a2b_lut, b2a_lut, gamt_lut];
         // Tag table: signature and the block it points at. The three rendering intents of each
         // transform share one block.
         let tags: [(&[u8; 4], usize); 10] = [
@@ -462,6 +510,59 @@ mod tests {
             }),
             CmykColor::WHITE
         );
+    }
+
+    #[test]
+    fn each_icc_standard_embeds_distinct_luts_and_white_points() {
+        let profiles = [
+            IccProfileId::Fogra39,
+            IccProfileId::Fogra51,
+            IccProfileId::IsoCoatedV2,
+            IccProfileId::Gracol2013,
+            IccProfileId::Swop2006,
+        ];
+        let tag_slice = |icc: &[u8], sig: &[u8; 4]| -> Vec<u8> {
+            let be32 = |at: usize| u32::from_be_bytes(icc[at..at + 4].try_into().unwrap()) as usize;
+            let count = be32(128);
+            for i in 0..count {
+                let e = 132 + i * 12;
+                if &icc[e..e + 4] == sig {
+                    let off = be32(e + 4);
+                    let len = be32(e + 8);
+                    return icc[off..off + len].to_vec();
+                }
+            }
+            panic!("missing ICC tag {sig:?}");
+        };
+        let bytes: Vec<Vec<u8>> = profiles
+            .iter()
+            .map(|&p| ColorManagementEngine::generate_icc_profile_bytes(p))
+            .collect();
+        for i in 0..bytes.len() {
+            for j in (i + 1)..bytes.len() {
+                assert_ne!(
+                    tag_slice(&bytes[i], b"A2B0"),
+                    tag_slice(&bytes[j], b"A2B0"),
+                    "{:?} and {:?} must have distinct A2B0 LUTs",
+                    profiles[i],
+                    profiles[j]
+                );
+                assert_ne!(
+                    tag_slice(&bytes[i], b"B2A0"),
+                    tag_slice(&bytes[j], b"B2A0"),
+                    "{:?} and {:?} must have distinct B2A0 LUTs",
+                    profiles[i],
+                    profiles[j]
+                );
+                assert_ne!(
+                    tag_slice(&bytes[i], b"wtpt"),
+                    tag_slice(&bytes[j], b"wtpt"),
+                    "{:?} and {:?} must have distinct media white points",
+                    profiles[i],
+                    profiles[j]
+                );
+            }
+        }
     }
 
     /// Regression: the Lab -> CMYK table used to put 100% cyan and 64% magenta under pure black

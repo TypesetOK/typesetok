@@ -2,8 +2,8 @@
 //! and clickable EPUB3 popup footnotes (`epub:type="noteref"` / `epub:type="footnote"`).
 
 use crate::error::EngineServiceError;
+use crate::write_atomic;
 use serde::{Deserialize, Serialize};
-use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 use tok_core::model::{DocumentRoot, FlowType};
@@ -359,10 +359,9 @@ th, td {{ border: 1px solid #999; padding: 6px 8px; }}
 
     zip.finish()
         .map_err(|e| EngineServiceError::Other(e.to_string()))?;
-    drop(zip);
     let epub_bytes = cursor.into_inner();
     let bytes_written = epub_bytes.len() as u64;
-    tok_storage::write_atomic(output_path, &epub_bytes)
+    write_atomic(output_path, &epub_bytes)
         .map_err(|e| EngineServiceError::Other(e.to_string()))?;
 
     Ok(EpubExportSummary {

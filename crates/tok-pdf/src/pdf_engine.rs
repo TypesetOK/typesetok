@@ -605,7 +605,11 @@ impl PdfPrePressEngine {
             by_family: BTreeMap::new(),
             legacy: None,
         };
-        let mut mark_line = |line: &tok_typeset::layout::LineBox| -> Result<(), PdfExportError> {
+        fn mark_line<'a>(
+            registry: &mut FontRegistry<'a>,
+            legacy_face: &ttf_parser::Face<'_>,
+            line: &'a LineBox,
+        ) -> Result<(), PdfError> {
             if line.glyphs.is_empty() {
                 for ch in line.text.chars() {
                     if let Some(gid) = legacy_face.glyph_index(ch) {
@@ -627,24 +631,24 @@ impl PdfPrePressEngine {
                     g,
                     &line_slots,
                     || Some(*legacy_slot.get_or_insert_with(|| registry.legacy())),
-                    &legacy_face,
+                    legacy_face,
                 );
                 if let Some((slot, gid)) = target {
                     registry.slots[slot].mark(gid, g.character);
                 }
             }
             Ok(())
-        };
+        }
         for line in iter_pages
             .iter()
             .flat_map(|p| &p.frames)
             .flat_map(|f| &f.lines)
         {
-            mark_line(line)?;
+            mark_line(&mut registry, &legacy_face, line)?;
             if let Some(ref row_box) = line.table_row {
                 for cell in &row_box.cells {
                     for cell_line in &cell.lines {
-                        mark_line(cell_line)?;
+                        mark_line(&mut registry, &legacy_face, cell_line)?;
                     }
                 }
             }
