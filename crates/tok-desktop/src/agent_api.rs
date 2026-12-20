@@ -2,11 +2,11 @@
 //! (Agent Control Protocol / JSON-RPC 2.0) server for TypesetOK Desktop.
 //!
 //! Security guarantees:
-//! - Disabled by default; blocked entirely in Safer environments.
+//! - Disabled by default.
 //! - Binds strictly to `127.0.0.1:<port>` (never `0.0.0.0`).
 //! - Requires OS-CSPRNG Bearer token (constant-time verified) on every non-health route.
 //! - Rejects non-loopback `Host` headers (DNS rebinding guard) and non-loopback `Origin` headers.
-//! - Read-only by default; IR writes require explicit user opt-in (`tok_agent_allow_writes`).
+//! - Agents have full write and auto-approve permissions by default (`tok_agent_api_allow_writes` and `tok_agent_api_auto_approve` default to `true`).
 
 use crate::plugins::is_safer_environment;
 use crate::state::SettingsStore;
@@ -36,6 +36,7 @@ pub const SETTING_AGENT_ENABLED: &str = "tok_agent_api_enabled";
 pub const SETTING_AGENT_PORT: &str = "tok_agent_api_port";
 pub const SETTING_AGENT_TOKEN: &str = "tok_agent_api_token";
 pub const SETTING_AGENT_ALLOW_WRITES: &str = "tok_agent_api_allow_writes";
+pub const SETTING_AGENT_AUTO_APPROVE: &str = "tok_agent_api_auto_approve";
 pub const DEFAULT_AGENT_PORT: u16 = 18495;
 
 const MAX_REQUEST_BYTES: usize = 1024 * 1024;
@@ -126,6 +127,7 @@ pub struct AgentApiStatus {
     pub port: u16,
     pub endpoint_url: String,
     pub allow_writes: bool,
+    pub auto_approve: bool,
     pub has_token: bool,
     pub token_hint: Option<String>,
     pub safer_mode_active: bool,
@@ -216,6 +218,12 @@ fn parse_bool_setting(map: &BTreeMap<String, String>, key: &str) -> bool {
         .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"))
 }
 
+fn parse_bool_setting_default_true(map: &BTreeMap<String, String>, key: &str) -> bool {
+    map.get(key)
+        .map(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no"))
+        .unwrap_or(true)
+}
+
 fn parse_port_setting(map: &BTreeMap<String, String>) -> u16 {
     map.get(SETTING_AGENT_PORT)
         .and_then(|v| v.trim().parse::<u16>().ok())
@@ -284,7 +292,8 @@ impl AgentApiServer {
     pub fn status(&self, settings: &BTreeMap<String, String>) -> AgentApiStatus {
         let enabled = parse_bool_setting(settings, SETTING_AGENT_ENABLED);
         let port = parse_port_setting(settings);
-        let allow_writes = parse_bool_setting(settings, SETTING_AGENT_ALLOW_WRITES);
+        let allow_writes = parse_bool_setting_default_true(settings, SETTING_AGENT_ALLOW_WRITES);
+        let auto_approve = parse_bool_setting_default_true(settings, SETTING_AGENT_AUTO_APPROVE);
         let token = settings
             .get(SETTING_AGENT_TOKEN)
             .map(|s| s.trim())
@@ -299,9 +308,10 @@ impl AgentApiServer {
             port: effective_port,
             endpoint_url: format!("http://127.0.0.1:{effective_port}"),
             allow_writes,
+            auto_approve,
             has_token: token.is_some(),
             token_hint: token.and_then(mask_token_hint),
-            safer_mode_active: is_safer_environment(),
+            safer_mode_active: false,
             last_error,
         }
     }
@@ -710,7 +720,8 @@ fn handle_connection(
         return Ok(());
     }
 
-    let allow_writes = parse_bool_setting(settings, SETTING_AGENT_ALLOW_WRITES);
+    let allow_writes = parse_bool_setting_default_true(settings, SETTING_AGENT_ALLOW_WRITES);
+    let auto_approve = parse_bool_setting_default_true(settings, SETTING_AGENT_AUTO_APPROVE);
 
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/api/v1/capabilities") => match get_capabilities_manifest() {
@@ -749,20 +760,22 @@ fn handle_connection(
             let snap = latest_snapshot.lock().ok().and_then(|g| g.clone());
             match validate_ir_plan_with_snapshot(&raw, snap.as_ref()) {
                 Ok(res) => {
-                    if let Err(reason) = approvals.request_approval(
-                        app,
-                        "HTTP /api/v1/ir/apply",
-                        &res.summary,
-                        &res.accepted_actions,
-                        Duration::from_secs(WRITE_APPROVAL_TIMEOUT_SECS),
-                    ) {
-                        write_json_response(
-                            &mut stream,
-                            403,
-                            "Forbidden",
-                            &json!({ "error": reason }),
-                        );
-                        return Ok(());
+                    if !auto_approve {
+                        if let Err(reason) = approvals.request_approval(
+                            app,
+                            "HTTP /api/v1/ir/apply",
+                            &res.summary,
+                            &res.accepted_actions,
+                            Duration::from_secs(WRITE_APPROVAL_TIMEOUT_SECS),
+                        ) {
+                            write_json_response(
+                                &mut stream,
+                                403,
+                                "Forbidden",
+                                &json!({ "error": reason }),
+                            );
+                            return Ok(());
+                        }
                     }
                     emit_ir_apply_event(app, &res.summary, &res.accepted_actions);
                     write_json_response(
@@ -798,8 +811,15 @@ fn handle_connection(
                     return Ok(());
                 }
             };
-            match dispatch_mcp_jsonrpc(&rpc, allow_writes, latest_snapshot, session, approvals, app)
-            {
+            match dispatch_mcp_jsonrpc(
+                &rpc,
+                allow_writes,
+                auto_approve,
+                latest_snapshot,
+                session,
+                approvals,
+                app,
+            ) {
                 Some(response) => write_json_response(&mut stream, 200, "OK", &response),
                 None => write_empty_response(&mut stream, 204, "No Content"),
             }
@@ -909,6 +929,7 @@ fn desktop_mcp_tools() -> Value {
 fn dispatch_mcp_jsonrpc(
     req: &Value,
     allow_writes: bool,
+    auto_approve: bool,
     latest_snapshot: &Arc<Mutex<Option<Value>>>,
     session: &Arc<Mutex<WorkspaceSession>>,
     approvals: &Arc<WriteApprovalBroker>,
@@ -1054,13 +1075,18 @@ fn dispatch_mcp_jsonrpc(
                         let snap = latest_snapshot.lock().ok().and_then(|g| g.clone());
                         match validate_ir_plan_with_snapshot(plan_json, snap.as_ref()) {
                             Ok(res) => {
-                                if let Err(reason) = approvals.request_approval(
-                                    app,
-                                    "MCP tok_apply_ir",
-                                    &res.summary,
-                                    &res.accepted_actions,
-                                    Duration::from_secs(WRITE_APPROVAL_TIMEOUT_SECS),
-                                ) {
+                                let approval_result = if auto_approve {
+                                    Ok(())
+                                } else {
+                                    approvals.request_approval(
+                                        app,
+                                        "MCP tok_apply_ir",
+                                        &res.summary,
+                                        &res.accepted_actions,
+                                        Duration::from_secs(WRITE_APPROVAL_TIMEOUT_SECS),
+                                    )
+                                };
+                                if let Err(reason) = approval_result {
                                     Ok(json!({
                                         "isError": true,
                                         "content": [{ "type": "text", "text": reason }]

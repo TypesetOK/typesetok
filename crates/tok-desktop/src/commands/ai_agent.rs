@@ -205,6 +205,7 @@ pub struct AgentApiConfigureRequest {
     pub enabled: Option<bool>,
     pub port: Option<u16>,
     pub allow_writes: Option<bool>,
+    pub auto_approve: Option<bool>,
 }
 
 #[tauri::command]
@@ -249,6 +250,12 @@ pub fn tok_agent_api_configure(
             store.set(
                 crate::agent_api::SETTING_AGENT_ALLOW_WRITES.to_string(),
                 allow_writes.to_string(),
+            )?;
+        }
+        if let Some(auto_approve) = payload.auto_approve {
+            store.set(
+                crate::agent_api::SETTING_AGENT_AUTO_APPROVE.to_string(),
+                auto_approve.to_string(),
             )?;
         }
     }

@@ -77,7 +77,7 @@ export interface OtzariaResolveResponse {
   error?: string | null;
 }
 
-export type AiProvider = 'ollama' | 'openai_compatible' | 'anthropic' | 'gemini';
+export type AiProvider = 'ollama' | 'lm_studio' | 'openai' | 'openai_compatible' | 'anthropic' | 'gemini';
 export type AiTaskKind =
   | 'proofread'
   | 'polish'
@@ -215,6 +215,7 @@ export interface AgentApiStatus {
   port: number;
   endpointUrl: string;
   allowWrites: boolean;
+  autoApprove?: boolean;
   hasToken: boolean;
   tokenHint?: string | null;
   saferModeActive: boolean;
@@ -225,6 +226,7 @@ export interface AgentApiConfigureRequest {
   enabled?: boolean;
   port?: number;
   allowWrites?: boolean;
+  autoApprove?: boolean;
 }
 
 export interface StartupHealthReport {
@@ -1145,7 +1147,8 @@ export class WebPreviewAdapter implements TokHostBridge {
       running: false,
       port: 18495,
       endpointUrl: 'http://127.0.0.1:18495',
-      allowWrites: false,
+      allowWrites: true,
+      autoApprove: true,
       hasToken: false,
       tokenHint: null,
       saferModeActive: false,

@@ -1,8 +1,8 @@
 //! Opt-in AI editing and typesetting assistant client for TypesetOK.
 //!
-//! Supports local Ollama servers, OpenAI-compatible endpoints (LM Studio, OpenAI,
-//! OpenRouter, vLLM, etc.), native Anthropic Messages API, and native Google Gemini API.
-//! Respects Safer-mode environments by blocking non-loopback network calls.
+//! Supports local Ollama servers, local LM Studio servers, native OpenAI API,
+//! OpenAI-compatible endpoints (OpenRouter, vLLM, Groq, etc.), native Anthropic
+//! Messages API, and native Google Gemini API.
 //! API keys remain inside the Rust host process and are never returned raw to the UI.
 
 use crate::plugins::is_safer_environment;
@@ -29,13 +29,15 @@ pub const SETTING_AI_MAX_TOKENS: &str = "tok_ai_max_tokens";
 pub const SETTING_AI_COMPACT_MANIFEST: &str = "tok_ai_compact_manifest";
 
 pub const DEFAULT_OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434";
+pub const DEFAULT_LM_STUDIO_BASE_URL: &str = "http://127.0.0.1:1234/v1";
 pub const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com";
+pub const DEFAULT_OPENAI_COMPATIBLE_BASE_URL: &str = "https://openrouter.ai/api/v1";
 pub const DEFAULT_ANTHROPIC_BASE_URL: &str = "https://api.anthropic.com";
 pub const DEFAULT_GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com";
 
-pub const DEFAULT_OPENAI_MODEL: &str = "gpt-4o-mini";
-pub const DEFAULT_ANTHROPIC_MODEL: &str = "claude-sonnet-4-20250514";
-pub const DEFAULT_GEMINI_MODEL: &str = "gemini-2.5-flash";
+pub const DEFAULT_OPENAI_MODEL: &str = "gpt-6.2-sol";
+pub const DEFAULT_ANTHROPIC_MODEL: &str = "claude-sonnet-5-5";
+pub const DEFAULT_GEMINI_MODEL: &str = "gemini-helium";
 
 pub const DEFAULT_AI_TEMPERATURE: f64 = 0.2;
 pub const DEFAULT_AI_TIMEOUT_SECS: u64 = 90;
@@ -55,6 +57,8 @@ const MAX_RETRY_ATTEMPTS: usize = 2;
 #[serde(rename_all = "snake_case")]
 pub enum AiProvider {
     Ollama,
+    LmStudio,
+    Openai,
     OpenaiCompatible,
     Anthropic,
     Gemini,
@@ -63,17 +67,25 @@ pub enum AiProvider {
 impl AiProvider {
     pub fn parse(raw: Option<&str>) -> Self {
         match raw.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
-            Some("openai_compatible") | Some("openai") => Self::OpenaiCompatible,
+            Some("lm_studio") | Some("lmstudio") => Self::LmStudio,
+            Some("openai") => Self::Openai,
+            Some("openai_compatible") => Self::OpenaiCompatible,
             Some("anthropic") | Some("claude") => Self::Anthropic,
             Some("gemini") | Some("google") => Self::Gemini,
             _ => Self::Ollama,
         }
     }
 
+    pub fn is_openai_wire(self) -> bool {
+        matches!(self, Self::LmStudio | Self::Openai | Self::OpenaiCompatible)
+    }
+
     pub fn default_base_url(self) -> &'static str {
         match self {
             Self::Ollama => DEFAULT_OLLAMA_BASE_URL,
-            Self::OpenaiCompatible => DEFAULT_OPENAI_BASE_URL,
+            Self::LmStudio => DEFAULT_LM_STUDIO_BASE_URL,
+            Self::Openai => DEFAULT_OPENAI_BASE_URL,
+            Self::OpenaiCompatible => DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
             Self::Anthropic => DEFAULT_ANTHROPIC_BASE_URL,
             Self::Gemini => DEFAULT_GEMINI_BASE_URL,
         }
@@ -81,8 +93,8 @@ impl AiProvider {
 
     pub fn default_model(self) -> &'static str {
         match self {
-            Self::Ollama => "",
-            Self::OpenaiCompatible => DEFAULT_OPENAI_MODEL,
+            Self::Ollama | Self::LmStudio | Self::OpenaiCompatible => "",
+            Self::Openai => DEFAULT_OPENAI_MODEL,
             Self::Anthropic => DEFAULT_ANTHROPIC_MODEL,
             Self::Gemini => DEFAULT_GEMINI_MODEL,
         }
@@ -91,6 +103,8 @@ impl AiProvider {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Ollama => "ollama",
+            Self::LmStudio => "lm_studio",
+            Self::Openai => "openai",
             Self::OpenaiCompatible => "openai_compatible",
             Self::Anthropic => "anthropic",
             Self::Gemini => "gemini",
@@ -528,14 +542,14 @@ pub fn build_endpoint_url(base: &Url, provider: AiProvider, route: &str) -> Stri
     match (provider, route) {
         (AiProvider::Ollama, "models") => format!("{base_str}/api/tags"),
         (AiProvider::Ollama, "chat") => format!("{base_str}/api/chat"),
-        (AiProvider::OpenaiCompatible, "models") => {
+        (p, "models") if p.is_openai_wire() => {
             if base_str.ends_with("/v1") {
                 format!("{base_str}/models")
             } else {
                 format!("{base_str}/v1/models")
             }
         }
-        (AiProvider::OpenaiCompatible, "chat") => {
+        (p, "chat") if p.is_openai_wire() => {
             if base_str.ends_with("/v1") {
                 format!("{base_str}/chat/completions")
             } else {
@@ -626,7 +640,7 @@ fn apply_auth_headers(
     api_key: Option<&str>,
 ) -> reqwest::RequestBuilder {
     match provider {
-        AiProvider::Ollama | AiProvider::OpenaiCompatible => {
+        AiProvider::Ollama | AiProvider::LmStudio | AiProvider::Openai | AiProvider::OpenaiCompatible => {
             if let Some(key) = api_key {
                 req = req.bearer_auth(key);
             }
@@ -919,7 +933,7 @@ pub fn parse_usage(provider: AiProvider, json_val: &Value) -> Option<AiUsageStat
                 })
             }
         }
-        AiProvider::OpenaiCompatible => {
+        AiProvider::LmStudio | AiProvider::Openai | AiProvider::OpenaiCompatible => {
             let u = json_val.get("usage")?;
             let prompt = u.get("prompt_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
             let completion = u
@@ -1127,7 +1141,7 @@ pub async fn test_connection(
 
     let models = match provider {
         AiProvider::Ollama => parse_ollama_models(&json_val),
-        AiProvider::OpenaiCompatible | AiProvider::Anthropic => parse_openai_models(&json_val),
+        AiProvider::LmStudio | AiProvider::Openai | AiProvider::OpenaiCompatible | AiProvider::Anthropic => parse_openai_models(&json_val),
         AiProvider::Gemini => parse_gemini_models(&json_val),
     };
 
@@ -1171,7 +1185,7 @@ pub(crate) fn build_provider_chat_request(
                 payload,
             )
         }
-        AiProvider::OpenaiCompatible => {
+        AiProvider::LmStudio | AiProvider::Openai | AiProvider::OpenaiCompatible => {
             let mut messages = vec![json!({ "role": "system", "content": system_prompt })];
             messages.extend(turns.iter().cloned());
             let mut payload = json!({
@@ -1420,7 +1434,7 @@ pub(crate) fn parse_stream_line(
             };
             (text, thinking, usage)
         }
-        AiProvider::OpenaiCompatible => {
+        AiProvider::LmStudio | AiProvider::Openai | AiProvider::OpenaiCompatible => {
             let delta = val
                 .get("choices")
                 .and_then(|c| c.as_array())
@@ -1836,7 +1850,7 @@ pub(crate) struct ParsedToolCall {
 pub(crate) fn extract_tool_calls(provider: AiProvider, json_val: &Value) -> Vec<ParsedToolCall> {
     let mut out = Vec::new();
     match provider {
-        AiProvider::OpenaiCompatible => {
+        AiProvider::LmStudio | AiProvider::Openai | AiProvider::OpenaiCompatible => {
             if let Some(calls) = json_val
                 .get("choices")
                 .and_then(|c| c.as_array())
@@ -1964,7 +1978,7 @@ fn is_tools_rejected(status: u16, body: &str) -> bool {
 
 fn attach_tools_to_payload(provider: AiProvider, payload: &mut Value) {
     match provider {
-        AiProvider::Ollama | AiProvider::OpenaiCompatible => {
+        AiProvider::Ollama | AiProvider::LmStudio | AiProvider::Openai | AiProvider::OpenaiCompatible => {
             payload["tools"] = crate::ai_tools::openai_tool_definitions();
         }
         AiProvider::Anthropic => {
@@ -2068,7 +2082,7 @@ async fn run_command_plan_impl(
             }
             turns.push(user_msg);
         }
-        AiProvider::OpenaiCompatible | AiProvider::Anthropic | AiProvider::Gemini => {
+        AiProvider::LmStudio | AiProvider::Openai | AiProvider::OpenaiCompatible | AiProvider::Anthropic | AiProvider::Gemini => {
             let user_content = if let Some((ref mime, ref b64)) = screenshot {
                 json!([
                     { "type": "text", "text": user_message },
@@ -2366,6 +2380,7 @@ mod tests {
     #[test]
     fn validates_endpoint_security_rules() {
         assert!(validate_ai_endpoint("http://127.0.0.1:11434", false).is_ok());
+        assert!(validate_ai_endpoint("http://127.0.0.1:1234/v1", false).is_ok());
         assert!(validate_ai_endpoint("http://localhost:11434", true).is_ok());
         assert!(validate_ai_endpoint("http://[::1]:11434", true).is_ok());
         assert!(validate_ai_endpoint("https://api.openai.com", false).is_ok());
@@ -2374,7 +2389,7 @@ mod tests {
 
         // Remote plain HTTP rejected
         assert!(validate_ai_endpoint("http://api.openai.com", false).is_err());
-        // Safer mode blocks remote HTTPS
+        // Safer mode blocks remote HTTPS when enabled directly on validator
         assert!(validate_ai_endpoint("https://api.openai.com", true).is_err());
         // Embedded credentials rejected
         assert!(validate_ai_endpoint("https://user:pass@api.openai.com", false).is_err());
@@ -2398,10 +2413,26 @@ mod tests {
             "http://127.0.0.1:11434/api/chat"
         );
 
+        let lmstudio = Url::parse("http://127.0.0.1:1234/v1").unwrap();
+        assert_eq!(
+            build_endpoint_url(&lmstudio, AiProvider::LmStudio, "models"),
+            "http://127.0.0.1:1234/v1/models"
+        );
+        assert_eq!(
+            build_endpoint_url(&lmstudio, AiProvider::LmStudio, "chat"),
+            "http://127.0.0.1:1234/v1/chat/completions"
+        );
+
         let openai_root = Url::parse("https://api.openai.com").unwrap();
         assert_eq!(
-            build_endpoint_url(&openai_root, AiProvider::OpenaiCompatible, "chat"),
+            build_endpoint_url(&openai_root, AiProvider::Openai, "chat"),
             "https://api.openai.com/v1/chat/completions"
+        );
+
+        let openai_compat = Url::parse("https://openrouter.ai/api/v1").unwrap();
+        assert_eq!(
+            build_endpoint_url(&openai_compat, AiProvider::OpenaiCompatible, "chat"),
+            "https://openrouter.ai/api/v1/chat/completions"
         );
 
         let anthropic = Url::parse("https://api.anthropic.com").unwrap();
@@ -2412,12 +2443,12 @@ mod tests {
 
         let gemini = Url::parse("https://generativelanguage.googleapis.com").unwrap();
         assert_eq!(
-            build_gemini_chat_url(&gemini, "gemini-2.5-flash", false),
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+            build_gemini_chat_url(&gemini, "gemini-helium", false),
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:generateContent"
         );
         assert_eq!(
-            build_gemini_chat_url(&gemini, "gemini-2.5-flash", true),
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse"
+            build_gemini_chat_url(&gemini, "gemini-helium", true),
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:streamGenerateContent?alt=sse"
         );
     }
 

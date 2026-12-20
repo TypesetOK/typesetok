@@ -149,7 +149,7 @@ const PROVIDER_GUIDES: Record<TranslateProviderId, ProviderGuide> = {
     label: 'Google Gemini API',
     url: 'https://aistudio.google.com/apikey',
     defaultBaseUrl: 'https://generativelanguage.googleapis.com',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-helium',
     needsKey: true,
     showBaseUrl: true,
     showModel: true,
@@ -157,31 +157,31 @@ const PROVIDER_GUIDES: Record<TranslateProviderId, ProviderGuide> = {
     stepsHe: [
       'היכנס ל-Google AI Studio עם חשבון Google.',
       'לחץ על Get API key > Create API key.',
-      'העתק את המפתח והדבק למטה (ברירת המחדל היא gemini-2.5-flash).',
+      'העתק את המפתח והדבק למטה (ברירת המחדל היא gemini-helium).',
     ],
     stepsEn: [
       'Open Google AI Studio and sign in with your Google account.',
       'Click Get API key > Create API key.',
-      'Copy and paste the key below (default model: gemini-2.5-flash).',
+      'Copy and paste the key below (default model: gemini-helium).',
     ],
   },
   openai_compatible: {
-    label: 'OpenAI / OpenRouter / Groq / Ollama',
+    label: 'OpenAI API / שרת תואם (OpenRouter, Groq, vLLM)',
     url: 'https://platform.openai.com/api-keys',
     defaultBaseUrl: 'https://api.openai.com',
-    defaultModel: 'gpt-4o-mini',
+    defaultModel: 'gpt-6.2-sol',
     needsKey: true,
     showBaseUrl: true,
     showModel: true,
     showRegion: false,
     stepsHe: [
       'ל-OpenAI: היכנס ל-Platform > API Keys ולחץ על Create new secret key.',
-      'לספק תואם (OpenRouter, Groq, LM Studio, Ollama): שנה את ה-Endpoint URL ואת שם המודל בהתאם.',
+      'לשרתים אחרים (OpenRouter, Groq, vLLM): שנה את ה-Endpoint URL ואת שם המודל בהתאם.',
       'הדבק את המפתח ושמור.',
     ],
     stepsEn: [
       'For OpenAI: go to Platform > API Keys and click Create new secret key.',
-      'For compatible providers (OpenRouter, Groq, LM Studio, Ollama): adjust Endpoint URL and model name.',
+      'For other compatible servers (OpenRouter, Groq, vLLM): adjust Endpoint URL and model name.',
       'Paste the key below and save.',
     ],
   },
@@ -189,7 +189,7 @@ const PROVIDER_GUIDES: Record<TranslateProviderId, ProviderGuide> = {
     label: 'Anthropic Claude API',
     url: 'https://console.anthropic.com/settings/keys',
     defaultBaseUrl: 'https://api.anthropic.com',
-    defaultModel: 'claude-sonnet-4-20250514',
+    defaultModel: 'claude-sonnet-5-5',
     needsKey: true,
     showBaseUrl: true,
     showModel: true,
@@ -580,17 +580,6 @@ export class TranslateModal {
     wrap.appendChild(header);
 
     if (!this.settingsOpen) return wrap;
-
-    if (this.saferMode) {
-      wrap.appendChild(
-        el(
-          'div',
-          'tok-dialog-subtitle',
-          { style: 'color:var(--tok-status-warning, #d97706);' },
-          t('translateApiSaferWarning')
-        )
-      );
-    }
 
     const provRow = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px;' });
     provRow.appendChild(el('label', 'tok-field-label', undefined, t('translateApiProviderLabel')));

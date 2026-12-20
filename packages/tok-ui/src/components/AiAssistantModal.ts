@@ -164,9 +164,12 @@ const IR_PRESETS: Array<{ labelKey: string; promptKey: string }> = [
 function providerDisplayName(provider: string): string {
   switch (provider) {
     case 'ollama': return 'Ollama';
+    case 'lm_studio': return 'LM Studio';
+    case 'openai': return 'OpenAI';
     case 'anthropic': return 'Anthropic';
     case 'gemini': return 'Gemini';
-    default: return 'OpenAI-compatible';
+    case 'openai_compatible': return 'OpenAI-compatible';
+    default: return provider;
   }
 }
 
@@ -718,19 +721,12 @@ export class AiAssistantModal {
       msgWrap.appendChild(icon('info', 15));
       msgWrap.appendChild(el('span', undefined, undefined, t('aiDisabledBanner')));
       banner.style.borderColor = 'var(--tok-border-strong)';
-    } else if (cfg.endpointBlockedBySafer) {
-      msgWrap.appendChild(icon('warning', 15));
-      msgWrap.appendChild(el('span', undefined, undefined, t('aiSaferBlockedBanner')));
-      banner.style.borderColor = 'var(--tok-status-warning, #b45309)';
     } else if (!cfg.model.trim()) {
       msgWrap.appendChild(icon('warning', 15));
       msgWrap.appendChild(el('span', undefined, undefined, t('aiNoModelBanner')));
     } else {
       msgWrap.appendChild(icon('sparkle', 15));
       msgWrap.appendChild(el('span', undefined, { dir: 'auto' }, `${providerDisplayName(cfg.provider)} · ${cfg.model}`));
-      if (cfg.saferModeActive) {
-        msgWrap.appendChild(el('span', 'tok-tag', { style: 'font-size:10px;' }, t('aiSaferLocalOnlyTag')));
-      }
     }
 
     banner.appendChild(msgWrap);

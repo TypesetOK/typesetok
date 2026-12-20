@@ -178,7 +178,8 @@ pub fn get_config_view(map: &BTreeMap<String, String>) -> TranslateConfigView {
         .unwrap_or("")
         .to_string();
     let ai_cfg = resolve_config_from_map(map);
-    let ai_config_ready = ai_cfg.provider == AiProvider::Ollama || ai_cfg.api_key.is_some();
+    let ai_config_ready = matches!(ai_cfg.provider, AiProvider::Ollama | AiProvider::LmStudio)
+        || ai_cfg.api_key.is_some();
 
     TranslateConfigView {
         provider,
@@ -215,7 +216,9 @@ pub fn resolve_config(map: &BTreeMap<String, String>) -> Result<ResolvedTranslat
 
     if provider == TranslateProvider::UseAiConfig {
         let ai_cfg = resolve_config_from_map(map);
-        if ai_cfg.provider != AiProvider::Ollama && ai_cfg.api_key.is_none() {
+        if !matches!(ai_cfg.provider, AiProvider::Ollama | AiProvider::LmStudio)
+            && ai_cfg.api_key.is_none()
+        {
             return Err(
                 "No AI API key is configured yet. Configure the AI Assistant settings or enter a translation API key."
                     .to_string(),
