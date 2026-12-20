@@ -6,6 +6,7 @@ export interface UpdatesBellButtonOptions {
   onClick: () => void;
   className?: string;
   size?: number;
+  label?: string;
 }
 
 export class UpdatesBellButton {
@@ -28,6 +29,10 @@ export class UpdatesBellButton {
     // Vector Icon
     const iconEl = icon('bell', options.size || 18);
     this.element.appendChild(iconEl);
+
+    if (options.label) {
+      this.element.appendChild(el('span', 'tok-updates-bell-label', undefined, options.label));
+    }
 
     // Unread indicator dot
     this.badgeDot = el('span', 'tok-updates-unread-dot', {
