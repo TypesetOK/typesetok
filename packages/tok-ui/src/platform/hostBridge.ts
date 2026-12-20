@@ -473,11 +473,28 @@ export interface TokHostMethods {
   stripNikud?: (text: string) => Promise<string>;
   vocalizeWordCandidates?: (word: string) => Promise<string[]>;
 
-  // Offline Document & File Translation Engine
+  // External API Document & File Translation Engine (Hebrew <-> English)
+  translateGetConfig?: () => Promise<{
+    provider: 'google_translate' | 'deepl' | 'azure' | 'libretranslate' | 'openai_compatible' | 'anthropic' | 'gemini' | 'use_ai_config';
+    baseUrl: string;
+    model: string;
+    region: string;
+    hasApiKey: boolean;
+    apiKeyHint?: string | null;
+    aiConfigReady: boolean;
+    aiProviderLabel: string;
+    saferMode: boolean;
+  }>;
+  translateTestConnection?: () => Promise<{
+    ok: boolean;
+    provider: 'google_translate' | 'deepl' | 'azure' | 'libretranslate' | 'openai_compatible' | 'anthropic' | 'gemini' | 'use_ai_config';
+    sampleOutput?: string | null;
+    error?: string | null;
+  }>;
   translateText?: (
     text: string,
     options?: {
-      sourceLang?: 'auto' | 'he' | 'en' | 'arc';
+      sourceLang?: 'auto' | 'he' | 'en';
       targetLang?: 'he' | 'en';
       preserveSacredNames?: boolean;
       preserveNumbersAndCitations?: boolean;
@@ -486,12 +503,12 @@ export interface TokHostMethods {
   ) => Promise<{
     text: string;
     wordsTranslated: number;
-    detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
+    detectedSourceLang: 'auto' | 'he' | 'en';
   }>;
   translateParagraphs?: (
     paragraphs: Array<{ text: string; spans?: unknown[] }>,
     options?: {
-      sourceLang?: 'auto' | 'he' | 'en' | 'arc';
+      sourceLang?: 'auto' | 'he' | 'en';
       targetLang?: 'he' | 'en';
       preserveSacredNames?: boolean;
       preserveNumbersAndCitations?: boolean;
@@ -500,14 +517,14 @@ export interface TokHostMethods {
   ) => Promise<{
     paragraphs: Array<{ text: string; spans: unknown[]; wordsTranslated: number }>;
     totalWordsTranslated: number;
-    detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
+    detectedSourceLang: 'auto' | 'he' | 'en';
     elapsedMs: number;
   }>;
   translateDocxFile?: (
     inputPath: string,
     outputPath: string,
     options?: {
-      sourceLang?: 'auto' | 'he' | 'en' | 'arc';
+      sourceLang?: 'auto' | 'he' | 'en';
       targetLang?: 'he' | 'en';
       preserveSacredNames?: boolean;
       preserveNumbersAndCitations?: boolean;
@@ -523,13 +540,13 @@ export interface TokHostMethods {
     wordsTranslated: number;
     pagesCount: number;
     elapsedMs: number;
-    detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
+    detectedSourceLang: 'auto' | 'he' | 'en';
   }>;
   translatePdfFile?: (
     inputPath: string,
     outputPath: string,
     options?: {
-      sourceLang?: 'auto' | 'he' | 'en' | 'arc';
+      sourceLang?: 'auto' | 'he' | 'en';
       targetLang?: 'he' | 'en';
       preserveSacredNames?: boolean;
       preserveNumbersAndCitations?: boolean;
@@ -545,7 +562,7 @@ export interface TokHostMethods {
     wordsTranslated: number;
     pagesCount: number;
     elapsedMs: number;
-    detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
+    detectedSourceLang: 'auto' | 'he' | 'en';
   }>;
 
   // Otzaria Integration

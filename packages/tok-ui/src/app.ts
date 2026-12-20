@@ -3559,15 +3559,15 @@ export class TypesetOkApp {
         if (!host.translateText) return;
         const flowId = typeof op.flowId === 'string' && op.flowId.trim() ? op.flowId.trim() : activeKey;
         const paraId = String(op.paraId || '');
-        const dir = String(op.direction || 'ar_to_he');
+        const dir = String(op.direction || 'he_to_en');
         enqueueSectionOp('translate_paragraph', async () => {
           const ed = this.getActiveEditor();
           const cur = (flowId === this.activeFlowId && ed) ? ed.getStory(true) : (this.documentState.flows[flowId] || []);
           const idx = cur.findIndex((p) => p.id === paraId);
           if (idx < 0) return;
           const res = await host.translateText!(cur[idx].text, {
-            sourceLang: dir === 'en_to_he' ? 'en' : dir === 'ar_to_he' ? 'arc' : 'he',
-            targetLang: dir === 'he_to_en' ? 'en' : 'he',
+            sourceLang: dir === 'en_to_he' ? 'en' : 'he',
+            targetLang: dir === 'en_to_he' ? 'he' : 'en',
             preserveSacredNames: true,
           });
           const next = cur.map((p, i) => (i === idx ? { ...p, text: res.text, spans: [] } : p));

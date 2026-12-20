@@ -114,6 +114,8 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'vocalizeText',
   'stripNikud',
   'vocalizeWordCandidates',
+  'translateGetConfig',
+  'translateTestConnection',
   'translateText',
   'translateParagraphs',
   'translateDocxFile',
@@ -647,10 +649,33 @@ export class TauriHostAdapter implements TokHostBridge {
     return this.invokeCmd<string[]>('tok_vocalize_word_candidates', { word });
   }
 
+  public translateGetConfig() {
+    return this.invokeCmd<{
+      provider: 'google_translate' | 'deepl' | 'azure' | 'libretranslate' | 'openai_compatible' | 'anthropic' | 'gemini' | 'use_ai_config';
+      baseUrl: string;
+      model: string;
+      region: string;
+      hasApiKey: boolean;
+      apiKeyHint?: string | null;
+      aiConfigReady: boolean;
+      aiProviderLabel: string;
+      saferMode: boolean;
+    }>('tok_translate_get_config');
+  }
+
+  public translateTestConnection() {
+    return this.invokeCmd<{
+      ok: boolean;
+      provider: 'google_translate' | 'deepl' | 'azure' | 'libretranslate' | 'openai_compatible' | 'anthropic' | 'gemini' | 'use_ai_config';
+      sampleOutput?: string | null;
+      error?: string | null;
+    }>('tok_translate_test_connection');
+  }
+
   public translateText(
     text: string,
     options?: {
-      sourceLang?: 'auto' | 'he' | 'en' | 'arc';
+      sourceLang?: 'auto' | 'he' | 'en';
       targetLang?: 'he' | 'en';
       preserveSacredNames?: boolean;
       preserveNumbersAndCitations?: boolean;
@@ -660,14 +685,14 @@ export class TauriHostAdapter implements TokHostBridge {
     return this.invokeCmd<{
       text: string;
       wordsTranslated: number;
-      detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
+      detectedSourceLang: 'auto' | 'he' | 'en';
     }>('tok_translate_text', { text, options });
   }
 
   public translateParagraphs(
     paragraphs: Array<{ text: string; spans?: unknown[] }>,
     options?: {
-      sourceLang?: 'auto' | 'he' | 'en' | 'arc';
+      sourceLang?: 'auto' | 'he' | 'en';
       targetLang?: 'he' | 'en';
       preserveSacredNames?: boolean;
       preserveNumbersAndCitations?: boolean;
@@ -677,7 +702,7 @@ export class TauriHostAdapter implements TokHostBridge {
     return this.invokeCmd<{
       paragraphs: Array<{ text: string; spans: unknown[]; wordsTranslated: number }>;
       totalWordsTranslated: number;
-      detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
+      detectedSourceLang: 'auto' | 'he' | 'en';
       elapsedMs: number;
     }>('tok_translate_paragraphs', { paragraphs, options });
   }
@@ -686,7 +711,7 @@ export class TauriHostAdapter implements TokHostBridge {
     inputPath: string,
     outputPath: string,
     options?: {
-      sourceLang?: 'auto' | 'he' | 'en' | 'arc';
+      sourceLang?: 'auto' | 'he' | 'en';
       targetLang?: 'he' | 'en';
       preserveSacredNames?: boolean;
       preserveNumbersAndCitations?: boolean;
@@ -703,7 +728,7 @@ export class TauriHostAdapter implements TokHostBridge {
       wordsTranslated: number;
       pagesCount: number;
       elapsedMs: number;
-      detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
+      detectedSourceLang: 'auto' | 'he' | 'en';
     }>('tok_translate_docx_file', { inputPath, outputPath, options });
   }
 
@@ -711,7 +736,7 @@ export class TauriHostAdapter implements TokHostBridge {
     inputPath: string,
     outputPath: string,
     options?: {
-      sourceLang?: 'auto' | 'he' | 'en' | 'arc';
+      sourceLang?: 'auto' | 'he' | 'en';
       targetLang?: 'he' | 'en';
       preserveSacredNames?: boolean;
       preserveNumbersAndCitations?: boolean;
@@ -728,7 +753,7 @@ export class TauriHostAdapter implements TokHostBridge {
       wordsTranslated: number;
       pagesCount: number;
       elapsedMs: number;
-      detectedSourceLang: 'auto' | 'he' | 'en' | 'arc';
+      detectedSourceLang: 'auto' | 'he' | 'en';
     }>('tok_translate_pdf_file', { inputPath, outputPath, options });
   }
 

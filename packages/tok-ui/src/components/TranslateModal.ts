@@ -6,8 +6,17 @@ import type { StoryParagraph, TextSpan } from 'tok-story-editor';
 
 export type TranslateMode = 'doc' | 'docx' | 'pdf' | 'scratchpad';
 export type TranslateDocScope = 'activeFlow' | 'allFlows';
-export type TranslateSrcLang = 'auto' | 'he' | 'en' | 'arc';
+export type TranslateSrcLang = 'auto' | 'he' | 'en';
 export type TranslateDstLang = 'he' | 'en';
+export type TranslateProviderId =
+  | 'google_translate'
+  | 'deepl'
+  | 'azure'
+  | 'libretranslate'
+  | 'openai_compatible'
+  | 'anthropic'
+  | 'gemini'
+  | 'use_ai_config';
 
 export interface TranslateContext {
   activeFlowId: string;
@@ -38,6 +47,182 @@ interface PreviewEntry {
   newSpans?: TextSpan[];
 }
 
+interface ProviderGuide {
+  label: string;
+  url: string;
+  defaultBaseUrl: string;
+  defaultModel: string;
+  needsKey: boolean;
+  showBaseUrl: boolean;
+  showModel: boolean;
+  showRegion: boolean;
+  stepsHe: string[];
+  stepsEn: string[];
+}
+
+const PROVIDER_GUIDES: Record<TranslateProviderId, ProviderGuide> = {
+  google_translate: {
+    label: 'Google Cloud Translation API v2',
+    url: 'https://console.cloud.google.com/apis/library/translate.googleapis.com',
+    defaultBaseUrl: 'https://translation.googleapis.com',
+    defaultModel: '',
+    needsKey: true,
+    showBaseUrl: false,
+    showModel: false,
+    showRegion: false,
+    stepsHe: [
+      'היכנס ל-Google Cloud Console וצור פרויקט או בחר פרויקט קיים (כולל חיוב פעיל).',
+      'הפעל את "Cloud Translation API" בקישור למטה.',
+      'עבור אל APIs & Services > Credentials > Create Credentials > API key.',
+      'העתק את המפתח והדבק בשדה למטה (מומלץ להגביל את המפתח רק ל-Cloud Translation API).',
+    ],
+    stepsEn: [
+      'Open Google Cloud Console and select or create a project with billing enabled.',
+      'Enable "Cloud Translation API" using the link below.',
+      'Go to APIs & Services > Credentials > Create Credentials > API key.',
+      'Copy and paste the key below (recommended: restrict it to Cloud Translation API).',
+    ],
+  },
+  deepl: {
+    label: 'DeepL API (Free / Pro)',
+    url: 'https://www.deepl.com/pro-api',
+    defaultBaseUrl: 'https://api-free.deepl.com',
+    defaultModel: '',
+    needsKey: true,
+    showBaseUrl: true,
+    showModel: false,
+    showRegion: false,
+    stepsHe: [
+      'פתח חשבון ב-DeepL API (יש תוכנית חינמית עד 500,000 תווים בחודש).',
+      'עבור לחשבון > Account > API Keys.',
+      'העתק את ה-Authentication Key. מפתח שמסתיים ב-:fx מזוהה אוטומטית כ-Free API.',
+      'הדבק את המפתח כאן ושמור.',
+    ],
+    stepsEn: [
+      'Sign up for a DeepL API account (free tier includes 500,000 chars/month).',
+      'Open Account > API Keys.',
+      'Copy your Authentication Key. Keys ending in :fx automatically use the free endpoint.',
+      'Paste the key below and save.',
+    ],
+  },
+  azure: {
+    label: 'Microsoft Azure Translator API v3',
+    url: 'https://portal.azure.com/#create/Microsoft.CognitiveServicesTextTranslation',
+    defaultBaseUrl: 'https://api.cognitive.microsofttranslator.com',
+    defaultModel: '',
+    needsKey: true,
+    showBaseUrl: true,
+    showModel: false,
+    showRegion: true,
+    stepsHe: [
+      'היכנס ל-Azure Portal וצור משאב מסוג Translator (קיים מסלול חינמי F0).',
+      'פתח את המשאב ועבור ללשונית Keys and Endpoint.',
+      'העתק את Key 1 ואת ה-Location/Region (למשל westeurope או global).',
+      'הדבק את המפתח ואת האזור למטה ושמור.',
+    ],
+    stepsEn: [
+      'Open Azure Portal and create a Translator resource (free F0 tier available).',
+      'Open the resource and go to Keys and Endpoint.',
+      'Copy Key 1 and Location/Region (e.g. westeurope or global).',
+      'Paste the key and region below and save.',
+    ],
+  },
+  libretranslate: {
+    label: 'LibreTranslate (Self-Hosted / Cloud)',
+    url: 'https://portal.libretranslate.com',
+    defaultBaseUrl: 'https://libretranslate.com',
+    defaultModel: '',
+    needsKey: false,
+    showBaseUrl: true,
+    showModel: false,
+    showRegion: false,
+    stepsHe: [
+      'לשימוש בשרת ענן: צור מפתח בפורטל LibreTranslate והזן אותו למטה.',
+      'לשימוש בשרת מקומי עצמאי: הרץ LibreTranslate מקומית והזן כתובת כמו http://127.0.0.1:5000 (אין צורך במפתח).',
+    ],
+    stepsEn: [
+      'For the hosted service: create a key in the LibreTranslate portal and enter it below.',
+      'For a self-hosted instance: run LibreTranslate locally and enter e.g. http://127.0.0.1:5000 (no key required).',
+    ],
+  },
+  gemini: {
+    label: 'Google Gemini API',
+    url: 'https://aistudio.google.com/apikey',
+    defaultBaseUrl: 'https://generativelanguage.googleapis.com',
+    defaultModel: 'gemini-2.5-flash',
+    needsKey: true,
+    showBaseUrl: true,
+    showModel: true,
+    showRegion: false,
+    stepsHe: [
+      'היכנס ל-Google AI Studio עם חשבון Google.',
+      'לחץ על Get API key > Create API key.',
+      'העתק את המפתח והדבק למטה (ברירת המחדל היא gemini-2.5-flash).',
+    ],
+    stepsEn: [
+      'Open Google AI Studio and sign in with your Google account.',
+      'Click Get API key > Create API key.',
+      'Copy and paste the key below (default model: gemini-2.5-flash).',
+    ],
+  },
+  openai_compatible: {
+    label: 'OpenAI / OpenRouter / Groq / Ollama',
+    url: 'https://platform.openai.com/api-keys',
+    defaultBaseUrl: 'https://api.openai.com',
+    defaultModel: 'gpt-4o-mini',
+    needsKey: true,
+    showBaseUrl: true,
+    showModel: true,
+    showRegion: false,
+    stepsHe: [
+      'ל-OpenAI: היכנס ל-Platform > API Keys ולחץ על Create new secret key.',
+      'לספק תואם (OpenRouter, Groq, LM Studio, Ollama): שנה את ה-Endpoint URL ואת שם המודל בהתאם.',
+      'הדבק את המפתח ושמור.',
+    ],
+    stepsEn: [
+      'For OpenAI: go to Platform > API Keys and click Create new secret key.',
+      'For compatible providers (OpenRouter, Groq, LM Studio, Ollama): adjust Endpoint URL and model name.',
+      'Paste the key below and save.',
+    ],
+  },
+  anthropic: {
+    label: 'Anthropic Claude API',
+    url: 'https://console.anthropic.com/settings/keys',
+    defaultBaseUrl: 'https://api.anthropic.com',
+    defaultModel: 'claude-sonnet-4-20250514',
+    needsKey: true,
+    showBaseUrl: true,
+    showModel: true,
+    showRegion: false,
+    stepsHe: [
+      'היכנס ל-Anthropic Console ועבור אל Settings > API Keys.',
+      'לחץ על Create Key ותן למפתח שם.',
+      'העתק את המפתח והדבק למטה ושמור.',
+    ],
+    stepsEn: [
+      'Open Anthropic Console and go to Settings > API Keys.',
+      'Click Create Key and name your key.',
+      'Copy and paste the key below and save.',
+    ],
+  },
+  use_ai_config: {
+    label: 'השתמש בהגדרות עוזר ה-AI הקיימות / Reuse AI Assistant Settings',
+    url: '',
+    defaultBaseUrl: '',
+    defaultModel: '',
+    needsKey: false,
+    showBaseUrl: false,
+    showModel: false,
+    showRegion: false,
+    stepsHe: [
+      'אפשרות זו משתמשת אוטומטית בספק, במודל ובמפתח שכבר הגדרת בחלונית עוזר ה-AI של TypesetOK.',
+    ],
+    stepsEn: [
+      'This option automatically reuses the provider, model, and API key already configured in TypesetOK AI Assistant.',
+    ],
+  },
+};
+
 export class TranslateModal {
   public element: HTMLElement;
   private callbacks: TranslateModalCallbacks;
@@ -52,6 +237,20 @@ export class TranslateModal {
   private preserveSacredNames = true;
   private preserveNumbersAndCitations = true;
   private glossaryRaw = '';
+
+  private settingsOpen = false;
+  private guideOpen = false;
+  private provider: TranslateProviderId = 'google_translate';
+  private apiKeyDraft = '';
+  private baseUrlDraft = '';
+  private modelDraft = '';
+  private regionDraft = '';
+  private hasSavedKey = false;
+  private savedKeyHint = '';
+  private aiConfigReady = false;
+  private aiProviderLabel = '';
+  private saferMode = false;
+  private apiStatusMsg = '';
 
   private selectedFilePath = '';
   private outputFilePath = '';
@@ -75,10 +274,13 @@ export class TranslateModal {
     this.context = context;
     this.previews = [];
     this.statusMessage = '';
+    this.apiStatusMsg = '';
+    this.apiKeyDraft = '';
     this.isVisible = true;
     this.element.classList.add('tok-open');
     this.render();
     this.modal.opened();
+    void this.loadConfig();
   }
 
   public hide(): void {
@@ -87,6 +289,88 @@ export class TranslateModal {
     this.element.classList.remove('tok-open');
     this.modal.closed();
     this.callbacks.onClose?.();
+  }
+
+  private async loadConfig(): Promise<void> {
+    const bridge = getHostBridge();
+    if (!bridge.translateGetConfig) return;
+    try {
+      const cfg = await bridge.translateGetConfig();
+      this.provider = cfg.provider;
+      this.baseUrlDraft = cfg.baseUrl;
+      this.modelDraft = cfg.model;
+      this.regionDraft = cfg.region;
+      this.hasSavedKey = cfg.hasApiKey;
+      this.savedKeyHint = cfg.apiKeyHint ?? '';
+      this.aiConfigReady = cfg.aiConfigReady;
+      this.aiProviderLabel = cfg.aiProviderLabel;
+      this.saferMode = cfg.saferMode;
+      if (
+        (this.provider === 'use_ai_config' && !this.aiConfigReady) ||
+        (PROVIDER_GUIDES[this.provider].needsKey && !this.hasSavedKey)
+      ) {
+        this.settingsOpen = true;
+      }
+      if (this.isVisible) this.render();
+    } catch (err) {
+      this.apiStatusMsg = err instanceof Error ? err.message : String(err);
+      if (this.isVisible) this.render();
+    }
+  }
+
+  private async saveApiSettings(): Promise<void> {
+    const bridge = getHostBridge();
+    if (!bridge.setSettings) {
+      this.apiStatusMsg = t('translateHostRequired');
+      this.render();
+      return;
+    }
+    const entries: Record<string, string> = {
+      tok_translate_provider: this.provider,
+      tok_translate_base_url: this.baseUrlDraft.trim(),
+      tok_translate_model: this.modelDraft.trim(),
+      tok_translate_region: this.regionDraft.trim(),
+    };
+    if (this.apiKeyDraft.trim()) {
+      entries.tok_translate_api_key = this.apiKeyDraft.trim();
+    }
+    try {
+      await bridge.setSettings(entries);
+      this.apiKeyDraft = '';
+      this.apiStatusMsg = t('translateApiSavedMsg');
+      await this.loadConfig();
+    } catch (err) {
+      this.apiStatusMsg = err instanceof Error ? err.message : String(err);
+      this.render();
+    }
+  }
+
+  private async testApiConnection(): Promise<void> {
+    const bridge = getHostBridge();
+    if (!bridge.translateTestConnection) {
+      this.apiStatusMsg = t('translateHostRequired');
+      this.render();
+      return;
+    }
+    await this.saveApiSettings();
+    this.isBusy = true;
+    this.apiStatusMsg = t('translateBusy');
+    this.render();
+    try {
+      const res = await bridge.translateTestConnection();
+      if (res.ok) {
+        this.apiStatusMsg = tf('translateApiTestOk', { sample: res.sampleOutput ?? '' });
+      } else {
+        this.apiStatusMsg = tf('translateApiTestFail', { err: res.error ?? '' });
+      }
+    } catch (err) {
+      this.apiStatusMsg = tf('translateApiTestFail', {
+        err: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      this.isBusy = false;
+      this.render();
+    }
   }
 
   private parseGlossary(): Array<{ source: string; target: string }> {
@@ -166,12 +450,13 @@ export class TranslateModal {
         if (!bridge.translateText) {
           this.statusMessage = t('translateHostRequired');
         } else {
+          const started = performance.now();
           const res = await bridge.translateText(this.scratchpadInput, opts);
           this.scratchpadOutput = res.text;
           this.statusMessage = tf('translateDocStats', {
             words: res.wordsTranslated,
             count: 1,
-            ms: 1,
+            ms: Math.round(performance.now() - started),
           });
         }
       } else if (this.mode === 'doc') {
@@ -259,6 +544,231 @@ export class TranslateModal {
     this.modal.afterRender(focusKey);
   }
 
+  private renderApiSettings(isEn: boolean): HTMLElement {
+    const guide = PROVIDER_GUIDES[this.provider];
+    const ready =
+      this.provider === 'use_ai_config'
+        ? this.aiConfigReady
+        : !guide.needsKey || this.hasSavedKey;
+
+    const wrap = el('div', undefined, {
+      style:
+        'border:1px solid var(--tok-border-subtle);border-radius:8px;padding:10px 12px;background:var(--tok-bg-surface-2);display:flex;flex-direction:column;gap:8px;',
+    });
+
+    const header = el('div', undefined, {
+      style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;',
+    });
+    const toggleBtn = button(
+      `${t('translateApiSettingsToggle')} — ${
+        ready
+          ? tf('translateApiConfigured', {
+              hint: this.provider === 'use_ai_config' ? this.aiProviderLabel : (this.savedKeyHint || guide.label),
+            })
+          : t('translateApiMissingKey')
+      }`,
+      {
+        className: 'tok-btn tok-btn-ghost tok-btn-sm',
+        attrs: { 'data-focus-key': 'api-toggle' },
+        onClick: () => {
+          this.settingsOpen = !this.settingsOpen;
+          this.render();
+        },
+      }
+    );
+    header.appendChild(toggleBtn);
+    wrap.appendChild(header);
+
+    if (!this.settingsOpen) return wrap;
+
+    if (this.saferMode) {
+      wrap.appendChild(
+        el(
+          'div',
+          'tok-dialog-subtitle',
+          { style: 'color:var(--tok-status-warning, #d97706);' },
+          t('translateApiSaferWarning')
+        )
+      );
+    }
+
+    const provRow = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px;' });
+    provRow.appendChild(el('label', 'tok-field-label', undefined, t('translateApiProviderLabel')));
+    const provSelect = document.createElement('select');
+    provSelect.className = 'tok-input';
+    const providerList: TranslateProviderId[] = [
+      'google_translate',
+      'deepl',
+      'azure',
+      'libretranslate',
+      'gemini',
+      'openai_compatible',
+      'anthropic',
+      'use_ai_config',
+    ];
+    for (const id of providerList) {
+      const o = document.createElement('option');
+      o.value = id;
+      o.textContent =
+        id === 'use_ai_config'
+          ? (isEn ? 'Reuse AI Assistant Settings' : 'שימוש בהגדרות עוזר ה-AI הקיימות')
+          : PROVIDER_GUIDES[id].label;
+      o.selected = this.provider === id;
+      provSelect.appendChild(o);
+    }
+    provSelect.onchange = () => {
+      this.provider = provSelect.value as TranslateProviderId;
+      this.apiStatusMsg = '';
+      this.render();
+    };
+    provRow.appendChild(provSelect);
+    wrap.appendChild(provRow);
+
+    if (this.provider === 'use_ai_config') {
+      wrap.appendChild(
+        el(
+          'div',
+          'tok-dialog-subtitle',
+          undefined,
+          this.aiConfigReady
+            ? tf('translateApiReuseAiNote', { label: this.aiProviderLabel })
+            : t('translateApiReuseAiMissing')
+        )
+      );
+    } else {
+      const keyRow = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px;' });
+      keyRow.appendChild(el('label', 'tok-field-label', undefined, t('translateApiKeyLabel')));
+      const keyInput = document.createElement('input');
+      keyInput.type = 'password';
+      keyInput.className = 'tok-input';
+      keyInput.dir = 'ltr';
+      keyInput.value = this.apiKeyDraft;
+      keyInput.placeholder = this.hasSavedKey
+        ? tf('translateApiKeyPlaceholderKeep', { hint: this.savedKeyHint || '***' })
+        : t('translateApiKeyPlaceholderNew');
+      keyInput.oninput = () => {
+        this.apiKeyDraft = keyInput.value;
+      };
+      keyRow.appendChild(keyInput);
+      wrap.appendChild(keyRow);
+
+      if (guide.showBaseUrl || guide.showModel || guide.showRegion) {
+        const extraGrid = el('div', undefined, {
+          style: 'display:grid;grid-template-columns:1fr 1fr;gap:8px;',
+        });
+        if (guide.showBaseUrl) {
+          const urlWrap = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px;' });
+          urlWrap.appendChild(el('label', 'tok-field-label', undefined, t('translateApiBaseUrlLabel')));
+          const urlInput = document.createElement('input');
+          urlInput.type = 'text';
+          urlInput.className = 'tok-input';
+          urlInput.dir = 'ltr';
+          urlInput.value = this.baseUrlDraft;
+          urlInput.placeholder = guide.defaultBaseUrl;
+          urlInput.oninput = () => {
+            this.baseUrlDraft = urlInput.value;
+          };
+          urlWrap.appendChild(urlInput);
+          extraGrid.appendChild(urlWrap);
+        }
+        if (guide.showModel) {
+          const modelWrap = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px;' });
+          modelWrap.appendChild(el('label', 'tok-field-label', undefined, t('translateApiModelLabel')));
+          const modelInput = document.createElement('input');
+          modelInput.type = 'text';
+          modelInput.className = 'tok-input';
+          modelInput.dir = 'ltr';
+          modelInput.value = this.modelDraft;
+          modelInput.placeholder = guide.defaultModel;
+          modelInput.oninput = () => {
+            this.modelDraft = modelInput.value;
+          };
+          modelWrap.appendChild(modelInput);
+          extraGrid.appendChild(modelWrap);
+        }
+        if (guide.showRegion) {
+          const regWrap = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px;' });
+          regWrap.appendChild(el('label', 'tok-field-label', undefined, t('translateApiRegionLabel')));
+          const regInput = document.createElement('input');
+          regInput.type = 'text';
+          regInput.className = 'tok-input';
+          regInput.dir = 'ltr';
+          regInput.value = this.regionDraft;
+          regInput.placeholder = 'global';
+          regInput.oninput = () => {
+            this.regionDraft = regInput.value;
+          };
+          regWrap.appendChild(regInput);
+          extraGrid.appendChild(regWrap);
+        }
+        wrap.appendChild(extraGrid);
+      }
+    }
+
+    const actions = el('div', undefined, { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;' });
+    actions.appendChild(
+      button(t('translateApiSaveBtn'), {
+        className: 'tok-btn tok-btn-secondary tok-btn-sm',
+        onClick: () => void this.saveApiSettings(),
+      })
+    );
+    actions.appendChild(
+      button(t('translateApiTestBtn'), {
+        className: 'tok-btn tok-btn-ghost tok-btn-sm',
+        onClick: () => void this.testApiConnection(),
+      })
+    );
+    actions.appendChild(
+      button(t('translateApiGuideToggle'), {
+        className: 'tok-btn tok-btn-ghost tok-btn-sm',
+        onClick: () => {
+          this.guideOpen = !this.guideOpen;
+          this.render();
+        },
+      })
+    );
+    wrap.appendChild(actions);
+
+    if (this.guideOpen) {
+      const guideBox = el('div', undefined, {
+        style:
+          'padding:8px 10px;border-radius:6px;border:1px solid var(--tok-border-subtle);background:var(--tok-bg-surface-1);font-size:12px;display:flex;flex-direction:column;gap:4px;',
+      });
+      const list = document.createElement('ol');
+      list.style.margin = '0';
+      list.style.paddingInlineStart = '18px';
+      const steps = isEn ? guide.stepsEn : guide.stepsHe;
+      for (const step of steps) {
+        const li = document.createElement('li');
+        li.textContent = step;
+        list.appendChild(li);
+      }
+      guideBox.appendChild(list);
+      if (guide.url) {
+        guideBox.appendChild(
+          button(t('translateApiGuideOpenLink'), {
+            className: 'tok-btn tok-btn-ghost tok-btn-sm',
+            onClick: () => {
+              const bridge = getHostBridge();
+              if (bridge.openExternal) {
+                void bridge.openExternal(guide.url);
+              }
+            },
+          })
+        );
+      }
+      wrap.appendChild(guideBox);
+    }
+
+    if (this.apiStatusMsg) {
+      wrap.appendChild(
+        el('div', 'tok-dialog-subtitle', undefined, this.apiStatusMsg)
+      );
+    }
+
+    return wrap;
+  }
+
   private renderContent(): void {
     this.element.innerHTML = '';
     const isEn = i18n.getLanguage() === 'en';
@@ -287,6 +797,9 @@ export class TranslateModal {
       style: 'padding:16px 22px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;flex:1;',
     });
 
+    // External API settings & key guide
+    body.appendChild(this.renderApiSettings(isEn));
+
     // Mode tabs
     const tabs = el('div', 'tok-seg', { style: 'display:flex;gap:6px;flex-wrap:wrap;' });
     const modes: Array<{ id: TranslateMode; label: string }> = [
@@ -312,7 +825,7 @@ export class TranslateModal {
     }
     body.appendChild(tabs);
 
-    // Language pair row
+    // Language pair row (Hebrew <-> English only)
     const langRow = el('div', undefined, {
       style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px;',
     });
@@ -325,7 +838,6 @@ export class TranslateModal {
       ['auto', t('translateLangAuto')],
       ['he', t('translateLangHe')],
       ['en', t('translateLangEn')],
-      ['arc', t('translateLangArc')],
     ];
     for (const [val, lbl] of srcOpts) {
       const o = document.createElement('option');
@@ -363,7 +875,6 @@ export class TranslateModal {
     langRow.appendChild(dstWrap);
     body.appendChild(langRow);
 
-    // Document scope selector when in 'doc' mode
     if (this.mode === 'doc' && this.context) {
       const scopeRow = el('div', undefined, { style: 'display:flex;gap:8px;align-items:center;' });
       const activeLbl = tf('translateScopeActiveFlow', { name: this.context.activeFlowDisplayName });
@@ -392,7 +903,6 @@ export class TranslateModal {
       body.appendChild(scopeRow);
     }
 
-    // File picker for DOCX / PDF
     if (this.mode === 'docx' || this.mode === 'pdf') {
       const ext = this.mode;
       const fileBox = el('div', undefined, {
@@ -439,7 +949,6 @@ export class TranslateModal {
       body.appendChild(fileBox);
     }
 
-    // Scratchpad input/output
     if (this.mode === 'scratchpad') {
       const spGrid = el('div', undefined, {
         style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px;',
@@ -461,7 +970,6 @@ export class TranslateModal {
       body.appendChild(spGrid);
     }
 
-    // Preservation switches
     body.appendChild(
       switchRow(t('translatePreserveSacred'), this.preserveSacredNames, (v) => {
         this.preserveSacredNames = v;
@@ -473,7 +981,6 @@ export class TranslateModal {
       })
     );
 
-    // Custom glossary
     const glossWrap = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px;' });
     glossWrap.appendChild(el('label', 'tok-field-label', undefined, t('translateGlossaryLabel')));
     const glossArea = document.createElement('textarea');
@@ -487,7 +994,6 @@ export class TranslateModal {
     glossWrap.appendChild(glossArea);
     body.appendChild(glossWrap);
 
-    // Status message
     if (this.statusMessage) {
       body.appendChild(
         el(
@@ -502,7 +1008,6 @@ export class TranslateModal {
       );
     }
 
-    // Preview list for Open Document mode (capped at 60 items in DOM for speed)
     if (this.mode === 'doc' && this.previews.length > 0) {
       const list = el('div', undefined, {
         style:
@@ -522,7 +1027,6 @@ export class TranslateModal {
 
     card.appendChild(body);
 
-    // Footer
     const foot = el('div', 'tok-dialog-foot');
     foot.appendChild(
       button(t('textCleanupCancel'), {

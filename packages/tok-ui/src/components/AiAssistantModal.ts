@@ -662,15 +662,15 @@ export class AiAssistantModal {
         this.resultMeta = 'Strip nikud (offline)';
         this.mode = 'text_edit';
         this.viewMode = 'diff';
-      } else if (kind === 'translate_ar' || kind === 'translate_en') {
+      } else if (kind === 'translate_en') {
         if (!host.translateText || !this.sourceText.trim()) return;
         const res = await host.translateText(this.sourceText, {
-          sourceLang: kind === 'translate_ar' ? 'arc' : 'he',
-          targetLang: kind === 'translate_ar' ? 'he' : 'en',
+          sourceLang: 'he',
+          targetLang: 'en',
           preserveSacredNames: true,
         });
         this.resultText = res.text;
-        this.resultMeta = `Offline Translate · ${res.wordsTranslated} words`;
+        this.resultMeta = `API Translate · ${res.wordsTranslated} words`;
         this.mode = 'text_edit';
         this.viewMode = 'diff';
       } else if (kind === 'proofread') {
@@ -753,7 +753,7 @@ export class AiAssistantModal {
     });
     wrap.appendChild(el('span', undefined, { style: 'font-size:11px;font-weight:600;color:var(--tok-text-secondary);' }, t('aiOfflineToolsLabel')));
     const row = el('div', undefined, { style: 'display:flex;flex-wrap:wrap;gap:5px;' });
-    const mk = (labelKey: string, kind: 'vocalize' | 'strip_nikud' | 'proofread' | 'translate_ar' | 'translate_en' | 'otzaria_verify') =>
+    const mk = (labelKey: string, kind: 'vocalize' | 'strip_nikud' | 'proofread' | 'translate_en' | 'otzaria_verify') =>
       button(t(labelKey), {
         className: 'tok-btn tok-btn-sm',
         onClick: () => void this.runOfflineTool(kind),
@@ -762,7 +762,6 @@ export class AiAssistantModal {
       mk('aiOfflineVocalize', 'vocalize'),
       mk('aiOfflineStripNikud', 'strip_nikud'),
       mk('aiOfflineProofread', 'proofread'),
-      mk('aiOfflineTranslateAr', 'translate_ar'),
       mk('aiOfflineTranslateEn', 'translate_en'),
       mk('aiOfflineOtzariaVerify', 'otzaria_verify')
     );
