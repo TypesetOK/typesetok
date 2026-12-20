@@ -77,6 +77,122 @@ export interface OtzariaResolveResponse {
   error?: string | null;
 }
 
+export type AiProvider = 'ollama' | 'openai_compatible';
+export type AiTaskKind =
+  | 'proofread'
+  | 'polish'
+  | 'punctuate'
+  | 'expand_abbreviations'
+  | 'structure_headings'
+  | 'extract_citations'
+  | 'custom';
+
+export interface AiConfigView {
+  enabled: boolean;
+  provider: AiProvider;
+  baseUrl: string;
+  model: string;
+  hasApiKey: boolean;
+  apiKeyHint?: string | null;
+  temperature: number;
+  timeoutSecs: number;
+  autoRepair: boolean;
+  systemPrompt: string;
+  saferModeActive: boolean;
+  endpointBlockedBySafer: boolean;
+}
+
+export interface AiConnectionRequest {
+  provider?: AiProvider;
+  baseUrl?: string;
+  apiKey?: string;
+}
+
+export interface AiConnectionStatus {
+  ok: boolean;
+  provider: AiProvider;
+  baseUrl: string;
+  models: string[];
+  error?: string | null;
+}
+
+export interface AiRunRequest {
+  task: AiTaskKind;
+  text: string;
+  instruction?: string;
+  language?: string;
+  requestId?: string;
+}
+
+export interface AiRunResponse {
+  resultText: string;
+  provider: AiProvider;
+  model: string;
+  durationMs: number;
+}
+
+export type AiIrOp = { op: string; [key: string]: unknown };
+
+export interface AiRejectedIrAction {
+  index: number;
+  reason: string;
+  raw: unknown;
+}
+
+export interface AiIrWarning {
+  index: number;
+  op: string;
+  message: string;
+}
+
+export interface AiIrValidationResult {
+  summary: string;
+  acceptedActions: AiIrOp[];
+  rejectedActions: AiRejectedIrAction[];
+  warnings?: AiIrWarning[];
+  rawJson: string;
+}
+
+export interface AiChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AiCommandPlanRequest {
+  userPrompt: string;
+  documentSnapshot: Record<string, unknown>;
+  history?: AiChatMessage[];
+  screenshotBase64?: string | null;
+  language?: string;
+  requestId?: string;
+}
+
+export interface AiCommandPlanResponse extends AiIrValidationResult {
+  provider: AiProvider;
+  model: string;
+  durationMs: number;
+  screenshotSent: boolean;
+  repairAttempts?: number;
+}
+
+export interface AgentApiStatus {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  endpointUrl: string;
+  allowWrites: boolean;
+  hasToken: boolean;
+  tokenHint?: string | null;
+  saferModeActive: boolean;
+  lastError?: string | null;
+}
+
+export interface AgentApiConfigureRequest {
+  enabled?: boolean;
+  port?: number;
+  allowWrites?: boolean;
+}
+
 export interface TokHostMethods {
   sendCommand: (cmd: unknown) => Promise<unknown>;
   onEvent: (callback: (event: unknown) => void) => () => void;
@@ -392,6 +508,19 @@ export interface TokHostMethods {
   otzariaOpenLink?: (uri: string) => Promise<void>;
   otzariaResolveRef?: (reference: string) => Promise<OtzariaResolveResponse>;
   otzariaBrowsePortable?: () => Promise<string | null>;
+
+  // AI Editing & Typesetting Assistant (opt-in)
+  aiGetConfig?: () => Promise<AiConfigView>;
+  aiTestConnection?: (req?: AiConnectionRequest) => Promise<AiConnectionStatus>;
+  aiRunTask?: (req: AiRunRequest) => Promise<AiRunResponse>;
+  aiGetCapabilities?: () => Promise<Record<string, unknown>>;
+  aiValidateIr?: (rawJson: string) => Promise<AiIrValidationResult>;
+  aiPlanCommands?: (req: AiCommandPlanRequest) => Promise<AiCommandPlanResponse>;
+  aiCancel?: (requestId: string) => Promise<boolean>;
+  agentApiGetStatus?: () => Promise<AgentApiStatus>;
+  agentApiConfigure?: (req: AgentApiConfigureRequest) => Promise<AgentApiStatus>;
+  agentApiRotateToken?: () => Promise<string>;
+  agentApiUpdateSnapshot?: (snapshot: Record<string, unknown>) => Promise<void>;
 
   // Automatic Table of Contents
   generateToc?: (
@@ -878,6 +1007,68 @@ export class WebPreviewAdapter implements TokHostBridge {
   }
   public otzariaBrowsePortable(): Promise<string | null> {
     return Promise.resolve(null);
+  }
+  public aiGetConfig(): Promise<AiConfigView> {
+    return Promise.resolve({
+      enabled: false,
+      provider: 'ollama',
+      baseUrl: 'http://127.0.0.1:11434',
+      model: '',
+      hasApiKey: false,
+      apiKeyHint: null,
+      temperature: 0.2,
+      timeoutSecs: 90,
+      autoRepair: true,
+      systemPrompt: '',
+      saferModeActive: false,
+      endpointBlockedBySafer: false,
+    });
+  }
+  public aiTestConnection(req?: AiConnectionRequest): Promise<AiConnectionStatus> {
+    return Promise.resolve({
+      ok: false,
+      provider: req?.provider ?? 'ollama',
+      baseUrl: req?.baseUrl ?? 'http://127.0.0.1:11434',
+      models: [],
+      error: 'AI host bridge unavailable in browser mode.',
+    });
+  }
+  public aiRunTask(): Promise<AiRunResponse> {
+    return this.unavailable('aiRunTask');
+  }
+  public aiGetCapabilities(): Promise<Record<string, unknown>> {
+    return this.unavailable('aiGetCapabilities');
+  }
+  public aiValidateIr(): Promise<AiIrValidationResult> {
+    return this.unavailable('aiValidateIr');
+  }
+  public aiPlanCommands(): Promise<AiCommandPlanResponse> {
+    return this.unavailable('aiPlanCommands');
+  }
+  public aiCancel(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+  public agentApiGetStatus(): Promise<AgentApiStatus> {
+    return Promise.resolve({
+      enabled: false,
+      running: false,
+      port: 18495,
+      endpointUrl: 'http://127.0.0.1:18495',
+      allowWrites: false,
+      hasToken: false,
+      tokenHint: null,
+      saferModeActive: false,
+      lastError: null,
+    });
+  }
+  public agentApiConfigure(): Promise<AgentApiStatus> {
+    return this.unavailable('agentApiConfigure');
+  }
+  public agentApiRotateToken(): Promise<string> {
+    return this.unavailable('agentApiRotateToken');
+  }
+  public agentApiUpdateSnapshot(): Promise<void> {
+    return Promise.resolve();
   }
 }
 

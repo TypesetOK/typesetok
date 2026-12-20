@@ -118,6 +118,17 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'otzariaOpenLink',
   'otzariaResolveRef',
   'otzariaBrowsePortable',
+  'aiGetConfig',
+  'aiTestConnection',
+  'aiRunTask',
+  'aiGetCapabilities',
+  'aiValidateIr',
+  'aiPlanCommands',
+  'aiCancel',
+  'agentApiGetStatus',
+  'agentApiConfigure',
+  'agentApiRotateToken',
+  'agentApiUpdateSnapshot',
 ]);
 
 type RenderInputPayload =
@@ -718,6 +729,60 @@ export class TauriHostAdapter implements TokHostBridge {
 
   public otzariaBrowsePortable() {
     return this.invokeCmd<string | null>('tok_otzaria_browse_portable');
+  }
+
+  public aiGetConfig() {
+    return this.invokeCmd<import('./hostBridge.js').AiConfigView>('tok_ai_get_config');
+  }
+
+  public aiTestConnection(payload?: import('./hostBridge.js').AiConnectionRequest) {
+    return this.invokeCmd<import('./hostBridge.js').AiConnectionStatus>('tok_ai_test_connection', {
+      payload: payload ?? null,
+    });
+  }
+
+  public aiRunTask(payload: import('./hostBridge.js').AiRunRequest) {
+    return this.invokeCmd<import('./hostBridge.js').AiRunResponse>('tok_ai_run_task', {
+      payload,
+    });
+  }
+
+  public aiGetCapabilities() {
+    return this.invokeCmd<Record<string, unknown>>('tok_ai_get_capabilities');
+  }
+
+  public aiValidateIr(rawJson: string) {
+    return this.invokeCmd<import('./hostBridge.js').AiIrValidationResult>('tok_ai_validate_ir', {
+      rawJson,
+    });
+  }
+
+  public aiPlanCommands(payload: import('./hostBridge.js').AiCommandPlanRequest) {
+    return this.invokeCmd<import('./hostBridge.js').AiCommandPlanResponse>('tok_ai_plan_commands', {
+      payload,
+    });
+  }
+
+  public aiCancel(requestId: string) {
+    return this.invokeCmd<boolean>('tok_ai_cancel', { requestId });
+  }
+
+  public agentApiGetStatus() {
+    return this.invokeCmd<import('./hostBridge.js').AgentApiStatus>('tok_agent_api_get_status');
+  }
+
+  public agentApiConfigure(payload: import('./hostBridge.js').AgentApiConfigureRequest) {
+    return this.invokeCmd<import('./hostBridge.js').AgentApiStatus>('tok_agent_api_configure', {
+      payload,
+    });
+  }
+
+  public agentApiRotateToken() {
+    return this.invokeCmd<string>('tok_agent_api_rotate_token');
+  }
+
+  public agentApiUpdateSnapshot(snapshot: Record<string, unknown>) {
+    return this.invokeCmd<void>('tok_agent_api_update_snapshot', { snapshot });
   }
 
   public generateToc(
