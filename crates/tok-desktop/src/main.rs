@@ -12,6 +12,7 @@ mod logger;
 mod otzaria;
 mod plugins;
 mod state;
+mod translator;
 mod updater;
 
 use logger::TokLogger;
@@ -454,6 +455,8 @@ fn main() {
             commands::tok_vocalize_text,
             commands::tok_strip_nikud,
             commands::tok_vocalize_word_candidates,
+            commands::tok_translate_get_config,
+            commands::tok_translate_test_connection,
             commands::tok_translate_text,
             commands::tok_translate_paragraphs,
             commands::tok_translate_docx_file,

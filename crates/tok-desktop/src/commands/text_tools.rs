@@ -52,6 +52,30 @@ pub fn tok_vocalize_word_candidates(word: String) -> Vec<String> {
     tok_core::hebrew::vocalize_word_candidates(&word)
 }
 
+#[tauri::command]
+pub fn tok_translate_get_config(
+    state: State<'_, AppState>,
+) -> Result<crate::translator::TranslateConfigView, String> {
+    let snapshot = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings lock poisoned".to_string())?
+        .snapshot();
+    Ok(crate::translator::get_config_view(&snapshot))
+}
+
+#[tauri::command]
+pub async fn tok_translate_test_connection(
+    state: State<'_, AppState>,
+) -> Result<crate::translator::TranslateConnectionStatus, String> {
+    let snapshot = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings lock poisoned".to_string())?
+        .snapshot();
+    Ok(crate::translator::test_connection(&snapshot).await)
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TranslateTextResult {
@@ -61,18 +85,24 @@ pub struct TranslateTextResult {
 }
 
 #[tauri::command]
-pub fn tok_translate_text(
+pub async fn tok_translate_text(
+    state: State<'_, AppState>,
     text: String,
     options: Option<tok_core::TranslateOptions>,
-) -> TranslateTextResult {
+) -> Result<TranslateTextResult, String> {
+    let snapshot = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings lock poisoned".to_string())?
+        .snapshot();
     let opts = options.unwrap_or_default();
-    let detected = tok_core::detect_language(&text);
-    let (translated, words_translated) = tok_core::translate_text(&text, &opts);
-    TranslateTextResult {
+    let (translated, words_translated, detected_source_lang) =
+        crate::translator::translate_single(&snapshot, &text, &opts).await?;
+    Ok(TranslateTextResult {
         text: translated,
         words_translated,
-        detected_source_lang: detected,
-    }
+        detected_source_lang,
+    })
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -102,44 +132,54 @@ pub struct TranslateParagraphsResult {
 
 #[tauri::command]
 pub async fn tok_translate_paragraphs(
+    state: State<'_, AppState>,
     paragraphs: Vec<TranslateParagraphInput>,
     options: Option<tok_core::TranslateOptions>,
 ) -> Result<TranslateParagraphsResult, String> {
+    let snapshot = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings lock poisoned".to_string())?
+        .snapshot();
     let opts = options.unwrap_or_default();
-    tauri::async_runtime::spawn_blocking(move || {
-        use rayon::prelude::*;
-        let start = std::time::Instant::now();
-        let detected = paragraphs
-            .iter()
-            .find(|p| !p.text.trim().is_empty())
-            .map(|p| tok_core::detect_language(&p.text))
-            .unwrap_or(tok_core::TranslationLanguage::He);
-        let mut resolved_opts = opts;
-        if resolved_opts.source_lang == tok_core::TranslationLanguage::Auto {
-            resolved_opts.source_lang = detected;
-        }
-        let out: Vec<TranslateParagraphOutput> = paragraphs
-            .par_iter()
-            .map(|p| {
-                let (text, spans, words_translated) =
-                    tok_core::translate_paragraph_with_spans(&p.text, &p.spans, &resolved_opts);
-                TranslateParagraphOutput {
-                    text,
-                    spans,
-                    words_translated,
-                }
-            })
-            .collect();
-        let total_words_translated: usize = out.iter().map(|p| p.words_translated).sum();
-        TranslateParagraphsResult {
-            paragraphs: out,
-            total_words_translated,
-            detected_source_lang: detected,
-            elapsed_ms: start.elapsed().as_millis() as u64,
-        }
+    let raw_texts: Vec<String> = paragraphs.iter().map(|p| p.text.clone()).collect();
+    let outcome = crate::translator::translate_batch(&snapshot, &raw_texts, &opts).await?;
+
+    let out: Vec<TranslateParagraphOutput> = paragraphs
+        .into_iter()
+        .zip(outcome.texts)
+        .map(|(orig, translated)| {
+            let new_len = translated.chars().count();
+            let orig_len = orig.text.chars().count();
+            // Preserve uniform single-span styling across the full paragraph safely.
+            let spans = if orig.spans.len() == 1
+                && orig.spans[0].start == 0
+                && orig.spans[0].end >= orig_len
+                && new_len > 0
+            {
+                vec![tok_core::TextSpan::new(
+                    0,
+                    new_len,
+                    orig.spans[0].format.clone(),
+                )]
+            } else {
+                Vec::new()
+            };
+            let words_translated = tok_core::count_words(&orig.text);
+            TranslateParagraphOutput {
+                text: translated,
+                spans,
+                words_translated,
+            }
+        })
+        .collect();
+
+    Ok(TranslateParagraphsResult {
+        paragraphs: out,
+        total_words_translated: outcome.words_translated,
+        detected_source_lang: outcome.detected_source_lang,
+        elapsed_ms: outcome.elapsed_ms,
     })
-    .await
-    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -151,13 +191,52 @@ pub async fn tok_translate_docx_file(
 ) -> Result<tok_engine_service::doc_translate::FileTranslateReport, String> {
     let in_path = authorize_read_path(&state, &input_path)?;
     let out_path = authorize_read_path(&state, &output_path)?;
+    let snapshot = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings lock poisoned".to_string())?
+        .snapshot();
     let opts = options.unwrap_or_default();
-    tauri::async_runtime::spawn_blocking(move || {
-        tok_engine_service::doc_translate::translate_docx_file(&in_path, &out_path, &opts)
+    let start = std::time::Instant::now();
+
+    let in_for_extract = in_path.clone();
+    let extracted = tauri::async_runtime::spawn_blocking(move || {
+        tok_engine_service::doc_translate::extract_docx_texts(&in_for_extract)
             .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+
+    let paragraphs_processed = extracted.texts.len();
+    let outcome = crate::translator::translate_batch(&snapshot, &extracted.texts, &opts).await?;
+    let translated_texts = outcome.texts;
+
+    let in_for_rebuild = in_path.clone();
+    let out_for_rebuild = out_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        tok_engine_service::doc_translate::rebuild_docx_with_translations(
+            &in_for_rebuild,
+            &out_for_rebuild,
+            extracted,
+            &translated_texts,
+        )
+        .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    Ok(tok_engine_service::doc_translate::FileTranslateReport {
+        input_path: in_path.to_string_lossy().to_string(),
+        output_path: out_path.to_string_lossy().to_string(),
+        format: "docx".to_string(),
+        paragraphs_processed,
+        unique_segments: outcome.unique_segments,
+        cache_hits: outcome.cache_hits,
+        words_translated: outcome.words_translated,
+        pages_count: 0,
+        elapsed_ms: start.elapsed().as_millis() as u64,
+        detected_source_lang: outcome.detected_source_lang,
+    })
 }
 
 #[tauri::command]
@@ -169,18 +248,55 @@ pub async fn tok_translate_pdf_file(
 ) -> Result<tok_engine_service::doc_translate::FileTranslateReport, String> {
     let in_path = authorize_read_path(&state, &input_path)?;
     let out_path = authorize_read_path(&state, &output_path)?;
+    let snapshot = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings lock poisoned".to_string())?
+        .snapshot();
     let opts = options.unwrap_or_default();
     let fonts_dir = optional_fonts_dir(&state.fonts_dir);
+    let start = std::time::Instant::now();
+
+    let in_for_extract = in_path.clone();
+    let extracted = tauri::async_runtime::spawn_blocking(move || {
+        tok_engine_service::doc_translate::extract_pdf_paragraphs(&in_for_extract)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let raw_texts = extracted.texts();
+    let pages_count = extracted.pages_count;
+    let paragraphs_processed = raw_texts.len();
+    let outcome = crate::translator::translate_batch(&snapshot, &raw_texts, &opts).await?;
+    let translated_texts = outcome.texts;
+
+    let in_for_render = in_path.clone();
+    let out_for_render = out_path.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        tok_engine_service::doc_translate::translate_pdf_file(
-            &in_path,
-            &out_path,
-            &opts,
+        tok_engine_service::doc_translate::render_translated_pdf(
+            &in_for_render,
+            &out_for_render,
+            extracted,
+            translated_texts,
             fonts_dir.as_deref(),
         )
         .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+
+    Ok(tok_engine_service::doc_translate::FileTranslateReport {
+        input_path: in_path.to_string_lossy().to_string(),
+        output_path: out_path.to_string_lossy().to_string(),
+        format: "pdf".to_string(),
+        paragraphs_processed,
+        unique_segments: outcome.unique_segments,
+        cache_hits: outcome.cache_hits,
+        words_translated: outcome.words_translated,
+        pages_count,
+        elapsed_ms: start.elapsed().as_millis() as u64,
+        detected_source_lang: outcome.detected_source_lang,
+    })
 }
 

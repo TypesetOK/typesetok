@@ -22,7 +22,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 use tok_core::hebrew::{vocalize_text, NikudOptions};
-use tok_core::translate::{translate_text, TranslateOptions, TranslationLanguage};
+use tok_core::translate::{TranslateOptions, TranslationLanguage};
 use tok_engine_service::ai_ir::{
     get_capabilities_manifest, validate_ir_plan_with_snapshot, AiIrOp, AI_CAPABILITIES_JSON,
 };
@@ -897,13 +897,13 @@ fn desktop_mcp_tools() -> Value {
         },
         {
             "name": "tok_translate_text",
-            "description": "Translate text offline between Hebrew, Aramaic, and English.",
+            "description": "Translate text between Hebrew and English using the user-configured external translation API.",
             "inputSchema": {
                 "type": "object",
                 "required": ["text", "direction"],
                 "properties": {
                     "text": { "type": "string" },
-                    "direction": { "type": "string", "enum": ["he_to_en", "en_to_he", "ar_to_he"] }
+                    "direction": { "type": "string", "enum": ["he_to_en", "en_to_he"] }
                 }
             }
         }
@@ -1223,8 +1223,7 @@ fn dispatch_mcp_jsonrpc(
                         let lang_pair = match dir {
                             "he_to_en" => Ok((TranslationLanguage::He, TranslationLanguage::En)),
                             "en_to_he" => Ok((TranslationLanguage::En, TranslationLanguage::He)),
-                            "ar_to_he" => Ok((TranslationLanguage::Arc, TranslationLanguage::He)),
-                            other => Err(format!("Unsupported translation direction '{other}'. Supported: he_to_en, en_to_he, ar_to_he.")),
+                            other => Err(format!("Unsupported translation direction '{other}'. Supported: he_to_en, en_to_he.")),
                         };
                         match lang_pair {
                             Ok((src, dst)) => {
@@ -1233,16 +1232,31 @@ fn dispatch_mcp_jsonrpc(
                                     target_lang: dst,
                                     ..Default::default()
                                 };
-                                let (translated, words_translated) = translate_text(text, &opts);
-                                Ok(json!({
-                                    "content": [{
-                                        "type": "text",
-                                        "text": serde_json::to_string_pretty(&json!({
-                                            "text": translated,
-                                            "wordsTranslated": words_translated
-                                        })).unwrap_or_default()
-                                    }]
-                                }))
+                                let snapshot = {
+                                    use tauri::Manager;
+                                    app.state::<crate::state::AppState>()
+                                        .settings
+                                        .lock()
+                                        .map(|g| g.snapshot())
+                                        .unwrap_or_default()
+                                };
+                                match tauri::async_runtime::block_on(
+                                    crate::translator::translate_single(&snapshot, text, &opts),
+                                ) {
+                                    Ok((translated, words_translated, _)) => Ok(json!({
+                                        "content": [{
+                                            "type": "text",
+                                            "text": serde_json::to_string_pretty(&json!({
+                                                "text": translated,
+                                                "wordsTranslated": words_translated
+                                            })).unwrap_or_default()
+                                        }]
+                                    })),
+                                    Err(msg) => Ok(json!({
+                                        "isError": true,
+                                        "content": [{ "type": "text", "text": msg }]
+                                    })),
+                                }
                             }
                             Err(msg) => Ok(json!({
                                 "isError": true,
