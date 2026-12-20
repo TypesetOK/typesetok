@@ -441,6 +441,7 @@ fn build_xmp(
    <pdf:Trapped>False</pdf:Trapped>
    <pdfxid:GTS_PDFXVersion>PDF/X-4</pdfxid:GTS_PDFXVersion>
    <xmpMM:DocumentID>{document_id}</xmpMM:DocumentID>
+   <xmpMM:InstanceID>{document_id}</xmpMM:InstanceID>
    <xmpMM:VersionID>1</xmpMM:VersionID>
    <xmpMM:RenditionClass>default</xmpMM:RenditionClass>
   </rdf:Description>
@@ -604,20 +605,15 @@ impl PdfPrePressEngine {
             by_family: BTreeMap::new(),
             legacy: None,
         };
-        for line in iter_pages
-            .iter()
-            .flat_map(|p| &p.frames)
-            .flat_map(|f| &f.lines)
-        {
+        let mut mark_line = |line: &tok_typeset::layout::LineBox| -> Result<(), PdfExportError> {
             if line.glyphs.is_empty() {
-                // Text-only line: map characters through the legacy font.
                 for ch in line.text.chars() {
                     if let Some(gid) = legacy_face.glyph_index(ch) {
                         let slot = registry.legacy();
                         registry.slots[slot].mark(gid.0, Some(ch));
                     }
                 }
-                continue;
+                return Ok(());
             }
             let line_slots = line
                 .fonts
@@ -635,6 +631,21 @@ impl PdfPrePressEngine {
                 );
                 if let Some((slot, gid)) = target {
                     registry.slots[slot].mark(gid, g.character);
+                }
+            }
+            Ok(())
+        };
+        for line in iter_pages
+            .iter()
+            .flat_map(|p| &p.frames)
+            .flat_map(|f| &f.lines)
+        {
+            mark_line(line)?;
+            if let Some(ref row_box) = line.table_row {
+                for cell in &row_box.cells {
+                    for cell_line in &cell.lines {
+                        mark_line(cell_line)?;
+                    }
                 }
             }
         }
@@ -792,6 +803,15 @@ impl PdfPrePressEngine {
                 for l in &f.lines {
                     for c in &l.colors {
                         register_spot(c, &mut spot_colors, &mut alloc);
+                    }
+                    if let Some(ref row_box) = l.table_row {
+                        for cell in &row_box.cells {
+                            for cell_line in &cell.lines {
+                                for c in &cell_line.colors {
+                                    register_spot(c, &mut spot_colors, &mut alloc);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1511,6 +1531,7 @@ impl PdfPrePressEngine {
                                     continue;
                                 }
                                 let gx = cell_origin_x + g.x;
+                                let gy = cell_base_y + g.y;
                                 if c_writer.pen.is_none() {
                                     let shear = if g.italic { 0.2125 } else { 0.0 };
                                     content.set_text_matrix([
@@ -1519,7 +1540,7 @@ impl PdfPrePressEngine {
                                         shear,
                                         1.0,
                                         gx,
-                                        cell_base_y,
+                                        gy,
                                     ]);
                                     c_writer.pen = Some(gx);
                                     c_italic = g.italic;

@@ -1056,7 +1056,12 @@ impl PreflightEngine {
                 let min_dpi = dx.min(dy);
                 let max_dpi = dx.max(dy);
 
-                if has_asset_map && !options.image_assets.contains_key(&img.asset_path) {
+                let asset_key = img
+                    .asset_path
+                    .split_once('#')
+                    .map(|(base, _)| base)
+                    .unwrap_or(&img.asset_path);
+                if has_asset_map && !options.image_assets.contains_key(asset_key) {
                     img_status = PreflightStatus::Fail;
                     let msg = format!(
                         "Page {}: image asset '{}' is missing from package",

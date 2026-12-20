@@ -309,7 +309,8 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
         ));
     }
 
-    let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&idat)
+    const MAX_PNG_DECOMPRESSED_BYTES: usize = 256 * 1024 * 1024;
+    let raw = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&idat, MAX_PNG_DECOMPRESSED_BYTES)
         .map_err(|e| ImageDecodeError::InvalidPng(format!("zlib inflate error: {:?}", e)))?;
 
     let w = width as usize;
@@ -584,24 +585,27 @@ pub fn encode_image_xobject_data_with_transform(
     };
 
     if let Some(jpeg) = decoded.raw_jpeg_bytes {
-        let color_space = match decoded.color_model {
-            ImageColorModel::Gray8 => PreparedColorSpace::DeviceGray,
-            ImageColorModel::Cmyk8 => PreparedColorSpace::DeviceCmyk,
-            ImageColorModel::Rgb8 => PreparedColorSpace::CalRgb,
-        };
-        return Ok(PreparedImageXObject {
-            width: decoded.width,
-            height: decoded.height,
-            color_space,
-            bits_per_component: 8,
-            is_dct_jpeg: true,
-            cmyk_decode_inverted: decoded.jpeg_cmyk_inverted,
-            data: jpeg,
-            smask_flate_data: None,
-            icc_profile,
-            dpi_x,
-            dpi_y,
-        });
+        // ISO 15930-1 (PDF/X-1a) prohibits CalRGB/DeviceRGB images; re-encode RGB JPEGs to CMYK.
+        if !(is_pdf_x1a && decoded.color_model == ImageColorModel::Rgb8) {
+            let color_space = match decoded.color_model {
+                ImageColorModel::Gray8 => PreparedColorSpace::DeviceGray,
+                ImageColorModel::Cmyk8 => PreparedColorSpace::DeviceCmyk,
+                ImageColorModel::Rgb8 => PreparedColorSpace::CalRgb,
+            };
+            return Ok(PreparedImageXObject {
+                width: decoded.width,
+                height: decoded.height,
+                color_space,
+                bits_per_component: 8,
+                is_dct_jpeg: true,
+                cmyk_decode_inverted: decoded.jpeg_cmyk_inverted,
+                data: jpeg,
+                smask_flate_data: None,
+                icc_profile,
+                dpi_x,
+                dpi_y,
+            });
+        }
     }
 
     let pixel_count = (decoded.width as usize) * (decoded.height as usize);

@@ -67,7 +67,7 @@ impl PrePressPageBoxes {
         let mark_offset = 5.67; // 2mm away from trim line
 
         content.set_line_width(0.25);
-        content.set_stroke_cmyk(0.0, 0.0, 0.0, 1.0);
+        content.set_stroke_cmyk(1.0, 1.0, 1.0, 1.0);
 
         // Bottom-left corner marks
         content.move_to(x1 - mark_offset - mark_len, y1);
@@ -112,7 +112,7 @@ impl PrePressPageBoxes {
         let arm = 4.5;
 
         content.set_line_width(0.25);
-        content.set_stroke_cmyk(0.0, 0.0, 0.0, 1.0);
+        content.set_stroke_cmyk(1.0, 1.0, 1.0, 1.0);
 
         let centers = [
             (mid_x, y1 - offset),

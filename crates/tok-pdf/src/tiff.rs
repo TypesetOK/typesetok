@@ -718,8 +718,13 @@ fn decompress_chunk(
     match compression {
         1 => Ok(src.to_vec()),
         5 => decompress_lzw(src, expected_len),
-        8 | 32946 => miniz_oxide::inflate::decompress_to_vec_zlib(src)
-            .or_else(|_| miniz_oxide::inflate::decompress_to_vec(src))
+        8 | 32946 => {
+            const MAX_TIFF_CHUNK_BYTES: usize = 256 * 1024 * 1024;
+            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(src, MAX_TIFF_CHUNK_BYTES)
+                .or_else(|_| {
+                    miniz_oxide::inflate::decompress_to_vec_with_limit(src, MAX_TIFF_CHUNK_BYTES)
+                })
+        }
             .map_err(|e| ImageDecodeError::InvalidTiff(format!("ZIP/Deflate error: {:?}", e))),
         32773 => decompress_packbits(src, expected_len),
         other => Err(ImageDecodeError::InvalidTiff(format!(
@@ -834,7 +839,16 @@ fn decode_ifd(
     let is_tiled = ifd.tile_width.is_some() && !ifd.tile_offsets.is_empty();
 
     // Decode into chunky u8-per-sample (or u16->u8 downscaled) buffer of len w * h * spp
-    let mut chunky_samples = vec![0u8; w * h * spp];
+    const MAX_TIFF_PIXELS: usize = 64 * 1024 * 1024;
+    let pixel_count = w
+        .checked_mul(h)
+        .filter(|&px| px <= MAX_TIFF_PIXELS)
+        .ok_or_else(|| ImageDecodeError::InvalidTiff("TIFF image dimensions exceed limit".into()))?;
+    let buf_len = pixel_count
+        .checked_mul(spp)
+        .filter(|&len| len <= 256 * 1024 * 1024)
+        .ok_or_else(|| ImageDecodeError::InvalidTiff("TIFF buffer size exceeds limit".into()))?;
+    let mut chunky_samples = vec![0u8; buf_len];
 
     if is_tiled {
         let tw = ifd.tile_width.unwrap_or(0) as usize;
