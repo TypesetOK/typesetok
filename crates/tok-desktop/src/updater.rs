@@ -892,37 +892,9 @@ pub async fn download_update<R: Runtime>(
         let sig_url = format!("{download_url}.sig");
         let sig_path = PathBuf::from(format!("{}.sig", final_path.display()));
         match client.get(&sig_url).send().await {
-            Ok(sig_resp) if sig_resp.status().is_success() => {
-                match sig_resp.bytes().await {
-                    Ok(sig_bytes) if sig_bytes.len() <= 4096 => {
-                        if let Err(e) = fs::write(&sig_path, &sig_bytes) {
-                            let _ = fs::remove_file(&final_path);
-                            return DownloadUpdateResult {
-                                success: false,
-                                file_path: None,
-                                file_size: None,
-                                sha256: Some(sha256_hex),
-                                signature_verified: Some(false),
-                                checksum_verified: Some(true),
-                                error: Some(format!("שגיאה בשמירת קובץ החתימה (.sig): {e}")),
-                            };
-                        }
-                        if let Err(e) = verify_offline_update_signature_if_configured(&final_path) {
-                            let _ = fs::remove_file(&sig_path);
-                            let _ = fs::remove_file(&final_path);
-                            return DownloadUpdateResult {
-                                success: false,
-                                file_path: None,
-                                file_size: None,
-                                sha256: Some(sha256_hex),
-                                signature_verified: Some(false),
-                                checksum_verified: Some(true),
-                                error: Some(e),
-                            };
-                        }
-                        signature_verified = Some(true);
-                    }
-                    _ => {
+            Ok(sig_resp) if sig_resp.status().is_success() => match sig_resp.bytes().await {
+                Ok(sig_bytes) if sig_bytes.len() <= 4096 => {
+                    if let Err(e) = fs::write(&sig_path, &sig_bytes) {
                         let _ = fs::remove_file(&final_path);
                         return DownloadUpdateResult {
                             success: false,
@@ -931,11 +903,37 @@ pub async fn download_update<R: Runtime>(
                             sha256: Some(sha256_hex),
                             signature_verified: Some(false),
                             checksum_verified: Some(true),
-                            error: Some("קובץ החתימה (.sig) פגום או גדול מדי".to_string()),
+                            error: Some(format!("שגיאה בשמירת קובץ החתימה (.sig): {e}")),
                         };
                     }
+                    if let Err(e) = verify_offline_update_signature_if_configured(&final_path) {
+                        let _ = fs::remove_file(&sig_path);
+                        let _ = fs::remove_file(&final_path);
+                        return DownloadUpdateResult {
+                            success: false,
+                            file_path: None,
+                            file_size: None,
+                            sha256: Some(sha256_hex),
+                            signature_verified: Some(false),
+                            checksum_verified: Some(true),
+                            error: Some(e),
+                        };
+                    }
+                    signature_verified = Some(true);
                 }
-            }
+                _ => {
+                    let _ = fs::remove_file(&final_path);
+                    return DownloadUpdateResult {
+                        success: false,
+                        file_path: None,
+                        file_size: None,
+                        sha256: Some(sha256_hex),
+                        signature_verified: Some(false),
+                        checksum_verified: Some(true),
+                        error: Some("קובץ החתימה (.sig) פגום או גדול מדי".to_string()),
+                    };
+                }
+            },
             _ => {
                 let _ = fs::remove_file(&final_path);
                 return DownloadUpdateResult {

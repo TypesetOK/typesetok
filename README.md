@@ -75,20 +75,20 @@ If you want to build TypesetOK yourself or contribute to development:
 - **Rust:** Stable toolchain (`rustc` / `cargo`) targeting `x86_64-pc-windows-gnu`
 - **Node.js:** Version `20.0.0` or higher (`npm`)
 
-> Note: [`.cargo/config.toml`](./.cargo/config.toml) configures a local `target-dir` (`C:/Users/USER/AppData/Local/tok_target`) to avoid non-ASCII path issues on Windows. Update `target-dir` if your Windows username differs from `USER`.
+> Note: On Windows, you can configure a custom Cargo `target-dir` (for example via `CARGO_TARGET_DIR` or a local `.cargo/config.toml`) if your repository path contains non-ASCII characters.
 
 ### Build & Run
 
 ```powershell
 # Install JavaScript dependencies
-npm install
+npm ci
+
+# Type-check and bundle the UI (required before building tok-desktop)
+npm run lint
+npm run build
 
 # Build the desktop application and CLI
 cargo build --workspace
-
-# Type-check and bundle the UI
-npm run lint
-npm run build
 
 # Launch TypesetOK
 npm start

@@ -310,8 +310,9 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
     }
 
     const MAX_PNG_DECOMPRESSED_BYTES: usize = 256 * 1024 * 1024;
-    let raw = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&idat, MAX_PNG_DECOMPRESSED_BYTES)
-        .map_err(|e| ImageDecodeError::InvalidPng(format!("zlib inflate error: {:?}", e)))?;
+    let raw =
+        miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&idat, MAX_PNG_DECOMPRESSED_BYTES)
+            .map_err(|e| ImageDecodeError::InvalidPng(format!("zlib inflate error: {:?}", e)))?;
 
     let w = width as usize;
     let h = height as usize;

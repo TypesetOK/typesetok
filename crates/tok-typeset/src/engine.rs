@@ -2149,7 +2149,11 @@ impl TypesettingEngine {
             }
             let font_is_bold: Vec<bool> = fonts
                 .iter()
-                .map(|f| f.as_bytes().windows(4).any(|w| w.eq_ignore_ascii_case(b"bold")))
+                .map(|f| {
+                    f.as_bytes()
+                        .windows(4)
+                        .any(|w| w.eq_ignore_ascii_case(b"bold"))
+                })
                 .collect();
             let glyph_boxes: Vec<GlyphBox> = justified
                 .glyphs
@@ -2162,7 +2166,10 @@ impl TypesettingEngine {
                     let underline = glyph_underlines[gi];
                     let italic = glyph_italics[gi];
                     let fake_bold = glyph_weights[gi] >= tok_core::styles::FONT_WEIGHT_BOLD - 100
-                        && !font_is_bold.get(usize::from(font_index)).copied().unwrap_or(false);
+                        && !font_is_bold
+                            .get(usize::from(font_index))
+                            .copied()
+                            .unwrap_or(false);
                     let b = GlyphBox {
                         glyph_id: g.glyph_id,
                         cluster: g.cluster,
@@ -2288,9 +2295,7 @@ impl TypesettingEngine {
             margin_left,
             self.config.margin_top_pt,
             (self.config.page_width_pt - margin_left - margin_right).max(0.0),
-            (self.config.page_height_pt
-                - self.config.margin_top_pt
-                - self.config.margin_bottom_pt)
+            (self.config.page_height_pt - self.config.margin_top_pt - self.config.margin_bottom_pt)
                 .max(0.0),
         )
     }

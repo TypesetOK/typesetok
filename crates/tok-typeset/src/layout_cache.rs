@@ -370,7 +370,9 @@ impl ParagraphLayoutCache {
             for id in to_remove {
                 self.entries.remove(&id);
             }
-            self.metrics.evictions.fetch_add(evict_count, Ordering::Relaxed);
+            self.metrics
+                .evictions
+                .fetch_add(evict_count, Ordering::Relaxed);
         }
         let line_count = lines.len();
         let total_height = lines.iter().map(|l| l.height).sum::<f32>();

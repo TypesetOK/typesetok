@@ -725,7 +725,7 @@ fn decompress_chunk(
                     miniz_oxide::inflate::decompress_to_vec_with_limit(src, MAX_TIFF_CHUNK_BYTES)
                 })
         }
-            .map_err(|e| ImageDecodeError::InvalidTiff(format!("ZIP/Deflate error: {:?}", e))),
+        .map_err(|e| ImageDecodeError::InvalidTiff(format!("ZIP/Deflate error: {:?}", e))),
         32773 => decompress_packbits(src, expected_len),
         other => Err(ImageDecodeError::InvalidTiff(format!(
             "unsupported TIFF compression {}",
@@ -843,7 +843,9 @@ fn decode_ifd(
     let pixel_count = w
         .checked_mul(h)
         .filter(|&px| px <= MAX_TIFF_PIXELS)
-        .ok_or_else(|| ImageDecodeError::InvalidTiff("TIFF image dimensions exceed limit".into()))?;
+        .ok_or_else(|| {
+            ImageDecodeError::InvalidTiff("TIFF image dimensions exceed limit".into())
+        })?;
     let buf_len = pixel_count
         .checked_mul(spp)
         .filter(|&len| len <= 256 * 1024 * 1024)

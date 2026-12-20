@@ -27,8 +27,7 @@ use tok_core::styles::{
 };
 use tok_typeset::toc::TocConfig;
 
-pub const AI_CAPABILITIES_JSON: &str =
-    include_str!("../../../schemas/ai/tok_ai_capabilities.json");
+pub const AI_CAPABILITIES_JSON: &str = include_str!("../../../schemas/ai/tok_ai_capabilities.json");
 
 pub const MAX_IR_ACTIONS: usize = 48;
 pub const MAX_SNAPSHOT_CHARS: usize = 64_000;
@@ -501,7 +500,9 @@ pub fn get_capabilities_manifest() -> Result<Value, String> {
 
 fn check_range(name: &str, val: f64, min: f64, max: f64) -> Result<(), String> {
     if !val.is_finite() || val < min || val > max {
-        return Err(format!("{name} must be between {min} and {max} (got {val})"));
+        return Err(format!(
+            "{name} must be between {min} and {max} (got {val})"
+        ));
     }
     Ok(())
 }
@@ -571,7 +572,9 @@ fn check_opt_hex_color(val: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-const PAGE_PRESETS: &[&str] = &["17x24", "A4", "B5", "Crown", "15x21", "12x17", "A5", "Custom"];
+const PAGE_PRESETS: &[&str] = &[
+    "17x24", "A4", "B5", "Crown", "15x21", "12x17", "A5", "Custom",
+];
 const COLUMN_DISTRIBUTIONS: &[&str] = &["balanced", "sequential"];
 const TEMPLATES: &[&str] = &["gemara", "mikraot", "prose", "notes", "bulletin", "blank"];
 const PAGE_NUM_METHODS: &[&str] = &[
@@ -651,7 +654,10 @@ fn validate_ir_op(op: &AiIrOp) -> Result<(), String> {
             inside_mm,
             outside_mm,
         } => {
-            if top_mm.is_none() && bottom_mm.is_none() && inside_mm.is_none() && outside_mm.is_none()
+            if top_mm.is_none()
+                && bottom_mm.is_none()
+                && inside_mm.is_none()
+                && outside_mm.is_none()
             {
                 return Err("set_margins requires at least one margin value".to_string());
             }
@@ -670,7 +676,11 @@ fn validate_ir_op(op: &AiIrOp) -> Result<(), String> {
                 return Err(format!("count must be between 1 and 6 (got {count})"));
             }
             check_opt_range("gapMm", *gap_mm, 0.0, 40.0)?;
-            check_opt_enum("distribution", distribution.as_deref(), COLUMN_DISTRIBUTIONS)?;
+            check_opt_enum(
+                "distribution",
+                distribution.as_deref(),
+                COLUMN_DISTRIBUTIONS,
+            )?;
         }
         AiIrOp::SetBindingRight { .. } | AiIrOp::SetMasoreticOptions { .. } => {}
         AiIrOp::SetBaselineGrid { grid_pt, offset_pt } => {
@@ -714,15 +724,27 @@ fn validate_ir_op(op: &AiIrOp) -> Result<(), String> {
             tier2_letters,
             ..
         } => {
-            check_opt_range("tier2MaxStretchPercent", *tier2_max_stretch_percent, 0.0, 40.0)?;
-            check_opt_range("tier3MicroTrackingMax", *tier3_micro_tracking_max, 0.0, 10.0)?;
+            check_opt_range(
+                "tier2MaxStretchPercent",
+                *tier2_max_stretch_percent,
+                0.0,
+                40.0,
+            )?;
+            check_opt_range(
+                "tier3MicroTrackingMax",
+                *tier3_micro_tracking_max,
+                0.0,
+                10.0,
+            )?;
             if let Some(letters) = tier2_letters {
                 if letters.len() > 22 {
                     return Err("tier2Letters exceeds 22 characters".to_string());
                 }
                 for l in letters {
                     if l.chars().count() != 1 {
-                        return Err(format!("tier2Letters entry '{l}' must be a single character"));
+                        return Err(format!(
+                            "tier2Letters entry '{l}' must be a single character"
+                        ));
                     }
                 }
             }
@@ -1100,10 +1122,7 @@ pub fn extract_json_object(raw: &str) -> Result<String, String> {
     let mut search = cleaned.as_str();
     while let Some(fence_start) = search.find("```") {
         let after_ticks = &search[fence_start + 3..];
-        let body_start = after_ticks
-            .find('\n')
-            .map(|idx| idx + 1)
-            .unwrap_or(0);
+        let body_start = after_ticks.find('\n').map(|idx| idx + 1).unwrap_or(0);
         let after_header = &after_ticks[body_start..];
         if let Some(fence_end) = after_header.find("```") {
             let block = after_header[..fence_end].trim();
@@ -1207,7 +1226,10 @@ fn collect_snapshot_refs(
     if let Some(flows_obj) = snapshot.get("flows").and_then(|v| v.as_object()) {
         for (fid, info) in flows_obj {
             flow_ids.insert(fid.clone());
-            let total = info.get("paragraphCount").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            let total = info
+                .get("paragraphCount")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as usize;
             let mut ids = HashSet::new();
             let mut listed = 0usize;
             if let Some(arr) = info.get("paragraphs").and_then(|v| v.as_array()) {
@@ -1232,7 +1254,10 @@ fn collect_snapshot_refs(
                         continue;
                     };
                     flow_ids.insert(fid.to_string());
-                    let total = f.get("paragraphCount").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                    let total = f
+                        .get("paragraphCount")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0) as usize;
                     let entry = para_ids
                         .entry(fid.to_string())
                         .or_insert_with(|| (HashSet::new(), true));
@@ -1364,7 +1389,8 @@ fn check_snapshot_warnings(actions: &[AiIrOp], snapshot: &Value) -> Vec<IrWarnin
                     }
                 }
                 if has_styles_info {
-                    if let Some(sid) = style_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    if let Some(sid) = style_id.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                    {
                         if !style_ids.contains(sid) {
                             warnings.push(IrWarning {
                                 index: idx,
@@ -1588,7 +1614,13 @@ pub fn build_ir_prompts(
     language: Option<&str>,
     has_screenshot: bool,
 ) -> Result<(String, String), String> {
-    build_ir_prompts_with_options(user_prompt, document_snapshot, language, has_screenshot, None)
+    build_ir_prompts_with_options(
+        user_prompt,
+        document_snapshot,
+        language,
+        has_screenshot,
+        None,
+    )
 }
 
 /// Builds a compact JSON snapshot directly from a canonical `DocumentRoot` (used by MCP/CLI agents).
@@ -1623,7 +1655,11 @@ pub fn snapshot_document_root(root: &DocumentRoot) -> Value {
                         .take(20)
                         .map(|p| {
                             let preview: String = p.text.chars().take(160).collect();
-                            let suffix = if p.text.chars().count() > 160 { "..." } else { "" };
+                            let suffix = if p.text.chars().count() > 160 {
+                                "..."
+                            } else {
+                                ""
+                            };
                             json!({
                                 "id": p.id.to_string(),
                                 "styleId": p.style_id,
@@ -1913,11 +1949,11 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                 height_pt,
             } => {
                 let obj = ensure_doc_settings_obj(root);
-                let overrides = obj
-                    .entry("frameOverrides")
-                    .or_insert_with(|| json!({}));
+                let overrides = obj.entry("frameOverrides").or_insert_with(|| json!({}));
                 if let Some(map) = overrides.as_object_mut() {
-                    let entry = map.entry(frame_id.clone()).or_insert_with(|| json!({ "id": frame_id }));
+                    let entry = map
+                        .entry(frame_id.clone())
+                        .or_insert_with(|| json!({ "id": frame_id }));
                     if let Some(em) = entry.as_object_mut() {
                         if let Some(c) = columns {
                             em.insert("columns".into(), json!(c));
@@ -2090,10 +2126,16 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                         .running_header
                         .clone()
                         .unwrap_or_else(RunningHeaderConfig::default);
-                    if let Some(r) = recto_rule.as_deref().and_then(|s| parse_header_rule(s, recto_static.as_deref())) {
+                    if let Some(r) = recto_rule
+                        .as_deref()
+                        .and_then(|s| parse_header_rule(s, recto_static.as_deref()))
+                    {
                         cfg.recto_rule = r;
                     }
-                    if let Some(v) = verso_rule.as_deref().and_then(|s| parse_header_rule(s, verso_static.as_deref())) {
+                    if let Some(v) = verso_rule
+                        .as_deref()
+                        .and_then(|s| parse_header_rule(s, verso_static.as_deref()))
+                    {
                         cfg.verso_rule = v;
                     }
                     if let Some(f) = recto_folio.as_deref().and_then(parse_folio_pos) {
@@ -2861,10 +2903,9 @@ mod tests {
     #[test]
     fn normalizes_and_validates_screenshot_payload() {
         assert_eq!(normalize_screenshot_base64(None).unwrap(), None);
-        let (mime, b64) =
-            normalize_screenshot_base64(Some("data:image/png;base64,iVBORw0KGgo="))
-                .unwrap()
-                .unwrap();
+        let (mime, b64) = normalize_screenshot_base64(Some("data:image/png;base64,iVBORw0KGgo="))
+            .unwrap()
+            .unwrap();
         assert_eq!(mime, "image/png");
         assert_eq!(b64, "iVBORw0KGgo=");
         assert!(normalize_screenshot_base64(Some("data:image/svg+xml;base64,PHN2Zz4=")).is_err());
@@ -2912,11 +2953,19 @@ mod tests {
 
         let res = validate_ir_plan_with_snapshot(&raw, Some(&snap)).unwrap();
         assert_eq!(res.rejected_actions.len(), 1);
-        assert!(res.rejected_actions[0].reason.contains("Invalid GREP regex"));
+        assert!(res.rejected_actions[0]
+            .reason
+            .contains("Invalid GREP regex"));
         // Warnings: nonexistent paraId + unknown-style. `biur` was added earlier so no warning for set_active_flow!
         assert_eq!(res.warnings.len(), 2);
-        assert!(res.warnings.iter().any(|w| w.message.contains("nonexistent")));
-        assert!(res.warnings.iter().any(|w| w.message.contains("unknown-style")));
+        assert!(res
+            .warnings
+            .iter()
+            .any(|w| w.message.contains("nonexistent")));
+        assert!(res
+            .warnings
+            .iter()
+            .any(|w| w.message.contains("unknown-style")));
 
         // Truncated flow snapshot must NOT emit false-positive paraId warnings.
         let truncated_snap = json!({

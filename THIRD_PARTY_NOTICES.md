@@ -1,7 +1,7 @@
 # Third-Party Notices & License Compliance Report (`THIRD_PARTY_NOTICES.md`)
 
 This document provides a comprehensive license audit and attribution registry for **TypesetOK (TOK)**, covering:
-1. The repository's own governing license (`TOK-NCCL v1.1`).
+1. The repository's own governing license (`TOK-NCCL v1.4`).
 2. All third-party Rust crates declared in `Cargo.toml` and resolved in `Cargo.lock`.
 3. All third-party Node.js / TypeScript packages declared in `package.json` and resolved in `package-lock.json`.
 4. All bundled Hebrew and UI fonts in `assets/fonts/` and `assets/fonts/ui/`.
@@ -11,7 +11,7 @@ This document provides a comprehensive license audit and attribution registry fo
 
 ## 1. Repository License (`LICENSE.md`)
 
-- **License Name:** TypesetOK Non-Commercial Copyleft License, Version 1.1 (`TOK-NCCL v1.1`)
+- **License Name:** TypesetOK Non-Commercial Copyleft License, Version 1.4 (`TOK-NCCL v1.4`)
 - **Copyright Holder:** Copyright (c) 2026 TypesetOK Project Contributors
 - **License Category:** **Source-Available, Non-Commercial Copyleft** (Dual-Licensed for Commercial Use)
 - **Full Text:** See [`LICENSE.md`](./LICENSE.md)
@@ -19,7 +19,7 @@ This document provides a comprehensive license audit and attribution registry fo
 ### Important Legal Classification & Flagged Clause Notes
 
 1. **Source-Available vs. Open Source (OSD #6):**
-   - `TOK-NCCL v1.1` is a **Source-Available** license, **not** an OSI-approved Open Source license or FSF Free Software license. Section 3 (*Strict Non-Commercial Restriction*) prohibits Commercial Use without a separate written commercial license agreement, which intentionally restricts field of endeavor (Open Source Definition #6).
+   - `TOK-NCCL v1.4` is a **Source-Available** license, **not** an OSI-approved Open Source license or FSF Free Software license. Section 3 (*Strict Non-Commercial Restriction*) prohibits Commercial Use without a separate written commercial license agreement, which intentionally restricts field of endeavor (Open Source Definition #6).
    - Documentation, package metadata, and public announcements must refer to TypesetOK as **"Source-Available (Non-Commercial Copyleft)"** rather than "Open Source".
 
 2. **Section 3.2 ("Commercial Output Clause") Enforceability & Scope:**
@@ -57,9 +57,10 @@ All direct workspace dependencies and their core transitive libraries used acros
 | **`unicode-vo`** | `0.1.x` | `MIT OR Apache-2.0` | Unicode Vertical Orientation (`UAX #50`) properties |
 | **`cassowary`** | `0.3.x` | `MIT OR Apache-2.0` | Linear constraint solving algorithm for multi-flow Mikraot Gedolot & Talmudic frame geometry |
 | **`pdf-writer`** | `0.10.x` | `MIT OR Apache-2.0` | Step-by-step binary PDF/X-1a and PDF/X-4 stream generation in `tok-pdf` |
-| **`rusqlite`** | `0.31.x` | `MIT` | Ergonomic Rust bindings to SQLite for the crash-resilient WAL workspace store in `tok-storage` |
-| **`libsqlite3-sys`** | `0.28.x` | `MIT` (Bindings) / `Public Domain` (SQLite C Amalgamation) | Bundled SQLite 3 database engine |
-| **`zstd`** / **`zstd-safe`** / **`zstd-sys`** | `0.13.x` | `MIT` (Rust crate) / `BSD-3-Clause OR GPL-2.0` (elected under `BSD-3-Clause`) | Zstandard compression for `.tok` document packages |
+| **`redb`** | `2.4.x` | `MIT OR Apache-2.0` | Embedded transactional key-value store in `tok-storage` |
+| **`tauri`** | `2.x` | `MIT OR Apache-2.0` | Desktop application runtime and WebView2 shell (`tok-desktop`) |
+| **`reqwest`** | `0.12.x` | `MIT OR Apache-2.0` | Async HTTP/HTTPS client for updater checks, AI assistant, and Otzaria bridge |
+| **`ed25519-dalek`** | `2.x` | `BSD-3-Clause` | Ed25519 cryptographic signature verification for offline/online updates |
 | **`zip`** | `0.6.x` | `MIT` | Archive reader and writer for `.tok` package containers |
 | **`flate2`** / **`miniz_oxide`** | `1.0.x` / `0.7.x` | `MIT OR Apache-2.0 OR Zlib` | Deflate compression support for ZIP and PDF streams |
 | **`sha2`** / **`digest`** | `0.10.x` | `MIT OR Apache-2.0` | Cryptographic `SHA-256` hashing for asset integrity and determinism verification |
@@ -82,7 +83,7 @@ All direct and transitive npm packages in the workspace are development/build to
 | **`esbuild`** | `0.28.x` | `MIT` | Fast TypeScript/JavaScript bundler for `packages/tok-ui/dist/renderer.js` |
 | **Transitive npm utilities** | Various | `MIT`, `ISC`, `BSD-2-Clause`, `BSD-3-Clause`, `Apache-2.0` | Build-time helper libraries |
 
-> **Note on Zero External UI Runtime Frameworks:** The renderer bundle (`packages/tok-ui/dist/app.js`) is compiled purely from the workspace's own TypeScript packages (`tok-ui`, `tok-viewer`, `tok-canvas`, `tok-story-editor`) with **zero** third-party runtime JavaScript dependencies bundled into the renderer process. In particular, `@vivliostyle/core` and `Paged.js` are **not** used or included anywhere in the codebase.
+> **Note on Zero External UI Runtime Frameworks:** The renderer bundle (`packages/tok-ui/dist/renderer.js`) is compiled from the workspace's TypeScript packages (`tok-ui`, `tok-viewer`, `tok-story-editor`) using ProseMirror editor modules with **zero** React/Vue runtime dependencies bundled into the renderer process. In particular, `@vivliostyle/core` and `Paged.js` are **not** used or included anywhere in the codebase.
 
 ---
 

@@ -306,7 +306,10 @@ impl TokPackage {
                 )));
             }
             let compressed = entry.compressed_size();
-            if entry.size() > 1024 * 1024 && compressed > 0 && entry.size() / compressed > MAX_COMPRESSION_RATIO {
+            if entry.size() > 1024 * 1024
+                && compressed > 0
+                && entry.size() / compressed > MAX_COMPRESSION_RATIO
+            {
                 return Err(StorageError::CorruptedPackage(format!(
                     "Entry {} exceeds safe compression ratio",
                     name

@@ -301,7 +301,10 @@ impl AgentApiServer {
                 if let Ok(mut err) = self.last_error.lock() {
                     *err = Some(format!("Failed to bind {bind_addr}: {e}"));
                 }
-                let latest = settings_store.lock().map(|s| s.snapshot()).unwrap_or_default();
+                let latest = settings_store
+                    .lock()
+                    .map(|s| s.snapshot())
+                    .unwrap_or_default();
                 return self.status(&latest);
             }
         };
@@ -357,8 +360,10 @@ impl AgentApiServer {
                         .name("tok-agent-conn".to_string())
                         .spawn(move || {
                             let _g = guard;
-                            let _ = stream.set_read_timeout(Some(Duration::from_secs(IO_TIMEOUT_SECS)));
-                            let _ = stream.set_write_timeout(Some(Duration::from_secs(IO_TIMEOUT_SECS)));
+                            let _ =
+                                stream.set_read_timeout(Some(Duration::from_secs(IO_TIMEOUT_SECS)));
+                            let _ = stream
+                                .set_write_timeout(Some(Duration::from_secs(IO_TIMEOUT_SECS)));
                             let settings = st.lock().map(|s| s.snapshot()).unwrap_or_default();
                             let _ = handle_connection(stream, &settings, &snap, &sess, &app_clone);
                         })
@@ -367,7 +372,10 @@ impl AgentApiServer {
             })
             .ok();
 
-        let latest = settings_store.lock().map(|s| s.snapshot()).unwrap_or_default();
+        let latest = settings_store
+            .lock()
+            .map(|s| s.snapshot())
+            .unwrap_or_default();
         self.status(&latest)
     }
 }
@@ -451,7 +459,10 @@ fn read_http_request(stream: &mut TcpStream) -> Result<ParsedRequest, (u16, Stri
         .get("transfer-encoding")
         .is_some_and(|v| v.to_ascii_lowercase().contains("chunked"))
     {
-        return Err((501, "Chunked Transfer-Encoding is not supported".to_string()));
+        return Err((
+            501,
+            "Chunked Transfer-Encoding is not supported".to_string(),
+        ));
     }
 
     let content_len: usize = match headers.get("content-length") {
@@ -536,16 +547,31 @@ fn handle_connection(
     match req.headers.get("host") {
         Some(host) if is_allowed_host_header(host) => {}
         Some(_) => {
-            write_json_response(&mut stream, 403, "Forbidden", &json!({ "error": "Invalid Host header" }));
+            write_json_response(
+                &mut stream,
+                403,
+                "Forbidden",
+                &json!({ "error": "Invalid Host header" }),
+            );
             return Ok(());
         }
         None => {
-            write_json_response(&mut stream, 400, "Bad Request", &json!({ "error": "Missing Host header" }));
+            write_json_response(
+                &mut stream,
+                400,
+                "Bad Request",
+                &json!({ "error": "Missing Host header" }),
+            );
             return Ok(());
         }
     }
     if !is_allowed_origin_header(req.headers.get("origin").map(|s| s.as_str())) {
-        write_json_response(&mut stream, 403, "Forbidden", &json!({ "error": "Disallowed Origin header" }));
+        write_json_response(
+            &mut stream,
+            403,
+            "Forbidden",
+            &json!({ "error": "Disallowed Origin header" }),
+        );
         return Ok(());
     }
 
@@ -571,17 +597,30 @@ fn handle_connection(
         .map(|s| s.trim())
         .filter(|s| !s.is_empty());
     let Some(expected) = expected_token else {
-        write_json_response(&mut stream, 503, "Unavailable", &json!({ "error": "Agent API token is not configured" }));
+        write_json_response(
+            &mut stream,
+            503,
+            "Unavailable",
+            &json!({ "error": "Agent API token is not configured" }),
+        );
         return Ok(());
     };
     let supplied = req
         .headers
         .get("authorization")
-        .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
+        .and_then(|v| {
+            v.strip_prefix("Bearer ")
+                .or_else(|| v.strip_prefix("bearer "))
+        })
         .map(|s| s.trim())
         .unwrap_or("");
     if !constant_time_eq(supplied.as_bytes(), expected.as_bytes()) {
-        write_json_response(&mut stream, 401, "Unauthorized", &json!({ "error": "Invalid or missing Bearer token" }));
+        write_json_response(
+            &mut stream,
+            401,
+            "Unauthorized",
+            &json!({ "error": "Invalid or missing Bearer token" }),
+        );
         return Ok(());
     }
 
@@ -605,7 +644,9 @@ fn handle_connection(
             let snap = latest_snapshot.lock().ok().and_then(|g| g.clone());
             match validate_ir_plan_with_snapshot(&raw, snap.as_ref()) {
                 Ok(res) => write_json_response(&mut stream, 200, "OK", &json!(res)),
-                Err(e) => write_json_response(&mut stream, 400, "Bad Request", &json!({ "error": e })),
+                Err(e) => {
+                    write_json_response(&mut stream, 400, "Bad Request", &json!({ "error": e }))
+                }
             }
         }
         ("POST", "/api/v1/ir/apply") => {
@@ -634,7 +675,9 @@ fn handle_connection(
                         }),
                     );
                 }
-                Err(e) => write_json_response(&mut stream, 400, "Bad Request", &json!({ "error": e })),
+                Err(e) => {
+                    write_json_response(&mut stream, 400, "Bad Request", &json!({ "error": e }))
+                }
             }
         }
         ("POST", "/mcp") | ("POST", "/acp") => {
@@ -660,7 +703,12 @@ fn handle_connection(
             }
         }
         _ => {
-            write_json_response(&mut stream, 404, "Not Found", &json!({ "error": "Route not found" }));
+            write_json_response(
+                &mut stream,
+                404,
+                "Not Found",
+                &json!({ "error": "Route not found" }),
+            );
         }
     }
     Ok(())
@@ -804,7 +852,10 @@ fn dispatch_mcp_jsonrpc(
         }
         "tools/call" => {
             let tool = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
             match tool {
                 "tok_get_capabilities" => Ok(json!({
                     "content": [{ "type": "text", "text": AI_CAPABILITIES_JSON }]
@@ -918,8 +969,10 @@ fn dispatch_mcp_jsonrpc(
                 "tok_generate_indexes" => match session.lock() {
                     Ok(res) => match res.document() {
                         Some(doc) => {
-                            let report =
-                                generate_indexes_report(doc.root(), &IndexAppendixConfig::default());
+                            let report = generate_indexes_report(
+                                doc.root(),
+                                &IndexAppendixConfig::default(),
+                            );
                             Ok(json!({
                                 "content": [{ "type": "text", "text": serde_json::to_string_pretty(&report).unwrap_or_default() }]
                             }))
@@ -932,7 +985,11 @@ fn dispatch_mcp_jsonrpc(
                     Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
                 },
                 "tok_vocalize_text" => {
-                    let text = args.get("text").and_then(|v| v.as_str()).unwrap_or("").trim();
+                    let text = args
+                        .get("text")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim();
                     if text.is_empty() {
                         Ok(json!({
                             "isError": true,
@@ -946,8 +1003,15 @@ fn dispatch_mcp_jsonrpc(
                     }
                 }
                 "tok_translate_text" => {
-                    let text = args.get("text").and_then(|v| v.as_str()).unwrap_or("").trim();
-                    let dir = args.get("direction").and_then(|v| v.as_str()).unwrap_or("he_to_en");
+                    let text = args
+                        .get("text")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim();
+                    let dir = args
+                        .get("direction")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("he_to_en");
                     if text.is_empty() {
                         Ok(json!({
                             "isError": true,
@@ -1030,7 +1094,9 @@ mod tests {
         assert!(!is_allowed_origin_header(Some("https://evil.example")));
         // Previously bypassed starts_with("http://127.0.0.1")!
         assert!(!is_allowed_origin_header(Some("http://127.0.0.1.evil.com")));
-        assert!(!is_allowed_origin_header(Some("http://localhost.evil.com:18495")));
+        assert!(!is_allowed_origin_header(Some(
+            "http://localhost.evil.com:18495"
+        )));
         assert!(!is_allowed_origin_header(Some("null")));
     }
 

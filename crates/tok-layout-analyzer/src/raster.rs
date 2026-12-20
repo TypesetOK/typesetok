@@ -148,7 +148,9 @@ impl GrayImage {
             let expected = (w as usize)
                 .checked_mul(h as usize)
                 .filter(|&px| px <= MAX_PGM_PIXELS)
-                .ok_or_else(|| AnalyzerError::RasterProcessing("PGM dimensions exceed limit".into()))?;
+                .ok_or_else(|| {
+                    AnalyzerError::RasterProcessing("PGM dimensions exceed limit".into())
+                })?;
             if bytes.len() - idx < expected {
                 return Err(AnalyzerError::RasterProcessing(
                     "Truncated P5 PGM pixel payload".into(),

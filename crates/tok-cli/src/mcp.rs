@@ -176,7 +176,8 @@ fn validate_mcp_path(raw: &str, must_exist: bool) -> Result<std::path::PathBuf, 
         base_root.join(candidate)
     };
     let resolved = if must_exist {
-        std::fs::canonicalize(&joined).map_err(|e| format!("Invalid input path '{trimmed}': {e}"))?
+        std::fs::canonicalize(&joined)
+            .map_err(|e| format!("Invalid input path '{trimmed}': {e}"))?
     } else if let Some(parent) = joined.parent() {
         let canon_parent = std::fs::canonicalize(parent)
             .map_err(|e| format!("Invalid output directory for '{trimmed}': {e}"))?;
@@ -250,9 +251,8 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
             let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
             let (model, _, _) =
                 load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
-            let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(
-                model.root(),
-            ));
+            let engine =
+                TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
             let pages = engine.typeset_document(model.root());
             let summaries: Vec<Value> = pages
                 .iter()
@@ -279,9 +279,8 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
             let format = args.get("format").and_then(|v| v.as_str());
             let (model, manifest, pkg) =
                 load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
-            let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(
-                model.root(),
-            ));
+            let engine =
+                TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
             let pages = engine.typeset_document(model.root());
             let req = PdfRenderRequest::from_ui_options(format, None, None, None, None);
             let bytes = render_pdf_bytes(
@@ -305,9 +304,8 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
             let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
             let (model, _, pkg) =
                 load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
-            let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(
-                model.root(),
-            ));
+            let engine =
+                TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
             let pages = engine.typeset_document(model.root());
             let report = evaluate_preflight(
                 model.root(),
@@ -365,10 +363,7 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
             let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
             let (model, _, _) =
                 load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
-            let report = generate_indexes_report(
-                model.root(),
-                &IndexAppendixConfig::default(),
-            );
+            let report = generate_indexes_report(model.root(), &IndexAppendixConfig::default());
             serde_json::to_string_pretty(&report).map_err(|e| e.to_string())
         })(),
         _ => return Err((-32601, format!("Unknown tool: {name}"))),
@@ -428,7 +423,10 @@ pub fn dispatch_jsonrpc(req: &Value) -> Option<Value> {
         }
         "tools/call" => {
             let tool = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
             handle_tool_call(tool, &args)
         }
         _ => Err((-32601, format!("Method not found: {method}"))),
@@ -542,7 +540,9 @@ mod tests {
             }
         }))
         .unwrap();
-        let text = validate_resp["result"]["content"][0]["text"].as_str().unwrap();
+        let text = validate_resp["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap();
         let parsed: Value = serde_json::from_str(text).unwrap();
         assert_eq!(parsed["acceptedActions"].as_array().unwrap().len(), 1);
         assert_eq!(parsed["rejectedActions"].as_array().unwrap().len(), 1);

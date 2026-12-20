@@ -396,7 +396,10 @@ pub async fn tok_show_open_dialog(
             .and_then(|e| e.to_str())
             .map(|s| s.to_ascii_lowercase())
             .unwrap_or_default();
-        if matches!(lower_ext.as_str(), "exe" | "zip" | "msi" | "appimage" | "dmg" | "deb") {
+        if matches!(
+            lower_ext.as_str(),
+            "exe" | "zip" | "msi" | "appimage" | "dmg" | "deb"
+        ) {
             guard.authorize_update_path(&path);
         }
         Ok(Some(path.to_string_lossy().into_owned()))
@@ -1534,9 +1537,11 @@ pub async fn tok_apply_update(
         .extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"));
-    let res = tauri::async_runtime::spawn_blocking(move || updater::apply_installer(&resolved, is_silent))
-        .await
-        .map_err(|e| e.to_string())?;
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        updater::apply_installer(&resolved, is_silent)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     if res.success && (is_silent || is_zip) {
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(150));
@@ -1621,7 +1626,10 @@ pub async fn tok_configure_heading_numbering(
 }
 
 #[tauri::command]
-pub async fn tok_reorder_heading(state: State<'_, AppState>, payload: Value) -> Result<Value, String> {
+pub async fn tok_reorder_heading(
+    state: State<'_, AppState>,
+    payload: Value,
+) -> Result<Value, String> {
     let session = Arc::clone(&state.session);
     tauri::async_runtime::spawn_blocking(move || {
         let node_id = parse_node_id(payload.get("nodeId").or_else(|| payload.get("node_id")))
@@ -1659,7 +1667,10 @@ pub async fn tok_reorder_heading(state: State<'_, AppState>, payload: Value) -> 
 }
 
 #[tauri::command]
-pub async fn tok_insert_heading(state: State<'_, AppState>, payload: Value) -> Result<Value, String> {
+pub async fn tok_insert_heading(
+    state: State<'_, AppState>,
+    payload: Value,
+) -> Result<Value, String> {
     let session = Arc::clone(&state.session);
     tauri::async_runtime::spawn_blocking(move || {
         let parent_id = parse_node_id(payload.get("parentId").or_else(|| payload.get("parent_id")));
@@ -1710,7 +1721,10 @@ pub async fn tok_insert_heading(state: State<'_, AppState>, payload: Value) -> R
 }
 
 #[tauri::command]
-pub async fn tok_delete_heading(state: State<'_, AppState>, payload: Value) -> Result<Value, String> {
+pub async fn tok_delete_heading(
+    state: State<'_, AppState>,
+    payload: Value,
+) -> Result<Value, String> {
     let session = Arc::clone(&state.session);
     tauri::async_runtime::spawn_blocking(move || {
         let node_id = parse_node_id(payload.get("nodeId").or_else(|| payload.get("node_id")))
@@ -1769,9 +1783,11 @@ pub async fn tok_recalculate_heading_numbers(
     payload: Option<Value>,
 ) -> Result<Value, String> {
     let session = Arc::clone(&state.session);
-    tauri::async_runtime::spawn_blocking(move || recalculate_heading_numbers_sync(&session, payload))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        recalculate_heading_numbers_sync(&session, payload)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -2506,7 +2522,12 @@ pub async fn tok_ai_run_task(
         .map_err(|_| "Settings lock poisoned".to_string())?
         .snapshot();
     let req_id = payload.request_id.clone();
-    run_abortable_ai(&state, req_id.as_deref(), crate::ai::run_task(&snapshot, payload)).await
+    run_abortable_ai(
+        &state,
+        req_id.as_deref(),
+        crate::ai::run_task(&snapshot, payload),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -2597,9 +2618,7 @@ pub fn tok_agent_api_configure(
 }
 
 #[tauri::command]
-pub fn tok_agent_api_rotate_token(
-    state: State<'_, AppState>,
-) -> Result<String, String> {
+pub fn tok_agent_api_rotate_token(state: State<'_, AppState>) -> Result<String, String> {
     let token = crate::agent_api::generate_os_token()?;
     state
         .settings

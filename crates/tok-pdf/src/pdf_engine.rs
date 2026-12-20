@@ -1534,14 +1534,7 @@ impl PdfPrePressEngine {
                                 let gy = cell_base_y + g.y;
                                 if c_writer.pen.is_none() {
                                     let shear = if g.italic { 0.2125 } else { 0.0 };
-                                    content.set_text_matrix([
-                                        1.0,
-                                        0.0,
-                                        shear,
-                                        1.0,
-                                        gx,
-                                        gy,
-                                    ]);
+                                    content.set_text_matrix([1.0, 0.0, shear, 1.0, gx, gy]);
                                     c_writer.pen = Some(gx);
                                     c_italic = g.italic;
                                 } else if g.italic != c_italic {

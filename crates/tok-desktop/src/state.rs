@@ -483,16 +483,25 @@ mod tests {
         let path = dir.join("settings.json");
 
         let mut store = SettingsStore::load(path);
-        store.set("tok_ai_model".to_string(), "gpt-4o-mini".to_string()).unwrap();
-        store.set("tok_ai_api_key".to_string(), "sk-live-secret".to_string()).unwrap();
-        store.set("tok_agent_api_token".to_string(), "deadbeef".to_string()).unwrap();
+        store
+            .set("tok_ai_model".to_string(), "gpt-4o-mini".to_string())
+            .unwrap();
+        store
+            .set("tok_ai_api_key".to_string(), "sk-live-secret".to_string())
+            .unwrap();
+        store
+            .set("tok_agent_api_token".to_string(), "deadbeef".to_string())
+            .unwrap();
 
         let raw = store.snapshot();
         assert!(raw.contains_key("tok_ai_api_key"));
         assert!(raw.contains_key("tok_agent_api_token"));
 
         let redacted = store.redacted_snapshot();
-        assert_eq!(redacted.get("tok_ai_model").map(String::as_str), Some("gpt-4o-mini"));
+        assert_eq!(
+            redacted.get("tok_ai_model").map(String::as_str),
+            Some("gpt-4o-mini")
+        );
         assert!(!redacted.contains_key("tok_ai_api_key"));
         assert!(!redacted.contains_key("tok_agent_api_token"));
 

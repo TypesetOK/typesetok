@@ -119,7 +119,8 @@ pub fn strip_typescript_types(ts_source: &str) -> String {
     let re_param_type = RE_PARAM_TYPE.get_or_init(|| {
         Regex::new(r"((?:async\s+)?function(?:\s+[A-Za-z_$][\w$]*)?\s*\()([^)]*)\)").unwrap()
     });
-    let re_single_param = Regex::new(r"([A-Za-z_$][\w$]*)\s*\??:\s*[A-Za-z_$][\w$.<>|\[\]\s]*(?:,|$)").unwrap();
+    let re_single_param =
+        Regex::new(r"([A-Za-z_$][\w$]*)\s*\??:\s*[A-Za-z_$][\w$.<>|\[\]\s]*(?:,|$)").unwrap();
     out = re_param_type
         .replace_all(&out, |caps: &regex::Captures<'_>| {
             let prefix = caps.get(1).map(|m| m.as_str()).unwrap_or("");

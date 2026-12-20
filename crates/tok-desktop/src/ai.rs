@@ -448,10 +448,7 @@ fn strip_markdown_fence(raw: &str) -> String {
     let without_thinking = crate::ai_ir::strip_reasoning_blocks(raw);
     let trimmed = without_thinking.trim();
     if let Some(rest) = trimmed.strip_prefix("```") {
-        let after_lang = rest
-            .find('\n')
-            .map(|idx| &rest[idx + 1..])
-            .unwrap_or(rest);
+        let after_lang = rest.find('\n').map(|idx| &rest[idx + 1..]).unwrap_or(rest);
         if let Some(inner) = after_lang.strip_suffix("```") {
             return inner.trim().to_string();
         }
@@ -544,9 +541,7 @@ pub async fn test_connection(
         .as_deref()
         .map(|s| s.trim())
         .filter(|s| !s.is_empty());
-    let base_url_raw = supplied_base
-        .unwrap_or(saved.base_url.as_str())
-        .to_string();
+    let base_url_raw = supplied_base.unwrap_or(saved.base_url.as_str()).to_string();
     let parsed_url = match validate_ai_endpoint(&base_url_raw, is_safer_environment()) {
         Ok(u) => u,
         Err(err) => {
@@ -572,7 +567,13 @@ pub async fn test_connection(
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string())
-        .or_else(|| if same_origin_as_saved { saved.api_key } else { None });
+        .or_else(|| {
+            if same_origin_as_saved {
+                saved.api_key
+            } else {
+                None
+            }
+        });
 
     let endpoint = build_endpoint_url(&parsed_url, provider, "models");
     let client = match build_http_client(CONNECT_TEST_TIMEOUT_SECS, is_safer_environment()) {
@@ -741,8 +742,8 @@ pub async fn run_task(
     }
 
     let raw_body = read_response_text_limited(resp).await?;
-    let json_val: Value = serde_json::from_str(&raw_body)
-        .map_err(|e| format!("Invalid AI response JSON: {e}"))?;
+    let json_val: Value =
+        serde_json::from_str(&raw_body).map_err(|e| format!("Invalid AI response JSON: {e}"))?;
 
     let result_text = match cfg.provider {
         AiProvider::Ollama => parse_ollama_chat_content(&json_val)?,
@@ -842,7 +843,11 @@ async fn send_ir_chat(
     Ok((status, text))
 }
 
-fn extract_chat_content(provider: AiProvider, status: u16, raw_body: &str) -> Result<String, String> {
+fn extract_chat_content(
+    provider: AiProvider,
+    status: u16,
+    raw_body: &str,
+) -> Result<String, String> {
     if !(200..300).contains(&status) {
         let snippet: String = raw_body.chars().take(320).collect();
         return Err(if snippet.trim().is_empty() {
@@ -1006,8 +1011,7 @@ pub async fn run_command_plan(
                     Ok(repaired_res) => match first_attempt {
                         Err(_) => repaired_res,
                         Ok(orig_res) => {
-                            if repaired_res.rejected_actions.len()
-                                < orig_res.rejected_actions.len()
+                            if repaired_res.rejected_actions.len() < orig_res.rejected_actions.len()
                                 || (repaired_res.accepted_actions.len()
                                     > orig_res.accepted_actions.len()
                                     && repaired_res.rejected_actions.len()
@@ -1135,7 +1139,10 @@ mod tests {
         let ollama_chat = json!({
             "message": { "content": "```\nשלום עולם.\n```" }
         });
-        assert_eq!(parse_ollama_chat_content(&ollama_chat).unwrap(), "שלום עולם.");
+        assert_eq!(
+            parse_ollama_chat_content(&ollama_chat).unwrap(),
+            "שלום עולם."
+        );
 
         let openai_chat = json!({
             "choices": [{ "message": { "content": "שָׁלוֹם עוֹלָם." } }]
@@ -1166,7 +1173,10 @@ mod tests {
         assert_eq!(cfg.provider, AiProvider::OpenaiCompatible);
         assert_eq!(cfg.base_url, DEFAULT_OPENAI_BASE_URL);
         assert_eq!(cfg.model, DEFAULT_OPENAI_MODEL);
-        assert_eq!(mask_api_key_hint("sk-secret-value-1234").as_deref(), Some("...1234"));
+        assert_eq!(
+            mask_api_key_hint("sk-secret-value-1234").as_deref(),
+            Some("...1234")
+        );
         assert_eq!(mask_api_key_hint("short").as_deref(), Some("..."));
         assert_eq!(mask_api_key_hint("   "), None);
     }
@@ -1176,13 +1186,19 @@ mod tests {
         let ollama_think = json!({
             "message": { "content": "<think>checking spelling...</think>\nשלום עולם." }
         });
-        assert_eq!(parse_ollama_chat_content(&ollama_think).unwrap(), "שלום עולם.");
+        assert_eq!(
+            parse_ollama_chat_content(&ollama_think).unwrap(),
+            "שלום עולם."
+        );
 
         let mut map = BTreeMap::new();
         map.insert(SETTING_AI_TEMPERATURE.to_string(), "9.9".to_string());
         map.insert(SETTING_AI_TIMEOUT_SECS.to_string(), "2".to_string());
         map.insert(SETTING_AI_AUTO_REPAIR.to_string(), "false".to_string());
-        map.insert(SETTING_AI_SYSTEM_PROMPT.to_string(), "  שמור על לשון חז\"ל  ".to_string());
+        map.insert(
+            SETTING_AI_SYSTEM_PROMPT.to_string(),
+            "  שמור על לשון חז\"ל  ".to_string(),
+        );
         let cfg = resolve_config_from_map(&map);
         assert_eq!(cfg.temperature, 1.5);
         assert_eq!(cfg.timeout_secs, 15);
