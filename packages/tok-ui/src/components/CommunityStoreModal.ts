@@ -1,9 +1,14 @@
 import { ModalController } from './ModalController';
+import { i18n, t } from '../i18n';
 import { el, button, iconButton } from '../ui';
 import {
   COMMUNITY_CATALOG,
   CommunityCatalogItem,
   CommunityItemKind,
+  getCommunityItemAuthor,
+  getCommunityItemDescription,
+  getCommunityItemTags,
+  getCommunityItemTitle,
   getInstalledCommunityIds,
   markCommunityItemInstalled,
 } from '../services/communityCatalog';
@@ -32,7 +37,7 @@ export class CommunityStoreModal {
 
   public show(): void {
     this.isVisible = true;
-    this.element.dir = 'rtl';
+    this.element.dir = i18n.getDirection();
     this.render();
     this.element.classList.add('tok-open');
     this.modal.opened();
@@ -74,14 +79,14 @@ export class CommunityStoreModal {
         'h2',
         undefined,
         { 'data-modal-title': 'true', style: 'margin:0;font-size:17px;font-weight:700;' },
-        'מאגר קהילתי: תבניות ספרים, מתכוני GREP ותוספים'
+        t('communityTitle')
       )
     );
-    head.appendChild(iconButton('close', 'סגור', () => this.hide(), { size: 16 }));
+    head.appendChild(iconButton('close', t('close'), () => this.hide(), { size: 16 }));
     dialog.appendChild(head);
 
     const body = el('div', 'tok-modal-form', {
-      dir: 'rtl',
+      dir: i18n.getDirection(),
       style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;max-height:76vh;overflow:auto;',
     });
 
@@ -102,15 +107,15 @@ export class CommunityStoreModal {
       };
       return b;
     };
-    tabs.appendChild(mkTab('template', 'תבניות ספרים'));
-    tabs.appendChild(mkTab('grep', 'מתכוני GREP'));
-    tabs.appendChild(mkTab('plugin', 'תוספים'));
+    tabs.appendChild(mkTab('template', t('communityTabTemplates')));
+    tabs.appendChild(mkTab('grep', t('communityTabGrep')));
+    tabs.appendChild(mkTab('plugin', t('communityTabPlugins')));
     topBar.appendChild(tabs);
 
     const searchIn = el('input', 'tok-input', {
       type: 'search',
       value: this.searchQuery,
-      placeholder: 'חפש במאגר...',
+      placeholder: t('communitySearchPlaceholder'),
       style: 'width:220px;',
     }) as HTMLInputElement;
     searchIn.oninput = () => {
@@ -120,16 +125,20 @@ export class CommunityStoreModal {
     topBar.appendChild(searchIn);
     body.appendChild(topBar);
 
+    const lang = i18n.getLanguage();
     const installed = getInstalledCommunityIds();
     const q = this.searchQuery.trim().toLowerCase();
-    const allItems = [...COMMUNITY_CATALOG, ...this.customItems].filter(
-      (i) =>
-        i.kind === this.activeTab &&
-        (!q ||
-          i.title.toLowerCase().includes(q) ||
-          i.description.toLowerCase().includes(q) ||
-          i.tags.some((t) => t.toLowerCase().includes(q)))
-    );
+    const allItems = [...COMMUNITY_CATALOG, ...this.customItems].filter((i) => {
+      if (i.kind !== this.activeTab) return false;
+      if (!q) return true;
+      return (
+        getCommunityItemTitle(i, lang).toLowerCase().includes(q) ||
+        getCommunityItemDescription(i, lang).toLowerCase().includes(q) ||
+        getCommunityItemTags(i, lang).some((tag) => tag.toLowerCase().includes(q)) ||
+        i.title.toLowerCase().includes(q) ||
+        i.titleEn.toLowerCase().includes(q)
+      );
+    });
 
     const grid = el('div', undefined, {
       style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px;',
@@ -141,7 +150,7 @@ export class CommunityStoreModal {
           'div',
           undefined,
           { style: 'grid-column:1 / -1;color:var(--tok-text-muted);text-align:center;padding:24px 0;' },
-          'לא נמצאו פריטים תואמים במאגר.'
+          t('communityEmpty')
         )
       );
     } else {
@@ -154,7 +163,7 @@ export class CommunityStoreModal {
         const cardHead = el('div', undefined, {
           style: 'display:flex;justify-content:space-between;align-items:flex-start;gap:8px;',
         });
-        cardHead.appendChild(el('strong', undefined, { style: 'font-size:14px;' }, item.title));
+        cardHead.appendChild(el('strong', undefined, { style: 'font-size:14px;' }, getCommunityItemTitle(item, lang)));
         cardHead.appendChild(
           el(
             'span',
@@ -165,26 +174,20 @@ export class CommunityStoreModal {
         );
         card.appendChild(cardHead);
         card.appendChild(
-          el('div', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);line-height:1.45;' }, item.description)
+          el('div', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);line-height:1.45;' }, getCommunityItemDescription(item, lang))
         );
         const meta = el('div', undefined, {
           style: 'display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:4px;',
         });
         meta.appendChild(
-          el('span', undefined, { style: 'font-size:11px;color:var(--tok-text-muted);' }, item.author)
+          el('span', undefined, { style: 'font-size:11px;color:var(--tok-text-muted);' }, getCommunityItemAuthor(item, lang))
         );
         const actionLabel =
           item.kind === 'template'
-            ? isInstalled
-              ? 'החל תבנית שוב'
-              : 'החל תבנית'
+            ? t(isInstalled ? 'communityApplyTemplateAgain' : 'communityApplyTemplate')
             : item.kind === 'grep'
-              ? isInstalled
-                ? 'הוסף מתכון שוב'
-                : 'הוסף מתכון GREP'
-              : isInstalled
-                ? 'מותקן'
-                : 'התקן תוסף';
+              ? t(isInstalled ? 'communityAddGrepAgain' : 'communityAddGrep')
+              : t(isInstalled ? 'communityInstalled' : 'communityInstallPlugin');
         meta.appendChild(
           button(actionLabel, {
             className: isInstalled ? 'tok-btn' : 'tok-btn tok-btn-primary',
@@ -203,7 +206,7 @@ export class CommunityStoreModal {
       style:
         'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
     });
-    footer.appendChild(button('סגור', { className: 'tok-btn tok-btn-primary', onClick: () => this.hide() }));
+    footer.appendChild(button(t('close'), { className: 'tok-btn tok-btn-primary', onClick: () => this.hide() }));
     dialog.appendChild(footer);
 
     this.element.appendChild(dialog);

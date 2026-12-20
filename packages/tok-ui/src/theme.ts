@@ -15,7 +15,11 @@ export interface ThemePalette {
   /** Accent applied when the palette is picked (an ACCENT_PRESETS id). */
   defaultAccent: string;
   name: string;
+  nameHe: string;
+  nameEn: string;
   desc: string;
+  descHe: string;
+  descEn: string;
   appBg: string;
   surface1: string;
   surface2: string;
@@ -49,9 +53,26 @@ type DarkBase = Pick<ThemePalette, 'appBg' | 'surface1' | 'surface2' | 'surfaceH
   | 'borderStrong' | 'textPrimary' | 'textSecondary' | 'textMuted' | 'segBg' | 'segActive' | 'kbdBg' | 'switchOff'>;
 
 /** A dark palette: shared feedback colors and shadows, its own surfaces. */
-function darkPalette(id: string, name: string, desc: string, defaultAccent: string, base: DarkBase): ThemePalette {
+function darkPalette(
+  id: string,
+  nameHe: string,
+  nameEn: string,
+  descHe: string,
+  descEn: string,
+  defaultAccent: string,
+  base: DarkBase
+): ThemePalette {
   return {
-    id, name, desc, defaultAccent, dark: true, ...base,
+    id,
+    name: `${nameHe} (${nameEn})`,
+    nameHe,
+    nameEn,
+    desc: descHe,
+    descHe,
+    descEn,
+    defaultAccent,
+    dark: true,
+    ...base,
     segShadow: '0 1px 2px rgba(0, 0, 0, 0.4)',
     success: '#5BC48A', successSoft: '#1D3328',
     warning: '#E8B45A', warningSoft: '#3A2E1A',
@@ -70,7 +91,11 @@ export const THEME_PALETTES: ThemePalette[] = [
     dark: false,
     defaultAccent: 'copper',
     name: 'נייר חם ונחושת (Warm Paper)',
+    nameHe: 'נייר חם ונחושת',
+    nameEn: 'Warm Paper',
     desc: 'ערכת ברירת מחדל ייעודית לספרי קודש — נייר קרם חם בגוון דפוס עם הדגשת נחושת',
+    descHe: 'ערכת ברירת מחדל ייעודית לספרי קודש — נייר קרם חם בגוון דפוס עם הדגשת נחושת',
+    descEn: 'Default theme tailored for sacred books — warm print-cream paper with copper accents',
     appBg: '#F4EFE4',
     surface1: '#FBF8F2',
     surface2: '#F5F0E4',
@@ -104,7 +129,11 @@ export const THEME_PALETTES: ThemePalette[] = [
     dark: false,
     defaultAccent: 'ink',
     name: 'בהיר (Light)',
+    nameHe: 'בהיר',
+    nameEn: 'Light',
     desc: 'גוונים חמימים ושקטים, כמו נייר בבית דפוס',
+    descHe: 'גוונים חמימים ושקטים, כמו נייר בבית דפוס',
+    descEn: 'Warm, calm tones inspired by print-shop paper',
     appBg: '#F4F3EF',
     surface1: '#FFFFFF',
     surface2: '#F8F7F4',
@@ -138,7 +167,11 @@ export const THEME_PALETTES: ThemePalette[] = [
     dark: true,
     defaultAccent: 'ink',
     name: 'כהה (Dark)',
+    nameHe: 'כהה',
+    nameEn: 'Dark',
     desc: 'גרפיט רגוע לעבודה ממושכת, הדף נשאר בצבע נייר',
+    descHe: 'גרפיט רגוע לעבודה ממושכת, הדף נשאר בצבע נייר',
+    descEn: 'Calm graphite for long sessions; the page stays paper-colored',
     appBg: '#18191C',
     surface1: '#1F2024',
     surface2: '#18191C',
@@ -168,19 +201,19 @@ export const THEME_PALETTES: ThemePalette[] = [
     previewColors: ['#18191C', '#1F2024', '#111214', '#3D6FD6']
   },
   // The four color themes of the previous UI, rebuilt on the full token set.
-  darkPalette('navy', 'כחול לילה (Deep Navy)', 'כחול לילה עמוק עם ניגודיות מלוטשת', 'ink', {
+  darkPalette('navy', 'כחול לילה', 'Deep Navy', 'כחול לילה עמוק עם ניגודיות מלוטשת', 'Deep night blue with crisp contrast', 'ink', {
     appBg: '#0B132B', surface1: '#0F172A', surface2: '#0B132B', surfaceHover: '#1E293B', elevated: '#1E293B',
     canvas: '#060B18', borderSubtle: '#1E293B', borderStrong: '#334155',
     textPrimary: '#F8FAFC', textSecondary: '#A3B1C6', textMuted: '#8A9AB0',
     segBg: '#0B132B', segActive: '#1E293B', kbdBg: '#1E293B', switchOff: '#475569'
   }),
-  darkPalette('parchment', 'קלף עברי (Warm Parchment)', 'השראת דפוסי וילנא: ספיה, עץ וקלף חמים', 'amber', {
+  darkPalette('parchment', 'קלף עברי', 'Warm Parchment', 'השראת דפוסי וילנא: ספיה, עץ וקלף חמים', 'Inspired by classic Hebrew presses: warm sepia, wood, and parchment', 'amber', {
     appBg: '#231F1A', surface1: '#2D2822', surface2: '#231F1A', surfaceHover: '#3C352E', elevated: '#342E27',
     canvas: '#181512', borderSubtle: '#453D35', borderStrong: '#64584C',
     textPrimary: '#FAF5EF', textSecondary: '#D1C7BD', textMuted: '#A99D90',
     segBg: '#1C1915', segActive: '#3C352E', kbdBg: '#3C352E', switchOff: '#6E6255'
   }),
-  darkPalette('graphite', 'גרפיט (Graphite)', 'סטודיו מודרני: פחם עמוק עם נגיעות חמות', 'amber', {
+  darkPalette('graphite', 'גרפיט', 'Graphite', 'סטודיו מודרני: פחם עמוק עם נגיעות חמות', 'Modern studio: deep charcoal with warm touches', 'amber', {
     appBg: '#18181B', surface1: '#27272A', surface2: '#18181B', surfaceHover: '#3F3F46', elevated: '#2D2D32',
     canvas: '#09090B', borderSubtle: '#2E2E33', borderStrong: '#52525B',
     textPrimary: '#FAFAFA', textSecondary: '#B4B4BB', textMuted: '#93939B',
@@ -223,6 +256,8 @@ interface AccentShades {
 export interface AccentPreset {
   id: string;
   name: string;
+  nameHe: string;
+  nameEn: string;
   /** Persisted value (the light-theme fill). */
   value: string;
   hover: string;
@@ -232,57 +267,73 @@ export interface AccentPreset {
 
 export const ACCENT_PRESETS: AccentPreset[] = [
   {
-    id: 'copper', name: 'נחושת (Copper)', value: '#8A5A2B', hover: '#704720',
+    id: 'copper', name: 'נחושת (Copper)', nameHe: 'נחושת', nameEn: 'Copper', value: '#8A5A2B', hover: '#704720',
     light: { fill: '#8A5A2B', hover: '#704720', text: '#8A5A2B', soft: '#F4EAE0' },
     dark: { fill: '#B57D45', hover: '#C68E55', text: '#E8BC8E', soft: '#3A2C1D' }
   },
   {
-    id: 'ink', name: 'כחול דיו (Ink Blue)', value: '#1E4A9E', hover: '#163A7D',
+    id: 'ink', name: 'כחול דיו (Ink Blue)', nameHe: 'כחול דיו', nameEn: 'Ink Blue', value: '#1E4A9E', hover: '#163A7D',
     light: { fill: '#1E4A9E', hover: '#163A7D', text: '#1E4A9E', soft: '#E8EEF8' },
     dark: { fill: '#3D6FD6', hover: '#4F7FE0', text: '#9DBDFF', soft: '#243149' }
   },
   {
-    id: 'indigo', name: 'אינדיגו (Indigo)', value: '#4338CA', hover: '#3730A3',
+    id: 'indigo', name: 'אינדיגו (Indigo)', nameHe: 'אינדיגו', nameEn: 'Indigo', value: '#4338CA', hover: '#3730A3',
     light: { fill: '#4338CA', hover: '#3730A3', text: '#4338CA', soft: '#EEEDFB' },
     dark: { fill: '#5B50E0', hover: '#6B61E8', text: '#B4AEFC', soft: '#2B2A4F' }
   },
   {
-    id: 'teal', name: 'טורקיז (Teal)', value: '#0E7490', hover: '#0B5E75',
+    id: 'teal', name: 'טורקיז (Teal)', nameHe: 'טורקיז', nameEn: 'Teal', value: '#0E7490', hover: '#0B5E75',
     light: { fill: '#0E7490', hover: '#0B5E75', text: '#0E7490', soft: '#E3F3F6' },
     dark: { fill: '#0B7A90', hover: '#0E8AA2', text: '#67D3E6', soft: '#173539' }
   },
   {
-    id: 'green', name: 'ירוק (Green)', value: '#15803D', hover: '#116A32',
+    id: 'green', name: 'ירוק (Green)', nameHe: 'ירוק', nameEn: 'Green', value: '#15803D', hover: '#116A32',
     light: { fill: '#15803D', hover: '#116A32', text: '#15803D', soft: '#E6F4EA' },
     dark: { fill: '#1A7A3E', hover: '#1F8A47', text: '#6FD394', soft: '#1A3324' }
   },
   {
-    id: 'violet', name: 'סגול (Violet)', value: '#6D28D9', hover: '#5B21B6',
+    id: 'violet', name: 'סגול (Violet)', nameHe: 'סגול', nameEn: 'Violet', value: '#6D28D9', hover: '#5B21B6',
     light: { fill: '#6D28D9', hover: '#5B21B6', text: '#6D28D9', soft: '#F1EAFD' },
     dark: { fill: '#7C3AED', hover: '#8B5CF6', text: '#C4B5FD', soft: '#2E2347' }
   },
   {
-    id: 'burgundy', name: 'בורדו (Burgundy)', value: '#9F1239', hover: '#82102F',
+    id: 'burgundy', name: 'בורדו (Burgundy)', nameHe: 'בורדו', nameEn: 'Burgundy', value: '#9F1239', hover: '#82102F',
     light: { fill: '#9F1239', hover: '#82102F', text: '#9F1239', soft: '#FBE8ED' },
     dark: { fill: '#B5174A', hover: '#C42257', text: '#F7A1B8', soft: '#3D1A24' }
   },
   {
-    id: 'amber', name: 'ענבר (Amber)', value: '#B45309', hover: '#934407',
+    id: 'amber', name: 'ענבר (Amber)', nameHe: 'ענבר', nameEn: 'Amber', value: '#B45309', hover: '#934407',
     light: { fill: '#B45309', hover: '#934407', text: '#9A4708', soft: '#FBEFDF' },
     dark: { fill: '#A44C08', hover: '#B45309', text: '#F2B66B', soft: '#3A2A17' }
   }
 ];
 
+export interface CanvasTonePreset {
+  id: string;
+  name: string;
+  nameHe: string;
+  nameEn: string;
+  value: string;
+}
+
 /** Desk color behind the pages. '' follows the theme. */
-export const CANVAS_TONE_PRESETS = [
-  { id: 'theme', name: 'לפי ערכת הנושא (Theme default)', value: '' },
-  { id: 'parchment', name: 'קלף חם (Warm Parchment)', value: '#E5DEC9' },
-  { id: 'stone', name: 'אבן בהירה (Light Stone)', value: '#E4E2DB' },
-  { id: 'gray', name: 'אפור (Gray)', value: '#BDBAB2' },
-  { id: 'navy', name: 'כחול לילה (Deep Navy)', value: '#0B132B' },
-  { id: 'charcoal', name: 'פחם (Charcoal)', value: '#121212' },
-  { id: 'zinc', name: 'אבץ כהה (Dark Zinc)', value: '#18181B' },
+export const CANVAS_TONE_PRESETS: CanvasTonePreset[] = [
+  { id: 'theme', name: 'לפי ערכת הנושא (Theme default)', nameHe: 'לפי ערכת הנושא', nameEn: 'Theme default', value: '' },
+  { id: 'parchment', name: 'קלף חם (Warm Parchment)', nameHe: 'קלף חם', nameEn: 'Warm Parchment', value: '#E5DEC9' },
+  { id: 'stone', name: 'אבן בהירה (Light Stone)', nameHe: 'אבן בהירה', nameEn: 'Light Stone', value: '#E4E2DB' },
+  { id: 'gray', name: 'אפור (Gray)', nameHe: 'אפור', nameEn: 'Gray', value: '#BDBAB2' },
+  { id: 'navy', name: 'כחול לילה (Deep Navy)', nameHe: 'כחול לילה', nameEn: 'Deep Navy', value: '#0B132B' },
+  { id: 'charcoal', name: 'פחם (Charcoal)', nameHe: 'פחם', nameEn: 'Charcoal', value: '#121212' },
+  { id: 'zinc', name: 'אבץ כהה (Dark Zinc)', nameHe: 'אבץ כהה', nameEn: 'Dark Zinc', value: '#18181B' },
 ];
+
+export function getThemeLabel(item: { nameHe: string; nameEn: string }, lang: 'he' | 'en'): string {
+  return lang === 'en' ? item.nameEn : item.nameHe;
+}
+
+export function getThemePaletteDesc(palette: Pick<ThemePalette, 'descHe' | 'descEn'>, lang: 'he' | 'en'): string {
+  return lang === 'en' ? palette.descEn : palette.descHe;
+}
 
 export const FONT_SCALES = [100, 110, 120, 130];
 

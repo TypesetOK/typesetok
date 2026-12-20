@@ -279,7 +279,7 @@ const GUIDE_SECTIONS: GuideSection[] = [
         body: 'The editor toolkit includes dedicated Hebrew publishing helpers:',
         items: [
           'Built-in Nakdan: add smart Hebrew vowel points directly inside the app.',
-          'Ornaments picker: insert classic dividers, fleurons, and sacred-book ornaments.',
+          'Ornaments & glyph palette: insert classic dividers, fleurons, sacred-book ornaments, niqqud, and cantillation marks.',
           'Drop Cap: style opening letters or opening words across multiple lines.',
           'Text Statistics: click the word counter in the status bar for a per-flow breakdown of words, characters, and paragraphs.'
         ]
@@ -428,7 +428,7 @@ const GUIDE_SECTIONS: GuideSection[] = [
         title: 'חלון ההגדרות (Ctrl+,)',
         body: 'כל העדפות הסביבה מרוכזות בלשוניות ברורות:',
         items: [
-          'מראה: ערכות נושא (בהירה, כהה, ספר או התאמה למערכת), צבע דגש וצפיפות ממשק.',
+          'מראה: ערכות נושא (נייר חם, בהיר, כהה, קלף עברי או התאמה למערכת), צבע דגש וצפיפות ממשק.',
           'גופנים: סריקת גופני המערכת והתקנת קבצי גופן TTF/OTF ישירות מתוך התוכנה.',
           'נגישות: ניגודיות גבוהה, הפחתת אנימציות, מיקוד מקלדת מודגש והגדלת טקסט ממשק.',
           'תוספים: הפעלה וניהול תוספים בסביבה מבודדת ומאובטחת.',
@@ -445,7 +445,7 @@ const GUIDE_SECTIONS: GuideSection[] = [
         title: 'The Settings window (Ctrl+,)',
         body: 'Workspace preferences are organized into clear tabs:',
         items: [
-          'Appearance: color themes (Light, Dark, Sepia, or System), accent presets, and UI density.',
+          'Appearance: color themes (Warm Paper, Light, Dark, Parchment, or System), accent presets, and UI density.',
           'Fonts: discover installed system fonts and install TTF/OTF font files directly into the app.',
           'Accessibility: high contrast, reduced motion, enhanced keyboard focus rings, and UI text scaling.',
           'Plugins: enable and manage sandboxed extensions.',

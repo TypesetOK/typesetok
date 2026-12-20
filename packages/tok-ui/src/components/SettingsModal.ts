@@ -1,7 +1,7 @@
 import { t, tf, onOff, i18n, Language } from '../i18n';
 import {
   themeManager, ACCENT_PRESETS, CANVAS_TONE_PRESETS, FONT_SCALES, THEME_PALETTES, SYSTEM_THEME,
-  ThemePalette, Density
+  ThemePalette, Density, getThemeLabel, getThemePaletteDesc
 } from '../theme';
 import { PluginEngine } from '../plugins/PluginEngine';
 import { IconName } from '../icons';
@@ -13,6 +13,8 @@ import { openUpdateAvailableDialog } from '../updates/updatePrompt.js';
 import { hostSettings } from '../platform/hostSettings.js';
 import { otzariaService } from '../services/otzariaService.js';
 import { getAvailableFonts, registerFontFamily, discoverSystemFonts } from '../fonts';
+import { friendlyErrorText } from '../utils/friendlyErrors';
+import { buildCopyableDiagnosticLog } from './ProblemReportModal';
 
 export interface SettingsModalCallbacks {
   onClose: () => void;
@@ -249,10 +251,11 @@ export class SettingsModal {
     const light = THEME_PALETTES.find((p) => p.id === 'light')!;
     const dark = THEME_PALETTES.find((p) => p.id === 'dark')!;
 
+    const lang = i18n.getLanguage();
     // Main themes: light / dark / follow the system
     const themes = el('div', 'tok-theme-grid', { role: 'radiogroup', 'aria-label': t('appearanceTheme') });
-    themes.appendChild(this.themeCard('light', localizedPresetName(light.name), appMiniature(light, 150), settings.paletteId === 'light'));
-    themes.appendChild(this.themeCard('dark', localizedPresetName(dark.name), appMiniature(dark, 150), settings.paletteId === 'dark'));
+    themes.appendChild(this.themeCard('light', getThemeLabel(light, lang), appMiniature(light, 150), settings.paletteId === 'light'));
+    themes.appendChild(this.themeCard('dark', getThemeLabel(dark, lang), appMiniature(dark, 150), settings.paletteId === 'dark'));
     const auto = el('span', undefined, { style: 'display:flex' });
     auto.append(appMiniature(light, 75), appMiniature(dark, 75));
     themes.appendChild(this.themeCard(SYSTEM_THEME, t('themeSystem'), auto, settings.paletteId === SYSTEM_THEME));
@@ -261,8 +264,8 @@ export class SettingsModal {
     // The additional color themes
     const more = el('div', 'tok-theme-grid', { role: 'radiogroup', 'aria-label': t('appearanceMoreThemes'), style: 'grid-template-columns:repeat(auto-fit,minmax(130px,1fr))' });
     for (const p of THEME_PALETTES.filter((x) => x.id !== 'light' && x.id !== 'dark')) {
-      const cardEl = this.themeCard(p.id, localizedPresetName(p.name), appMiniature(p, 120), settings.paletteId === p.id);
-      cardEl.title = p.desc;
+      const cardEl = this.themeCard(p.id, getThemeLabel(p, lang), appMiniature(p, 120), settings.paletteId === p.id);
+      cardEl.title = getThemePaletteDesc(p, lang);
       more.appendChild(cardEl);
     }
     container.appendChild(group(t('appearanceMoreThemes'), more));
@@ -273,7 +276,7 @@ export class SettingsModal {
     const swatches = el('div', 'tok-swatches', { role: 'radiogroup', 'aria-label': t('appearanceAccentColor') });
     for (const a of ACCENT_PRESETS) {
       const on = a === current;
-      const name = localizedPresetName(a.name);
+      const name = getThemeLabel(a, lang);
       const b = el('button', 'tok-swatch-btn', { type: 'button', role: 'radio', 'aria-checked': String(on), 'aria-label': name, title: name, 'data-focus-key': `accent-${a.id}` });
       b.style.background = a.value;
       b.style.setProperty('--tok-swatch', a.value);
@@ -284,19 +287,19 @@ export class SettingsModal {
       swatches.appendChild(b);
     }
     swRow.appendChild(swatches);
-    swRow.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary)' }, current ? localizedPresetName(current.name) : settings.accentColor));
+    swRow.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary)' }, current ? getThemeLabel(current, lang) : settings.accentColor));
     container.appendChild(group(t('appearanceAccentColor'), swRow, t('appearanceAccentHint')));
 
     // Desk color & density
     const two = el('div', undefined, { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:24px' });
     const toneSelect = selectField(
       t('appearanceCanvasTone'),
-      CANVAS_TONE_PRESETS.map((p) => ({ value: p.value, label: localizedPresetName(p.name) })),
+      CANVAS_TONE_PRESETS.map((p) => ({ value: p.value, label: getThemeLabel(p, lang) })),
       CANVAS_TONE_PRESETS.some((p) => p.value === settings.canvasTone) ? settings.canvasTone : '',
       (value) => {
         themeManager.setCanvasTone(value);
         const preset = CANVAS_TONE_PRESETS.find((p) => p.value === value);
-        if (preset) this.callbacks.showToast(`${t('appearanceCanvasTone')}: ${localizedPresetName(preset.name)}`);
+        if (preset) this.callbacks.showToast(`${t('appearanceCanvasTone')}: ${getThemeLabel(preset, lang)}`);
       },
       { 'data-focus-key': 'canvas-tone' }
     );
@@ -638,7 +641,30 @@ export class SettingsModal {
     retention.appendChild(select);
     container.appendChild(retention);
 
-    const actions = el('div', undefined, { style: 'display:flex;gap:10px' });
+    const actions = el('div', undefined, { style: 'display:flex;gap:10px;flex-wrap:wrap' });
+    actions.appendChild(button(t('problemCopyLog'), {
+      attrs: { 'data-focus-key': 'logs-copy' },
+      onClick: async () => {
+        try {
+          const text = await buildCopyableDiagnosticLog();
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+          }
+          this.callbacks.showToast(t('problemLogCopied'));
+        } catch {
+          this.callbacks.showToast(t('problemLogCopyFailed'));
+        }
+      },
+    }));
     actions.appendChild(button(t('logsOpenFolder'), {
       icon: 'folder',
       attrs: { 'data-focus-key': 'logs-folder' },
@@ -648,7 +674,7 @@ export class SettingsModal {
           try {
             await host.openLogsFolder();
           } catch (e: any) {
-            this.callbacks.showToast(`${t('actionFailed')}: ${e?.message ?? e}`);
+            this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(e)}`);
           }
         } else {
           this.callbacks.showToast(t('desktopOnlyFeature'));
@@ -665,7 +691,7 @@ export class SettingsModal {
             const deleted = await host.cleanOldLogs(this.logRetentionDays);
             this.callbacks.showToast(tf('logsCleanedCount', { n: Number(deleted) || 0 }));
           } catch (e: any) {
-            this.callbacks.showToast(`${t('actionFailed')}: ${e?.message ?? e}`);
+            this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(e)}`);
           }
           if (this.isVisible && this.activeTab === 'logs') this.render();
         } else {
@@ -751,7 +777,7 @@ export class SettingsModal {
           const res = await host.checkForUpdates();
           if (res && res.error) {
             // The updater resolves (never rejects) on network/HTTP/parse failures.
-            resultBox.textContent = `${t('updatesCheckFailed')}: ${res.error}`;
+            resultBox.textContent = `${t('updatesCheckFailed')}: ${friendlyErrorText(res.error)}`;
           } else if (res && res.hasUpdate) {
             resultBox.innerHTML = '';
             const headline = el('div', undefined, { style: 'display:flex;align-items:center;gap:6px;font-weight:600;color:var(--tok-status-success);margin-bottom:6px' });
@@ -775,7 +801,7 @@ export class SettingsModal {
             showLatest(typeof res?.currentVersion === 'string' && res.currentVersion ? res.currentVersion : await getAppVersion());
           }
         } catch (err: any) {
-          resultBox.textContent = `${t('updatesCheckFailed')}: ${err?.message ?? err}`;
+          resultBox.textContent = `${t('updatesCheckFailed')}: ${friendlyErrorText(err)}`;
         }
       } else {
         await new Promise((r) => setTimeout(r, 300));
@@ -837,7 +863,7 @@ export class SettingsModal {
               onClick: async () => {
                 const res = await host.applyUpdate(filePath);
                 if (res && !res.success) {
-                  this.callbacks.showToast(res.error || t('actionFailed'));
+                  this.callbacks.showToast(res.error ? friendlyErrorText(res.error) : t('actionFailed'));
                 }
               }
             }));
@@ -849,7 +875,7 @@ export class SettingsModal {
         } catch (err: any) {
           offlineResult.style.display = 'block';
           offlineResult.style.color = 'var(--tok-status-error)';
-          offlineResult.textContent = `${t('actionFailed')}: ${err?.message || err}`;
+          offlineResult.textContent = `${t('actionFailed')}: ${friendlyErrorText(err)}`;
         }
       }
     });
@@ -897,7 +923,7 @@ export class SettingsModal {
                 onClick: async () => {
                   const res = await host.applyUpdate(cand.filePath);
                   if (res && !res.success) {
-                    this.callbacks.showToast(res.error || t('actionFailed'));
+                    this.callbacks.showToast(res.error ? friendlyErrorText(res.error) : t('actionFailed'));
                   }
                 }
               }));
@@ -907,7 +933,7 @@ export class SettingsModal {
           }
         } catch (err: any) {
           offlineResult.style.color = 'var(--tok-status-error)';
-          offlineResult.textContent = `${t('actionFailed')}: ${err?.message || err}`;
+          offlineResult.textContent = `${t('actionFailed')}: ${friendlyErrorText(err)}`;
         }
       }
     });
@@ -964,7 +990,7 @@ export class SettingsModal {
         this.callbacks.showToast(`${t('pluginsSafeMode')}: ${onOff(nextState)}`);
         if (this.isVisible && this.activeTab === 'plugins') this.render();
       } catch (err: any) {
-        this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+        this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
       } finally {
         safeSwitch.disabled = false;
       }
@@ -979,7 +1005,7 @@ export class SettingsModal {
       attrs: { 'data-focus-key': 'plugins-folder' },
       onClick: () => {
         this.callbacks.pluginEngine.openPluginsFolder().catch((e: any) => {
-          this.callbacks.showToast(`${t('actionFailed')}: ${e?.message ?? e}`);
+          this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(e)}`);
         });
       }
     }));
@@ -990,7 +1016,7 @@ export class SettingsModal {
         await this.callbacks.pluginEngine.loadPlugins();
         this.callbacks.showToast(t('pluginsReloaded'));
       } catch (e: any) {
-        this.callbacks.showToast(`${t('actionFailed')}: ${e?.message ?? e}`);
+        this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(e)}`);
       }
       if (this.isVisible && this.activeTab === 'plugins') this.render();
       else reload.disabled = false;
@@ -1031,7 +1057,7 @@ export class SettingsModal {
         icon: 'folder',
         onClick: () => {
           this.callbacks.pluginEngine.openPluginsFolder().catch((e: any) => {
-            this.callbacks.showToast(`${t('actionFailed')}: ${e?.message ?? e}`);
+            this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(e)}`);
           });
         }
       }));
@@ -1099,7 +1125,7 @@ export class SettingsModal {
           state.textContent = wanted ? t('pluginsEnabled') : t('pluginsDisabled');
           this.callbacks.showToast(`${plugin.name}: ${onOff(wanted)}`);
         } catch (e: any) {
-          this.callbacks.showToast(`${t('actionFailed')}: ${e?.message ?? e}`);
+          this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(e)}`);
         } finally {
           sw.disabled = false;
         }
@@ -1159,7 +1185,7 @@ export class SettingsModal {
       enableBox.appendChild(switchRow(t('aiEnableToggle'), curEnabled, (checked) => {
         curEnabled = checked;
         void persistSetting('tok_ai_enabled', String(checked)).catch((err: any) => {
-          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+          this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
         });
       }));
       statusMount.appendChild(group(t('aiGeneralGroup'), enableBox));
@@ -1205,7 +1231,7 @@ export class SettingsModal {
               this.callbacks.showToast(t('aiApiKeySavedToast'));
               this.renderTabContent(container);
             })
-            .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`));
+            .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`));
         },
       });
       const clearKeyBtn = button(t('aiClearApiKey'), {
@@ -1217,7 +1243,7 @@ export class SettingsModal {
               this.callbacks.showToast(t('aiApiKeyClearedToast'));
               this.renderTabContent(container);
             })
-            .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`));
+            .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`));
         },
       });
       keyInputWrap.append(apiKeyInput, saveKeyBtn, clearKeyBtn);
@@ -1255,7 +1281,7 @@ export class SettingsModal {
       ], curProvider, (val) => {
         curProvider = val as 'ollama' | 'openai_compatible' | 'anthropic' | 'gemini';
         void persistSetting('tok_ai_provider', curProvider).catch((err: any) => {
-          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+          this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
         });
         const nextDefault = defaultUrlFor(curProvider);
         const curVal = baseUrlInput.value.trim();
@@ -1276,7 +1302,7 @@ export class SettingsModal {
       baseUrlInput.addEventListener('change', () => {
         curBaseUrl = baseUrlInput.value.trim();
         void persistSetting('tok_ai_base_url', curBaseUrl).catch((err: any) => {
-          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+          this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
         });
       });
       providerCard.appendChild(group(t('aiBaseUrlLabel'), baseUrlInput));
@@ -1284,7 +1310,7 @@ export class SettingsModal {
       modelInput.addEventListener('change', () => {
         curModel = modelInput.value.trim();
         void persistSetting('tok_ai_model', curModel).catch((err: any) => {
-          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+          this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
         });
       });
       const modelWrap = el('div');
@@ -1327,11 +1353,11 @@ export class SettingsModal {
               }
             } else {
               testResult.style.color = 'var(--tok-status-error,#b91c1c)';
-              testResult.textContent = res.error || t('actionFailed');
+              testResult.textContent = res.error ? friendlyErrorText(res.error) : t('actionFailed');
             }
           } catch (err: any) {
             testResult.style.color = 'var(--tok-status-error,#b91c1c)';
-            testResult.textContent = err?.message ?? String(err);
+            testResult.textContent = friendlyErrorText(err);
           } finally {
             testBtn.disabled = false;
           }
@@ -1394,7 +1420,7 @@ export class SettingsModal {
         const clamped = Math.min(1.5, Math.max(0, val));
         tempInput.value = String(clamped);
         void persistSetting('tok_ai_temperature', String(clamped)).catch((err: any) => {
-          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+          this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
         });
       });
 
@@ -1413,7 +1439,7 @@ export class SettingsModal {
         const clamped = Math.min(300, Math.max(15, val));
         timeoutInput.value = String(clamped);
         void persistSetting('tok_ai_timeout_secs', String(clamped)).catch((err: any) => {
-          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+          this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
         });
       });
 
@@ -1432,7 +1458,7 @@ export class SettingsModal {
         const clamped = Math.min(131072, Math.max(4096, val));
         numCtxInput.value = String(clamped);
         void persistSetting('tok_ai_num_ctx', String(clamped)).catch((err: any) => {
-          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+          this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
         });
       });
 
@@ -1451,7 +1477,7 @@ export class SettingsModal {
         const clamped = Math.min(32768, Math.max(256, val));
         maxTokensInput.value = String(clamped);
         void persistSetting('tok_ai_max_tokens', String(clamped)).catch((err: any) => {
-          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+          this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
         });
       });
 
@@ -1465,13 +1491,13 @@ export class SettingsModal {
 
       advBox.appendChild(switchRow(t('aiCompactManifestToggle'), Boolean(cfg.compactManifest), (checked) => {
         void persistSetting('tok_ai_compact_manifest', String(checked)).catch((err: any) => {
-          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+          this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
         });
       }));
 
       advBox.appendChild(switchRow(t('aiAutoRepairToggle'), cfg.autoRepair !== false, (checked) => {
         void persistSetting('tok_ai_auto_repair', String(checked)).catch((err: any) => {
-          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+          this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
         });
       }));
 
@@ -1484,7 +1510,7 @@ export class SettingsModal {
       sysPromptInput.value = cfg.systemPrompt || '';
       sysPromptInput.addEventListener('change', () => {
         void persistSetting('tok_ai_system_prompt', sysPromptInput.value.trim()).catch((err: any) => {
-          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+          this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
         });
       });
       advBox.appendChild(group(t('aiSystemPromptLabel'), sysPromptInput));
@@ -1519,12 +1545,12 @@ export class SettingsModal {
           agentMount.appendChild(switchRow(t('agentApiEnable'), st.enabled, (checked) => {
             void host.agentApiConfigure?.({ enabled: checked })
               .then(renderAgent)
-              .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`));
+              .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`));
           }));
           agentMount.appendChild(switchRow(t('agentApiAllowWrites'), st.allowWrites, (checked) => {
             void host.agentApiConfigure?.({ allowWrites: checked })
               .then(renderAgent)
-              .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`));
+              .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`));
           }));
 
           const portInput = el('input', 'tok-input', {
@@ -1540,7 +1566,7 @@ export class SettingsModal {
             if (!Number.isFinite(p) || p < 1024 || p > 65535) return;
             void host.agentApiConfigure?.({ port: p })
               .then(renderAgent)
-              .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`));
+              .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`));
           });
           agentMount.appendChild(group(t('agentApiPortLabel'), portInput));
 
@@ -1555,7 +1581,7 @@ export class SettingsModal {
                   return host.agentApiGetStatus?.();
                 })
                 .then((nextSt) => { if (nextSt) renderAgent(nextSt); })
-                .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`));
+                .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`));
             },
           }));
           if (st.hasToken && st.tokenHint) {
