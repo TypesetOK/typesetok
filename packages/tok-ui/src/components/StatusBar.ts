@@ -179,7 +179,7 @@ export class StatusBar {
     this.flowText.textContent = this.activeFlow;
 
     const cls = { clean: 'tok-status-ok', warning: 'tok-status-warn', error: 'tok-status-err' }[this.preflightStatus];
-    this.pfItem.className = `tok-status-btn ${cls}`;
+    this.pfItem.className = `tok-status-btn tok-status-preflight ${cls}`;
     this.pfText.textContent =
       this.preflightStatus === 'clean' ? t('statusPreflightClean')
         : this.preflightStatus === 'warning' ? t('statusPreflightWarnings')
@@ -191,26 +191,13 @@ export class StatusBar {
     this.whatsNewBell = undefined;
     this.element.innerHTML = '';
 
-    // Far right (start in RTL): About
-    if (this.callbacks.onOpenAbout) {
-      const aboutBtn = el('button', 'tok-status-btn', {
-        type: 'button',
-        title: t('sidebarAbout'),
-        'aria-label': t('sidebarAbout'),
-        style: 'cursor:pointer'
-      });
-      aboutBtn.appendChild(icon('info', 14));
-      aboutBtn.appendChild(el('span', undefined, undefined, t('sidebarAbout')));
-      aboutBtn.addEventListener('click', () => this.callbacks.onOpenAbout?.());
-      this.element.appendChild(aboutBtn);
-      this.element.appendChild(el('span', 'tok-status-sep', { 'aria-hidden': 'true' }));
-    }
+    // Start group (right in RTL): document metadata & live sync info
+    const startGroup = el('div', 'tok-status-group');
 
     // Page indicator: opens the page view (it does NOT open command search)
-    const pageItem = el('button', 'tok-status-btn', {
+    const pageItem = el('button', 'tok-status-btn tok-status-chip', {
       type: 'button',
-      title: tf('structurePageLabel', { g: this.pageLabel }),
-      style: 'cursor:pointer'
+      title: tf('structurePageLabel', { g: this.pageLabel })
     });
     pageItem.appendChild(icon('pages', 14));
     this.pageText = el('span');
@@ -218,63 +205,55 @@ export class StatusBar {
     pageItem.addEventListener('click', () => {
       this.callbacks.onPageClick?.();
     });
-    this.element.appendChild(pageItem);
+    startGroup.appendChild(pageItem);
 
     // Word count button (opens detailed text statistics modal)
-    const countBtn = el('button', 'tok-status-btn', {
+    const countBtn = el('button', 'tok-status-btn tok-status-chip', {
       type: 'button',
-      title: 'סטטיסטיקת מילים ותווים במסמך',
-      style: 'cursor:pointer'
+      title: t('statusTextLength')
     });
     this.countText = el('span');
     countBtn.appendChild(this.countText);
     countBtn.addEventListener('click', () => {
       this.callbacks.onWordCountClick?.();
     });
-    this.element.appendChild(countBtn);
+    startGroup.appendChild(countBtn);
 
-    const flowItem = el('span', 'tok-guided-hide');
+    const flowItem = el('span', 'tok-status-meta tok-guided-hide');
     flowItem.appendChild(el('span', undefined, undefined, `${t('statusActiveFlow')}: `));
-    this.flowText = el('strong', undefined, { style: 'font-weight:600;color:var(--tok-text-primary)' });
+    this.flowText = el('strong');
     flowItem.appendChild(this.flowText);
-    this.element.appendChild(flowItem);
-    this.element.appendChild(el('span', 'tok-status-sep tok-guided-hide', { 'aria-hidden': 'true' }));
+    startGroup.appendChild(flowItem);
 
-    const layoutStatus = el('span', 'tok-status-layout tok-guided-hide', {
-      style: 'display:inline-flex;align-items:center;gap:5px;color:var(--tok-text-muted);font-size:11.5px;'
-    });
-    this.layoutDot = el('span', 'tok-dot', {
-      'aria-hidden': 'true',
-      style: 'width:6px;height:6px;border-radius:50%;background:var(--tok-status-success);display:inline-block;'
-    });
+    const layoutStatus = el('span', 'tok-status-layout tok-guided-hide');
+    this.layoutDot = el('span', 'tok-dot tok-status-inline-dot', { 'aria-hidden': 'true' });
     this.layoutText = el('span', undefined, undefined, 'העימוד עדכני');
     layoutStatus.appendChild(this.layoutDot);
     layoutStatus.appendChild(this.layoutText);
-    this.element.appendChild(layoutStatus);
+    startGroup.appendChild(layoutStatus);
 
-    this.otzariaBtn = el('button', 'tok-status-btn tok-guided-hide', {
-      type: 'button',
-      style: 'cursor:pointer;display:inline-flex;align-items:center;gap:5px;font-size:11.5px;'
+    this.otzariaBtn = el('button', 'tok-status-btn tok-status-chip tok-guided-hide', {
+      type: 'button'
     }) as HTMLButtonElement;
-    this.otzariaDot = el('span', 'tok-dot', {
-      'aria-hidden': 'true',
-      style: 'width:6px;height:6px;border-radius:50%;background:var(--tok-text-muted);display:inline-block;'
-    });
+    this.otzariaDot = el('span', 'tok-dot tok-status-inline-dot', { 'aria-hidden': 'true' });
     this.otzariaText = el('span');
     this.otzariaBtn.append(this.otzariaDot, this.otzariaText);
     this.otzariaBtn.addEventListener('click', () => {
       void otzariaService.refreshStatus(true);
       this.callbacks.onOpenSettings?.();
     });
-    this.element.appendChild(this.otzariaBtn);
+    startGroup.appendChild(this.otzariaBtn);
     this.updateOtzariaStatus(otzariaService.getCachedStatus());
 
+    this.element.appendChild(startGroup);
     this.element.appendChild(el('span', 'tok-grow'));
 
-    this.unitBtn = el('button', 'tok-status-btn tok-guided-hide', {
+    // End group (left in RTL): units, print check pill, updates, settings & about
+    const endGroup = el('div', 'tok-status-group tok-status-group-end');
+
+    this.unitBtn = el('button', 'tok-status-btn tok-status-action tok-guided-hide', {
       type: 'button',
-      title: 'לחץ להחלפת יחידת מידה (מ״מ / נקודות)',
-      style: 'cursor:pointer;font-size:11.5px;'
+      title: 'לחץ להחלפת יחידת מידה (מ״מ / נקודות)'
     }, `יחידה: ${this.unit === 'mm' ? 'מ״מ' : 'pt'}`) as HTMLButtonElement;
     this.unitBtn.addEventListener('click', () => {
       this.unit = this.unit === 'mm' ? 'pt' : 'mm';
@@ -282,54 +261,62 @@ export class StatusBar {
       this.unitBtn.textContent = `יחידה: ${this.unit === 'mm' ? 'מ״מ' : 'pt'}`;
       this.callbacks.onUnitChange?.(this.unit);
     });
-    this.element.appendChild(this.unitBtn);
+    endGroup.appendChild(this.unitBtn);
 
-    this.busyItem = el('span', 'tok-status-btn', {
-      style: 'display:none;align-items:center;gap:4px;color:var(--tok-accent-text);'
-    });
-    const spinner = el('span', 'tok-spinner', {
-      'aria-hidden': 'true',
-      style: 'width:10px;height:10px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;display:inline-block;animation:spin 0.8s linear infinite;'
-    });
-    this.busyText = el('span', undefined, { style: 'font-size:11px;' }, 'מעבד...');
+    this.busyItem = el('span', 'tok-status-btn tok-status-busy', { style: 'display:none;' });
+    const spinner = el('span', 'tok-spinner', { 'aria-hidden': 'true' });
+    this.busyText = el('span', undefined, undefined, 'מעבד...');
     this.busyItem.appendChild(spinner);
     this.busyItem.appendChild(this.busyText);
-    this.element.appendChild(this.busyItem);
+    endGroup.appendChild(this.busyItem);
 
-    this.pfItem = el('button', 'tok-status-btn', { type: 'button', 'data-tour': 'preflight' });
+    this.pfItem = el('button', 'tok-status-btn tok-status-preflight', { type: 'button', 'data-tour': 'preflight' });
     this.pfItem.appendChild(el('span', 'tok-dot', { 'aria-hidden': 'true' }));
-    this.pfText = el('span', undefined, { style: 'font-weight:500' });
+    this.pfText = el('span', 'tok-status-preflight-label');
     this.pfItem.appendChild(this.pfText);
     this.pfItem.addEventListener('click', () => this.callbacks.onPreflightClick());
-    this.element.appendChild(this.pfItem);
+    endGroup.appendChild(this.pfItem);
 
-    // Far left (end in RTL): What's New next to Settings, then Settings at far left
-    if (this.callbacks.onOpenWhatsNew || this.callbacks.onOpenSettings) {
-      this.element.appendChild(el('span', 'tok-status-sep', { 'aria-hidden': 'true' }));
+    const hasUtilities = Boolean(this.callbacks.onOpenWhatsNew || this.callbacks.onOpenSettings || this.callbacks.onOpenAbout);
+    if (hasUtilities) {
+      endGroup.appendChild(el('span', 'tok-status-sep', { 'aria-hidden': 'true' }));
     }
+
     if (this.callbacks.onOpenWhatsNew) {
       this.whatsNewBell = new UpdatesBellButton({
         onClick: () => this.callbacks.onOpenWhatsNew?.(),
-        size: 14,
-        className: 'tok-status-btn tok-status-whatsnew-btn'
+        size: 13,
+        label: t('whatsNewShort'),
+        className: 'tok-status-btn tok-status-action tok-updates-bell-btn tok-status-whatsnew-btn'
       });
-      this.whatsNewBell.element.style.height = '22px';
-      this.whatsNewBell.element.style.padding = '0 6px';
-      this.element.appendChild(this.whatsNewBell.element);
+      endGroup.appendChild(this.whatsNewBell.element);
     }
 
     if (this.callbacks.onOpenSettings) {
-      const settingsBtn = el('button', 'tok-status-btn', {
+      const settingsBtn = el('button', 'tok-status-btn tok-status-action', {
         type: 'button',
         title: t('sidebarSettings'),
-        'aria-label': t('sidebarSettings'),
-        style: 'cursor:pointer'
+        'aria-label': t('sidebarSettings')
       });
-      settingsBtn.appendChild(icon('settings', 14));
+      settingsBtn.appendChild(icon('settings', 13));
       settingsBtn.appendChild(el('span', undefined, undefined, t('sidebarSettings')));
       settingsBtn.addEventListener('click', () => this.callbacks.onOpenSettings?.());
-      this.element.appendChild(settingsBtn);
+      endGroup.appendChild(settingsBtn);
     }
+
+    if (this.callbacks.onOpenAbout) {
+      const aboutBtn = el('button', 'tok-status-btn tok-status-action', {
+        type: 'button',
+        title: t('sidebarAbout'),
+        'aria-label': t('sidebarAbout')
+      });
+      aboutBtn.appendChild(icon('info', 13));
+      aboutBtn.appendChild(el('span', undefined, undefined, t('sidebarAbout')));
+      aboutBtn.addEventListener('click', () => this.callbacks.onOpenAbout?.());
+      endGroup.appendChild(aboutBtn);
+    }
+
+    this.element.appendChild(endGroup);
 
     this.refresh();
   }
