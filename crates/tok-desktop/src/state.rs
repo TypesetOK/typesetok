@@ -171,11 +171,11 @@ fn dpapi_protect(plaintext: &[u8]) -> Result<Vec<u8>, String> {
         CryptProtectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
     };
 
-    let mut input = CRYPT_INTEGER_BLOB {
+    let input = CRYPT_INTEGER_BLOB {
         cbData: u32::try_from(plaintext.len()).map_err(|_| "Settings payload too large")?,
         pbData: plaintext.as_ptr() as *mut u8,
     };
-    let mut entropy = CRYPT_INTEGER_BLOB {
+    let entropy = CRYPT_INTEGER_BLOB {
         cbData: SETTINGS_DPAPI_ENTROPY.len() as u32,
         pbData: SETTINGS_DPAPI_ENTROPY.as_ptr() as *mut u8,
     };
@@ -186,9 +186,9 @@ fn dpapi_protect(plaintext: &[u8]) -> Result<Vec<u8>, String> {
 
     let ok = unsafe {
         CryptProtectData(
-            &mut input,
+            &input,
             std::ptr::null(),
-            &mut entropy,
+            &entropy,
             std::ptr::null_mut(),
             std::ptr::null(),
             CRYPTPROTECT_UI_FORBIDDEN,
@@ -213,11 +213,11 @@ fn dpapi_unprotect(ciphertext: &[u8]) -> Result<Vec<u8>, String> {
         CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
     };
 
-    let mut input = CRYPT_INTEGER_BLOB {
+    let input = CRYPT_INTEGER_BLOB {
         cbData: u32::try_from(ciphertext.len()).map_err(|_| "Encrypted settings too large")?,
         pbData: ciphertext.as_ptr() as *mut u8,
     };
-    let mut entropy = CRYPT_INTEGER_BLOB {
+    let entropy = CRYPT_INTEGER_BLOB {
         cbData: SETTINGS_DPAPI_ENTROPY.len() as u32,
         pbData: SETTINGS_DPAPI_ENTROPY.as_ptr() as *mut u8,
     };
@@ -228,9 +228,9 @@ fn dpapi_unprotect(ciphertext: &[u8]) -> Result<Vec<u8>, String> {
 
     let ok = unsafe {
         CryptUnprotectData(
-            &mut input,
+            &input,
             std::ptr::null_mut(),
-            &mut entropy,
+            &entropy,
             std::ptr::null_mut(),
             std::ptr::null(),
             CRYPTPROTECT_UI_FORBIDDEN,
@@ -254,7 +254,10 @@ pub struct SettingsStore {
 }
 
 impl SettingsStore {
-    fn populate_from_object(map: &mut BTreeMap<String, String>, obj: serde_json::Map<String, serde_json::Value>) {
+    fn populate_from_object(
+        map: &mut BTreeMap<String, String>,
+        obj: serde_json::Map<String, serde_json::Value>,
+    ) {
         for (k, v) in obj {
             if let serde_json::Value::String(s) = v {
                 if is_valid_setting_key(&k) && is_valid_setting_value(&s) {
@@ -269,7 +272,8 @@ impl SettingsStore {
         let mut migrated_from_plaintext = false;
         if let Ok(raw) = fs::read_to_string(&path) {
             if let Ok(serde_json::Value::Object(obj)) = serde_json::from_str(&raw) {
-                let is_dpapi = obj.get("format").and_then(|v| v.as_str()) == Some(SETTINGS_DPAPI_FORMAT);
+                let is_dpapi =
+                    obj.get("format").and_then(|v| v.as_str()) == Some(SETTINGS_DPAPI_FORMAT);
                 if is_dpapi {
                     #[cfg(windows)]
                     {
@@ -309,7 +313,9 @@ impl SettingsStore {
         #[cfg(windows)]
         if migrated_from_plaintext {
             if let Err(err) = store.persist() {
-                eprintln!("[TOK-SETTINGS] Failed to migrate plaintext settings.json to DPAPI: {err}");
+                eprintln!(
+                    "[TOK-SETTINGS] Failed to migrate plaintext settings.json to DPAPI: {err}"
+                );
             }
         }
         let _ = migrated_from_plaintext;
@@ -681,7 +687,10 @@ mod tests {
 
         // Loading migrates plaintext to DPAPI envelope on disk
         let store = SettingsStore::load(path.clone());
-        assert_eq!(store.snapshot().get("tok_lang").map(String::as_str), Some("he"));
+        assert_eq!(
+            store.snapshot().get("tok_lang").map(String::as_str),
+            Some("he")
+        );
         assert_eq!(
             store.snapshot().get("tok_ai_api_key").map(String::as_str),
             Some("sk-legacy-secret")
@@ -695,7 +704,10 @@ mod tests {
         // Reloading decrypts identically
         let reloaded = SettingsStore::load(path);
         assert_eq!(
-            reloaded.snapshot().get("tok_ai_api_key").map(String::as_str),
+            reloaded
+                .snapshot()
+                .get("tok_ai_api_key")
+                .map(String::as_str),
             Some("sk-legacy-secret")
         );
         let _ = fs::remove_dir_all(&dir);

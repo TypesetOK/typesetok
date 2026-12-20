@@ -22,7 +22,6 @@ use tauri_plugin_opener::OpenerExt;
 use tok_engine_service::{write_atomic, PdfRenderRequest, PreflightRequest, WorkspaceSession};
 use zip::ZipArchive;
 
-
 fn parse_outline_config(val: Option<&Value>) -> tok_core::outline::OutlineNumberingConfig {
     val.and_then(|v| serde_json::from_value(v.clone()).ok())
         .unwrap_or_else(|| {

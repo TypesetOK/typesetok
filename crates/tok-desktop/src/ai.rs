@@ -165,10 +165,7 @@ pub enum AiStreamEvent {
         duration_ms: u64,
     },
     #[serde(rename_all = "camelCase")]
-    Error {
-        request_id: String,
-        message: String,
-    },
+    Error { request_id: String, message: String },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -417,7 +414,9 @@ fn is_disallowed_private_ip(host: &str) -> bool {
     }
 }
 
-pub(crate) async fn read_response_text_limited(mut resp: reqwest::Response) -> Result<String, String> {
+pub(crate) async fn read_response_text_limited(
+    mut resp: reqwest::Response,
+) -> Result<String, String> {
     if let Some(len) = resp.content_length() {
         if len as usize > MAX_RESPONSE_BYTES {
             return Err("AI server response exceeded maximum allowed size (4 MB).".to_string());
@@ -586,7 +585,10 @@ pub fn build_gemini_chat_url(base: &Url, model: &str, stream: bool) -> String {
     }
 }
 
-pub(crate) fn get_cached_http_client(timeout_secs: u64, safer_mode: bool) -> Result<Client, String> {
+pub(crate) fn get_cached_http_client(
+    timeout_secs: u64,
+    safer_mode: bool,
+) -> Result<Client, String> {
     static CACHE: OnceLock<Mutex<HashMap<(u64, bool), Client>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(map) = cache.lock() {
@@ -669,7 +671,8 @@ fn is_json_mode_rejected(status: u16, body: &str) -> bool {
         || lower.contains("response_mime_type")
 }
 
-pub fn build_task_prompts(
+#[cfg(test)]
+fn build_task_prompts(
     task: AiTaskKind,
     text: &str,
     instruction: Option<&str>,
@@ -875,7 +878,9 @@ pub fn parse_gemini_chat_content(json_val: &Value) -> Result<String, String> {
         .and_then(|first| first.get("content"))
         .and_then(|c| c.get("parts"))
         .and_then(|p| p.as_array())
-        .ok_or_else(|| "Gemini response did not contain candidates[0].content.parts.".to_string())?;
+        .ok_or_else(|| {
+            "Gemini response did not contain candidates[0].content.parts.".to_string()
+        })?;
     let mut text = String::new();
     for part in parts {
         if part.get("thought").and_then(|v| v.as_bool()) == Some(true) {
@@ -940,9 +945,7 @@ pub fn parse_usage(provider: AiProvider, json_val: &Value) -> Option<AiUsageStat
             let u = json_val.get("usage")?;
             let prompt = u.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
             let completion = u.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-            let cached = u
-                .get("cache_read_input_tokens")
-                .and_then(|v| v.as_u64());
+            let cached = u.get("cache_read_input_tokens").and_then(|v| v.as_u64());
             Some(AiUsageStats {
                 prompt_tokens: prompt,
                 completion_tokens: completion,
@@ -964,9 +967,7 @@ pub fn parse_usage(provider: AiProvider, json_val: &Value) -> Option<AiUsageStat
                 .get("totalTokenCount")
                 .and_then(|v| v.as_u64())
                 .unwrap_or(prompt.saturating_add(completion));
-            let cached = u
-                .get("cachedContentTokenCount")
-                .and_then(|v| v.as_u64());
+            let cached = u.get("cachedContentTokenCount").and_then(|v| v.as_u64());
             Some(AiUsageStats {
                 prompt_tokens: prompt,
                 completion_tokens: completion,
@@ -1022,18 +1023,19 @@ pub async fn test_connection(
         .map(|s| s.trim())
         .filter(|s| !s.is_empty());
     let base_url_raw = supplied_base.unwrap_or(saved.base_url.as_str()).to_string();
-    let parsed_url = match resolve_and_validate_ai_endpoint(&base_url_raw, is_safer_environment()).await {
-        Ok(u) => u,
-        Err(err) => {
-            return AiConnectionStatus {
-                ok: false,
-                provider,
-                base_url: base_url_raw,
-                models: Vec::new(),
-                error: Some(err),
-            };
-        }
-    };
+    let parsed_url =
+        match resolve_and_validate_ai_endpoint(&base_url_raw, is_safer_environment()).await {
+            Ok(u) => u,
+            Err(err) => {
+                return AiConnectionStatus {
+                    ok: false,
+                    provider,
+                    base_url: base_url_raw,
+                    models: Vec::new(),
+                    error: Some(err),
+                };
+            }
+        };
     let same_origin_as_saved = Url::parse(&saved.base_url)
         .map(|saved_url| {
             saved_url.scheme() == parsed_url.scheme()
@@ -1047,12 +1049,10 @@ pub async fn test_connection(
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string())
-        .or_else(|| {
-            if same_origin_as_saved {
-                saved.api_key
-            } else {
-                None
-            }
+        .or(if same_origin_as_saved {
+            saved.api_key
+        } else {
+            None
         });
 
     let endpoint = build_endpoint_url(&parsed_url, provider, "models");
@@ -1166,7 +1166,10 @@ pub(crate) fn build_provider_chat_request(
             if json_mode {
                 payload["format"] = json!("json");
             }
-            (build_endpoint_url(parsed_url, cfg.provider, "chat"), payload)
+            (
+                build_endpoint_url(parsed_url, cfg.provider, "chat"),
+                payload,
+            )
         }
         AiProvider::OpenaiCompatible => {
             let mut messages = vec![json!({ "role": "system", "content": system_prompt })];
@@ -1184,14 +1187,21 @@ pub(crate) fn build_provider_chat_request(
             if json_mode {
                 payload["response_format"] = json!({ "type": "json_object" });
             }
-            (build_endpoint_url(parsed_url, cfg.provider, "chat"), payload)
+            (
+                build_endpoint_url(parsed_url, cfg.provider, "chat"),
+                payload,
+            )
         }
         AiProvider::Anthropic => {
             let anthropic_messages: Vec<Value> = turns
                 .iter()
                 .map(|m| {
                     let role = m.get("role").and_then(|r| r.as_str()).unwrap_or("user");
-                    let role = if role == "assistant" { "assistant" } else { "user" };
+                    let role = if role == "assistant" {
+                        "assistant"
+                    } else {
+                        "user"
+                    };
                     if let Some(parts) = m.get("content").and_then(|c| c.as_array()) {
                         let converted: Vec<Value> = parts
                             .iter()
@@ -1236,7 +1246,10 @@ pub(crate) fn build_provider_chat_request(
                 "stream": stream,
                 "messages": anthropic_messages
             });
-            (build_endpoint_url(parsed_url, cfg.provider, "chat"), payload)
+            (
+                build_endpoint_url(parsed_url, cfg.provider, "chat"),
+                payload,
+            )
         }
         AiProvider::Gemini => {
             let contents: Vec<Value> = turns
@@ -1299,7 +1312,10 @@ pub(crate) fn build_provider_chat_request(
                 "contents": contents,
                 "generationConfig": gen_cfg
             });
-            (build_gemini_chat_url(parsed_url, &cfg.model, stream), payload)
+            (
+                build_gemini_chat_url(parsed_url, &cfg.model, stream),
+                payload,
+            )
         }
     }
 }
@@ -1450,9 +1466,7 @@ pub(crate) fn parse_stream_line(
             } else if event_type == "message_start" {
                 if let Some(u) = val.get("message").and_then(|m| m.get("usage")) {
                     let prompt = u.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-                    let cached = u
-                        .get("cache_read_input_tokens")
-                        .and_then(|v| v.as_u64());
+                    let cached = u.get("cache_read_input_tokens").and_then(|v| v.as_u64());
                     usage = Some(AiUsageStats {
                         prompt_tokens: prompt,
                         completion_tokens: 0,
@@ -1642,7 +1656,8 @@ async fn run_task_impl(
         );
     }
 
-    let parsed_url = resolve_and_validate_ai_endpoint(&cfg.base_url, is_safer_environment()).await?;
+    let parsed_url =
+        resolve_and_validate_ai_endpoint(&cfg.base_url, is_safer_environment()).await?;
     let (system_prompt, user_text) = build_task_prompts_with_extra(
         req.task,
         &req.text,
@@ -1655,10 +1670,7 @@ async fn run_task_impl(
         },
     )?;
 
-    let request_id = req
-        .request_id
-        .clone()
-        .unwrap_or_else(|| "task".to_string());
+    let request_id = req.request_id.clone().unwrap_or_else(|| "task".to_string());
     let stream = on_event.is_some();
     if let Some(cb) = on_event.as_mut() {
         cb(AiStreamEvent::Started {
@@ -1681,9 +1693,16 @@ async fn run_task_impl(
     let client = get_cached_http_client(cfg.timeout_secs, is_safer_environment())?;
 
     let started = Instant::now();
-    let (status, raw_body, usage) =
-        send_provider_chat_with_retry(&client, &endpoint, &cfg, &body, &request_id, &mut on_event, stream)
-            .await?;
+    let (status, raw_body, usage) = send_provider_chat_with_retry(
+        &client,
+        &endpoint,
+        &cfg,
+        &body,
+        &request_id,
+        &mut on_event,
+        stream,
+    )
+    .await?;
 
     let result_text = if stream {
         if !(200..300).contains(&status) {
@@ -1840,7 +1859,9 @@ pub(crate) fn extract_tool_calls(provider: AiProvider, json_val: &Value) -> Vec<
                         .map(|s| s.to_string())
                         .unwrap_or_else(|| format!("call_{idx}"));
                     let args_val = match tc.get("function").and_then(|f| f.get("arguments")) {
-                        Some(Value::String(s)) => serde_json::from_str(s).unwrap_or_else(|_| json!({})),
+                        Some(Value::String(s)) => {
+                            serde_json::from_str(s).unwrap_or_else(|_| json!({}))
+                        }
                         Some(v) if v.is_object() => v.clone(),
                         _ => json!({}),
                     };
@@ -1936,7 +1957,9 @@ fn is_tools_rejected(status: u16, body: &str) -> bool {
         return false;
     }
     let lower = body.to_ascii_lowercase();
-    lower.contains("tool") || lower.contains("function_call") || lower.contains("functiondeclarations")
+    lower.contains("tool")
+        || lower.contains("function_call")
+        || lower.contains("functiondeclarations")
 }
 
 fn attach_tools_to_payload(provider: AiProvider, payload: &mut Value) {
@@ -1969,7 +1992,8 @@ async fn run_command_plan_impl(
         );
     }
 
-    let parsed_url = resolve_and_validate_ai_endpoint(&cfg.base_url, is_safer_environment()).await?;
+    let parsed_url =
+        resolve_and_validate_ai_endpoint(&cfg.base_url, is_safer_environment()).await?;
     let screenshot = crate::ai_ir::normalize_screenshot_base64(req.screenshot_base64.as_deref())?;
     let has_screenshot = screenshot.is_some();
 
@@ -2165,9 +2189,16 @@ async fn run_command_plan_impl(
             stream,
         );
 
-        let (mut status, mut raw_body, usage1) =
-            send_provider_chat_with_retry(&client, &endpoint, &cfg, &body, &request_id, &mut on_event, stream)
-                .await?;
+        let (mut status, mut raw_body, usage1) = send_provider_chat_with_retry(
+            &client,
+            &endpoint,
+            &cfg,
+            &body,
+            &request_id,
+            &mut on_event,
+            stream,
+        )
+        .await?;
         merge_usage(&mut total_usage, usage1);
 
         // Retry once without strict JSON mode if the provider rejects it (HTTP 400 or 422).
@@ -2253,7 +2284,17 @@ async fn run_command_plan_impl(
             false,
         );
         let mut no_cb: Option<&mut (dyn FnMut(AiStreamEvent) + Send)> = None;
-        match send_provider_chat_with_retry(&client, &rep_ep, &cfg, &rep_body, &request_id, &mut no_cb, false).await {
+        match send_provider_chat_with_retry(
+            &client,
+            &rep_ep,
+            &cfg,
+            &rep_body,
+            &request_id,
+            &mut no_cb,
+            false,
+        )
+        .await
+        {
             Ok((r_status, r_body, rep_usage)) => {
                 merge_usage(&mut total_usage, rep_usage);
                 match extract_chat_content(cfg.provider, r_status, &r_body) {
@@ -2411,9 +2452,13 @@ mod tests {
         assert_eq!(g_u.unwrap().total_tokens, 10);
 
         let anthropic_resp = json!({ "content": [{ "type": "text", "text": "שלום עולם" }] });
-        assert_eq!(parse_anthropic_chat_content(&anthropic_resp).unwrap(), "שלום עולם");
+        assert_eq!(
+            parse_anthropic_chat_content(&anthropic_resp).unwrap(),
+            "שלום עולם"
+        );
 
-        let gemini_resp = json!({ "candidates": [{ "content": { "parts": [{ "text": "שלום" }] } }] });
+        let gemini_resp =
+            json!({ "candidates": [{ "content": { "parts": [{ "text": "שלום" }] } }] });
         assert_eq!(parse_gemini_chat_content(&gemini_resp).unwrap(), "שלום");
     }
 
@@ -2477,19 +2522,28 @@ mod tests {
                 }]
             }
         });
-        assert_eq!(extract_tool_calls(AiProvider::Ollama, &ollama)[0].name, "get_available_fonts");
+        assert_eq!(
+            extract_tool_calls(AiProvider::Ollama, &ollama)[0].name,
+            "get_available_fonts"
+        );
 
         let anthropic = json!({
             "content": [{ "type": "tool_use", "id": "tu_1", "name": "run_preflight", "input": {} }]
         });
-        assert_eq!(extract_tool_calls(AiProvider::Anthropic, &anthropic)[0].name, "run_preflight");
+        assert_eq!(
+            extract_tool_calls(AiProvider::Anthropic, &anthropic)[0].name,
+            "run_preflight"
+        );
 
         let gemini = json!({
             "candidates": [{
                 "content": { "parts": [{ "functionCall": { "name": "get_headings_outline", "args": {} } }] }
             }]
         });
-        assert_eq!(extract_tool_calls(AiProvider::Gemini, &gemini)[0].name, "get_headings_outline");
+        assert_eq!(
+            extract_tool_calls(AiProvider::Gemini, &gemini)[0].name,
+            "get_headings_outline"
+        );
         assert_eq!(AiProvider::Ollama.as_str(), "ollama");
         assert_eq!(AiProvider::Anthropic.as_str(), "anthropic");
     }

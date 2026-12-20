@@ -477,7 +477,9 @@ mod tests {
         let compressed = enc.finish().unwrap();
 
         let mut pdf = Vec::new();
-        pdf.extend_from_slice(b"%PDF-1.4\n1 0 obj << /Type /Page /MediaBox [0 0 612 792] >> endobj\n");
+        pdf.extend_from_slice(
+            b"%PDF-1.4\n1 0 obj << /Type /Page /MediaBox [0 0 612 792] >> endobj\n",
+        );
         pdf.extend_from_slice(
             format!(
                 "2 0 obj << /Length {} /Filter /FlateDecode >>\nstream\n",

@@ -361,7 +361,6 @@ pub async fn tok_show_save_dialog(
     }
 }
 
-
 fn read_zip_entry_limited(archive: &mut ZipArchive<fs::File>, name: &str) -> Option<String> {
     let entry = archive.by_name(name).ok()?;
     let mut limited = entry.take(MAX_DECOMPRESSED_BYTES);
@@ -467,4 +466,3 @@ pub async fn tok_decompress_raw(data_base64: String) -> Result<String, String> {
     .await
     .map_err(|e| e.to_string())?
 }
-

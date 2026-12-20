@@ -164,7 +164,10 @@ pub fn execute_read_only_tool(
                 .filter(|s| !s.trim().is_empty())
                 .ok_or_else(|| "Missing required string argument 'query'".to_string())?;
             let flow_filter = args.get("flowId").and_then(|v| v.as_str());
-            let is_regex = args.get("isRegex").and_then(|v| v.as_bool()).unwrap_or(false);
+            let is_regex = args
+                .get("isRegex")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let limit = args
                 .get("limit")
                 .and_then(|v| v.as_u64())
@@ -220,10 +223,7 @@ pub fn execute_read_only_tool(
         })(),
         "get_paragraph_range" => (|| {
             let flow_filter = args.get("flowId").and_then(|v| v.as_str());
-            let start = args
-                .get("startIndex")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as usize;
+            let start = args.get("startIndex").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
             let count = args
                 .get("count")
                 .and_then(|v| v.as_u64())

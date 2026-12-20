@@ -116,4 +116,3 @@ pub async fn tok_otzaria_verify_document(
     };
     Ok(crate::otzaria::verify_document_citations(&root, bridge_url.as_deref()).await)
 }
-

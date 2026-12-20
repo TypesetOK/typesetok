@@ -594,4 +594,3 @@ pub async fn tok_can_undo_redo(state: State<'_, AppState>) -> Result<(bool, bool
         .map_err(|_| "WorkspaceSession lock poisoned".to_string())?;
     Ok((guard.can_undo(), guard.can_redo()))
 }
-

@@ -25,7 +25,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::time::Instant;
-use tok_core::{count_words, detect_language, GlossaryEntry, TranslateOptions, TranslationLanguage};
+use tok_core::{
+    count_words, detect_language, GlossaryEntry, TranslateOptions, TranslationLanguage,
+};
 
 pub const SETTING_TRANSLATE_PROVIDER: &str = "tok_translate_provider";
 pub const SETTING_TRANSLATE_API_KEY: &str = "tok_translate_api_key";
@@ -154,7 +156,8 @@ pub struct BatchTranslateOutcome {
 }
 
 pub fn get_config_view(map: &BTreeMap<String, String>) -> TranslateConfigView {
-    let provider = TranslateProvider::parse(map.get(SETTING_TRANSLATE_PROVIDER).map(|s| s.as_str()));
+    let provider =
+        TranslateProvider::parse(map.get(SETTING_TRANSLATE_PROVIDER).map(|s| s.as_str()));
     let api_key = map
         .get(SETTING_TRANSLATE_API_KEY)
         .map(|s| s.trim())
@@ -191,7 +194,8 @@ pub fn get_config_view(map: &BTreeMap<String, String>) -> TranslateConfigView {
 }
 
 pub fn resolve_config(map: &BTreeMap<String, String>) -> Result<ResolvedTranslateConfig, String> {
-    let provider = TranslateProvider::parse(map.get(SETTING_TRANSLATE_PROVIDER).map(|s| s.as_str()));
+    let provider =
+        TranslateProvider::parse(map.get(SETTING_TRANSLATE_PROVIDER).map(|s| s.as_str()));
     let api_key = map
         .get(SETTING_TRANSLATE_API_KEY)
         .map(|s| s.trim().to_string())
@@ -349,7 +353,7 @@ fn apply_placeholders(text: &str, opts: &TranslateOptions) -> (String, Vec<(Stri
         .iter()
         .filter(|g| !g.source.trim().is_empty() && !g.target.trim().is_empty())
         .collect();
-    glossary.sort_by(|a, b| b.source.chars().count().cmp(&a.source.chars().count()));
+    glossary.sort_by_key(|a| std::cmp::Reverse(a.source.chars().count()));
     for entry in glossary {
         protect(entry.source.trim(), entry.target.trim());
     }
@@ -531,10 +535,7 @@ async fn call_azure(
 ) -> Result<Vec<String>, String> {
     let base = resolve_and_validate_ai_endpoint(&cfg.base_url, safer_mode).await?;
     let base_str = base.as_str().trim_end_matches('/');
-    let mut endpoint = format!(
-        "{base_str}/translate?api-version=3.0&to={}",
-        lang_code(dst)
-    );
+    let mut endpoint = format!("{base_str}/translate?api-version=3.0&to={}", lang_code(dst));
     if src != TranslationLanguage::Auto {
         endpoint.push_str("&from=");
         endpoint.push_str(lang_code(src));
@@ -742,8 +743,16 @@ async fn call_ai_translate(
     // Fallback: translate items one by one if the model returned non-matching JSON shape
     let mut out = Vec::with_capacity(texts.len());
     for item in texts {
-        let single =
-            Box::pin(call_ai_translate(client, cfg, std::slice::from_ref(item), src, dst, opts, safer_mode)).await?;
+        let single = Box::pin(call_ai_translate(
+            client,
+            cfg,
+            std::slice::from_ref(item),
+            src,
+            dst,
+            opts,
+            safer_mode,
+        ))
+        .await?;
         out.push(single.into_iter().next().unwrap_or_default());
     }
     Ok(out)
@@ -876,11 +885,12 @@ pub async fn translate_single(
     Ok((out, outcome.words_translated, outcome.detected_source_lang))
 }
 
-pub async fn test_connection(
-    settings_map: &BTreeMap<String, String>,
-) -> TranslateConnectionStatus {
-    let provider =
-        TranslateProvider::parse(settings_map.get(SETTING_TRANSLATE_PROVIDER).map(|s| s.as_str()));
+pub async fn test_connection(settings_map: &BTreeMap<String, String>) -> TranslateConnectionStatus {
+    let provider = TranslateProvider::parse(
+        settings_map
+            .get(SETTING_TRANSLATE_PROVIDER)
+            .map(|s| s.as_str()),
+    );
     let opts = TranslateOptions {
         source_lang: TranslationLanguage::He,
         target_lang: TranslationLanguage::En,

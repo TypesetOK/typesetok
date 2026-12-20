@@ -1223,7 +1223,9 @@ fn validate_ir_op(op: &AiIrOp) -> Result<(), String> {
             let has_single = para_id.as_deref().is_some_and(|s| !s.trim().is_empty());
             let has_many = para_ids.as_ref().is_some_and(|v| !v.is_empty());
             if !has_single && !has_many {
-                return Err("set_paragraph_style_id requires paraId or non-empty paraIds".to_string());
+                return Err(
+                    "set_paragraph_style_id requires paraId or non-empty paraIds".to_string(),
+                );
             }
             if let Some(list) = para_ids {
                 if list.len() > 200 {
@@ -1311,7 +1313,9 @@ fn validate_ir_op(op: &AiIrOp) -> Result<(), String> {
             }
             if let Some(max) = max_replacements {
                 if !(1..=10_000).contains(max) {
-                    return Err(format!("maxReplacements must be between 1 and 10000 (got {max})"));
+                    return Err(format!(
+                        "maxReplacements must be between 1 and 10000 (got {max})"
+                    ));
                 }
             }
         }
@@ -1574,14 +1578,15 @@ fn op_name(op: &AiIrOp) -> &'static str {
     }
 }
 
-fn collect_snapshot_refs(
-    snapshot: &Value,
-) -> (
+type FlowParagraphRefs = (std::collections::HashSet<String>, bool);
+type SnapshotRefs = (
     std::collections::HashSet<String>,
-    std::collections::HashMap<String, (std::collections::HashSet<String>, bool)>,
+    std::collections::HashMap<String, FlowParagraphRefs>,
     std::collections::HashSet<String>,
     Option<String>,
-) {
+);
+
+fn collect_snapshot_refs(snapshot: &Value) -> SnapshotRefs {
     use std::collections::{HashMap, HashSet};
 
     let mut flow_ids = HashSet::new();
@@ -2292,7 +2297,8 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
         }
 
         let snapshot = root.clone();
-        let res: Result<(), String> = (|| match op {
+        let res: Result<(), String> = (|| {
+            match op {
             AiIrOp::SetPageSize {
                 preset,
                 width_mm,
@@ -2540,10 +2546,7 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                 separator,
             } => {
                 if *enabled {
-                    let mut cfg = root
-                        .running_header
-                        .clone()
-                        .unwrap_or_else(RunningHeaderConfig::default);
+                    let mut cfg = root.running_header.clone().unwrap_or_default();
                     if let Some(r) = recto_rule
                         .as_deref()
                         .and_then(|s| parse_header_rule(s, recto_static.as_deref()))
@@ -2637,8 +2640,10 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                 let target = if let Some(a) = existing {
                     a
                 } else {
-                    let mut cfg = FootnoteApparatusConfig::default();
-                    cfg.id = id.clone();
+                    let cfg = FootnoteApparatusConfig {
+                        id: id.clone(),
+                        ..Default::default()
+                    };
                     root.footnote_apparatuses.push(cfg);
                     root.footnote_apparatuses.last_mut().unwrap()
                 };
@@ -3698,6 +3703,7 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                 ensure_doc_settings_obj(root).insert("gematriaFormat".into(), json!(format));
                 Ok(())
             }
+        }
         })();
 
         match res {
@@ -3796,7 +3802,7 @@ mod tests {
         assert!(root.master_pages.iter().any(|m| m.id == "opener"));
         assert!(root.sections.len() >= 3);
         let snap = snapshot_document_root(&root);
-        assert!(snap["masterPages"].as_array().unwrap().len() >= 1);
+        assert!(!snap["masterPages"].as_array().unwrap().is_empty());
     }
 
     #[test]

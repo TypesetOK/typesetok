@@ -532,13 +532,8 @@ mod tests {
 
         let extracted = extract_docx_texts(&in_path).unwrap();
         assert_eq!(extracted.texts, vec!["ספר חדש".to_string()]);
-        rebuild_docx_with_translations(
-            &in_path,
-            &out_path,
-            extracted,
-            &["new book".to_string()],
-        )
-        .unwrap();
+        rebuild_docx_with_translations(&in_path, &out_path, extracted, &["new book".to_string()])
+            .unwrap();
 
         let out_file = File::open(&out_path).unwrap();
         let mut za = ZipArchive::new(out_file).unwrap();

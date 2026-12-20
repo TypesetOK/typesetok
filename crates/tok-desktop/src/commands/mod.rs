@@ -190,4 +190,3 @@ pub(super) fn authorize_read_path(state: &AppState, raw: &str) -> Result<PathBuf
     let paths = state.paths.lock().map_err(|_| "PathPolicy lock poisoned")?;
     paths.assert_authorized(&p)
 }
-

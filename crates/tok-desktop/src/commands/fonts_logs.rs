@@ -119,4 +119,3 @@ pub fn tok_get_diagnostic_log_text(state: State<'_, AppState>, limit: Option<usi
         .logger
         .build_diagnostic_log_text(env!("CARGO_PKG_VERSION"), count)
 }
-

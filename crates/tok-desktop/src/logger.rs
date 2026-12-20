@@ -323,7 +323,9 @@ mod tests {
         let logger = TokLogger::new(&dir);
 
         // First launch has no prior marker
-        assert!(logger.check_and_mark_session_start(&dir, "0.61.1").is_none());
+        assert!(logger
+            .check_and_mark_session_start(&dir, "0.61.1")
+            .is_none());
         assert!(dir.join(SESSION_LOCK_FILE).exists());
 
         // Simulating an unclean exit (marker still exists on next launch)
@@ -334,7 +336,9 @@ mod tests {
         // Clean exit removes marker
         logger.mark_clean_exit(&dir);
         assert!(!dir.join(SESSION_LOCK_FILE).exists());
-        assert!(logger.check_and_mark_session_start(&dir, "0.61.1").is_none());
+        assert!(logger
+            .check_and_mark_session_start(&dir, "0.61.1")
+            .is_none());
 
         // Panic marker takes precedence
         logger.record_panic(&dir, "boom at main.rs:42");

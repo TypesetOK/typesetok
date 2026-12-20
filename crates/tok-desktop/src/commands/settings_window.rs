@@ -231,4 +231,3 @@ pub fn tok_report_startup_trace(
         });
     }
 }
-

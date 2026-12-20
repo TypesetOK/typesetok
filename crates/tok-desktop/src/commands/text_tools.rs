@@ -299,4 +299,3 @@ pub async fn tok_translate_pdf_file(
         detected_source_lang: outcome.detected_source_lang,
     })
 }
-

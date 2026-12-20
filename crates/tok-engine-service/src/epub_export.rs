@@ -361,8 +361,7 @@ th, td {{ border: 1px solid #999; padding: 6px 8px; }}
         .map_err(|e| EngineServiceError::Other(e.to_string()))?;
     let epub_bytes = cursor.into_inner();
     let bytes_written = epub_bytes.len() as u64;
-    write_atomic(output_path, &epub_bytes)
-        .map_err(|e| EngineServiceError::Other(e.to_string()))?;
+    write_atomic(output_path, &epub_bytes).map_err(|e| EngineServiceError::Other(e.to_string()))?;
 
     Ok(EpubExportSummary {
         output_path: output_path.to_string_lossy().to_string(),

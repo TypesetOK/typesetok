@@ -449,12 +449,7 @@ impl AgentApiServer {
                                 .set_write_timeout(Some(Duration::from_secs(IO_TIMEOUT_SECS)));
                             let settings = st.lock().map(|s| s.snapshot()).unwrap_or_default();
                             let _ = handle_connection(
-                                stream,
-                                &settings,
-                                &snap,
-                                &sess,
-                                &approvals,
-                                &app_clone,
+                                stream, &settings, &snap, &sess, &approvals, &app_clone,
                             );
                         })
                         .ok();
@@ -803,7 +798,8 @@ fn handle_connection(
                     return Ok(());
                 }
             };
-            match dispatch_mcp_jsonrpc(&rpc, allow_writes, latest_snapshot, session, approvals, app) {
+            match dispatch_mcp_jsonrpc(&rpc, allow_writes, latest_snapshot, session, approvals, app)
+            {
                 Some(response) => write_json_response(&mut stream, 200, "OK", &response),
                 None => write_empty_response(&mut stream, 204, "No Content"),
             }
@@ -1340,12 +1336,12 @@ mod tests {
 
         let (id_ok, rx_ok) = broker.register();
         assert!(broker.resolve(&id_ok, true));
-        assert_eq!(rx_ok.recv_timeout(Duration::from_millis(200)).unwrap(), true);
+        assert!(rx_ok.recv_timeout(Duration::from_millis(200)).unwrap());
         assert!(!broker.resolve(&id_ok, false));
 
         let (id_deny, rx_deny) = broker.register();
         assert!(broker.resolve(&id_deny, false));
-        assert_eq!(rx_deny.recv_timeout(Duration::from_millis(200)).unwrap(), false);
+        assert!(!rx_deny.recv_timeout(Duration::from_millis(200)).unwrap());
 
         let (id_timeout, rx_timeout) = broker.register();
         assert!(rx_timeout.recv_timeout(Duration::from_millis(30)).is_err());

@@ -153,11 +153,7 @@ fn decode_pnm(bytes: &[u8]) -> AnalyzerResult<GrayImage> {
     }
 }
 
-fn parse_pnm_tokens(
-    bytes: &[u8],
-    idx: &mut usize,
-    count: usize,
-) -> AnalyzerResult<Vec<String>> {
+fn parse_pnm_tokens(bytes: &[u8], idx: &mut usize, count: usize) -> AnalyzerResult<Vec<String>> {
     let mut tokens = Vec::with_capacity(count);
     while tokens.len() < count && *idx < bytes.len() {
         while *idx < bytes.len() && bytes[*idx].is_ascii_whitespace() {
@@ -214,13 +210,17 @@ fn decode_png(bytes: &[u8]) -> AnalyzerResult<GrayImage> {
     let data = match frame.color_type {
         png::ColorType::Grayscale => {
             if out.len() < pixels {
-                return Err(AnalyzerError::RasterProcessing("Truncated PNG gray buffer".into()));
+                return Err(AnalyzerError::RasterProcessing(
+                    "Truncated PNG gray buffer".into(),
+                ));
             }
             out[..pixels].to_vec()
         }
         png::ColorType::GrayscaleAlpha => {
             if out.len() < pixels * 2 {
-                return Err(AnalyzerError::RasterProcessing("Truncated PNG gray-alpha buffer".into()));
+                return Err(AnalyzerError::RasterProcessing(
+                    "Truncated PNG gray-alpha buffer".into(),
+                ));
             }
             out[..pixels * 2]
                 .as_chunks::<2>()
@@ -231,7 +231,9 @@ fn decode_png(bytes: &[u8]) -> AnalyzerResult<GrayImage> {
         }
         png::ColorType::Rgb => {
             if out.len() < pixels * 3 {
-                return Err(AnalyzerError::RasterProcessing("Truncated PNG RGB buffer".into()));
+                return Err(AnalyzerError::RasterProcessing(
+                    "Truncated PNG RGB buffer".into(),
+                ));
             }
             out[..pixels * 3]
                 .as_chunks::<3>()
@@ -242,7 +244,9 @@ fn decode_png(bytes: &[u8]) -> AnalyzerResult<GrayImage> {
         }
         png::ColorType::Rgba => {
             if out.len() < pixels * 4 {
-                return Err(AnalyzerError::RasterProcessing("Truncated PNG RGBA buffer".into()));
+                return Err(AnalyzerError::RasterProcessing(
+                    "Truncated PNG RGBA buffer".into(),
+                ));
             }
             out[..pixels * 4]
                 .as_chunks::<4>()
@@ -265,9 +269,9 @@ fn decode_png(bytes: &[u8]) -> AnalyzerResult<GrayImage> {
 // ---------------------------------------------------------------------------
 
 const ZIGZAG: [usize; 64] = [
-    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27,
-    20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58,
-    59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20,
+    13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59,
+    52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
 ];
 
 #[derive(Clone, Default)]
@@ -392,11 +396,9 @@ impl<'a> JpegBitReader<'a> {
             let max_c = table.max_code[bits];
             if max_c >= 0 && code <= max_c {
                 let idx = table.val_offset[bits] + (code - min_code_for_len) as usize;
-                return table
-                    .values
-                    .get(idx)
-                    .copied()
-                    .ok_or_else(|| AnalyzerError::RasterProcessing("JPEG Huffman index out of bounds".into()));
+                return table.values.get(idx).copied().ok_or_else(|| {
+                    AnalyzerError::RasterProcessing("JPEG Huffman index out of bounds".into())
+                });
             }
             min_code_for_len = if max_c >= 0 {
                 (max_c + 1) << 1
@@ -451,9 +453,9 @@ fn jpeg_extend(val: u32, bits: u8) -> i32 {
 fn idct_8x8(block: &[i32; 64], out: &mut [u8; 64]) {
     const INV_SQRT2: f32 = std::f32::consts::FRAC_1_SQRT_2;
     let mut cos_tbl = [[0.0f32; 8]; 8];
-    for u in 0..8 {
-        for x in 0..8 {
-            cos_tbl[u][x] = ((2 * x + 1) as f32 * u as f32 * std::f32::consts::PI / 16.0).cos();
+    for (u, row) in cos_tbl.iter_mut().enumerate() {
+        for (x, cell) in row.iter_mut().enumerate() {
+            *cell = ((2 * x + 1) as f32 * u as f32 * std::f32::consts::PI / 16.0).cos();
         }
     }
     // Separable 1D IDCT on rows, then columns.
@@ -484,8 +486,18 @@ fn idct_8x8(block: &[i32; 64], out: &mut [u8; 64]) {
 fn decode_jpeg(bytes: &[u8]) -> AnalyzerResult<GrayImage> {
     let mut pos = 2usize;
     let mut q_tables = [[1i32; 64]; 4];
-    let mut dc_tables = [HuffTable::default(), HuffTable::default(), HuffTable::default(), HuffTable::default()];
-    let mut ac_tables = [HuffTable::default(), HuffTable::default(), HuffTable::default(), HuffTable::default()];
+    let mut dc_tables = [
+        HuffTable::default(),
+        HuffTable::default(),
+        HuffTable::default(),
+        HuffTable::default(),
+    ];
+    let mut ac_tables = [
+        HuffTable::default(),
+        HuffTable::default(),
+        HuffTable::default(),
+        HuffTable::default(),
+    ];
     let mut width = 0u32;
     let mut height = 0u32;
     let mut components: Vec<JpegComponent> = Vec::new();
@@ -514,11 +526,15 @@ fn decode_jpeg(bytes: &[u8]) -> AnalyzerResult<GrayImage> {
             continue;
         }
         if pos + 2 > bytes.len() {
-            return Err(AnalyzerError::RasterProcessing("Truncated JPEG segment".into()));
+            return Err(AnalyzerError::RasterProcessing(
+                "Truncated JPEG segment".into(),
+            ));
         }
         let seg_len = u16::from_be_bytes([bytes[pos], bytes[pos + 1]]) as usize;
         if seg_len < 2 || pos + seg_len > bytes.len() {
-            return Err(AnalyzerError::RasterProcessing("Invalid JPEG segment length".into()));
+            return Err(AnalyzerError::RasterProcessing(
+                "Invalid JPEG segment length".into(),
+            ));
         }
         let seg = &bytes[pos + 2..pos + seg_len];
         pos += seg_len;
@@ -539,7 +555,9 @@ fn decode_jpeg(bytes: &[u8]) -> AnalyzerResult<GrayImage> {
                 let nf = seg[5] as usize;
                 check_dimensions(width, height, "JPEG")?;
                 if seg.len() < 6 + nf * 3 || nf == 0 || nf > 4 {
-                    return Err(AnalyzerError::RasterProcessing("Invalid JPEG component count".into()));
+                    return Err(AnalyzerError::RasterProcessing(
+                        "Invalid JPEG component count".into(),
+                    ));
                 }
                 components.clear();
                 for i in 0..nf {
@@ -573,14 +591,18 @@ fn decode_jpeg(bytes: &[u8]) -> AnalyzerResult<GrayImage> {
                     let tc = tc_th >> 4;
                     let th = (tc_th & 0x0F) as usize;
                     if th >= 4 {
-                        return Err(AnalyzerError::RasterProcessing("Invalid JPEG DHT id".into()));
+                        return Err(AnalyzerError::RasterProcessing(
+                            "Invalid JPEG DHT id".into(),
+                        ));
                     }
                     let mut counts = [0u8; 16];
                     counts.copy_from_slice(&seg[i + 1..i + 17]);
                     let total: usize = counts.iter().map(|&c| c as usize).sum();
                     i += 17;
                     if i + total > seg.len() {
-                        return Err(AnalyzerError::RasterProcessing("Truncated JPEG DHT values".into()));
+                        return Err(AnalyzerError::RasterProcessing(
+                            "Truncated JPEG DHT values".into(),
+                        ));
                     }
                     let vals = seg[i..i + total].to_vec();
                     i += total;
@@ -599,11 +621,15 @@ fn decode_jpeg(bytes: &[u8]) -> AnalyzerResult<GrayImage> {
                     let tq = (pq_tq & 0x0F) as usize;
                     i += 1;
                     if tq >= 4 {
-                        return Err(AnalyzerError::RasterProcessing("Invalid JPEG DQT id".into()));
+                        return Err(AnalyzerError::RasterProcessing(
+                            "Invalid JPEG DQT id".into(),
+                        ));
                     }
                     if pq == 0 {
                         if i + 64 > seg.len() {
-                            return Err(AnalyzerError::RasterProcessing("Truncated JPEG DQT".into()));
+                            return Err(AnalyzerError::RasterProcessing(
+                                "Truncated JPEG DQT".into(),
+                            ));
                         }
                         for k in 0..64 {
                             q_tables[tq][ZIGZAG[k]] = seg[i + k] as i32;
@@ -611,7 +637,9 @@ fn decode_jpeg(bytes: &[u8]) -> AnalyzerResult<GrayImage> {
                         i += 64;
                     } else {
                         if i + 128 > seg.len() {
-                            return Err(AnalyzerError::RasterProcessing("Truncated JPEG 16-bit DQT".into()));
+                            return Err(AnalyzerError::RasterProcessing(
+                                "Truncated JPEG 16-bit DQT".into(),
+                            ));
                         }
                         for k in 0..64 {
                             q_tables[tq][ZIGZAG[k]] =
@@ -637,13 +665,16 @@ fn decode_jpeg(bytes: &[u8]) -> AnalyzerResult<GrayImage> {
                 }
                 let ns = seg[0] as usize;
                 if seg.len() < 1 + ns * 2 + 3 {
-                    return Err(AnalyzerError::RasterProcessing("Invalid JPEG SOS length".into()));
+                    return Err(AnalyzerError::RasterProcessing(
+                        "Invalid JPEG SOS length".into(),
+                    ));
                 }
                 scan_order.clear();
                 for i in 0..ns {
                     let cs = seg[1 + i * 2];
                     let td_ta = seg[2 + i * 2];
-                    if let Some((idx, comp)) = components.iter_mut().enumerate().find(|(_, c)| c.id == cs)
+                    if let Some((idx, comp)) =
+                        components.iter_mut().enumerate().find(|(_, c)| c.id == cs)
                     {
                         comp.dc_table = (td_ta >> 4) & 0x03;
                         comp.ac_table = td_ta & 0x03;
@@ -658,14 +689,26 @@ fn decode_jpeg(bytes: &[u8]) -> AnalyzerResult<GrayImage> {
     }
 
     let Some(start) = sos_start else {
-        return Err(AnalyzerError::RasterProcessing("JPEG missing SOS marker".into()));
+        return Err(AnalyzerError::RasterProcessing(
+            "JPEG missing SOS marker".into(),
+        ));
     };
     if width == 0 || height == 0 || components.is_empty() {
-        return Err(AnalyzerError::RasterProcessing("JPEG missing SOF header".into()));
+        return Err(AnalyzerError::RasterProcessing(
+            "JPEG missing SOF header".into(),
+        ));
     }
     let pixels = check_dimensions(width, height, "JPEG")?;
-    let max_h = components.iter().map(|c| c.h_samp as usize).max().unwrap_or(1);
-    let max_v = components.iter().map(|c| c.v_samp as usize).max().unwrap_or(1);
+    let max_h = components
+        .iter()
+        .map(|c| c.h_samp as usize)
+        .max()
+        .unwrap_or(1);
+    let max_v = components
+        .iter()
+        .map(|c| c.v_samp as usize)
+        .max()
+        .unwrap_or(1);
     let mcu_w = max_h * 8;
     let mcu_h = max_v * 8;
     let mcus_x = (width as usize).div_ceil(mcu_w);
@@ -685,7 +728,7 @@ fn decode_jpeg(bytes: &[u8]) -> AnalyzerResult<GrayImage> {
 
     for my in 0..mcus_y {
         for mx in 0..mcus_x {
-            if restart_interval > 0 && mcu_index > 0 && mcu_index % restart_interval == 0 {
+            if restart_interval > 0 && mcu_index > 0 && mcu_index.is_multiple_of(restart_interval) {
                 reader.align_and_skip_restart();
                 dc_pred.fill(0);
             }
@@ -694,7 +737,9 @@ fn decode_jpeg(bytes: &[u8]) -> AnalyzerResult<GrayImage> {
                 let dc_t = &dc_tables[comp.dc_table as usize];
                 let ac_t = &ac_tables[comp.ac_table as usize];
                 if !dc_t.defined || !ac_t.defined {
-                    return Err(AnalyzerError::RasterProcessing("JPEG references undefined Huffman table".into()));
+                    return Err(AnalyzerError::RasterProcessing(
+                        "JPEG references undefined Huffman table".into(),
+                    ));
                 }
                 let q = &q_tables[comp.q_table as usize];
                 let plane_w = mcus_x * comp.h_samp as usize * 8;
@@ -774,7 +819,11 @@ fn decode_jpeg(bytes: &[u8]) -> AnalyzerResult<GrayImage> {
                 let m = sample_comp(1, x, y) as f32 / 255.0;
                 let yv = sample_comp(2, x, y) as f32 / 255.0;
                 let k = sample_comp(3, x, y) as f32 / 255.0;
-                rgb_to_luma((c * k * 255.0) as u8, (m * k * 255.0) as u8, (yv * k * 255.0) as u8)
+                rgb_to_luma(
+                    (c * k * 255.0) as u8,
+                    (m * k * 255.0) as u8,
+                    (yv * k * 255.0) as u8,
+                )
             } else {
                 // YCbCr (or YCCK): channel 0 is luminance Y.
                 sample_comp(0, x, y)
@@ -880,17 +929,17 @@ fn decode_packbits(src: &[u8], max_out: usize) -> AnalyzerResult<Vec<u8>> {
             let end = i
                 .checked_add(count)
                 .ok_or_else(|| AnalyzerError::RasterProcessing("TIFF PackBits overflow".into()))?;
-            let slice = src
-                .get(i..end)
-                .ok_or_else(|| AnalyzerError::RasterProcessing("Truncated TIFF PackBits run".into()))?;
+            let slice = src.get(i..end).ok_or_else(|| {
+                AnalyzerError::RasterProcessing("Truncated TIFF PackBits run".into())
+            })?;
             let take = count.min(max_out - out.len());
             out.extend_from_slice(&slice[..take]);
             i = end;
         } else if n > -128 {
             let count = (1 - n as i32) as usize;
-            let val = *src
-                .get(i)
-                .ok_or_else(|| AnalyzerError::RasterProcessing("Truncated TIFF PackBits repeat".into()))?;
+            let val = *src.get(i).ok_or_else(|| {
+                AnalyzerError::RasterProcessing("Truncated TIFF PackBits repeat".into())
+            })?;
             i += 1;
             let take = count.min(max_out - out.len());
             out.resize(out.len() + take, val);
@@ -938,13 +987,17 @@ fn decode_tiff_lzw(src: &[u8], max_out: usize) -> AnalyzerResult<Vec<u8>> {
             table[code as usize].clone()
         } else if code as usize == table.len() {
             let Some(ref p) = prev else {
-                return Err(AnalyzerError::RasterProcessing("Invalid TIFF LZW stream".into()));
+                return Err(AnalyzerError::RasterProcessing(
+                    "Invalid TIFF LZW stream".into(),
+                ));
             };
             let mut e = p.clone();
             e.push(p[0]);
             e
         } else {
-            return Err(AnalyzerError::RasterProcessing("TIFF LZW code out of range".into()));
+            return Err(AnalyzerError::RasterProcessing(
+                "TIFF LZW code out of range".into(),
+            ));
         };
 
         if out.len().saturating_add(entry.len()) > max_out {
@@ -973,11 +1026,7 @@ fn decode_tiff_lzw(src: &[u8], max_out: usize) -> AnalyzerResult<Vec<u8>> {
     Ok(out)
 }
 
-fn decode_tiff_block(
-    src: &[u8],
-    compression: u32,
-    expected_len: usize,
-) -> AnalyzerResult<Vec<u8>> {
+fn decode_tiff_block(src: &[u8], compression: u32, expected_len: usize) -> AnalyzerResult<Vec<u8>> {
     match compression {
         1 => Ok(src.to_vec()),
         5 => decode_tiff_lzw(src, expected_len.min(MAX_DECOMPRESSED_STRIP_BYTES as usize)),
@@ -987,7 +1036,9 @@ fn decode_tiff_block(
             ZlibDecoder::new(Cursor::new(src))
                 .take(limit)
                 .read_to_end(&mut out)
-                .map_err(|e| AnalyzerError::RasterProcessing(format!("TIFF Deflate failed: {e}")))?;
+                .map_err(|e| {
+                    AnalyzerError::RasterProcessing(format!("TIFF Deflate failed: {e}"))
+                })?;
             Ok(out)
         }
         32773 => decode_packbits(src, expected_len.min(MAX_DECOMPRESSED_STRIP_BYTES as usize)),
@@ -1030,7 +1081,9 @@ fn decode_tiff_pages(bytes: &[u8]) -> AnalyzerResult<Vec<GrayImage>> {
         let mut entries = Vec::with_capacity(num_entries);
         for _ in 0..num_entries {
             if cursor + 12 > bytes.len() {
-                return Err(AnalyzerError::RasterProcessing("Truncated TIFF IFD entry".into()));
+                return Err(AnalyzerError::RasterProcessing(
+                    "Truncated TIFF IFD entry".into(),
+                ));
             }
             let tag = read_u16(bytes, cursor, le)?;
             let field_type = read_u16(bytes, cursor + 2, le)?;
@@ -1052,7 +1105,10 @@ fn decode_tiff_pages(bytes: &[u8]) -> AnalyzerResult<Vec<GrayImage>> {
         let find = |tag: u16| -> Option<&TiffEntry> { entries.iter().find(|e| e.tag == tag) };
         let get_first = |tag: u16, default: u32| -> AnalyzerResult<u32> {
             if let Some(e) = find(tag) {
-                Ok(tiff_entry_values_u32(bytes, e, le)?.into_iter().next().unwrap_or(default))
+                Ok(tiff_entry_values_u32(bytes, e, le)?
+                    .into_iter()
+                    .next()
+                    .unwrap_or(default))
             } else {
                 Ok(default)
             }
@@ -1087,106 +1143,105 @@ fn decode_tiff_pages(bytes: &[u8]) -> AnalyzerResult<Vec<GrayImage>> {
             None
         };
 
-        let sample_to_gray = |raw_row: &[u8], w: usize, out_row: &mut [u8]| {
-            match (bps, photometric) {
-                (1, 0) | (1, 1) => {
-                    for x in 0..w {
-                        let bit = (raw_row.get(x / 8).copied().unwrap_or(0) >> (7 - (x % 8))) & 1;
-                        out_row[x] = if photometric == 0 {
-                            if bit == 0 { 255 } else { 0 }
-                        } else if bit == 0 {
+        let sample_to_gray = |raw_row: &[u8], w: usize, out_row: &mut [u8]| match (bps, photometric)
+        {
+            (1, 0) | (1, 1) => {
+                for (x, out) in out_row.iter_mut().take(w).enumerate() {
+                    let bit = (raw_row.get(x / 8).copied().unwrap_or(0) >> (7 - (x % 8))) & 1;
+                    *out = if photometric == 0 {
+                        if bit == 0 {
+                            255
+                        } else {
                             0
-                        } else {
-                            255
-                        };
-                    }
-                }
-                (4, 0) | (4, 1) => {
-                    for x in 0..w {
-                        let b = raw_row.get(x / 2).copied().unwrap_or(0);
-                        let n = if x % 2 == 0 { b >> 4 } else { b & 0x0F };
-                        let g = n * 17;
-                        out_row[x] = if photometric == 0 { 255 - g } else { g };
-                    }
-                }
-                (8, 0) => {
-                    for x in 0..w {
-                        out_row[x] = 255 - raw_row.get(x * spp).copied().unwrap_or(0);
-                    }
-                }
-                (8, 1) => {
-                    for x in 0..w {
-                        out_row[x] = raw_row.get(x * spp).copied().unwrap_or(255);
-                    }
-                }
-                (8, 2) => {
-                    for x in 0..w {
-                        let base = x * spp;
-                        let r = raw_row.get(base).copied().unwrap_or(255);
-                        let g = raw_row.get(base + 1).copied().unwrap_or(r);
-                        let b = raw_row.get(base + 2).copied().unwrap_or(r);
-                        out_row[x] = rgb_to_luma(r, g, b);
-                    }
-                }
-                (8, 3) => {
-                    let cmap_len = colormap.as_ref().map(|m| m.len() / 3).unwrap_or(0);
-                    for x in 0..w {
-                        let idx = raw_row.get(x).copied().unwrap_or(0) as usize;
-                        if let Some(ref cm) = colormap {
-                            if idx < cmap_len {
-                                let r = (cm[idx] >> 8) as u8;
-                                let g = (cm[cmap_len + idx] >> 8) as u8;
-                                let b = (cm[2 * cmap_len + idx] >> 8) as u8;
-                                out_row[x] = rgb_to_luma(r, g, b);
-                                continue;
-                            }
                         }
-                        out_row[x] = idx as u8;
-                    }
-                }
-                (8, 5) => {
-                    for x in 0..w {
-                        let base = x * spp;
-                        let c = raw_row.get(base).copied().unwrap_or(0) as u32;
-                        let m = raw_row.get(base + 1).copied().unwrap_or(0) as u32;
-                        let y = raw_row.get(base + 2).copied().unwrap_or(0) as u32;
-                        let k = raw_row.get(base + 3).copied().unwrap_or(0) as u32;
-                        let r = ((255 - c) * (255 - k) / 255) as u8;
-                        let g = ((255 - m) * (255 - k) / 255) as u8;
-                        let b = ((255 - y) * (255 - k) / 255) as u8;
-                        out_row[x] = rgb_to_luma(r, g, b);
-                    }
-                }
-                (16, p) => {
-                    let read16 = |idx: usize| -> u8 {
-                        let o = idx * 2;
-                        if let Some(s) = raw_row.get(o..o + 2) {
-                            let v = if le {
-                                u16::from_le_bytes([s[0], s[1]])
-                            } else {
-                                u16::from_be_bytes([s[0], s[1]])
-                            };
-                            (v >> 8) as u8
-                        } else {
-                            255
-                        }
+                    } else if bit == 0 {
+                        0
+                    } else {
+                        255
                     };
-                    for x in 0..w {
-                        out_row[x] = match p {
-                            0 => 255 - read16(x * spp),
-                            2 => rgb_to_luma(
-                                read16(x * spp),
-                                read16(x * spp + 1),
-                                read16(x * spp + 2),
-                            ),
-                            _ => read16(x * spp),
-                        };
-                    }
                 }
-                _ => {
-                    for x in 0..w {
-                        out_row[x] = raw_row.get(x * spp).copied().unwrap_or(255);
+            }
+            (4, 0) | (4, 1) => {
+                for (x, out) in out_row.iter_mut().take(w).enumerate() {
+                    let b = raw_row.get(x / 2).copied().unwrap_or(0);
+                    let n = if x % 2 == 0 { b >> 4 } else { b & 0x0F };
+                    let g = n * 17;
+                    *out = if photometric == 0 { 255 - g } else { g };
+                }
+            }
+            (8, 0) => {
+                for (x, out) in out_row.iter_mut().take(w).enumerate() {
+                    *out = 255 - raw_row.get(x * spp).copied().unwrap_or(0);
+                }
+            }
+            (8, 1) => {
+                for (x, out) in out_row.iter_mut().take(w).enumerate() {
+                    *out = raw_row.get(x * spp).copied().unwrap_or(255);
+                }
+            }
+            (8, 2) => {
+                for (x, out) in out_row.iter_mut().take(w).enumerate() {
+                    let base = x * spp;
+                    let r = raw_row.get(base).copied().unwrap_or(255);
+                    let g = raw_row.get(base + 1).copied().unwrap_or(r);
+                    let b = raw_row.get(base + 2).copied().unwrap_or(r);
+                    *out = rgb_to_luma(r, g, b);
+                }
+            }
+            (8, 3) => {
+                let cmap_len = colormap.as_ref().map(|m| m.len() / 3).unwrap_or(0);
+                for (x, out) in out_row.iter_mut().take(w).enumerate() {
+                    let idx = raw_row.get(x).copied().unwrap_or(0) as usize;
+                    if let Some(ref cm) = colormap {
+                        if idx < cmap_len {
+                            let r = (cm[idx] >> 8) as u8;
+                            let g = (cm[cmap_len + idx] >> 8) as u8;
+                            let b = (cm[2 * cmap_len + idx] >> 8) as u8;
+                            *out = rgb_to_luma(r, g, b);
+                            continue;
+                        }
                     }
+                    *out = idx as u8;
+                }
+            }
+            (8, 5) => {
+                for (x, out) in out_row.iter_mut().take(w).enumerate() {
+                    let base = x * spp;
+                    let c = raw_row.get(base).copied().unwrap_or(0) as u32;
+                    let m = raw_row.get(base + 1).copied().unwrap_or(0) as u32;
+                    let y = raw_row.get(base + 2).copied().unwrap_or(0) as u32;
+                    let k = raw_row.get(base + 3).copied().unwrap_or(0) as u32;
+                    let r = ((255 - c) * (255 - k) / 255) as u8;
+                    let g = ((255 - m) * (255 - k) / 255) as u8;
+                    let b = ((255 - y) * (255 - k) / 255) as u8;
+                    *out = rgb_to_luma(r, g, b);
+                }
+            }
+            (16, p) => {
+                let read16 = |idx: usize| -> u8 {
+                    let o = idx * 2;
+                    if let Some(s) = raw_row.get(o..o + 2) {
+                        let v = if le {
+                            u16::from_le_bytes([s[0], s[1]])
+                        } else {
+                            u16::from_be_bytes([s[0], s[1]])
+                        };
+                        (v >> 8) as u8
+                    } else {
+                        255
+                    }
+                };
+                for (x, out) in out_row.iter_mut().take(w).enumerate() {
+                    *out = match p {
+                        0 => 255 - read16(x * spp),
+                        2 => rgb_to_luma(read16(x * spp), read16(x * spp + 1), read16(x * spp + 2)),
+                        _ => read16(x * spp),
+                    };
+                }
+            }
+            _ => {
+                for (x, out) in out_row.iter_mut().take(w).enumerate() {
+                    *out = raw_row.get(x * spp).copied().unwrap_or(255);
                 }
             }
         };
@@ -1206,9 +1261,9 @@ fn decode_tiff_pages(bytes: &[u8]) -> AnalyzerResult<Vec<GrayImage>> {
             for (idx, (&off, &cnt)) in offsets.iter().zip(counts.iter()).enumerate() {
                 let start = off as usize;
                 let end = start.saturating_add(cnt as usize);
-                let slice = bytes
-                    .get(start..end)
-                    .ok_or_else(|| AnalyzerError::RasterProcessing("TIFF tile out of bounds".into()))?;
+                let slice = bytes.get(start..end).ok_or_else(|| {
+                    AnalyzerError::RasterProcessing("TIFF tile out of bounds".into())
+                })?;
                 let mut decoded = decode_tiff_block(slice, compression, row_bytes * th)?;
                 if predictor == 2 {
                     undo_horizontal_predictor(&mut decoded, tw, th, spp, bps);
@@ -1237,9 +1292,9 @@ fn decode_tiff_pages(bytes: &[u8]) -> AnalyzerResult<Vec<GrayImage>> {
             for (idx, (&off, &cnt)) in offsets.iter().zip(counts.iter()).enumerate() {
                 let start = off as usize;
                 let end = start.saturating_add(cnt as usize);
-                let slice = bytes
-                    .get(start..end)
-                    .ok_or_else(|| AnalyzerError::RasterProcessing("TIFF strip out of bounds".into()))?;
+                let slice = bytes.get(start..end).ok_or_else(|| {
+                    AnalyzerError::RasterProcessing("TIFF strip out of bounds".into())
+                })?;
                 let y0 = idx * rps;
                 if y0 >= h {
                     break;
@@ -1268,7 +1323,9 @@ fn decode_tiff_pages(bytes: &[u8]) -> AnalyzerResult<Vec<GrayImage>> {
     }
 
     if pages.is_empty() {
-        return Err(AnalyzerError::RasterProcessing("TIFF contained no pages".into()));
+        return Err(AnalyzerError::RasterProcessing(
+            "TIFF contained no pages".into(),
+        ));
     }
     Ok(pages)
 }
@@ -1290,9 +1347,7 @@ mod tests {
             let mut writer = enc.write_header().unwrap();
             // Black opaque, white opaque, red opaque, black transparent (should composite to white)
             writer
-                .write_image_data(&[
-                    0, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 255, 0, 0, 0, 0,
-                ])
+                .write_image_data(&[0, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 255, 0, 0, 0, 0])
                 .unwrap();
         }
         let img = decode_image_to_gray(&raw).unwrap();
@@ -1365,11 +1420,13 @@ mod tests {
         // Minimal 8x8 solid-gray baseline JPEG (SOI, DQT, SOF0, DHT DC, DHT AC, SOS, 1 block, EOI)
         let mut j = Vec::new();
         j.extend_from_slice(&[0xFF, 0xD8]); // SOI
-        // DQT (table 0, all 1s)
+                                            // DQT (table 0, all 1s)
         j.extend_from_slice(&[0xFF, 0xDB, 0x00, 0x43, 0x00]);
         j.extend_from_slice(&[1u8; 64]);
         // SOF0 (8-bit, 8x8, 1 component)
-        j.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x08, 0x00, 0x08, 0x01, 0x01, 0x11, 0x00]);
+        j.extend_from_slice(&[
+            0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x08, 0x00, 0x08, 0x01, 0x01, 0x11, 0x00,
+        ]);
         // DHT DC table 0: 1 code of len 1 -> sym 0 (DC diff = 0)
         j.extend_from_slice(&[0xFF, 0xC4, 0x00, 0x14, 0x00, 0x01]);
         j.extend_from_slice(&[0u8; 15]);
