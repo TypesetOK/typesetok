@@ -363,17 +363,20 @@ fn handle_benchmark(pages_target: usize) -> Result<(), Box<dyn std::error::Error
 fn handle_verify_determinism() -> Result<(), Box<dyn std::error::Error>> {
     use sha2::{Digest, Sha256};
 
-    println!("[TOK-CLI] Verifying bit-for-bit deterministic reproducibility...");
-    let engine = TypesettingEngine::new(TypesettingEngineConfig::default());
-    let fonts = &engine.font_manager;
+    println!("[TOK-CLI] Verifying bit-for-bit deterministic reproducibility (cold vs cold)...");
+    let engine1 = TypesettingEngine::new(TypesettingEngineConfig::default());
+    let engine2 = TypesettingEngine::new(TypesettingEngineConfig::default());
     let (w_mm, h_mm) = (210.0, 297.0);
 
     println!("  [1/2] Verifying single-flow prose document determinism...");
     let doc = create_sample_hebrew_document(50);
 
-    let pages1 = engine.typeset_document(doc.root());
-    let pdf1 =
-        PdfPrePressEngine::export_pdf_with_fonts(&pages1, &PdfExportOptions::default(), fonts)?;
+    let pages1 = engine1.typeset_document(doc.root());
+    let pdf1 = PdfPrePressEngine::export_pdf_with_fonts(
+        &pages1,
+        &PdfExportOptions::default(),
+        &engine1.font_manager,
+    )?;
     let html1 = HtmlProjectionCompiler::compile_to_html(&pages1, w_mm, h_mm);
 
     let mut hasher1 = Sha256::new();
@@ -384,9 +387,12 @@ fn handle_verify_determinism() -> Result<(), Box<dyn std::error::Error>> {
     hasher1_h.update(html1.as_bytes());
     let html_hash1 = format_hex(hasher1_h.finalize());
 
-    let pages2 = engine.typeset_document(doc.root());
-    let pdf2 =
-        PdfPrePressEngine::export_pdf_with_fonts(&pages2, &PdfExportOptions::default(), fonts)?;
+    let pages2 = engine2.typeset_document(doc.root());
+    let pdf2 = PdfPrePressEngine::export_pdf_with_fonts(
+        &pages2,
+        &PdfExportOptions::default(),
+        &engine2.font_manager,
+    )?;
     let html2 = HtmlProjectionCompiler::compile_to_html(&pages2, w_mm, h_mm);
 
     let mut hasher2 = Sha256::new();
@@ -411,11 +417,11 @@ fn handle_verify_determinism() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("  [2/2] Verifying multi-flow Talmud layout determinism...");
     let talmud_doc = tok_typeset::fixtures::create_realistic_talmud_document();
-    let talmud_pages1 = engine.typeset_document_multi_flow(&talmud_doc);
+    let talmud_pages1 = engine1.typeset_document_multi_flow(&talmud_doc);
     let talmud_pdf1 = PdfPrePressEngine::export_pdf_with_fonts(
         &talmud_pages1,
         &PdfExportOptions::default(),
-        fonts,
+        &engine1.font_manager,
     )?;
     let talmud_html1 = HtmlProjectionCompiler::compile_to_html(&talmud_pages1, w_mm, h_mm);
 
@@ -427,11 +433,11 @@ fn handle_verify_determinism() -> Result<(), Box<dyn std::error::Error>> {
     t_hasher1_h.update(talmud_html1.as_bytes());
     let talmud_html_hash1 = format_hex(t_hasher1_h.finalize());
 
-    let talmud_pages2 = engine.typeset_document_multi_flow(&talmud_doc);
+    let talmud_pages2 = engine2.typeset_document_multi_flow(&talmud_doc);
     let talmud_pdf2 = PdfPrePressEngine::export_pdf_with_fonts(
         &talmud_pages2,
         &PdfExportOptions::default(),
-        fonts,
+        &engine2.font_manager,
     )?;
     let talmud_html2 = HtmlProjectionCompiler::compile_to_html(&talmud_pages2, w_mm, h_mm);
 

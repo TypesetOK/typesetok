@@ -194,11 +194,26 @@ pub fn proofread_sacred_text_with_options(
                     continue;
                 }
 
-                // 1. Check Divine Names (שמות קודש)
+                // 1. Check Divine Names (שמות קודש) after stripping niqqud/cantillation,
+                // reporting every occurrence with its original character offset.
                 if options.check_divine_names {
+                    let mut stripped = String::with_capacity(text.len());
+                    let mut char_map: Vec<usize> = Vec::with_capacity(text.len());
+                    for (char_idx, ch) in text.chars().enumerate() {
+                        if !('\u{0591}'..='\u{05C7}').contains(&ch) {
+                            stripped.push(ch);
+                            char_map.push(char_idx);
+                        }
+                    }
                     for pat in divine_patterns {
-                        if let Some(byte_idx) = text.find(pat) {
-                            let char_offset = text[..byte_idx].chars().count();
+                        let mut search_from = 0usize;
+                        while let Some(rel_idx) = stripped[search_from..].find(pat) {
+                            let byte_idx = search_from + rel_idx;
+                            let stripped_char_idx = stripped[..byte_idx].chars().count();
+                            let char_offset = char_map
+                                .get(stripped_char_idx)
+                                .copied()
+                                .unwrap_or(stripped_char_idx);
                             issues.push(SacredProofIssue {
                                 paragraph_id: p.id,
                                 kind: "divine_name".to_string(),
@@ -208,6 +223,7 @@ pub fn proofread_sacred_text_with_options(
                                 snippet: pat.to_string(),
                                 char_offset,
                             });
+                            search_from = byte_idx + pat.len();
                         }
                     }
                 }

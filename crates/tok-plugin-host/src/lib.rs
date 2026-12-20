@@ -759,6 +759,37 @@ impl TokPlugin for DivineNameShieldPlugin {
                         capability: "ModifyText".to_string(),
                     });
                 }
+                // Remap span offsets to account for inserted U+2060 word joiners.
+                let orig_chars: Vec<char> = para.text.chars().collect();
+                let new_chars: Vec<char> = shielded.chars().collect();
+                let mut offset_map = vec![0usize; orig_chars.len() + 1];
+                let mut ni = 0usize;
+                for oi in 0..orig_chars.len() {
+                    while ni < new_chars.len()
+                        && new_chars[ni] == '\u{2060}'
+                        && orig_chars[oi] != '\u{2060}'
+                    {
+                        ni += 1;
+                    }
+                    offset_map[oi] = ni;
+                    if ni < new_chars.len() {
+                        ni += 1;
+                    }
+                }
+                offset_map[orig_chars.len()] = new_chars.len();
+                let remapped_spans: Vec<_> = para
+                    .spans
+                    .iter()
+                    .map(|sp| {
+                        let mut updated = sp.clone();
+                        let s = sp.start.min(orig_chars.len());
+                        let e = sp.end.min(orig_chars.len());
+                        updated.start = offset_map[s];
+                        updated.end = offset_map[e];
+                        updated
+                    })
+                    .collect();
+
                 ctx.emit_operation(AtomicOperation::DeleteText {
                     node_id: para.id,
                     char_offset: 0,
@@ -769,7 +800,7 @@ impl TokPlugin for DivineNameShieldPlugin {
                     node_id: para.id,
                     char_offset: 0,
                     text: shielded,
-                    spans: para.spans.clone(),
+                    spans: remapped_spans,
                 });
             }
         }
