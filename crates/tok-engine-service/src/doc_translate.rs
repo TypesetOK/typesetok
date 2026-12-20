@@ -1,24 +1,26 @@
-//! Format-preserving offline translation for huge Word (`.docx`) and PDF (`.pdf`) files.
+//! Format-preserving extraction and rebuild helpers for Word (`.docx`) and PDF (`.pdf`) translation.
 //!
-//! - **Word (`.docx`)**: Round-trip XML translation over `word/document.xml`, `footnotes.xml`,
+//! Actual translation is supplied by the caller (using a configured external translation API)
+//! so `tok-engine-service` stays free of network dependencies.
+//!
+//! - **Word (`.docx`)**: Round-trip XML replacement over `word/document.xml`, `footnotes.xml`,
 //!   `endnotes.xml`, `comments.xml`, and `header*.xml` / `footer*.xml`. All XML tags, styles,
 //!   `<w:pPr>`, `<w:rPr>`, tables, images, drawings, themes, and relationships remain untouched.
-//! - **PDF (`.pdf`)**: Vector text extraction (supporting both uncompressed and `FlateDecode`
-//!   compressed streams), parallel translation with Translation Memory, and layout-preserving
-//!   re-rendering via `tok-pdf` (with full Unicode/RTL/LTR font embedding).
+//! - **PDF (`.pdf`)**: Vector text extraction (supporting uncompressed and `FlateDecode` streams)
+//!   and layout-preserving re-rendering via `tok-pdf` with embedded Unicode fonts.
 
 use crate::error::EngineServiceError;
 use crate::export::PdfRenderRequest;
 use crate::session::WorkspaceSession;
 use flate2::read::ZlibDecoder;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
-use std::time::Instant;
 use tok_core::id::FractionalIndex;
 use tok_core::model::{DocumentRoot, ParagraphNode};
-use tok_core::{detect_language, translate_batch_parallel, TranslateOptions, TranslationLanguage};
+use tok_core::TranslationLanguage;
 use tok_layout_analyzer::pdf_vector::{extract_vector_pages, VectorPageData};
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
@@ -36,6 +38,43 @@ pub struct FileTranslateReport {
     pub pages_count: usize,
     pub elapsed_ms: u64,
     pub detected_source_lang: TranslationLanguage,
+}
+
+pub struct DocxWtSpan {
+    tag_start: usize,
+    close_end: usize,
+    open_tag: String,
+    pub decoded_text: String,
+}
+
+pub struct DocxXmlPart {
+    name: String,
+    xml: String,
+    spans: Vec<DocxWtSpan>,
+}
+
+pub struct ExtractedDocx {
+    parts: Vec<DocxXmlPart>,
+    pub texts: Vec<String>,
+}
+
+pub struct ExtractedPdfParagraph {
+    page_idx: usize,
+    pub text: String,
+    is_heading: bool,
+}
+
+pub struct ExtractedPdf {
+    paragraphs: Vec<ExtractedPdfParagraph>,
+    pub pages_count: usize,
+    page_w_pt: f32,
+    page_h_pt: f32,
+}
+
+impl ExtractedPdf {
+    pub fn texts(&self) -> Vec<String> {
+        self.paragraphs.iter().map(|p| p.text.clone()).collect()
+    }
 }
 
 fn is_translatable_docx_xml(name: &str) -> bool {
@@ -65,16 +104,7 @@ fn encode_xml_entities(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
-struct WtSpan {
-    tag_start: usize,
-    tag_end: usize,
-    body_end: usize,
-    close_end: usize,
-    open_tag: String,
-    decoded_text: String,
-}
-
-fn collect_wt_spans(xml: &str) -> Vec<WtSpan> {
+fn collect_wt_spans(xml: &str) -> Vec<DocxWtSpan> {
     let mut spans = Vec::new();
     let mut cursor = 0usize;
     while let Some(rel) = xml[cursor..].find("<w:t") {
@@ -102,10 +132,8 @@ fn collect_wt_spans(xml: &str) -> Vec<WtSpan> {
         let body_end = tag_end + close_rel;
         let close_end = body_end + 6;
         let raw_body = &xml[tag_end..body_end];
-        spans.push(WtSpan {
+        spans.push(DocxWtSpan {
             tag_start,
-            tag_end,
-            body_end,
             close_end,
             open_tag,
             decoded_text: decode_xml_entities(raw_body),
@@ -115,24 +143,11 @@ fn collect_wt_spans(xml: &str) -> Vec<WtSpan> {
     spans
 }
 
-/// Translates a `.docx` file to `output_path` without modifying Word XML structure, styles,
-/// tables, headers, footers, footnotes, images, or drawings.
-pub fn translate_docx_file(
-    input_path: &Path,
-    output_path: &Path,
-    opts: &TranslateOptions,
-) -> Result<FileTranslateReport, EngineServiceError> {
-    let start = Instant::now();
+/// Extracts all translatable `<w:t>` segments from a `.docx` archive.
+pub fn extract_docx_texts(input_path: &Path) -> Result<ExtractedDocx, EngineServiceError> {
     let file = File::open(input_path)?;
     let mut archive = ZipArchive::new(BufReader::new(file))
         .map_err(|e| EngineServiceError::Parse(format!("Invalid DOCX archive: {e}")))?;
-
-    // Collect all XML parts to translate in one parallel batch for maximum TM cache reuse
-    struct XmlPart {
-        name: String,
-        xml: String,
-        spans: Vec<WtSpan>,
-    }
 
     const MAX_DOCX_ENTRIES: usize = 10_000;
     const MAX_DOCX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
@@ -144,8 +159,8 @@ pub fn translate_docx_file(
         )));
     }
 
-    let mut xml_parts: Vec<XmlPart> = Vec::new();
-    let mut all_texts: Vec<String> = Vec::new();
+    let mut parts: Vec<DocxXmlPart> = Vec::new();
+    let mut texts: Vec<String> = Vec::new();
     let mut total_read: u64 = 0;
 
     for i in 0..archive.len() {
@@ -177,20 +192,35 @@ pub fn translate_docx_file(
             })?;
             let spans = collect_wt_spans(&xml);
             for sp in &spans {
-                all_texts.push(sp.decoded_text.clone());
+                texts.push(sp.decoded_text.clone());
             }
-            xml_parts.push(XmlPart { name, xml, spans });
+            parts.push(DocxXmlPart { name, xml, spans });
         }
     }
 
-    let (translated_texts, stats) = translate_batch_parallel(&all_texts, opts);
+    Ok(ExtractedDocx { parts, texts })
+}
 
-    // Rebuild translated XML strings
-    let mut rebuilt_xml: std::collections::HashMap<String, String> =
-        std::collections::HashMap::with_capacity(xml_parts.len());
+/// Rebuilds a `.docx` file at `output_path` replacing `<w:t>` texts with `translated_texts`
+/// while preserving all XML structure, styles, tables, headers, footers, footnotes, and binary assets.
+pub fn rebuild_docx_with_translations(
+    input_path: &Path,
+    output_path: &Path,
+    extracted: ExtractedDocx,
+    translated_texts: &[String],
+) -> Result<(), EngineServiceError> {
+    if translated_texts.len() != extracted.texts.len() {
+        return Err(EngineServiceError::Parse(format!(
+            "Translated segment count mismatch: expected {}, got {}",
+            extracted.texts.len(),
+            translated_texts.len()
+        )));
+    }
+
+    let mut rebuilt_xml: HashMap<String, String> = HashMap::with_capacity(extracted.parts.len());
     let mut text_cursor = 0usize;
 
-    for part in xml_parts {
+    for part in extracted.parts {
         let mut out = String::with_capacity(part.xml.len() + 64);
         let mut xml_cursor = 0usize;
         for sp in &part.spans {
@@ -208,14 +238,12 @@ pub fn translate_docx_file(
             }
             out.push_str(&encode_xml_entities(tr));
             out.push_str("</w:t>");
-            let _ = (sp.tag_end, sp.body_end);
             xml_cursor = sp.close_end;
         }
         out.push_str(&part.xml[xml_cursor..]);
         rebuilt_xml.insert(part.name, out);
     }
 
-    // Write output DOCX atomically via temporary file in the same directory
     if let Some(parent) = output_path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent)?;
@@ -234,7 +262,6 @@ pub fn translate_docx_file(
         let out_file = File::create(&tmp_path)?;
         let mut writer = ZipWriter::new(BufWriter::new(out_file));
 
-        // Re-open archive to stream untouched binary entries with raw_copy_file
         let in_file = File::open(input_path)?;
         let mut in_archive = ZipArchive::new(BufReader::new(in_file))
             .map_err(|e| EngineServiceError::Parse(format!("Invalid DOCX archive: {e}")))?;
@@ -265,26 +292,13 @@ pub fn translate_docx_file(
             .map_err(|e| EngineServiceError::Io(std::io::Error::other(e.to_string())))?;
     }
     fs::rename(&tmp_path, output_path)?;
-
-    Ok(FileTranslateReport {
-        input_path: input_path.to_string_lossy().to_string(),
-        output_path: output_path.to_string_lossy().to_string(),
-        format: "docx".to_string(),
-        paragraphs_processed: stats.paragraphs_processed,
-        unique_segments: stats.unique_segments,
-        cache_hits: stats.cache_hits,
-        words_translated: stats.words_translated,
-        pages_count: 0,
-        elapsed_ms: start.elapsed().as_millis() as u64,
-        detected_source_lang: stats.detected_source_lang,
-    })
+    Ok(())
 }
 
 fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
-/// Extracts vector pages from both uncompressed PDF streams and `FlateDecode` compressed streams.
 fn extract_pdf_pages_all_streams(
     pdf_bytes: &[u8],
 ) -> Result<Vec<VectorPageData>, EngineServiceError> {
@@ -299,7 +313,6 @@ fn extract_pdf_pages_all_streams(
         return Ok(pages);
     }
 
-    // Fallback: decompress FlateDecode PDF streams and run vector text extraction
     let mut synthetic_pdf = Vec::from(&b"%PDF-1.4\n"[..]);
     let mut pos = 0usize;
     while let Some(rel) = find_subslice(&pdf_bytes[pos..], b"stream") {
@@ -342,10 +355,8 @@ fn extract_pdf_pages_all_streams(
     Ok(pages)
 }
 
-/// Groups vector spans on a page into ordered paragraph strings.
 fn group_page_spans_to_paragraphs(page: &VectorPageData) -> Vec<(String, bool)> {
     let mut spans = page.text_spans.clone();
-    // Sort top-to-bottom (higher y_pt first in PDF coordinates)
     spans.sort_by(|a, b| {
         b.y_pt
             .partial_cmp(&a.y_pt)
@@ -379,22 +390,12 @@ fn group_page_spans_to_paragraphs(page: &VectorPageData) -> Vec<(String, bool)> 
 
     lines
         .into_iter()
-        .map(|(_, font_sz, text)| {
-            let is_heading = font_sz >= 14.5;
-            (text, is_heading)
-        })
+        .map(|(_, font_sz, text)| (text, font_sz >= 14.5))
         .collect()
 }
 
-/// Translates a `.pdf` file to `output_path` offline, preserving page geometry, headings,
-/// and typography by re-rendering through `tok-pdf` with embedded Unicode fonts.
-pub fn translate_pdf_file(
-    input_path: &Path,
-    output_path: &Path,
-    opts: &TranslateOptions,
-    fonts_dir: Option<&Path>,
-) -> Result<FileTranslateReport, EngineServiceError> {
-    let start = Instant::now();
+/// Extracts vector text paragraphs and page geometry from a `.pdf` file.
+pub fn extract_pdf_paragraphs(input_path: &Path) -> Result<ExtractedPdf, EngineServiceError> {
     const MAX_PDF_INPUT_BYTES: u64 = 200 * 1024 * 1024;
     let meta = fs::metadata(input_path)?;
     if meta.len() > MAX_PDF_INPUT_BYTES {
@@ -414,34 +415,61 @@ pub fn translate_pdf_file(
     let pages_count = pages.len();
     let (page_w_pt, page_h_pt) = (pages[0].width_pt, pages[0].height_pt);
 
-    let mut raw_paras: Vec<(usize, String, bool)> = Vec::new();
+    let mut paragraphs = Vec::new();
     for (page_idx, page) in pages.iter().enumerate() {
         for (text, is_heading) in group_page_spans_to_paragraphs(page) {
-            raw_paras.push((page_idx, text, is_heading));
+            paragraphs.push(ExtractedPdfParagraph {
+                page_idx,
+                text,
+                is_heading,
+            });
         }
     }
 
-    let texts_only: Vec<String> = raw_paras.iter().map(|(_, t, _)| t.clone()).collect();
-    let (translated, stats) = translate_batch_parallel(&texts_only, opts);
+    Ok(ExtractedPdf {
+        paragraphs,
+        pages_count,
+        page_w_pt,
+        page_h_pt,
+    })
+}
+
+/// Renders translated paragraphs back into a PDF file preserving page dimensions and page breaks.
+pub fn render_translated_pdf(
+    input_path: &Path,
+    output_path: &Path,
+    extracted: ExtractedPdf,
+    translated_texts: Vec<String>,
+    fonts_dir: Option<&Path>,
+) -> Result<(), EngineServiceError> {
+    if translated_texts.len() != extracted.paragraphs.len() {
+        return Err(EngineServiceError::Parse(format!(
+            "Translated paragraph count mismatch: expected {}, got {}",
+            extracted.paragraphs.len(),
+            translated_texts.len()
+        )));
+    }
 
     let title = input_path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("Translated PDF");
     let mut doc = DocumentRoot::new(title);
-    // Preserve original PDF page dimensions (pt -> mm)
     let pt_to_mm = 25.4_f32 / 72.0_f32;
     doc.metadata.document_settings = Some(serde_json::json!({
-        "pageWidthMm": (page_w_pt * pt_to_mm).max(50.0),
-        "pageHeightMm": (page_h_pt * pt_to_mm).max(50.0),
+        "pageWidthMm": (extracted.page_w_pt * pt_to_mm).max(50.0),
+        "pageHeightMm": (extracted.page_h_pt * pt_to_mm).max(50.0),
     }));
 
-    let mut doc_paras = Vec::with_capacity(translated.len());
+    let mut doc_paras = Vec::with_capacity(translated_texts.len());
     let mut prev_page = 0usize;
-    for (idx, ((page_idx, _, is_heading), tr_text)) in
-        raw_paras.into_iter().zip(translated).enumerate()
+    for (idx, (meta, tr_text)) in extracted
+        .paragraphs
+        .into_iter()
+        .zip(translated_texts)
+        .enumerate()
     {
-        let style_id = if is_heading {
+        let style_id = if meta.is_heading {
             "heading-1"
         } else {
             "default-body"
@@ -451,13 +479,13 @@ pub fn translate_pdf_file(
             style_id,
             &tr_text,
         );
-        if idx > 0 && page_idx != prev_page {
+        if idx > 0 && meta.page_idx != prev_page {
             p.overrides = Some(tok_core::LayoutLockOverrides {
                 force_page_break_before: true,
                 ..Default::default()
             });
         }
-        prev_page = page_idx;
+        prev_page = meta.page_idx;
         doc_paras.push(p);
     }
 
@@ -477,25 +505,7 @@ pub fn translate_pdf_file(
         None,
         &req,
     )?;
-
-    let detected = texts_only
-        .iter()
-        .find(|s| !s.trim().is_empty())
-        .map(|s| detect_language(s))
-        .unwrap_or(stats.detected_source_lang);
-
-    Ok(FileTranslateReport {
-        input_path: input_path.to_string_lossy().to_string(),
-        output_path: output_path.to_string_lossy().to_string(),
-        format: "pdf".to_string(),
-        paragraphs_processed: stats.paragraphs_processed,
-        unique_segments: stats.unique_segments,
-        cache_hits: stats.cache_hits,
-        words_translated: stats.words_translated,
-        pages_count,
-        elapsed_ms: start.elapsed().as_millis() as u64,
-        detected_source_lang: detected,
-    })
+    Ok(())
 }
 
 #[cfg(test)]
@@ -503,7 +513,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn translate_docx_preserves_xml_structure_and_formatting() {
+    fn rebuild_docx_preserves_xml_structure_and_formatting() {
         let dir = tempfile::tempdir().unwrap();
         let in_path = dir.path().join("input.docx");
         let out_path = dir.path().join("output.docx");
@@ -520,14 +530,15 @@ mod tests {
             zw.finish().unwrap();
         }
 
-        let opts = TranslateOptions {
-            source_lang: TranslationLanguage::He,
-            target_lang: TranslationLanguage::En,
-            ..Default::default()
-        };
-        let report = translate_docx_file(&in_path, &out_path, &opts).unwrap();
-        assert_eq!(report.format, "docx");
-        assert!(report.words_translated >= 2);
+        let extracted = extract_docx_texts(&in_path).unwrap();
+        assert_eq!(extracted.texts, vec!["ספר חדש".to_string()]);
+        rebuild_docx_with_translations(
+            &in_path,
+            &out_path,
+            extracted,
+            &["new book".to_string()],
+        )
+        .unwrap();
 
         let out_file = File::open(&out_path).unwrap();
         let mut za = ZipArchive::new(out_file).unwrap();
@@ -538,6 +549,6 @@ mod tests {
             .unwrap();
         assert!(out_xml.contains("<w:pPr><w:jc w:val=\"right\"/></w:pPr>"));
         assert!(out_xml.contains("<w:rPr><w:b/></w:rPr>"));
-        assert!(out_xml.to_lowercase().contains("book"));
+        assert!(out_xml.contains("new book"));
     }
 }
