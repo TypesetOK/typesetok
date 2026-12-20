@@ -1,3 +1,4 @@
+mod mcp;
 mod updater;
 
 use std::env;
@@ -44,6 +45,7 @@ COMMANDS:
     inspect-package <INPUT>         Inspect .tok package manifest, metadata, and assets
     inspect-font <PATH.ttf>         Validate external font (glyf/OS2 fsType/Hebrew coverage) and emit JSON report
     preflight <INPUT> [OUTPUT.json] Run real pre-press preflight evaluation and emit PreflightReport JSON
+    mcp                             Run MCP (Model Context Protocol) JSON-RPC 2.0 server over stdio
     analyze-layout <IN> [OUT.json]  Analyze PDF/scan page layout and recommend TypesetOK template
     generate-layout-dataset <IN> <OUT.json>  Export synthetic ground-truth annotations from typeset pages
     check-update [--json]           Check GitHub for a newer tok-cli release
@@ -907,6 +909,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         "worker" => {
             handle_worker()?;
+        }
+        "mcp" => {
+            mcp::run_mcp_stdio()?;
         }
         "incremental-typeset" => {
             if args.len() < 4 {
