@@ -192,6 +192,13 @@ pub fn import_docx_file(
     options: &DocxImportOptions,
 ) -> Result<DocxImportOutput, DocxImportError> {
     let p = path.as_ref();
+    const MAX_DOCX_FILE_BYTES: u64 = 128 * 1024 * 1024;
+    let meta = fs::metadata(p)?;
+    if meta.len() > MAX_DOCX_FILE_BYTES {
+        return Err(DocxImportError::Zip(
+            "DOCX file exceeds maximum allowed size (128 MB)".to_string(),
+        ));
+    }
     let bytes = fs::read(p)?;
     let hint = p.file_name().and_then(|s| s.to_str());
     import_docx_bytes(&bytes, hint, options)

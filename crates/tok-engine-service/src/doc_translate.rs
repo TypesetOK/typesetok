@@ -323,9 +323,13 @@ fn extract_pdf_pages_all_streams(
             .or_else(|| raw_stream.strip_suffix(b"\n"))
             .unwrap_or(raw_stream);
 
-        let mut decoder = ZlibDecoder::new(trimmed);
+        const MAX_PDF_STREAM_BYTES: u64 = 64 * 1024 * 1024;
+        let mut decoder = ZlibDecoder::new(trimmed).take(MAX_PDF_STREAM_BYTES + 1);
         let mut decompressed = Vec::new();
-        if decoder.read_to_end(&mut decompressed).is_ok() && !decompressed.is_empty() {
+        if decoder.read_to_end(&mut decompressed).is_ok()
+            && !decompressed.is_empty()
+            && (decompressed.len() as u64) <= MAX_PDF_STREAM_BYTES
+        {
             synthetic_pdf.extend_from_slice(&decompressed);
             synthetic_pdf.push(b'\n');
         }
@@ -391,6 +395,13 @@ pub fn translate_pdf_file(
     fonts_dir: Option<&Path>,
 ) -> Result<FileTranslateReport, EngineServiceError> {
     let start = Instant::now();
+    const MAX_PDF_INPUT_BYTES: u64 = 200 * 1024 * 1024;
+    let meta = fs::metadata(input_path)?;
+    if meta.len() > MAX_PDF_INPUT_BYTES {
+        return Err(EngineServiceError::Parse(
+            "PDF file exceeds maximum allowed size (200 MB)".into(),
+        ));
+    }
     let pdf_bytes = fs::read(input_path)?;
     let pages = extract_pdf_pages_all_streams(&pdf_bytes)?;
     if pages.is_empty() {

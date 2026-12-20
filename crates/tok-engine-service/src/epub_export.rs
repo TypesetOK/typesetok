@@ -86,8 +86,8 @@ pub fn export_document_to_epub3(
         }
     }
 
-    let file = File::create(output_path)?;
-    let mut zip = ZipWriter::new(file);
+    let mut cursor = std::io::Cursor::new(Vec::new());
+    let mut zip = ZipWriter::new(&mut cursor);
 
     let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
     let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
@@ -160,7 +160,8 @@ section.footnotes {{
   border-top: 1px solid #888;
   font-size: 0.9em;
 }}
-aside[epub\:type="footnote"] {{ margin-bottom: 0.5em; }}
+@namespace epub "http://www.idpf.org/2007/ops";
+aside[epub|type="footnote"] {{ margin-bottom: 0.5em; }}
 table {{ width: 100%; border-collapse: collapse; margin: 1em 0; }}
 th, td {{ border: 1px solid #999; padding: 6px 8px; }}
 "#
@@ -310,6 +311,29 @@ th, td {{ border: 1px solid #999; padding: 6px 8px; }}
     // 6. OEBPS/content.opf
     let author_esc = escape_xml(author);
     let uid = doc.id.to_string();
+    fn format_utc_now_iso() -> String {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let days = (secs / 86_400) as i64;
+        let rem = secs % 86_400;
+        let h = rem / 3600;
+        let m = (rem % 3600) / 60;
+        let s = rem % 60;
+        let z = days + 719_468;
+        let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+        let doe = (z - era * 146_097) as u64;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let y = (yoe as i64) + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = doy - (153 * mp + 2) / 5 + 1;
+        let mo = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = if mo <= 2 { y + 1 } else { y };
+        format!("{year:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
+    }
+    let modified_ts = format_utc_now_iso();
     let opf = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid" xml:lang="{lang}">
@@ -318,7 +342,7 @@ th, td {{ border: 1px solid #999; padding: 6px 8px; }}
     <dc:title>{title_esc}</dc:title>
     <dc:creator>{author_esc}</dc:creator>
     <dc:language>{lang}</dc:language>
-    <meta property="dcterms:modified">2026-12-10T12:00:00Z</meta>
+    <meta property="dcterms:modified">{modified_ts}</meta>
   </metadata>
   <manifest>
     <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
@@ -333,10 +357,13 @@ th, td {{ border: 1px solid #999; padding: 6px 8px; }}
         .map_err(|e| EngineServiceError::Other(e.to_string()))?;
     zip.write_all(opf.as_bytes())?;
 
-    let finished = zip
-        .finish()
+    zip.finish()
         .map_err(|e| EngineServiceError::Other(e.to_string()))?;
-    let bytes_written = finished.metadata().map(|m| m.len()).unwrap_or(0);
+    drop(zip);
+    let epub_bytes = cursor.into_inner();
+    let bytes_written = epub_bytes.len() as u64;
+    tok_storage::write_atomic(output_path, &epub_bytes)
+        .map_err(|e| EngineServiceError::Other(e.to_string()))?;
 
     Ok(EpubExportSummary {
         output_path: output_path.to_string_lossy().to_string(),

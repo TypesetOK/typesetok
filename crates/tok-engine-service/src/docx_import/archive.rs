@@ -207,8 +207,13 @@ pub fn read_docx_bytes(bytes: &[u8]) -> Result<DocxPackage, DocxImportError> {
             .name()
             .map_err(|e| DocxImportError::Zip(e.to_string()))?
             .into_owned();
-        if entry.is_dir() || !is_safe_zip_name(&name) {
+        if entry.is_dir() {
             continue;
+        }
+        if !is_safe_zip_name(&name) {
+            return Err(DocxImportError::Zip(format!(
+                "Unsafe entry path in DOCX archive: '{name}'"
+            )));
         }
 
         let lower = name.to_ascii_lowercase();

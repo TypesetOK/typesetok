@@ -288,6 +288,7 @@ impl TokPackage {
         }
 
         // 1. Validate every entry before trusting any of them.
+        const MAX_COMPRESSION_RATIO: u64 = 100;
         for i in 0..archive.len() {
             let entry = archive.by_index_raw(i)?;
             let name = entry.name()?.to_string();
@@ -304,11 +305,18 @@ impl TokPackage {
                     name
                 )));
             }
+            let compressed = entry.compressed_size();
+            if entry.size() > 1024 * 1024 && compressed > 0 && entry.size() / compressed > MAX_COMPRESSION_RATIO {
+                return Err(StorageError::CorruptedPackage(format!(
+                    "Entry {} exceeds safe compression ratio",
+                    name
+                )));
+            }
         }
 
         // 2. Read and validate manifest.json
-        let manifest: TokManifest =
-            serde_json::from_str(&read_text_entry(&mut archive, "manifest.json")?)?;
+        let manifest_text = read_text_entry(&mut archive, "manifest.json")?;
+        let manifest: TokManifest = serde_json::from_str(&manifest_text)?;
         MigrationPipeline::validate_version(&manifest.schema_version)?;
 
         // 3. Read document.json (bypass intermediate serde_json::Value when schema is current)
@@ -318,8 +326,7 @@ impl TokPackage {
                 match serde_json::from_str::<DocumentRoot>(&doc_text) {
                     Ok(parsed)
                         if parsed.metadata.schema_version
-                            == crate::migration::CURRENT_SCHEMA_VERSION
-                            || parsed.metadata.schema_version == "1.0" =>
+                            == crate::migration::CURRENT_SCHEMA_VERSION =>
                     {
                         parsed
                     }
@@ -329,10 +336,10 @@ impl TokPackage {
                 Self::migrate_and_deserialize_document(&doc_text)?
             };
 
-        // 4. Read assets and previews
+        // 4. Read assets and previews (counting manifest.json + document.json against total quota)
         let mut assets = HashMap::new();
         let mut previews = HashMap::new();
-        let mut total: u64 = 0;
+        let mut total: u64 = (manifest_text.len() + doc_text.len()) as u64;
 
         for i in 0..archive.len() {
             let file = archive.by_index(i)?;
