@@ -4,6 +4,7 @@ use crate::components::analyze_region_components;
 use crate::context::aggregate_document_context;
 use crate::error::{AnalyzerError, AnalyzerResult};
 use crate::hybrid::{analyze_page_hybrid, HybridPageResult};
+use crate::image_decode::decode_image_pages_to_gray;
 use crate::input::{AnalysisInput, AnalysisOptions};
 use crate::ml_onnx::OnnxLayoutDetector;
 use crate::pdf_vector::{extract_vector_pages, has_vector_text_layer, vector_page_to_regions};
@@ -46,8 +47,8 @@ pub fn analyze_document_pages(
             if ext == "pdf" || bytes.starts_with(b"%PDF-") {
                 analyze_pdf_bytes(&bytes, options, ml_detector.as_mut())?
             } else {
-                let img = GrayImage::from_pgm_bytes(&bytes)?;
-                analyze_raster_pages(&[img], options, ml_detector.as_mut())?
+                let imgs = decode_image_pages_to_gray(&bytes)?;
+                analyze_raster_pages(&imgs, options, ml_detector.as_mut())?
             }
         }
         AnalysisInput::PdfBytes { bytes, .. } => {

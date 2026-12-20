@@ -17,6 +17,7 @@ pub mod error;
 pub mod features;
 pub mod geometry;
 pub mod hybrid;
+pub mod image_decode;
 pub mod input;
 pub mod lshape;
 pub mod metrics;
@@ -43,6 +44,7 @@ pub mod xycut;
 
 pub use error::{AnalyzerError, AnalyzerResult};
 pub use geometry::NormalizedBBox;
+pub use image_decode::{decode_image_pages_to_gray, decode_image_to_gray};
 pub use input::{AnalysisInput, AnalysisOptions, PageRange};
 pub use ocr::{
     recognize_scanned_file, OcrDocumentResult, OcrLanguageMode, OcrPageResult, OcrRegionResult,
