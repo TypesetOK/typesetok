@@ -8,6 +8,7 @@
 
 import { PageDescriptor } from 'tok-viewer';
 import { toHebrewGematria } from '../gematria.js';
+import { t } from '../i18n.js';
 import { ColorJson, colorJsonToCss } from './documentBridge.js';
 import { LineRunLookup, locateLines, renderStyledLine, safeCssColor } from './lineRuns.js';
 
@@ -338,7 +339,7 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
         heightPt: pageHeight,
         htmlContent: `
           <div class="tok-page-layout-rust tok-page-blank" data-page-index="${pageIndex}" style="position: relative; width: 100%; height: 100%; overflow: hidden;">
-            <div class="tok-blank-page-notice" style="position: absolute; top: 50%; left: 0; right: 0; text-align: center; color: var(--tok-text-muted, #888); font-size: 11px; font-style: italic; opacity: 0.5;">[עמוד חלק]</div>
+            <div class="tok-blank-page-notice" style="position: absolute; top: 50%; left: 0; right: 0; text-align: center; color: var(--tok-text-muted, #888); font-size: 11px; font-style: italic; opacity: 0.5;">${escapeHtml(t('canvasBlankPageNotice'))}</div>
           </div>
         `
       };
@@ -561,7 +562,7 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
         : '';
 
       const emptyNotice = (!frame.lines || frame.lines.length === 0)
-        ? `<div class="tok-frame-empty" style="font-size: 10px; color: var(--tok-text-muted); font-style: italic; text-align: center; padding-top: 15px;">[אין טקסט בעמוד זה]</div>`
+        ? `<div class="tok-frame-empty" style="font-size: 10px; color: var(--tok-text-muted); font-style: italic; text-align: center; padding-top: 15px;">${escapeHtml(t('canvasEmptyFrameNotice'))}</div>`
         : '';
 
       return `

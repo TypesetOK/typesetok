@@ -163,10 +163,13 @@ const TEMPLATE_TITLES: Record<string, string> = {
 const BLANK_TEMPLATE_TITLE = 'מסמך ריק.tok';
 import { countWords, getParagraphWordCount, clearWordCountCache } from './textStats';
 import { confirmDialog } from './components/ConfirmDialog';
+import { ProblemReportModal, recordClientErrorLine } from './components/ProblemReportModal';
+import { friendlyErrorText, extractRawErrorMessage } from './utils/friendlyErrors';
 export { countWords, getParagraphWordCount, clearWordCountCache };
 
 export class TypesetOkApp {
   private root: HTMLElement;
+  private problemModal = new ProblemReportModal();
   private topBar!: TopSystemBar;
   private structureBar!: StructureBar;
   private canvas!: SpreadCanvas;
@@ -503,7 +506,7 @@ export class TypesetOkApp {
             this.syncOutlineFromResponse(res);
             this.showToast('נוספה כותרת חדשה לעץ');
           } catch (e) {
-            this.showToast(String(e));
+            this.showToast(friendlyErrorText(e), true);
           }
         }
       },
@@ -514,7 +517,7 @@ export class TypesetOkApp {
             const res = await host.deleteHeading({ nodeId });
             this.syncOutlineFromResponse(res);
           } catch (e) {
-            this.showToast(String(e));
+            this.showToast(friendlyErrorText(e), true);
           }
         }
       },
@@ -525,7 +528,7 @@ export class TypesetOkApp {
             const res = await host.reorderHeading({ nodeId, targetIndex: newIndex });
             this.syncOutlineFromResponse(res);
           } catch (e) {
-            this.showToast(String(e));
+            this.showToast(friendlyErrorText(e), true);
           }
         }
       },
@@ -537,7 +540,7 @@ export class TypesetOkApp {
             this.syncOutlineFromResponse(res);
             this.showToast('מספור הכותרות חושב מחדש');
           } catch (e) {
-            this.showToast(String(e));
+            this.showToast(friendlyErrorText(e), true);
           }
         }
       },
@@ -1397,9 +1400,11 @@ export class TypesetOkApp {
       }
     }
 
-    // 8c. Continuous Autosave & Draft Recovery initialization
+    // 8c. Continuous Autosave, Crash / Unexpected Exit Detection & Draft Recovery
+    this.installGlobalErrorHandlers();
     this.initAutosave();
     runWhenIdle(() => {
+      this.checkStartupHealthAndNotify();
       this.checkDraftRecoveryOnStartup();
     });
 
@@ -3355,7 +3360,7 @@ export class TypesetOkApp {
     const enqueueSectionOp = (label: string, runner: () => Promise<void>): void => {
       sectionChain = sectionChain
         .then(runner)
-        .catch((err: any) => this.showToast(`${label}: ${err?.message ?? String(err)}`, true));
+        .catch((err: any) => this.showToast(`${label}: ${friendlyErrorText(err)}`, true));
     };
 
     const res = executeAiIrActions(actions, {
@@ -3864,7 +3869,7 @@ export class TypesetOkApp {
       })
       .catch((err: any) => {
         if (requestId !== this.pdfPreviewRequestId) return;
-        this.pdfPreviewModal.setError(err?.message ?? String(err));
+        this.pdfPreviewModal.setError(friendlyErrorText(err, 'errPdfExportFailed'));
       });
   }
 
@@ -3896,7 +3901,7 @@ export class TypesetOkApp {
         })
         .catch((err: any) => {
           this.statusBar?.setBusy(false);
-          this.showToast(tf('toastExportError', { error: err?.message ?? String(err) }), true);
+          this.showToast(tf('toastExportError', { error: friendlyErrorText(err, 'errPdfExportFailed') }), true);
         });
     } else {
       this.showToast(t('toastExportSimulated'));
@@ -5453,7 +5458,7 @@ export class TypesetOkApp {
         } catch (err: any) {
           console.error('[TOK] Failed to save document:', err);
           if (!options.silent) {
-            this.showToast(tf('toastSaveError', { error: err?.message ?? String(err) }), true);
+            this.showToast(tf('toastSaveError', { error: friendlyErrorText(err) }), true);
           }
           return false;
         }
@@ -5496,7 +5501,7 @@ export class TypesetOkApp {
         } catch (err: any) {
           console.error('[TOK] Failed to export/save file:', err);
           if (!options.silent) {
-            this.showToast(tf('toastSaveError', { error: err?.message ?? String(err) }), true);
+            this.showToast(tf('toastSaveError', { error: friendlyErrorText(err) }), true);
           }
           return false;
         }
@@ -5616,8 +5621,10 @@ export class TypesetOkApp {
           }
           const isZipError = rawMsg.includes('Zip error') || rawMsg.includes('EOCD');
           const errorMsg = isZipError
-            ? 'הקובץ אינו חבילת פרויקט (.tok) תקינה. אם זהו מסמך Word או Markdown, השתמש ב"ייבוא מסמך".'
-            : (err?.userMessage || rawMsg);
+            ? (i18n.getLanguage() === 'en'
+              ? 'This file is not a valid TypesetOK (.tok) project archive. For Word or Markdown files, use Import Document.'
+              : 'הקובץ אינו חבילת פרויקט (.tok) תקינה. אם זהו מסמך Word או Markdown, השתמש ב"ייבוא מסמך".')
+            : friendlyErrorText(err);
           this.showToast(tf('toastOpenError', { error: errorMsg }), true);
           if (!this.hasOpenDocument) this.welcomeModal.show();
         });
@@ -5748,7 +5755,7 @@ export class TypesetOkApp {
       this.importTemplateModal.show(result);
     } catch (err: any) {
       console.error('[TOK] Import error:', err);
-      this.showToast(tf('toastImportError', { error: err?.userMessage || err?.message || String(err) }), true);
+      this.showToast(tf('toastImportError', { error: friendlyErrorText(err) }), true);
       if (!this.hasOpenDocument) this.welcomeModal.show();
     }
   }
@@ -5776,7 +5783,7 @@ export class TypesetOkApp {
           this.pendingImportResult = { result, filePath: file.name };
           this.importTemplateModal.show(result);
         } catch (e: any) {
-          this.showToast(tf('toastImportError', { error: e?.userMessage || e?.message || String(e) }), true);
+          this.showToast(tf('toastImportError', { error: friendlyErrorText(e) }), true);
         }
       };
       if (isDocx) {
@@ -6268,7 +6275,7 @@ export class TypesetOkApp {
                 const docRoot = JSON.parse(text);
                 this.loadDocumentRoot(docRoot, file.name, file.name.replace(/\.(tok|json)$/i, ''));
               } catch (e: any) {
-                this.showToast(tf('toastOpenError', { error: e?.message || 'Invalid format' }), true);
+                this.showToast(tf('toastOpenError', { error: friendlyErrorText(e, 'errCorruptOrInvalidFile') }), true);
               }
             };
             reader.readAsText(file);
@@ -6325,7 +6332,7 @@ export class TypesetOkApp {
             }
           }).catch((err: any) => {
             console.error('[TOK] Save dialog error:', err);
-            this.showToast(tf('toastSaveError', { error: err?.message || String(err) }), true);
+            this.showToast(tf('toastSaveError', { error: friendlyErrorText(err) }), true);
           });
         } else {
           return this.saveDocumentToFile(defaultName);
@@ -6417,7 +6424,7 @@ export class TypesetOkApp {
               `יוצא EPUB3 בהצלחה (${res.chaptersCount} מדורים, ${res.footnotesCount} הערות לחיצות)`
             );
           } catch (err) {
-            this.showToast(`שגיאה בייצוא EPUB3: ${String(err)}`, true);
+            this.showToast(tf('toastEpubExportError', { error: friendlyErrorText(err) }), true);
           }
         })();
         break;
@@ -6916,6 +6923,71 @@ export class TypesetOkApp {
       return this.closeDocument();
     } finally {
       this.isClosingInProgress = false;
+    }
+  }
+
+  private errorHandlersInstalled = false;
+
+  private installGlobalErrorHandlers(): void {
+    if (this.errorHandlersInstalled || typeof window === 'undefined') return;
+    this.errorHandlersInstalled = true;
+
+    const reportError = (raw: string, context: string) => {
+      // Ignore benign browser layout loop notices that do not break functionality.
+      if (/ResizeObserver loop (limit exceeded|completed with undelivered notifications)/i.test(raw)) {
+        return;
+      }
+      const line = `${context}: ${raw}`;
+      recordClientErrorLine(line);
+      const host = getHostBridge();
+      if (host.has('logClientError') && host.logClientError) {
+        void host.logClientError('error', line).catch(() => {});
+      }
+      this.problemModal.show({
+        kind: 'runtime_error',
+        summary: friendlyErrorText(raw),
+        details: line,
+        timestamp: new Date().toISOString(),
+        onNotify: (msg, isErr) => this.showToast(msg, Boolean(isErr)),
+      });
+    };
+
+    window.addEventListener('error', (event: ErrorEvent) => {
+      const msg = extractRawErrorMessage(event.error || event.message);
+      if (!msg || msg === 'Script error.') return;
+      const loc = event.filename ? ` (${event.filename.split(/[\\/]/).pop()}:${event.lineno}:${event.colno})` : '';
+      reportError(`${msg}${loc}`, 'Unhandled error');
+    });
+
+    window.addEventListener('unhandledrejection', (event: PromiseRejectionEvent) => {
+      const msg = extractRawErrorMessage(event.reason);
+      if (!msg) return;
+      // Ignore benign cancellations and web-preview unavailability notices.
+      if (/AbortError|user cancelled|Desktop host unavailable/i.test(msg)) return;
+      reportError(msg, 'Unhandled promise rejection');
+    });
+  }
+
+  private async checkStartupHealthAndNotify(): Promise<void> {
+    try {
+      const host = getHostBridge();
+      if (!host.has('getStartupHealth') || !host.getStartupHealth) return;
+      const report = await host.getStartupHealth();
+      if (!report?.hadUnexpectedExit) return;
+
+      this.problemModal.show({
+        kind: 'unexpected_exit',
+        summary: report.summary,
+        timestamp: report.timestamp,
+        onNotify: (msg, isErr) => this.showToast(msg, Boolean(isErr)),
+        onClose: () => {
+          if (host.has('acknowledgeStartupHealth') && host.acknowledgeStartupHealth) {
+            void host.acknowledgeStartupHealth().catch(() => {});
+          }
+        },
+      });
+    } catch (err) {
+      console.warn('[TOK] Failed to inspect startup health:', err);
     }
   }
 }

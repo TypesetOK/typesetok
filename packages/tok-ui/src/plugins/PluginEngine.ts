@@ -10,6 +10,8 @@
  * - Panic & Error boundary: uncaught errors in commands or plugins never crash or freeze the host
  */
 
+import { tf } from '../i18n.js';
+import { friendlyErrorText } from '../utils/friendlyErrors.js';
 import {
   Disposable,
   DocumentStats,
@@ -325,7 +327,7 @@ export class PluginEngine {
           await cmd.action();
         } catch (err: any) {
           console.error(`[PLUGIN-ENGINE] Error executing command '${cmd.title}' from plugin '${p.name}':`, err);
-          showToast(`שגיאה בתוסף ${p.name}: ${err?.message ?? String(err)}`, true);
+          showToast(tf('toastPluginError', { name: p.name, error: friendlyErrorText(err) }), true);
         }
       };
 
