@@ -560,6 +560,8 @@ pub const SUPPORTED_CAPABILITIES: &[&str] = &[
     "vocalizeText",
     "stripNikud",
     "vocalizeWordCandidates",
+    "translateGetConfig",
+    "translateTestConnection",
     "translateText",
     "translateParagraphs",
     "translateDocxFile",
@@ -574,11 +576,16 @@ pub const SUPPORTED_CAPABILITIES: &[&str] = &[
     "aiGetCapabilities",
     "aiValidateIr",
     "aiPlanCommands",
+    "aiRunTaskStream",
+    "aiPlanCommandsStream",
+    "aiRunTool",
+    "aiOnStream",
     "aiCancel",
     "agentApiGetStatus",
     "agentApiConfigure",
     "agentApiRotateToken",
     "agentApiUpdateSnapshot",
+    "agentApiRespondWriteApproval",
 ];
 
 pub struct AppState {
