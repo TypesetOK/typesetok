@@ -179,8 +179,13 @@ pub fn tok_start_updater_window(
     state: State<'_, AppState>,
     task: UpdaterWindowTask,
 ) -> Result<(), String> {
+    let is_en = task.direction.as_deref() == Some("ltr");
     if !updater::is_safe_release_asset_url(&task.download_url) {
-        return Err("כתובת הורדה לא תקינה".to_string());
+        return Err(if is_en {
+            "Invalid download URL".to_string()
+        } else {
+            "כתובת הורדה לא תקינה".to_string()
+        });
     }
     if app.get_webview_window("updater").is_none() {
         let task_json = serde_json::to_string(&task).unwrap_or_else(|_| "{}".to_string());
@@ -188,12 +193,17 @@ pub fn tok_start_updater_window(
         let webview_data_dir = state.user_data_dir.join("EBWebView");
         let _ = std::fs::create_dir_all(&webview_data_dir);
 
+        let win_title = if is_en {
+            "TypesetOK - Software Update"
+        } else {
+            "TypesetOK - עדכון תוכנה"
+        };
         tauri::WebviewWindowBuilder::new(
             &app,
             "updater",
             tauri::WebviewUrl::App("updater.html".into()),
         )
-        .title("TypesetOK - עדכון תוכנה")
+        .title(win_title)
         .inner_size(440.0, 210.0)
         .resizable(false)
         .maximizable(false)
@@ -240,6 +250,9 @@ pub async fn tok_apply_update(
     if res.success && (is_silent || is_zip) {
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(150));
+            if let Some(state) = app.try_state::<AppState>() {
+                state.logger.mark_clean_exit(&state.user_data_dir);
+            }
             app.exit(0);
         });
     }
