@@ -3,6 +3,7 @@
 mod agent_api;
 mod ai;
 mod ai_ir;
+mod ai_tools;
 mod assets;
 mod commands;
 mod fonts;
@@ -441,11 +442,15 @@ fn main() {
             commands::tok_ai_get_capabilities,
             commands::tok_ai_validate_ir,
             commands::tok_ai_plan_commands,
+            commands::tok_ai_run_task_stream,
+            commands::tok_ai_plan_commands_stream,
+            commands::tok_ai_run_tool,
             commands::tok_ai_cancel,
             commands::tok_agent_api_get_status,
             commands::tok_agent_api_configure,
             commands::tok_agent_api_rotate_token,
             commands::tok_agent_api_update_snapshot,
+            commands::tok_agent_api_respond_write_approval,
             commands::tok_visual_diff_documents,
             commands::tok_export_epub3,
             commands::tok_run_offline_ocr,
