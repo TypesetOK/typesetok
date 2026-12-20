@@ -697,9 +697,8 @@ impl AgentApiServer {
                                 stream.set_read_timeout(Some(Duration::from_secs(IO_TIMEOUT_SECS)));
                             let _ = stream
                                 .set_write_timeout(Some(Duration::from_secs(IO_TIMEOUT_SECS)));
-                            let settings = st.lock().map(|s| s.snapshot()).unwrap_or_default();
                             let _ = handle_connection(
-                                stream, &settings, &snap, &sess, &approvals, &audit, &app_clone,
+                                stream, &st, &snap, &sess, &approvals, &audit, &app_clone,
                             );
                         })
                         .ok();
@@ -865,7 +864,7 @@ fn write_empty_response(stream: &mut TcpStream, status: u16, reason: &str) {
 
 fn handle_connection(
     mut stream: TcpStream,
-    settings: &BTreeMap<String, String>,
+    settings_store: &Arc<Mutex<SettingsStore>>,
     latest_snapshot: &Arc<RwLock<Option<Value>>>,
     session: &Arc<Mutex<WorkspaceSession>>,
     approvals: &Arc<WriteApprovalBroker>,
@@ -928,6 +927,11 @@ fn handle_connection(
         return Ok(());
     }
 
+    // Lock settings only after lock-free /health handling.
+    let settings = settings_store
+        .lock()
+        .map(|s| s.snapshot())
+        .unwrap_or_default();
     // Require Bearer token on all other endpoints.
     let expected_token = settings
         .get(SETTING_AGENT_TOKEN)
@@ -961,10 +965,10 @@ fn handle_connection(
         return Ok(());
     }
 
-    let allow_writes = parse_bool_setting_default_true(settings, SETTING_AGENT_ALLOW_WRITES);
-    let token_approved = parse_bool_setting(settings, SETTING_AGENT_TOKEN_APPROVED);
+    let allow_writes = parse_bool_setting_default_true(&settings, SETTING_AGENT_ALLOW_WRITES);
+    let token_approved = parse_bool_setting(&settings, SETTING_AGENT_TOKEN_APPROVED);
     let auto_approve =
-        token_approved || parse_bool_setting_default_true(settings, SETTING_AGENT_AUTO_APPROVE);
+        token_approved || parse_bool_setting_default_true(&settings, SETTING_AGENT_AUTO_APPROVE);
 
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/api/v1/capabilities") => match get_capabilities_manifest() {
