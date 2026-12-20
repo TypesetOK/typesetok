@@ -7029,6 +7029,16 @@ export class TypesetOkApp {
         void this.showAgentConsentDialog(requestId, source, count, detailSummary, timeoutSecs);
         return;
       }
+      if (payload.type === 'agent-ir-sync-from-rust' && (payload as any).document) {
+        this.actionHud.hide();
+        void this.loadDocumentRoot((payload as any).document, this.currentFilePath || '', this.documentTitle)
+          .then(() => {
+            this.setDirty(true);
+            this.syncAgentApiSnapshot();
+          })
+          .catch(() => {});
+        return;
+      }
       if (payload.type === 'agent-ir-apply') {
         const actions = payload.actions as Array<{ op: string; [key: string]: unknown }> | undefined;
         if (!Array.isArray(actions) || actions.length === 0) {

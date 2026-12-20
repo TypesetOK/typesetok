@@ -881,6 +881,20 @@ impl FontManager {
             .collect()
     }
 
+    /// Returns a sorted list of all registered font family names (embedded, external, and system).
+    pub fn registered_families(&self) -> Vec<String> {
+        let mut names: BTreeSet<String> = self
+            .fonts
+            .keys()
+            .filter(|k| !k.ends_with(BOLD_SUFFIX))
+            .cloned()
+            .collect();
+        for fam in self.weights.keys() {
+            names.insert(fam.clone());
+        }
+        names.into_iter().collect()
+    }
+
     /// Returns true if `family` (exact, alias, or case-insensitive) exists in the manager without falling back blindly.
     pub fn is_family_available(&self, family: &str) -> bool {
         self.font_exact(family).is_some()

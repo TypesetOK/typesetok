@@ -6,6 +6,7 @@
 //! single source of truth with an in-memory [`TypesettingEngine`] paragraph cache.
 
 pub mod ai_ir;
+pub mod diagnostics;
 pub mod doc_translate;
 pub mod document;
 pub mod docx_import;
@@ -22,6 +23,7 @@ pub mod session;
 pub mod toc_service;
 pub mod visual_diff;
 
+pub use diagnostics::{build_layout_diagnostics, render_page_svg_preview};
 pub use document::{
     build_font_manager, collect_referenced_font_families, create_sample_hebrew_document,
     inspect_font_bytes, inspect_font_file, inspect_package, load_document_input,

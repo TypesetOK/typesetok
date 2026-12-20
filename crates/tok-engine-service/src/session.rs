@@ -255,6 +255,37 @@ impl WorkspaceSession {
         self.document.as_ref()
     }
 
+    pub fn document_mut(&mut self) -> Option<&mut DocumentModel> {
+        self.document.as_mut()
+    }
+
+    pub fn set_document(&mut self, model: DocumentModel) {
+        self.manifest = manifest_for_root(model.root());
+        self.last_document_id = Some(model.root().id);
+        self.document = Some(model);
+        self.last_pages.clear();
+        self.engine.clear_cache();
+    }
+
+    pub fn clear_document(&mut self) {
+        self.document = None;
+        self.assets_package = None;
+        self.assets_source_fingerprint = None;
+        self.last_pages.clear();
+        self.last_document_id = None;
+        self.engine.clear_cache();
+    }
+
+    pub fn retypeset_active(&mut self, with_preflight: bool) -> Result<TypesetOutput, EngineServiceError> {
+        let root = self
+            .document
+            .as_ref()
+            .ok_or_else(|| EngineServiceError::Validation("No active document loaded".to_string()))?
+            .root()
+            .clone();
+        Ok(self.typeset_document(&root, with_preflight))
+    }
+
     pub fn clear_cache(&mut self) {
         self.engine.clear_cache();
         self.last_pages.clear();

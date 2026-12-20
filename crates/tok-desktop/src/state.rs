@@ -456,6 +456,10 @@ impl PathPolicy {
         &self.projects_dir
     }
 
+    pub fn projects_dir(&self) -> &Path {
+        &self.projects_dir
+    }
+
     pub fn authorize_path(&mut self, path: &Path) {
         if let Ok(norm) = normalize_path(path) {
             self.authorized_paths.insert(norm);

@@ -22,14 +22,20 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 use tok_core::hebrew::{vocalize_text, NikudOptions};
+use tok_core::model::{DocumentModel, DocumentRoot, Flow, FlowId, FlowType};
+use tok_core::styles::ParagraphStyle;
 use tok_core::translate::{TranslateOptions, TranslationLanguage};
 use tok_engine_service::ai_ir::{
-    get_capabilities_manifest, validate_ir_plan_with_snapshot, AiIrOp, AI_CAPABILITIES_JSON,
+    apply_ir_to_document_root, get_capabilities_manifest, snapshot_document_root,
+    validate_ir_plan_with_snapshot, AiIrOp, AI_CAPABILITIES_JSON,
 };
 use tok_engine_service::index_service::{generate_indexes_report, IndexAppendixConfig};
 use tok_engine_service::proof::proofread_sacred_text;
 use tok_engine_service::toc_service::generate_toc_preview;
-use tok_engine_service::{evaluate_preflight, PreflightRequest, WorkspaceSession};
+use tok_engine_service::{
+    build_layout_diagnostics, evaluate_preflight, import_docx_file, render_page_svg_preview,
+    write_atomic, DocxImportOptions, PdfRenderRequest, PreflightRequest, WorkspaceSession,
+};
 use tok_typeset::toc::TocConfig;
 
 pub const SETTING_AGENT_ENABLED: &str = "tok_agent_api_enabled";
@@ -1016,6 +1022,68 @@ fn handle_connection(
                             return Ok(());
                         }
                     }
+                    if session
+                        .lock()
+                        .ok()
+                        .and_then(|s| s.document().map(|_| ()))
+                        .is_some()
+                    {
+                        let rust_res = session.lock().map(|mut sess| {
+                            let report = if let Some(doc_mut) = sess.document_mut() {
+                                apply_ir_to_document_root(doc_mut.root_mut(), &res.accepted_actions)
+                            } else {
+                                tok_engine_service::ai_ir::IrApplyReport {
+                                    applied_count: 0,
+                                    failed: Vec::new(),
+                                    created_para_ids: Vec::new(),
+                                }
+                            };
+                            let ts_out = sess.retypeset_active(true).ok();
+                            let snap_val = sess.document().map(|d| snapshot_document_root(d.root()));
+                            let doc_val = sess.document().and_then(|d| serde_json::to_value(d.root()).ok());
+                            (report, ts_out, snap_val, doc_val)
+                        });
+                        if let Ok((report, ts_out, snap_val, doc_val)) = rust_res {
+                            if let Some(sv) = snap_val {
+                                if let Ok(mut guard) = latest_snapshot.write() {
+                                    *guard = Some(sv);
+                                }
+                            }
+                            if let Some(dv) = doc_val {
+                                let _ = app.emit(
+                                    "tok:event",
+                                    json!({
+                                        "type": "agent-ir-sync-from-rust",
+                                        "summary": res.summary,
+                                        "document": dv
+                                    }),
+                                );
+                            }
+                            let page_count = ts_out.as_ref().map(|o| o.pages.len()).unwrap_or(0);
+                            let preflight_status = ts_out
+                                .as_ref()
+                                .and_then(|o| o.preflight.as_ref())
+                                .map(|p| format!("{:?}", p.overall_status))
+                                .unwrap_or_else(|| "unknown".to_string());
+                            audit_log.record("http", "ir_apply", &res.summary, "applied_rust_sync", Some(report.applied_count), None);
+                            write_json_response(
+                                &mut stream,
+                                200,
+                                "OK",
+                                &json!({
+                                    "mode": "rust-sync",
+                                    "appliedCount": report.applied_count,
+                                    "createdParaIds": report.created_para_ids,
+                                    "failed": report.failed,
+                                    "pageCount": page_count,
+                                    "preflightStatus": preflight_status,
+                                    "rejected": res.rejected_actions,
+                                    "warnings": res.warnings
+                                }),
+                            );
+                            return Ok(());
+                        }
+                    }
                     emit_ir_apply_event(app, &res.summary, &res.accepted_actions);
                     audit_log.record("http", "ir_apply", &res.summary, "dispatched", Some(res.accepted_actions.len()), None);
                     write_json_response(
@@ -1023,6 +1091,7 @@ fn handle_connection(
                         202,
                         "Accepted",
                         &json!({
+                            "mode": "ui-dispatch",
                             "dispatched": res.accepted_actions.len(),
                             "rejected": res.rejected_actions,
                             "warnings": res.warnings
@@ -1163,8 +1232,205 @@ fn desktop_mcp_tools() -> Value {
                     "direction": { "type": "string", "enum": ["he_to_en", "en_to_he"] }
                 }
             }
+        },
+        {
+            "name": "tok_create_document",
+            "description": "Create a new document directly in WorkspaceSession (works even with no open document in UI).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string" },
+                    "author": { "type": "string" },
+                    "templateType": { "type": "string", "enum": ["gemara", "prose", "notes", "mikraot", "bulletin", "blank"] },
+                    "pageSize": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "tok_open_document",
+            "description": "Open a .tok package from an authorized path into WorkspaceSession.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["path"],
+                "properties": { "path": { "type": "string" } }
+            }
+        },
+        {
+            "name": "tok_save_document",
+            "description": "Save the active document in WorkspaceSession to an authorized .tok path.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["path"],
+                "properties": { "path": { "type": "string" } }
+            }
+        },
+        {
+            "name": "tok_close_document",
+            "description": "Close the active document in WorkspaceSession (optionally saving first).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "savePath": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "tok_list_documents",
+            "description": "List .tok documents inside the authorized projects directory.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "tok_import_docx",
+            "description": "Import a .docx file from an authorized path into the active WorkspaceSession.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["inputPath"],
+                "properties": { "inputPath": { "type": "string" } }
+            }
+        },
+        {
+            "name": "tok_export_pdf",
+            "description": "Export the active typeset document to PDF at an authorized path.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["outputPath"],
+                "properties": {
+                    "outputPath": { "type": "string" },
+                    "format": { "type": "string", "enum": ["pdfx1a", "pdfx4", "pdf"] }
+                }
+            }
+        },
+        {
+            "name": "tok_export_html",
+            "description": "Export the active typeset document to pre-paginated HTML (optionally saved to outputPath).",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "outputPath": { "type": "string" } }
+            }
+        },
+        {
+            "name": "tok_render_page_preview",
+            "description": "Render a visual SVG preview of a typeset page (0-based pageIndex) so agents can inspect layout.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "pageIndex": { "type": "integer", "minimum": 0 },
+                    "outputPath": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "tok_get_layout_diagnostics",
+            "description": "Return detailed layout diagnostics per page and frame (bounds, vertical fill %, spring gaps, header/folio overlap, resolved fonts, overflow).",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "pageIndex": { "type": "integer", "minimum": 0 } }
+            }
+        },
+        {
+            "name": "tok_list_installed_fonts",
+            "description": "List all font family names currently available to the TypesetOK typesetting engine.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "tok_get_audit_log",
+            "description": "Return recent Agent API audit log entries.",
+            "inputSchema": { "type": "object", "properties": {} }
         }
     ])
+}
+
+fn build_new_document_model(
+    title: &str,
+    author: Option<&str>,
+    template_type: &str,
+    page_size: Option<&str>,
+) -> DocumentModel {
+    let mut root = DocumentRoot::new(title);
+    if let Some(a) = author.filter(|s| !s.trim().is_empty()) {
+        root.metadata.author = Some(a.trim().to_string());
+    }
+    root.commentary_sync_mode = Some("continuous".to_string());
+    let mut settings = json!({
+        "templateType": template_type,
+        "commentarySyncMode": "continuous"
+    });
+    if let Some(ps) = page_size {
+        settings["pageSize"] = json!(ps);
+    }
+    if template_type == "gemara" || template_type == "mikraot" {
+        settings["marginTopMm"] = json!(18.0);
+        settings["marginBottomMm"] = json!(20.0);
+        settings["marginInsideMm"] = json!(20.0);
+        settings["marginOutsideMm"] = json!(16.0);
+        root.paragraph_styles = vec![
+            ParagraphStyle {
+                id: "gemara".to_string(),
+                name: "גמרא".to_string(),
+                font_family: "Frank Ruhl Libre".to_string(),
+                font_size_pt: 13.0,
+                line_height_pt: 18.0,
+                font_weight: 700,
+                ..Default::default()
+            },
+            ParagraphStyle {
+                id: "rashi".to_string(),
+                name: "רש״י".to_string(),
+                font_family: "Noto Rashi Hebrew".to_string(),
+                font_size_pt: 10.5,
+                line_height_pt: 14.5,
+                font_weight: 400,
+                ..Default::default()
+            },
+            ParagraphStyle {
+                id: "tosafot".to_string(),
+                name: "תוספות".to_string(),
+                font_family: "Noto Rashi Hebrew".to_string(),
+                font_size_pt: 10.0,
+                line_height_pt: 14.0,
+                font_weight: 400,
+                ..Default::default()
+            },
+        ];
+        if let Some(sec) = root.sections.first_mut() {
+            sec.flows.clear();
+            if template_type == "gemara" {
+                sec.layout_kind = Some("tzurat_hadaf".to_string());
+                sec.flows.push(Flow::new(FlowId::new("gemara"), FlowType::Main));
+                sec.flows.push(Flow::new(FlowId::new("rashi"), FlowType::CommentA));
+                sec.flows.push(Flow::new(FlowId::new("tosafot"), FlowType::CommentB));
+            } else {
+                sec.flows.push(Flow::new(FlowId::new("mikra"), FlowType::Main));
+                sec.flows.push(Flow::new(FlowId::new("rashi"), FlowType::CommentA));
+                sec.flows.push(Flow::new(FlowId::new("ramban"), FlowType::CommentB));
+            }
+        }
+    }
+    root.metadata.document_settings = Some(settings);
+    DocumentModel::new(root)
+}
+
+fn authorize_agent_path(app: &AppHandle, raw: &str) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return Err("Invalid empty or NUL-containing path".to_string());
+    }
+    if trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
+        return Err("UNC network paths are not permitted".to_string());
+    }
+    let state = app.state::<crate::state::AppState>();
+    let policy = state
+        .paths
+        .lock()
+        .map_err(|_| "PathPolicy lock poisoned".to_string())?;
+    let p = std::path::Path::new(trimmed);
+    let candidate = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        policy.projects_dir().join(p)
+    };
+    policy.assert_authorized(&candidate)
 }
 
 fn dispatch_mcp_jsonrpc(
@@ -1336,12 +1602,79 @@ fn dispatch_mcp_jsonrpc(
                                         "content": [{ "type": "text", "text": reason }]
                                     }))
                                 } else {
+                                    // Prefer direct synchronous Rust execution when WorkspaceSession has a document.
+                                    let has_rust_doc = session
+                                        .lock()
+                                        .ok()
+                                        .and_then(|s| s.document().map(|_| ()))
+                                        .is_some();
+                                    if has_rust_doc {
+                                        let rust_res = session.lock().map(|mut sess| {
+                                            let report = if let Some(doc_mut) = sess.document_mut() {
+                                                apply_ir_to_document_root(doc_mut.root_mut(), &res.accepted_actions)
+                                            } else {
+                                                tok_engine_service::ai_ir::IrApplyReport {
+                                                    applied_count: 0,
+                                                    failed: Vec::new(),
+                                                    created_para_ids: Vec::new(),
+                                                }
+                                            };
+                                            let ts_out = sess.retypeset_active(true).ok();
+                                            let snap_val = sess.document().map(|d| snapshot_document_root(d.root()));
+                                            let doc_val = sess.document().and_then(|d| serde_json::to_value(d.root()).ok());
+                                            (report, ts_out, snap_val, doc_val)
+                                        });
+                                        if let Ok((report, ts_out, snap_val, doc_val)) = rust_res {
+                                            if let Some(sv) = snap_val {
+                                                if let Ok(mut guard) = latest_snapshot.write() {
+                                                    *guard = Some(sv);
+                                                }
+                                            }
+                                            if let Some(dv) = doc_val {
+                                                let _ = app.emit(
+                                                    "tok:event",
+                                                    json!({
+                                                        "type": "agent-ir-sync-from-rust",
+                                                        "summary": res.summary,
+                                                        "document": dv
+                                                    }),
+                                                );
+                                            }
+                                            let page_count = ts_out.as_ref().map(|o| o.pages.len()).unwrap_or(0);
+                                            let preflight_status = ts_out
+                                                .as_ref()
+                                                .and_then(|o| o.preflight.as_ref())
+                                                .map(|p| format!("{:?}", p.overall_status))
+                                                .unwrap_or_else(|| "unknown".to_string());
+                                            audit_log.record("mcp", "tok_apply_ir", &res.summary, "applied_rust_sync", Some(report.applied_count), None);
+                                            return Some(json!({
+                                                "jsonrpc": "2.0",
+                                                "id": id,
+                                                "result": {
+                                                    "content": [{
+                                                        "type": "text",
+                                                        "text": serde_json::to_string_pretty(&json!({
+                                                            "mode": "rust-sync",
+                                                            "appliedCount": report.applied_count,
+                                                            "createdParaIds": report.created_para_ids,
+                                                            "failed": report.failed,
+                                                            "pageCount": page_count,
+                                                            "preflightStatus": preflight_status,
+                                                            "rejected": res.rejected_actions,
+                                                            "warnings": res.warnings
+                                                        })).unwrap_or_default()
+                                                    }]
+                                                }
+                                            }));
+                                        }
+                                    }
                                     emit_ir_apply_event(app, &res.summary, &res.accepted_actions);
                                     audit_log.record("mcp", "tok_apply_ir", &res.summary, "dispatched", Some(res.accepted_actions.len()), None);
                                     Ok(json!({
                                         "content": [{
                                             "type": "text",
                                             "text": serde_json::to_string_pretty(&json!({
+                                                "mode": "ui-dispatch",
                                                 "dispatched": res.accepted_actions.len(),
                                                 "rejected": res.rejected_actions,
                                                 "warnings": res.warnings
@@ -1531,6 +1864,240 @@ fn dispatch_mcp_jsonrpc(
                             })),
                         }
                     }
+                }
+                "tok_create_document" => {
+                    if !allow_writes {
+                        Ok(json!({ "isError": true, "content": [{ "type": "text", "text": "Agent API is read-only." }] }))
+                    } else {
+                        let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("מסמך חדש");
+                        let author = args.get("author").and_then(|v| v.as_str());
+                        let tpl = args.get("templateType").and_then(|v| v.as_str()).unwrap_or("gemara");
+                        let page_size = args.get("pageSize").and_then(|v| v.as_str());
+                        let model = build_new_document_model(title, author, tpl, page_size);
+                        let snap = snapshot_document_root(model.root());
+                        let doc_val = serde_json::to_value(model.root()).ok();
+                        match session.lock() {
+                            Ok(mut sess) => {
+                                sess.set_document(model);
+                                let page_count = sess.retypeset_active(true).map(|o| o.pages.len()).unwrap_or(0);
+                                if let Ok(mut guard) = latest_snapshot.write() {
+                                    *guard = Some(snap.clone());
+                                }
+                                if let Some(dv) = doc_val {
+                                    let _ = app.emit("tok:event", json!({ "type": "agent-ir-sync-from-rust", "summary": "create_document", "document": dv }));
+                                }
+                                audit_log.record("mcp", "tok_create_document", title, "created", Some(1), None);
+                                Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "created": true, "title": title, "templateType": tpl, "pageCount": page_count, "snapshot": snap })).unwrap_or_default() }] }))
+                            }
+                            Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
+                        }
+                    }
+                }
+                "tok_open_document" => {
+                    let raw_path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                    match authorize_agent_path(app, raw_path) {
+                        Ok(resolved) => match session.lock() {
+                            Ok(mut sess) => match sess.open_package(&resolved, None) {
+                                Ok(model) => {
+                                    let snap = snapshot_document_root(model.root());
+                                    let doc_val = serde_json::to_value(model.root()).ok();
+                                    let page_count = sess.retypeset_active(true).map(|o| o.pages.len()).unwrap_or(0);
+                                    if let Ok(mut guard) = latest_snapshot.write() {
+                                        *guard = Some(snap.clone());
+                                    }
+                                    if let Some(dv) = doc_val {
+                                        let _ = app.emit("tok:event", json!({ "type": "agent-ir-sync-from-rust", "summary": "open_document", "document": dv }));
+                                    }
+                                    audit_log.record("mcp", "tok_open_document", raw_path, "opened", None, None);
+                                    Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "opened": true, "path": resolved.to_string_lossy(), "pageCount": page_count, "snapshot": snap })).unwrap_or_default() }] }))
+                                }
+                                Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] })),
+                            },
+                            Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
+                        },
+                        Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e }] })),
+                    }
+                }
+                "tok_save_document" => {
+                    if !allow_writes {
+                        Ok(json!({ "isError": true, "content": [{ "type": "text", "text": "Agent API is read-only." }] }))
+                    } else {
+                        let raw_path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                        match authorize_agent_path(app, raw_path) {
+                            Ok(resolved) => match session.lock() {
+                                Ok(mut sess) => match sess.save_active_package(&resolved, None) {
+                                    Ok(()) => {
+                                        audit_log.record("mcp", "tok_save_document", raw_path, "saved", None, None);
+                                        Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "saved": true, "path": resolved.to_string_lossy() })).unwrap_or_default() }] }))
+                                    }
+                                    Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] })),
+                                },
+                                Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
+                            },
+                            Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e }] })),
+                        }
+                    }
+                }
+                "tok_close_document" => {
+                    let save_path = args.get("savePath").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty());
+                    if let Some(sp) = save_path {
+                        if let Ok(resolved) = authorize_agent_path(app, sp) {
+                            if let Ok(mut sess) = session.lock() {
+                                let _ = sess.save_active_package(&resolved, None);
+                            }
+                        }
+                    }
+                    if let Ok(mut sess) = session.lock() {
+                        sess.clear_document();
+                    }
+                    if let Ok(mut guard) = latest_snapshot.write() {
+                        *guard = None;
+                    }
+                    audit_log.record("mcp", "tok_close_document", "Closed active document", "closed", None, None);
+                    Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "closed": true })).unwrap_or_default() }] }))
+                }
+                "tok_list_documents" => {
+                    use tauri::Manager;
+                    let dir = app.state::<crate::state::AppState>().paths.lock().map(|p| p.projects_dir().to_path_buf());
+                    match dir {
+                        Ok(d) => {
+                            let mut files = Vec::new();
+                            if let Ok(rd) = std::fs::read_dir(&d) {
+                                for entry in rd.flatten() {
+                                    let path = entry.path();
+                                    if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("tok")) {
+                                        files.push(json!({
+                                            "name": entry.file_name().to_string_lossy(),
+                                            "path": path.to_string_lossy()
+                                        }));
+                                    }
+                                }
+                            }
+                            Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "directory": d.to_string_lossy(), "documents": files })).unwrap_or_default() }] }))
+                        }
+                        Err(_) => Err((-32603, "PathPolicy lock poisoned".to_string())),
+                    }
+                }
+                "tok_import_docx" => {
+                    if !allow_writes {
+                        Ok(json!({ "isError": true, "content": [{ "type": "text", "text": "Agent API is read-only." }] }))
+                    } else {
+                        let raw_path = args.get("inputPath").and_then(|v| v.as_str()).unwrap_or("");
+                        match authorize_agent_path(app, raw_path) {
+                            Ok(resolved) => match import_docx_file(&resolved, &DocxImportOptions::default()) {
+                                Ok(out) => {
+                                    let snap = snapshot_document_root(out.model.root());
+                                    let doc_val = serde_json::to_value(out.model.root()).ok();
+                                    let page_count = if let Ok(mut sess) = session.lock() {
+                                        sess.set_document(out.model);
+                                        sess.retypeset_active(true).map(|o| o.pages.len()).unwrap_or(0)
+                                    } else { 0 };
+                                    if let Ok(mut guard) = latest_snapshot.write() {
+                                        *guard = Some(snap.clone());
+                                    }
+                                    if let Some(dv) = doc_val {
+                                        let _ = app.emit("tok:event", json!({ "type": "agent-ir-sync-from-rust", "summary": "import_docx", "document": dv }));
+                                    }
+                                    Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "imported": true, "pageCount": page_count, "report": out.report })).unwrap_or_default() }] }))
+                                }
+                                Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] })),
+                            },
+                            Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e }] })),
+                        }
+                    }
+                }
+                "tok_export_pdf" => {
+                    let raw_out = args.get("outputPath").and_then(|v| v.as_str()).unwrap_or("");
+                    let fmt = args.get("format").and_then(|v| v.as_str());
+                    match authorize_agent_path(app, raw_out) {
+                        Ok(resolved) => {
+                            let req = PdfRenderRequest::from_ui_options(fmt, None, None, None, None);
+                            match session.lock() {
+                                Ok(mut sess) => match sess.render_active_pdf(&resolved, &req) {
+                                    Ok(()) => {
+                                        audit_log.record("mcp", "tok_export_pdf", raw_out, "exported", None, None);
+                                        Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "exported": true, "outputPath": resolved.to_string_lossy() })).unwrap_or_default() }] }))
+                                    }
+                                    Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] })),
+                                },
+                                Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
+                            }
+                        }
+                        Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e }] })),
+                    }
+                }
+                "tok_export_html" => {
+                    let out_opt = args.get("outputPath").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty());
+                    match session.lock() {
+                        Ok(mut sess) => match sess.render_active_html() {
+                            Ok(html) => {
+                                if let Some(raw_out) = out_opt {
+                                    match authorize_agent_path(app, raw_out) {
+                                        Ok(resolved) => {
+                                            if let Err(e) = write_atomic(&resolved, html.as_bytes()) {
+                                                return Some(json!({ "jsonrpc": "2.0", "id": id, "result": { "isError": true, "content": [{ "type": "text", "text": e.to_string() }] } }));
+                                            }
+                                            Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "exported": true, "outputPath": resolved.to_string_lossy(), "bytes": html.len() })).unwrap_or_default() }] }))
+                                        }
+                                        Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e }] })),
+                                    }
+                                } else {
+                                    Ok(json!({ "content": [{ "type": "text", "text": html }] }))
+                                }
+                            }
+                            Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] })),
+                        },
+                        Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
+                    }
+                }
+                "tok_render_page_preview" => {
+                    let page_idx = args.get("pageIndex").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                    let out_opt = args.get("outputPath").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty());
+                    match session.lock() {
+                        Ok(sess) => {
+                            let pages = sess.last_pages();
+                            if let Some(page) = pages.get(page_idx) {
+                                let svg = render_page_svg_preview(page, page_idx);
+                                if let Some(raw_out) = out_opt {
+                                    if let Ok(resolved) = authorize_agent_path(app, raw_out) {
+                                        let _ = write_atomic(&resolved, svg.as_bytes());
+                                        return Some(json!({ "jsonrpc": "2.0", "id": id, "result": { "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "format": "svg", "outputPath": resolved.to_string_lossy(), "bytes": svg.len() })).unwrap_or_default() }] } }));
+                                    }
+                                }
+                                Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "svg", "svg": svg })).unwrap_or_default() }] }))
+                            } else {
+                                Ok(json!({ "isError": true, "content": [{ "type": "text", "text": format!("Page index {page_idx} out of range (pageCount={})", pages.len()) }] }))
+                            }
+                        }
+                        Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
+                    }
+                }
+                "tok_get_layout_diagnostics" => {
+                    let target_page = args.get("pageIndex").and_then(|v| v.as_u64()).map(|n| n as usize);
+                    match session.lock() {
+                        Ok(sess) => {
+                            let pages: Vec<_> = sess.last_pages().iter().map(|p| (**p).clone()).collect();
+                            let report = build_layout_diagnostics(
+                                sess.document().map(|d| d.root()),
+                                &pages,
+                                sess.font_manager(),
+                                target_page,
+                            );
+                            Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&report).unwrap_or_default() }] }))
+                        }
+                        Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
+                    }
+                }
+                "tok_list_installed_fonts" => match session.lock() {
+                    Ok(sess) => {
+                        let fonts = sess.font_manager().registered_families();
+                        Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "count": fonts.len(), "fonts": fonts })).unwrap_or_default() }] }))
+                    }
+                    Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
+                },
+                "tok_get_audit_log" => {
+                    let entries = audit_log.snapshot();
+                    Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&entries).unwrap_or_default() }] }))
                 }
                 _ => Err((-32601, format!("Unknown tool: {tool}"))),
             }
