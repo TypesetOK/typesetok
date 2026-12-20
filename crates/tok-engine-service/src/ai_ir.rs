@@ -29,7 +29,7 @@ use tok_typeset::toc::TocConfig;
 
 pub const AI_CAPABILITIES_JSON: &str = include_str!("../../../schemas/ai/tok_ai_capabilities.json");
 
-pub const MAX_IR_ACTIONS: usize = 48;
+pub const MAX_IR_ACTIONS: usize = 64;
 pub const MAX_SNAPSHOT_CHARS: usize = 64_000;
 pub const MAX_PROMPT_CHARS: usize = 6_000;
 pub const MAX_SCREENSHOT_BASE64_LEN: usize = 4 * 1024 * 1024;
@@ -450,6 +450,170 @@ pub enum AiIrOp {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         suppress_page_number: Option<bool>,
     },
+    #[serde(rename_all = "camelCase")]
+    SetParagraphStyleId {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flow_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        para_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        para_ids: Option<Vec<String>>,
+        style_id: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    BatchApplyParagraphStyle {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flow_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        match_style_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        match_pattern: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        font_family: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        font_size_pt: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        font_weight: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_height_pt: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space_before_pt: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space_after_pt: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        first_line_indent_pt: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        alignment: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        keep_with_next: Option<bool>,
+    },
+    #[serde(rename_all = "camelCase")]
+    DuplicateStyle {
+        source_style_id: String,
+        target_style_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        font_family: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        font_size_pt: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        font_weight: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_height_pt: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    DeleteStyle { style_id: String },
+    #[serde(rename_all = "camelCase")]
+    FindAndReplace {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flow_id: Option<String>,
+        find: String,
+        replace: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        is_regex: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_replacements: Option<usize>,
+    },
+    #[serde(rename_all = "camelCase")]
+    VocalizeParagraph {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flow_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        para_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        strip: Option<bool>,
+    },
+    #[serde(rename_all = "camelCase")]
+    TranslateParagraph {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flow_id: Option<String>,
+        para_id: String,
+        direction: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    ApplyTextSpanStyle {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flow_id: Option<String>,
+        para_id: String,
+        match_text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        all_occurrences: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        font_family: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        font_size_pt: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        font_weight: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        italic: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        underline: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tracking_em: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetSidenoteMarginSide { side: String },
+    #[serde(rename_all = "camelCase")]
+    AssignMasterPage {
+        master_page_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        section_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        section_index: Option<usize>,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetSectionProperties {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        section_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        section_index: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        columns: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        column_gutter_pt: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        draw_column_rule: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start_on_odd_page: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        master_page_id: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetCoverAndFrontmatter {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        author: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cover_subtitle: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cover_binding: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        suppress_first_page_header: Option<bool>,
+    },
+    #[serde(rename_all = "camelCase")]
+    DeleteGrepRule { id: String },
+    #[serde(rename_all = "camelCase")]
+    ToggleGrepRule { id: String, enabled: bool },
+    #[serde(rename_all = "camelCase")]
+    AddPreflightWaiver {
+        code: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetGematriaFormat { format: String },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -496,6 +660,22 @@ pub struct IrApplyReport {
 pub fn get_capabilities_manifest() -> Result<Value, String> {
     serde_json::from_str(AI_CAPABILITIES_JSON)
         .map_err(|e| format!("Failed to parse built-in AI capabilities manifest: {e}"))
+}
+
+/// Returns a compact JSON capability manifest omitting verbose `example` objects
+/// to save context tokens on local models and cloud calls.
+pub fn build_compact_capabilities_json() -> String {
+    let Ok(mut val) = get_capabilities_manifest() else {
+        return AI_CAPABILITIES_JSON.to_string();
+    };
+    if let Some(ops) = val.get_mut("ops").and_then(|v| v.as_array_mut()) {
+        for op in ops {
+            if let Some(obj) = op.as_object_mut() {
+                obj.remove("example");
+            }
+        }
+    }
+    serde_json::to_string(&val).unwrap_or_else(|_| AI_CAPABILITIES_JSON.to_string())
 }
 
 fn check_range(name: &str, val: f64, min: f64, max: f64) -> Result<(), String> {
@@ -1033,6 +1213,180 @@ fn validate_ir_op(op: &AiIrOp) -> Result<(), String> {
                 }
             }
         }
+        AiIrOp::SetParagraphStyleId {
+            para_id,
+            para_ids,
+            style_id,
+            ..
+        } => {
+            check_non_empty("styleId", style_id)?;
+            let has_single = para_id.as_deref().is_some_and(|s| !s.trim().is_empty());
+            let has_many = para_ids.as_ref().is_some_and(|v| !v.is_empty());
+            if !has_single && !has_many {
+                return Err("set_paragraph_style_id requires paraId or non-empty paraIds".to_string());
+            }
+            if let Some(list) = para_ids {
+                if list.len() > 200 {
+                    return Err("paraIds exceeds maximum of 200 items".to_string());
+                }
+            }
+        }
+        AiIrOp::BatchApplyParagraphStyle {
+            match_style_id,
+            match_pattern,
+            font_size_pt,
+            font_weight,
+            line_height_pt,
+            space_before_pt,
+            space_after_pt,
+            first_line_indent_pt,
+            alignment,
+            color,
+            ..
+        } => {
+            if match_style_id.as_deref().unwrap_or("").trim().is_empty()
+                && match_pattern.as_deref().unwrap_or("").trim().is_empty()
+            {
+                return Err(
+                    "batch_apply_paragraph_style requires matchStyleId or matchPattern".to_string(),
+                );
+            }
+            if let Some(pat) = match_pattern.as_deref().filter(|s| !s.trim().is_empty()) {
+                regex::RegexBuilder::new(pat)
+                    .size_limit(256 * 1024)
+                    .build()
+                    .map_err(|e| format!("Invalid matchPattern regex: {e}"))?;
+            }
+            check_opt_range("fontSizePt", *font_size_pt, 5.0, 144.0)?;
+            if let Some(w) = font_weight {
+                if !(100..=900).contains(w) {
+                    return Err(format!("fontWeight must be between 100 and 900 (got {w})"));
+                }
+            }
+            check_opt_range("lineHeightPt", *line_height_pt, 5.0, 200.0)?;
+            check_opt_range("spaceBeforePt", *space_before_pt, 0.0, 120.0)?;
+            check_opt_range("spaceAfterPt", *space_after_pt, 0.0, 120.0)?;
+            check_opt_range("firstLineIndentPt", *first_line_indent_pt, -72.0, 144.0)?;
+            check_opt_enum("alignment", alignment.as_deref(), ALIGNMENTS)?;
+            check_opt_hex_color(color.as_deref())?;
+        }
+        AiIrOp::DuplicateStyle {
+            source_style_id,
+            target_style_id,
+            font_size_pt,
+            font_weight,
+            line_height_pt,
+            color,
+            ..
+        } => {
+            check_non_empty("sourceStyleId", source_style_id)?;
+            check_non_empty("targetStyleId", target_style_id)?;
+            check_opt_range("fontSizePt", *font_size_pt, 5.0, 144.0)?;
+            if let Some(w) = font_weight {
+                if !(100..=900).contains(w) {
+                    return Err(format!("fontWeight must be between 100 and 900 (got {w})"));
+                }
+            }
+            check_opt_range("lineHeightPt", *line_height_pt, 5.0, 200.0)?;
+            check_opt_hex_color(color.as_deref())?;
+        }
+        AiIrOp::DeleteStyle { style_id } => {
+            check_non_empty("styleId", style_id)?;
+            if style_id.trim() == "default-body" {
+                return Err("Cannot delete built-in style 'default-body'".to_string());
+            }
+        }
+        AiIrOp::FindAndReplace {
+            find,
+            is_regex,
+            max_replacements,
+            ..
+        } => {
+            check_non_empty("find", find)?;
+            if *is_regex == Some(true) {
+                regex::RegexBuilder::new(find)
+                    .size_limit(256 * 1024)
+                    .build()
+                    .map_err(|e| format!("Invalid find regex: {e}"))?;
+            }
+            if let Some(max) = max_replacements {
+                if !(1..=10_000).contains(max) {
+                    return Err(format!("maxReplacements must be between 1 and 10000 (got {max})"));
+                }
+            }
+        }
+        AiIrOp::VocalizeParagraph { .. } => {}
+        AiIrOp::TranslateParagraph {
+            para_id, direction, ..
+        } => {
+            check_non_empty("paraId", para_id)?;
+            check_enum("direction", direction, &["he_to_en", "en_to_he", "ar_to_he"])?;
+        }
+        AiIrOp::ApplyTextSpanStyle {
+            para_id,
+            match_text,
+            font_size_pt,
+            font_weight,
+            tracking_em,
+            color,
+            ..
+        } => {
+            check_non_empty("paraId", para_id)?;
+            check_non_empty("matchText", match_text)?;
+            check_opt_range("fontSizePt", *font_size_pt, 5.0, 72.0)?;
+            if let Some(w) = font_weight {
+                if !(100..=900).contains(w) {
+                    return Err(format!("fontWeight must be between 100 and 900 (got {w})"));
+                }
+            }
+            check_opt_range("trackingEm", *tracking_em, -0.2, 0.5)?;
+            check_opt_hex_color(color.as_deref())?;
+        }
+        AiIrOp::SetSidenoteMarginSide { side } => {
+            check_enum("side", side, &["outer", "spine", "right", "left"])?;
+        }
+        AiIrOp::AssignMasterPage {
+            master_page_id,
+            section_index,
+            ..
+        } => {
+            check_non_empty("masterPageId", master_page_id)?;
+            if let Some(idx) = section_index {
+                if *idx > 500 {
+                    return Err(format!("sectionIndex must be <= 500 (got {idx})"));
+                }
+            }
+        }
+        AiIrOp::SetSectionProperties {
+            section_index,
+            columns,
+            column_gutter_pt,
+            ..
+        } => {
+            if let Some(idx) = section_index {
+                if *idx > 500 {
+                    return Err(format!("sectionIndex must be <= 500 (got {idx})"));
+                }
+            }
+            if let Some(c) = columns {
+                if !(1..=6).contains(c) {
+                    return Err(format!("columns must be between 1 and 6 (got {c})"));
+                }
+            }
+            check_opt_range("columnGutterPt", *column_gutter_pt, 0.0, 48.0)?;
+        }
+        AiIrOp::SetCoverAndFrontmatter { cover_binding, .. } => {
+            check_opt_enum("coverBinding", cover_binding.as_deref(), COVER_BINDINGS)?;
+        }
+        AiIrOp::DeleteGrepRule { id } | AiIrOp::ToggleGrepRule { id, .. } => {
+            check_non_empty("id", id)?;
+        }
+        AiIrOp::AddPreflightWaiver { code, .. } => {
+            check_non_empty("code", code)?;
+        }
+        AiIrOp::SetGematriaFormat { format } => {
+            check_enum("format", format, &["standard", "with-geresh", "talmudic"])?;
+        }
     }
     Ok(())
 }
@@ -1201,6 +1555,22 @@ fn op_name(op: &AiIrOp) -> &'static str {
         AiIrOp::InsertToc { .. } => "insert_toc",
         AiIrOp::InsertTorahIndex { .. } => "insert_torah_index",
         AiIrOp::SetMasterPage { .. } => "set_master_page",
+        AiIrOp::SetParagraphStyleId { .. } => "set_paragraph_style_id",
+        AiIrOp::BatchApplyParagraphStyle { .. } => "batch_apply_paragraph_style",
+        AiIrOp::DuplicateStyle { .. } => "duplicate_style",
+        AiIrOp::DeleteStyle { .. } => "delete_style",
+        AiIrOp::FindAndReplace { .. } => "find_and_replace",
+        AiIrOp::VocalizeParagraph { .. } => "vocalize_paragraph",
+        AiIrOp::TranslateParagraph { .. } => "translate_paragraph",
+        AiIrOp::ApplyTextSpanStyle { .. } => "apply_text_span_style",
+        AiIrOp::SetSidenoteMarginSide { .. } => "set_sidenote_margin_side",
+        AiIrOp::AssignMasterPage { .. } => "assign_master_page",
+        AiIrOp::SetSectionProperties { .. } => "set_section_properties",
+        AiIrOp::SetCoverAndFrontmatter { .. } => "set_cover_and_frontmatter",
+        AiIrOp::DeleteGrepRule { .. } => "delete_grep_rule",
+        AiIrOp::ToggleGrepRule { .. } => "toggle_grep_rule",
+        AiIrOp::AddPreflightWaiver { .. } => "add_preflight_waiver",
+        AiIrOp::SetGematriaFormat { .. } => "set_gematria_format",
     }
 }
 
@@ -1537,14 +1907,15 @@ pub fn normalize_screenshot_base64(raw: Option<&str>) -> Result<Option<(String, 
     Ok(Some((mime, clean_b64)))
 }
 
-/// Builds the system and user prompts containing the full TypesetOK capability manifest JSON
-/// and the current document snapshot JSON, with an optional user-configured extra directive.
-pub fn build_ir_prompts_with_options(
+/// Builds the system and user prompts containing the TypesetOK capability manifest JSON
+/// (full or compact) and the current document snapshot JSON, with an optional extra directive.
+pub fn build_ir_prompts_with_options_and_mode(
     user_prompt: &str,
     document_snapshot: &Value,
     language: Option<&str>,
     has_screenshot: bool,
     extra_directive: Option<&str>,
+    compact_manifest: bool,
 ) -> Result<(String, String), String> {
     let trimmed_prompt = user_prompt.trim();
     if trimmed_prompt.is_empty() {
@@ -1584,6 +1955,12 @@ pub fn build_ir_prompts_with_options(
         })
         .unwrap_or_default();
 
+    let manifest_text = if compact_manifest {
+        build_compact_capabilities_json()
+    } else {
+        AI_CAPABILITIES_JSON.to_string()
+    };
+
     let system_prompt = format!(
         "You are the typesetting planner inside TypesetOK.\n\
          Your job is to translate the user's request into a strict JSON action plan using ONLY the operations in the capability manifest below.\n\
@@ -1591,12 +1968,13 @@ pub fn build_ir_prompts_with_options(
          - Output ONLY a valid JSON object matching {{\"summary\": string, \"actions\": [...]}}. No prose, no markdown fences.\n\
          - Write \"summary\" concisely in {summary_lang}.\n\
          - Use only ops and parameter names/ranges listed in the manifest.\n\
-         - Reuse real styleId, flowId, and paraId values from the current document snapshot.\n\
-         - For set_grep_rule, ensure pattern is a valid Rust/RE2 regex (no lookahead/backreferences).\n\
+         - Reuse real styleId, flowId, paraId, masterPageId, and fontFamily values from the current document snapshot.\n\
+         - For set_grep_rule, batch_apply_paragraph_style, and find_and_replace regexes, ensure valid Rust/RE2 regex (no lookahead/backreferences).\n\
+         - Prefer bulk ops (batch_apply_paragraph_style, find_and_replace) when editing many paragraphs.\n\
          - Preserve sacred names, nikud, and author text unless the user explicitly asks to edit text.\n\
          - Prefer minimal, coherent, high-craft Hebrew book typography changes.\n\
          - {vision_note}{extra_block}\n\n\
-         CAPABILITY MANIFEST (JSON):\n{AI_CAPABILITIES_JSON}"
+         CAPABILITY MANIFEST (JSON):\n{manifest_text}"
     );
 
     let user_message = format!(
@@ -1604,6 +1982,25 @@ pub fn build_ir_prompts_with_options(
     );
 
     Ok((system_prompt, user_message))
+}
+
+/// Builds the system and user prompts containing the full TypesetOK capability manifest JSON
+/// and the current document snapshot JSON, with an optional user-configured extra directive.
+pub fn build_ir_prompts_with_options(
+    user_prompt: &str,
+    document_snapshot: &Value,
+    language: Option<&str>,
+    has_screenshot: bool,
+    extra_directive: Option<&str>,
+) -> Result<(String, String), String> {
+    build_ir_prompts_with_options_and_mode(
+        user_prompt,
+        document_snapshot,
+        language,
+        has_screenshot,
+        extra_directive,
+        false,
+    )
 }
 
 /// Builds the system and user prompts containing the full TypesetOK capability manifest JSON
@@ -1683,12 +2080,33 @@ pub fn snapshot_document_root(root: &DocumentRoot) -> Value {
         })
         .collect();
 
+    let mut headings_outline: Vec<Value> = Vec::new();
+    for sec in &root.sections {
+        for f in &sec.flows {
+            for p in &f.paragraphs {
+                let is_heading = p.heading_level.is_some()
+                    || p.style_id.to_ascii_lowercase().contains("heading")
+                    || p.style_id.to_ascii_lowercase().contains("title");
+                if is_heading && headings_outline.len() < 80 {
+                    let preview: String = p.text.chars().take(100).collect();
+                    headings_outline.push(json!({
+                        "flowId": f.id.0,
+                        "paraId": p.id.to_string(),
+                        "styleId": p.style_id,
+                        "text": preview,
+                    }));
+                }
+            }
+        }
+    }
+
     json!({
         "title": root.metadata.title,
         "author": root.metadata.author,
         "sectionCount": root.sections.len(),
         "settings": root.metadata.document_settings,
         "runningHeader": root.running_header,
+        "headingsOutline": headings_outline,
         "footnoteApparatusCount": root.footnote_apparatuses.len(),
         "footnoteApparatuses": root.footnote_apparatuses.iter().map(|a| json!({
             "id": a.id,
@@ -2801,6 +3219,507 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                 }
                 Ok(())
             }
+            AiIrOp::SetParagraphStyleId {
+                flow_id,
+                para_id,
+                para_ids,
+                style_id,
+            } => {
+                let flow = find_flow_mut(root, flow_id.as_deref())
+                    .ok_or_else(|| "Target flow not found".to_string())?;
+                let mut targets: std::collections::HashSet<&str> = std::collections::HashSet::new();
+                if let Some(id) = para_id.as_deref() {
+                    targets.insert(id);
+                }
+                if let Some(ids) = para_ids {
+                    for id in ids {
+                        targets.insert(id.as_str());
+                    }
+                }
+                let mut changed = 0usize;
+                for p in &mut flow.paragraphs {
+                    if targets.contains(p.id.to_string().as_str()) {
+                        p.style_id = style_id.clone();
+                        changed += 1;
+                    }
+                }
+                if changed == 0 {
+                    return Err("No matching paragraphs found for set_paragraph_style_id".to_string());
+                }
+                Ok(())
+            }
+            AiIrOp::BatchApplyParagraphStyle {
+                flow_id,
+                match_style_id,
+                match_pattern,
+                style_id,
+                font_family,
+                font_size_pt,
+                font_weight,
+                line_height_pt,
+                space_before_pt,
+                space_after_pt,
+                first_line_indent_pt,
+                alignment,
+                color,
+                keep_with_next,
+            } => {
+                let re = match match_pattern.as_deref().filter(|s| !s.trim().is_empty()) {
+                    Some(pat) => Some(
+                        regex::RegexBuilder::new(pat)
+                            .size_limit(256 * 1024)
+                            .build()
+                            .map_err(|e| format!("Invalid matchPattern regex: {e}"))?,
+                    ),
+                    None => None,
+                };
+                let parsed_color = match color.as_deref() {
+                    Some(c) => Some(parse_hex_color(c)?),
+                    None => None,
+                };
+                let parsed_align = alignment.as_deref().and_then(parse_alignment);
+                let mut style_ids_for_kwn: Vec<String> = Vec::new();
+                let flow = find_flow_mut(root, flow_id.as_deref())
+                    .ok_or_else(|| "Target flow not found".to_string())?;
+                for p in &mut flow.paragraphs {
+                    let style_ok = match_style_id
+                        .as_deref()
+                        .map(|s| s.trim().is_empty() || p.style_id == s)
+                        .unwrap_or(true);
+                    let pat_ok = re.as_ref().map(|r| r.is_match(&p.text)).unwrap_or(true);
+                    if !style_ok || !pat_ok {
+                        continue;
+                    }
+                    if let Some(sid) = style_id {
+                        p.style_id = sid.clone();
+                    }
+                    let mut patch = StylePatch::default();
+                    let mut has_patch = false;
+                    if let Some(ff) = font_family {
+                        patch.font_family = Some(ff.clone());
+                        has_patch = true;
+                    }
+                    if let Some(sz) = font_size_pt {
+                        patch.font_size_pt = Some(*sz as f32);
+                        has_patch = true;
+                    }
+                    if let Some(fw) = font_weight {
+                        patch.font_weight = Some(*fw as u16);
+                        has_patch = true;
+                    }
+                    if let Some(lh) = line_height_pt {
+                        patch.line_height_pt = Some(*lh as f32);
+                        has_patch = true;
+                    }
+                    if let Some(sb) = space_before_pt {
+                        patch.space_before_pt = Some(*sb as f32);
+                        has_patch = true;
+                    }
+                    if let Some(sa) = space_after_pt {
+                        patch.space_after_pt = Some(*sa as f32);
+                        has_patch = true;
+                    }
+                    if let Some(fi) = first_line_indent_pt {
+                        patch.first_line_indent_pt = Some(*fi as f32);
+                        has_patch = true;
+                    }
+                    if let Some(al) = parsed_align {
+                        patch.alignment = Some(al);
+                        has_patch = true;
+                    }
+                    if let Some(ref col) = parsed_color {
+                        patch.color = Some(col.clone());
+                        has_patch = true;
+                    }
+                    if keep_with_next.is_some() {
+                        style_ids_for_kwn.push(p.style_id.clone());
+                    }
+                    if has_patch {
+                        p.style_patches.push(patch);
+                    }
+                }
+                if let Some(kwn) = keep_with_next {
+                    for sid in style_ids_for_kwn {
+                        if let Some(st) = root.paragraph_styles.iter_mut().find(|s| s.id == sid) {
+                            st.keep_with_next = *kwn;
+                        }
+                    }
+                }
+                Ok(())
+            }
+            AiIrOp::DuplicateStyle {
+                source_style_id,
+                target_style_id,
+                name,
+                font_family,
+                font_size_pt,
+                font_weight,
+                line_height_pt,
+                color,
+            } => {
+                let mut cloned = root
+                    .paragraph_styles
+                    .iter()
+                    .find(|s| s.id == *source_style_id)
+                    .cloned()
+                    .ok_or_else(|| format!("Source style '{source_style_id}' not found"))?;
+                cloned.id = target_style_id.clone();
+                cloned.name = name.clone().unwrap_or_else(|| target_style_id.clone());
+                if let Some(ff) = font_family {
+                    cloned.font_family = ff.clone();
+                }
+                if let Some(sz) = font_size_pt {
+                    cloned.font_size_pt = *sz as f32;
+                }
+                if let Some(fw) = font_weight {
+                    cloned.font_weight = *fw as u16;
+                }
+                if let Some(lh) = line_height_pt {
+                    cloned.line_height_pt = *lh as f32;
+                }
+                if let Some(c) = color.as_deref() {
+                    cloned.color = parse_hex_color(c)?;
+                }
+                if let Some(existing) = root
+                    .paragraph_styles
+                    .iter_mut()
+                    .find(|s| s.id == *target_style_id)
+                {
+                    *existing = cloned;
+                } else {
+                    root.paragraph_styles.push(cloned);
+                }
+                Ok(())
+            }
+            AiIrOp::DeleteStyle { style_id } => {
+                let before = root.paragraph_styles.len();
+                root.paragraph_styles.retain(|s| s.id != *style_id);
+                if root.paragraph_styles.len() == before {
+                    return Err(format!("Style '{style_id}' not found"));
+                }
+                Ok(())
+            }
+            AiIrOp::FindAndReplace {
+                flow_id,
+                find,
+                replace,
+                is_regex,
+                max_replacements,
+            } => {
+                let all_flows = flow_id.as_deref().map(|s| s.trim() == "*").unwrap_or(true);
+                let limit = max_replacements.unwrap_or(10_000);
+                let mut count = 0usize;
+                let re = if *is_regex == Some(true) {
+                    Some(
+                        regex::RegexBuilder::new(find)
+                            .size_limit(256 * 1024)
+                            .build()
+                            .map_err(|e| format!("Invalid find regex: {e}"))?,
+                    )
+                } else {
+                    None
+                };
+                for sec in &mut root.sections {
+                    for f in &mut sec.flows {
+                        if !all_flows && Some(f.id.0.as_str()) != flow_id.as_deref() {
+                            continue;
+                        }
+                        for p in &mut f.paragraphs {
+                            if count >= limit {
+                                break;
+                            }
+                            if let Some(ref rx) = re {
+                                let remaining = limit - count;
+                                let matches_here = rx.find_iter(&p.text).take(remaining).count();
+                                if matches_here > 0 {
+                                    let updated = rx
+                                        .replacen(&p.text, remaining, replace.as_str())
+                                        .into_owned();
+                                    p.text = updated;
+                                    p.spans.clear();
+                                    count += matches_here;
+                                }
+                            } else if p.text.contains(find.as_str()) {
+                                let remaining = limit - count;
+                                let mut out = String::new();
+                                let mut rest = p.text.as_str();
+                                while count < limit {
+                                    if let Some(pos) = rest.find(find.as_str()) {
+                                        out.push_str(&rest[..pos]);
+                                        out.push_str(replace.as_str());
+                                        rest = &rest[pos + find.len()..];
+                                        count += 1;
+                                    } else {
+                                        break;
+                                    }
+                                }
+                                let _ = remaining;
+                                out.push_str(rest);
+                                p.text = out;
+                                p.spans.clear();
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            }
+            AiIrOp::VocalizeParagraph {
+                flow_id,
+                para_id,
+                strip,
+            } => {
+                let flow = find_flow_mut(root, flow_id.as_deref())
+                    .ok_or_else(|| "Target flow not found".to_string())?;
+                let do_strip = strip.unwrap_or(false);
+                let target_id = para_id.as_deref();
+                for p in &mut flow.paragraphs {
+                    if let Some(tid) = target_id {
+                        if p.id.to_string() != tid {
+                            continue;
+                        }
+                    }
+                    p.text = if do_strip {
+                        tok_core::hebrew::strip_nikud(&p.text)
+                    } else {
+                        tok_core::hebrew::vocalize_text(
+                            &p.text,
+                            &tok_core::hebrew::NikudOptions::default(),
+                        )
+                        .text
+                    };
+                    p.spans.clear();
+                }
+                Ok(())
+            }
+            AiIrOp::TranslateParagraph {
+                flow_id,
+                para_id,
+                direction,
+            } => {
+                let (src, dst) = match direction.as_str() {
+                    "he_to_en" => (
+                        tok_core::translate::TranslationLanguage::He,
+                        tok_core::translate::TranslationLanguage::En,
+                    ),
+                    "en_to_he" => (
+                        tok_core::translate::TranslationLanguage::En,
+                        tok_core::translate::TranslationLanguage::He,
+                    ),
+                    "ar_to_he" => (
+                        tok_core::translate::TranslationLanguage::Arc,
+                        tok_core::translate::TranslationLanguage::He,
+                    ),
+                    _ => return Err(format!("Unsupported translation direction '{direction}'")),
+                };
+                let flow = find_flow_mut(root, flow_id.as_deref())
+                    .ok_or_else(|| "Target flow not found".to_string())?;
+                let para = flow
+                    .paragraphs
+                    .iter_mut()
+                    .find(|p| p.id.to_string() == *para_id)
+                    .ok_or_else(|| format!("Paragraph '{para_id}' not found"))?;
+                let opts = tok_core::translate::TranslateOptions {
+                    source_lang: src,
+                    target_lang: dst,
+                    ..Default::default()
+                };
+                let (translated, _) = tok_core::translate::translate_text(&para.text, &opts);
+                para.text = translated;
+                para.spans.clear();
+                Ok(())
+            }
+            AiIrOp::ApplyTextSpanStyle {
+                flow_id,
+                para_id,
+                match_text,
+                all_occurrences,
+                font_family,
+                font_size_pt,
+                font_weight,
+                italic,
+                underline,
+                tracking_em,
+                color,
+            } => {
+                let parsed_color = match color.as_deref() {
+                    Some(c) => Some(parse_hex_color(c)?),
+                    None => None,
+                };
+                let fmt = CharacterFormat {
+                    font_family: font_family.clone(),
+                    font_size_pt: font_size_pt.map(|v| v as f32),
+                    font_weight: font_weight.map(|v| v as u16),
+                    italic: *italic,
+                    underline: *underline,
+                    tracking_em: tracking_em.map(|v| v as f32),
+                    color: parsed_color,
+                    ..Default::default()
+                };
+                let flow = find_flow_mut(root, flow_id.as_deref())
+                    .ok_or_else(|| "Target flow not found".to_string())?;
+                let para = flow
+                    .paragraphs
+                    .iter_mut()
+                    .find(|p| p.id.to_string() == *para_id)
+                    .ok_or_else(|| format!("Paragraph '{para_id}' not found"))?;
+                let mut added = 0usize;
+                let mut search_from = 0usize;
+                let all = all_occurrences.unwrap_or(false);
+                while let Some(rel_pos) = para.text[search_from..].find(match_text.as_str()) {
+                    let byte_start = search_from + rel_pos;
+                    let byte_end = byte_start + match_text.len();
+                    let char_start = para.text[..byte_start].chars().count();
+                    let char_end = para.text[..byte_end].chars().count();
+                    para.spans.push(tok_core::spans::TextSpan::new(
+                        char_start,
+                        char_end,
+                        fmt.clone(),
+                    ));
+                    added += 1;
+                    search_from = byte_end;
+                    if !all {
+                        break;
+                    }
+                }
+                if added == 0 {
+                    return Err(format!("Text '{match_text}' not found in paragraph '{para_id}'"));
+                }
+                let char_len = para.text.chars().count();
+                let old = std::mem::take(&mut para.spans);
+                para.spans = tok_core::spans::normalize_spans(old, char_len);
+                Ok(())
+            }
+            AiIrOp::SetSidenoteMarginSide { side } => {
+                ensure_doc_settings_obj(root).insert("sidenoteMarginSide".into(), json!(side));
+                Ok(())
+            }
+            AiIrOp::AssignMasterPage {
+                master_page_id,
+                section_id,
+                section_index,
+            } => {
+                let sec = if let Some(sid) = section_id.as_deref() {
+                    root.sections
+                        .iter_mut()
+                        .find(|s| s.id.to_string() == sid)
+                } else {
+                    let idx = section_index.unwrap_or(0);
+                    root.sections.get_mut(idx)
+                }
+                .ok_or_else(|| "Target section not found".to_string())?;
+                sec.master_page_id = Some(master_page_id.clone());
+                Ok(())
+            }
+            AiIrOp::SetSectionProperties {
+                section_id,
+                section_index,
+                title,
+                columns,
+                column_gutter_pt,
+                draw_column_rule,
+                start_on_odd_page,
+                master_page_id,
+            } => {
+                let sec = if let Some(sid) = section_id.as_deref() {
+                    root.sections
+                        .iter_mut()
+                        .find(|s| s.id.to_string() == sid)
+                } else {
+                    let idx = section_index.unwrap_or(0);
+                    root.sections.get_mut(idx)
+                }
+                .ok_or_else(|| "Target section not found".to_string())?;
+                if let Some(t) = title {
+                    sec.name = t.clone();
+                }
+                if let Some(c) = columns {
+                    sec.column_count = Some(*c as usize);
+                }
+                if let Some(g) = column_gutter_pt {
+                    sec.column_gutter_pt = Some(*g as f32);
+                }
+                if let Some(r) = draw_column_rule {
+                    sec.draw_column_rule = *r;
+                }
+                if let Some(o) = start_on_odd_page {
+                    sec.start_on_odd_page = *o;
+                }
+                if let Some(mp) = master_page_id {
+                    sec.master_page_id = Some(mp.clone());
+                }
+                Ok(())
+            }
+            AiIrOp::SetCoverAndFrontmatter {
+                title,
+                author,
+                cover_subtitle,
+                cover_binding,
+                suppress_first_page_header,
+            } => {
+                if let Some(t) = title {
+                    root.metadata.title = t.clone();
+                    ensure_doc_settings_obj(root).insert("title".into(), json!(t));
+                }
+                if let Some(a) = author {
+                    root.metadata.author = a.clone();
+                    ensure_doc_settings_obj(root).insert("author".into(), json!(a));
+                }
+                if let Some(sub) = cover_subtitle {
+                    ensure_doc_settings_obj(root).insert("coverSubtitle".into(), json!(sub));
+                }
+                if let Some(b) = cover_binding {
+                    ensure_doc_settings_obj(root).insert("coverBinding".into(), json!(b));
+                }
+                if let Some(sup) = suppress_first_page_header {
+                    let cfg = root
+                        .running_header
+                        .get_or_insert_with(RunningHeaderConfig::default);
+                    cfg.suppress_on_first_page_of_section = *sup;
+                }
+                Ok(())
+            }
+            AiIrOp::DeleteGrepRule { id } => {
+                let before = root.grep_rules.len();
+                root.grep_rules.retain(|r| r.id != *id);
+                if root.grep_rules.len() == before {
+                    return Err(format!("GREP rule '{id}' not found"));
+                }
+                Ok(())
+            }
+            AiIrOp::ToggleGrepRule { id, enabled } => {
+                let rule = root
+                    .grep_rules
+                    .iter_mut()
+                    .find(|r| r.id == *id)
+                    .ok_or_else(|| format!("GREP rule '{id}' not found"))?;
+                rule.enabled = *enabled;
+                Ok(())
+            }
+            AiIrOp::AddPreflightWaiver { code, reason } => {
+                let obj = ensure_doc_settings_obj(root);
+                let arr = obj
+                    .entry("preflightWaivers")
+                    .or_insert_with(|| json!([]));
+                if let Some(list) = arr.as_array_mut() {
+                    let entry = json!({
+                        "code": code,
+                        "reason": reason.clone().unwrap_or_default(),
+                    });
+                    if let Some(existing) = list
+                        .iter_mut()
+                        .find(|w| w.get("code").and_then(|v| v.as_str()) == Some(code.as_str()))
+                    {
+                        *existing = entry;
+                    } else {
+                        list.push(entry);
+                    }
+                }
+                Ok(())
+            }
+            AiIrOp::SetGematriaFormat { format } => {
+                ensure_doc_settings_obj(root).insert("gematriaFormat".into(), json!(format));
+                Ok(())
+            }
         })();
 
         match res {
@@ -2827,7 +3746,9 @@ mod tests {
     fn capability_manifest_v2_parses_and_every_example_validates() {
         let manifest = get_capabilities_manifest().unwrap();
         let ops = manifest["ops"].as_array().unwrap();
-        assert_eq!(ops.len(), 32);
+        assert_eq!(ops.len(), 48);
+        let compact = build_compact_capabilities_json();
+        assert!(compact.len() < AI_CAPABILITIES_JSON.len());
 
         for op_def in ops {
             let example = op_def.get("example").expect("manifest op missing example");

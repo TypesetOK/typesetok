@@ -1,7 +1,7 @@
 {
-  "schemaVersion": "2.0.0",
+  "schemaVersion": "3.0.0",
   "engine": "TypesetOK AI Action IR",
-  "maxActionsPerPlan": 48,
+  "maxActionsPerPlan": 64,
   "responseFormat": {
     "type": "object",
     "required": ["summary", "actions"],
@@ -407,6 +407,190 @@
         "suppressPageNumber": "optional boolean"
       },
       "example": { "op": "set_master_page", "id": "chapter-first", "name": "פתיחת פרק", "basedOn": "default", "marginTopMm": 32, "suppressRunningHeader": true }
+    },
+    {
+      "op": "set_paragraph_style_id",
+      "description": "Assign an existing named paragraph styleId to one or more paragraphs.",
+      "params": {
+        "flowId": "optional string (defaults to active flow)",
+        "paraId": "optional string",
+        "paraIds": "optional array of strings (max 200)",
+        "styleId": "non-empty string"
+      },
+      "example": { "op": "set_paragraph_style_id", "paraId": "g-1", "styleId": "heading-1" }
+    },
+    {
+      "op": "batch_apply_paragraph_style",
+      "description": "Apply a named styleId and/or direct style patch to all paragraphs in a flow matching matchStyleId or matchPattern (Rust/RE2 regex).",
+      "params": {
+        "flowId": "optional string (defaults to active flow)",
+        "matchStyleId": "optional string",
+        "matchPattern": "optional regex pattern",
+        "styleId": "optional string",
+        "fontFamily": "optional string",
+        "fontSizePt": "optional number (5..144)",
+        "fontWeight": "optional integer (100..900)",
+        "lineHeightPt": "optional number (5..200)",
+        "spaceBeforePt": "optional number (0..120)",
+        "spaceAfterPt": "optional number (0..120)",
+        "firstLineIndentPt": "optional number (-72..144)",
+        "alignment": "optional string: 'Justified' | 'JustifiedAll' | 'InvertedGoblet' | 'Right' | 'Center' | 'Left'",
+        "color": "optional hex color '#RGB' or '#RRGGBB'",
+        "keepWithNext": "optional boolean"
+      },
+      "example": { "op": "batch_apply_paragraph_style", "matchStyleId": "heading-1", "spaceBeforePt": 18, "alignment": "Center" }
+    },
+    {
+      "op": "duplicate_style",
+      "description": "Clone an existing paragraph style to a new targetStyleId with optional overrides.",
+      "params": {
+        "sourceStyleId": "non-empty string",
+        "targetStyleId": "non-empty string",
+        "name": "optional string",
+        "fontFamily": "optional string",
+        "fontSizePt": "optional number (5..144)",
+        "fontWeight": "optional integer (100..900)",
+        "lineHeightPt": "optional number (5..200)",
+        "color": "optional hex color '#RGB' or '#RRGGBB'"
+      },
+      "example": { "op": "duplicate_style", "sourceStyleId": "default-body", "targetStyleId": "quote-block", "name": "ציטוט", "fontSizePt": 10.0 }
+    },
+    {
+      "op": "delete_style",
+      "description": "Remove a custom paragraph style by styleId (built-in default-body cannot be removed).",
+      "params": {
+        "styleId": "non-empty string"
+      },
+      "example": { "op": "delete_style", "styleId": "old-unused-style" }
+    },
+    {
+      "op": "find_and_replace",
+      "description": "Run deterministic plain-text or Rust/RE2 regex find-and-replace across a flow or all flows.",
+      "params": {
+        "flowId": "optional string (omit or '*' for all flows)",
+        "find": "non-empty string or regex pattern",
+        "replace": "string replacement",
+        "isRegex": "optional boolean",
+        "maxReplacements": "optional integer (1..10000)"
+      },
+      "example": { "op": "find_and_replace", "find": "אדמו\"ר", "replace": "אדמו״ר", "isRegex": false }
+    },
+    {
+      "op": "vocalize_paragraph",
+      "description": "Run TypesetOK's offline Hebrew Nakdan vocalizer (or strip nikud) on a paragraph or active flow.",
+      "params": {
+        "flowId": "optional string (defaults to active flow)",
+        "paraId": "optional string (if omitted, runs on entire flow)",
+        "strip": "optional boolean (true removes nikud instead of adding)"
+      },
+      "example": { "op": "vocalize_paragraph", "paraId": "g-1", "strip": false }
+    },
+    {
+      "op": "translate_paragraph",
+      "description": "Run TypesetOK's offline Hebrew/Aramaic/English dictionary translator on a specific paragraph.",
+      "params": {
+        "flowId": "optional string (defaults to active flow)",
+        "paraId": "non-empty string",
+        "direction": "string: 'he_to_en' | 'en_to_he' | 'ar_to_he'"
+      },
+      "example": { "op": "translate_paragraph", "paraId": "g-1", "direction": "ar_to_he" }
+    },
+    {
+      "op": "apply_text_span_style",
+      "description": "Apply character-level formatting to the first or all occurrences of matchText inside a paragraph.",
+      "params": {
+        "flowId": "optional string (defaults to active flow)",
+        "paraId": "non-empty string",
+        "matchText": "non-empty string",
+        "allOccurrences": "optional boolean",
+        "fontFamily": "optional string",
+        "fontSizePt": "optional number (5..72)",
+        "fontWeight": "optional integer (100..900)",
+        "italic": "optional boolean",
+        "underline": "optional boolean",
+        "trackingEm": "optional number (-0.2..0.5)",
+        "color": "optional hex color '#RGB' or '#RRGGBB'"
+      },
+      "example": { "op": "apply_text_span_style", "paraId": "g-1", "matchText": "ד\"ה", "fontWeight": 700 }
+    },
+    {
+      "op": "set_sidenote_margin_side",
+      "description": "Configure which margin side hosts marginalia/sidenotes/commentary.",
+      "params": {
+        "side": "string: 'outer' | 'spine' | 'right' | 'left'"
+      },
+      "example": { "op": "set_sidenote_margin_side", "side": "outer" }
+    },
+    {
+      "op": "assign_master_page",
+      "description": "Assign an existing masterPageId to a section by sectionId or sectionIndex.",
+      "params": {
+        "masterPageId": "non-empty string",
+        "sectionId": "optional string",
+        "sectionIndex": "optional integer (0..500)"
+      },
+      "example": { "op": "assign_master_page", "masterPageId": "chapter-first", "sectionIndex": 0 }
+    },
+    {
+      "op": "set_section_properties",
+      "description": "Configure properties of a document section (title, columns, odd-page start, column rule, master page).",
+      "params": {
+        "sectionId": "optional string",
+        "sectionIndex": "optional integer (0..500)",
+        "title": "optional string",
+        "columns": "optional integer (1..6)",
+        "columnGutterPt": "optional number (0..48)",
+        "drawColumnRule": "optional boolean",
+        "startOnOddPage": "optional boolean",
+        "masterPageId": "optional string"
+      },
+      "example": { "op": "set_section_properties", "sectionIndex": 0, "title": "פרק א", "startOnOddPage": true, "columns": 2 }
+    },
+    {
+      "op": "set_cover_and_frontmatter",
+      "description": "Set book cover title, subtitle, author, binding preset, and running-header first-page suppression together.",
+      "params": {
+        "title": "optional non-empty string",
+        "author": "optional string",
+        "coverSubtitle": "optional string",
+        "coverBinding": "optional string: 'auto' | 'burgundy' | 'navy' | 'mahogany' | 'obsidian' | 'olive'",
+        "suppressFirstPageHeader": "optional boolean"
+      },
+      "example": { "op": "set_cover_and_frontmatter", "title": "ספר הדוגמה", "author": "שם המחבר", "coverBinding": "navy", "suppressFirstPageHeader": true }
+    },
+    {
+      "op": "delete_grep_rule",
+      "description": "Delete a Live GREP automatic styling rule by id.",
+      "params": {
+        "id": "non-empty string"
+      },
+      "example": { "op": "delete_grep_rule", "id": "cite-parens" }
+    },
+    {
+      "op": "toggle_grep_rule",
+      "description": "Enable or disable an existing Live GREP rule by id.",
+      "params": {
+        "id": "non-empty string",
+        "enabled": "boolean"
+      },
+      "example": { "op": "toggle_grep_rule", "id": "cite-parens", "enabled": false }
+    },
+    {
+      "op": "add_preflight_waiver",
+      "description": "Record an intentional prepress preflight waiver with a short reason.",
+      "params": {
+        "code": "non-empty string",
+        "reason": "optional string"
+      },
+      "example": { "op": "add_preflight_waiver", "code": "LOW_DPI_ORNAMENT", "reason": "Decorative border approved for print" }
+    },
+    {
+      "op": "set_gematria_format",
+      "description": "Configure Hebrew gematria numbering format across folios and markers.",
+      "params": {
+        "format": "string: 'standard' | 'with-geresh' | 'talmudic'"
+      },
+      "example": { "op": "set_gematria_format", "format": "with-geresh" }
     }
   ]
 }
