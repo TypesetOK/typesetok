@@ -1,0 +1,1016 @@
+//! Secured local loopback HTTP API, MCP (Model Context Protocol), and ACP
+//! (Agent Control Protocol / JSON-RPC 2.0) server for TypesetOK Desktop.
+//!
+//! Security guarantees:
+//! - Disabled by default; blocked entirely in Safer environments.
+//! - Binds strictly to `127.0.0.1:<port>` (never `0.0.0.0`).
+//! - Requires OS-CSPRNG Bearer token (constant-time verified) on every non-health route.
+//! - Rejects non-loopback `Host` headers (DNS rebinding guard) and non-loopback `Origin` headers.
+//! - Read-only by default; IR writes require explicit user opt-in (`tok_agent_allow_writes`).
+
+use crate::plugins::is_safer_environment;
+use crate::state::SettingsStore;
+use reqwest::Url;
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter};
+use tok_core::hebrew::{vocalize_text, NikudOptions};
+use tok_core::translate::{translate_text, TranslateOptions, TranslationLanguage};
+use tok_engine_service::ai_ir::{
+    get_capabilities_manifest, validate_ir_plan_with_snapshot, AiIrOp, AI_CAPABILITIES_JSON,
+};
+use tok_engine_service::index_service::{generate_indexes_report, IndexAppendixConfig};
+use tok_engine_service::proof::proofread_sacred_text;
+use tok_engine_service::toc_service::generate_toc_preview;
+use tok_engine_service::{evaluate_preflight, PreflightRequest, WorkspaceSession};
+use tok_typeset::toc::TocConfig;
+
+pub const SETTING_AGENT_ENABLED: &str = "tok_agent_api_enabled";
+pub const SETTING_AGENT_PORT: &str = "tok_agent_api_port";
+pub const SETTING_AGENT_TOKEN: &str = "tok_agent_api_token";
+pub const SETTING_AGENT_ALLOW_WRITES: &str = "tok_agent_api_allow_writes";
+pub const DEFAULT_AGENT_PORT: u16 = 18495;
+
+const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+const MAX_HEADER_BYTES: usize = 16 * 1024;
+const MAX_CONCURRENT_CONNS: usize = 16;
+const IO_TIMEOUT_SECS: u64 = 5;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentApiStatus {
+    pub enabled: bool,
+    pub running: bool,
+    pub port: u16,
+    pub endpoint_url: String,
+    pub allow_writes: bool,
+    pub has_token: bool,
+    pub token_hint: Option<String>,
+    pub safer_mode_active: bool,
+    pub last_error: Option<String>,
+}
+
+pub struct AgentApiServer {
+    stop_flag: Mutex<Option<Arc<AtomicBool>>>,
+    running_port: Mutex<Option<u16>>,
+    last_error: Mutex<Option<String>>,
+    latest_snapshot: Arc<Mutex<Option<Value>>>,
+}
+
+impl Default for AgentApiServer {
+    fn default() -> Self {
+        Self {
+            stop_flag: Mutex::new(None),
+            running_port: Mutex::new(None),
+            last_error: Mutex::new(None),
+            latest_snapshot: Arc::new(Mutex::new(None)),
+        }
+    }
+}
+
+/// Generates a 32-byte (64-hex-char) Bearer token using OS cryptographic randomness.
+pub fn generate_os_token() -> Result<String, String> {
+    let mut bytes = [0u8; 32];
+    fill_os_random(&mut bytes)?;
+    let mut out = String::with_capacity(64);
+    for b in bytes {
+        out.push_str(&format!("{b:02x}"));
+    }
+    Ok(out)
+}
+
+#[cfg(windows)]
+fn fill_os_random(buf: &mut [u8]) -> Result<(), String> {
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn SystemFunction036(random_buffer: *mut u8, random_buffer_length: u32) -> u8;
+    }
+    let ok = unsafe { SystemFunction036(buf.as_mut_ptr(), buf.len() as u32) };
+    if ok != 0 {
+        Ok(())
+    } else {
+        Err("OS CSPRNG (RtlGenRandom) failed".to_string())
+    }
+}
+
+#[cfg(not(windows))]
+fn fill_os_random(buf: &mut [u8]) -> Result<(), String> {
+    let mut f = std::fs::File::open("/dev/urandom")
+        .map_err(|e| format!("Failed to open /dev/urandom: {e}"))?;
+    f.read_exact(buf)
+        .map_err(|e| format!("Failed to read /dev/urandom: {e}"))
+}
+
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn mask_token_hint(token: &str) -> Option<String> {
+    let trimmed = token.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let chars: Vec<char> = trimmed.chars().collect();
+    if chars.len() >= 10 {
+        let head: String = chars[..4].iter().collect();
+        let tail: String = chars[chars.len() - 4..].iter().collect();
+        Some(format!("{head}...{tail}"))
+    } else {
+        Some("...".to_string())
+    }
+}
+
+fn parse_bool_setting(map: &BTreeMap<String, String>, key: &str) -> bool {
+    map.get(key)
+        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"))
+}
+
+fn parse_port_setting(map: &BTreeMap<String, String>) -> u16 {
+    map.get(SETTING_AGENT_PORT)
+        .and_then(|v| v.trim().parse::<u16>().ok())
+        .filter(|&p| p >= 1024)
+        .unwrap_or(DEFAULT_AGENT_PORT)
+}
+
+pub fn is_allowed_host_header(host: &str) -> bool {
+    let trimmed = host.trim().to_ascii_lowercase();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let hostname = if let Some(rest) = trimmed.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        trimmed.split(':').next().unwrap_or("")
+    };
+    matches!(hostname, "127.0.0.1" | "localhost" | "::1")
+}
+
+pub fn is_allowed_origin_header(origin: Option<&str>) -> bool {
+    let Some(orig) = origin.map(|s| s.trim()).filter(|s| !s.is_empty()) else {
+        return true;
+    };
+    let Ok(parsed) = Url::parse(orig) else {
+        return false;
+    };
+    let scheme = parsed.scheme();
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let normalized = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
+    if scheme == "tauri" {
+        return normalized == "localhost";
+    }
+    if scheme == "http" || scheme == "https" {
+        return matches!(
+            normalized.as_str(),
+            "127.0.0.1" | "localhost" | "::1" | "tauri.localhost"
+        );
+    }
+    false
+}
+
+struct ActiveConnGuard(Arc<AtomicUsize>);
+impl Drop for ActiveConnGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl AgentApiServer {
+    pub fn update_document_snapshot(&self, snapshot: Value) {
+        if let Ok(mut guard) = self.latest_snapshot.lock() {
+            *guard = Some(snapshot);
+        }
+    }
+
+    pub fn status(&self, settings: &BTreeMap<String, String>) -> AgentApiStatus {
+        let enabled = parse_bool_setting(settings, SETTING_AGENT_ENABLED);
+        let port = parse_port_setting(settings);
+        let allow_writes = parse_bool_setting(settings, SETTING_AGENT_ALLOW_WRITES);
+        let token = settings
+            .get(SETTING_AGENT_TOKEN)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty());
+        let running_port = self.running_port.lock().ok().and_then(|g| *g);
+        let last_error = self.last_error.lock().ok().and_then(|g| g.clone());
+        let effective_port = running_port.unwrap_or(port);
+
+        AgentApiStatus {
+            enabled,
+            running: running_port.is_some(),
+            port: effective_port,
+            endpoint_url: format!("http://127.0.0.1:{effective_port}"),
+            allow_writes,
+            has_token: token.is_some(),
+            token_hint: token.and_then(mask_token_hint),
+            safer_mode_active: is_safer_environment(),
+            last_error,
+        }
+    }
+
+    pub fn stop(&self) {
+        if let Ok(mut guard) = self.stop_flag.lock() {
+            if let Some(flag) = guard.take() {
+                flag.store(true, Ordering::SeqCst);
+            }
+        }
+        if let Ok(mut port_guard) = self.running_port.lock() {
+            if let Some(port) = port_guard.take() {
+                // Poke the listener once so accept() wakes immediately.
+                let _ = TcpStream::connect_timeout(
+                    &format!("127.0.0.1:{port}").parse().unwrap(),
+                    Duration::from_millis(80),
+                );
+            }
+        }
+    }
+
+    pub fn sync_with_settings(
+        &self,
+        settings_store: &Arc<Mutex<SettingsStore>>,
+        session: &Arc<Mutex<WorkspaceSession>>,
+        app: AppHandle,
+    ) -> AgentApiStatus {
+        let snapshot = settings_store
+            .lock()
+            .map(|s| s.snapshot())
+            .unwrap_or_default();
+
+        if is_safer_environment() {
+            self.stop();
+            if let Ok(mut err) = self.last_error.lock() {
+                *err = if parse_bool_setting(&snapshot, SETTING_AGENT_ENABLED) {
+                    Some("Safer mode is active: local Agent HTTP API is disabled.".to_string())
+                } else {
+                    None
+                };
+            }
+            return self.status(&snapshot);
+        }
+
+        let enabled = parse_bool_setting(&snapshot, SETTING_AGENT_ENABLED);
+        let desired_port = parse_port_setting(&snapshot);
+
+        if !enabled {
+            self.stop();
+            if let Ok(mut err) = self.last_error.lock() {
+                *err = None;
+            }
+            return self.status(&snapshot);
+        }
+
+        if self.running_port.lock().ok().and_then(|g| *g) == Some(desired_port) {
+            return self.status(&snapshot);
+        }
+
+        self.stop();
+
+        // Ensure a CSPRNG token exists when enabling the server.
+        let has_token = snapshot
+            .get(SETTING_AGENT_TOKEN)
+            .is_some_and(|v| !v.trim().is_empty());
+        if !has_token {
+            if let Ok(tok) = generate_os_token() {
+                if let Ok(mut st) = settings_store.lock() {
+                    let _ = st.set(SETTING_AGENT_TOKEN.to_string(), tok);
+                }
+            }
+        }
+
+        let bind_addr = format!("127.0.0.1:{desired_port}");
+        let listener = match TcpListener::bind(&bind_addr) {
+            Ok(l) => l,
+            Err(e) => {
+                if let Ok(mut err) = self.last_error.lock() {
+                    *err = Some(format!("Failed to bind {bind_addr}: {e}"));
+                }
+                let latest = settings_store.lock().map(|s| s.snapshot()).unwrap_or_default();
+                return self.status(&latest);
+            }
+        };
+
+        let stop = Arc::new(AtomicBool::new(false));
+        if let Ok(mut guard) = self.stop_flag.lock() {
+            *guard = Some(Arc::clone(&stop));
+        }
+        if let Ok(mut port_guard) = self.running_port.lock() {
+            *port_guard = Some(desired_port);
+        }
+        if let Ok(mut err) = self.last_error.lock() {
+            *err = None;
+        }
+
+        let store_clone = Arc::clone(settings_store);
+        let session_clone = Arc::clone(session);
+        let snap_clone = Arc::clone(&self.latest_snapshot);
+        let active_conns = Arc::new(AtomicUsize::new(0));
+
+        thread::Builder::new()
+            .name("tok-agent-api".to_string())
+            .spawn(move || {
+                for stream in listener.incoming() {
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    let Ok(stream) = stream else { continue };
+                    let prev = active_conns.fetch_add(1, Ordering::SeqCst);
+                    if prev >= MAX_CONCURRENT_CONNS {
+                        active_conns.fetch_sub(1, Ordering::SeqCst);
+                        let mut s = stream;
+                        write_json_response(
+                            &mut s,
+                            503,
+                            "Service Unavailable",
+                            &json!({ "error": "Too many concurrent requests" }),
+                        );
+                        continue;
+                    }
+                    let guard = ActiveConnGuard(Arc::clone(&active_conns));
+                    let st = Arc::clone(&store_clone);
+                    let sess = Arc::clone(&session_clone);
+                    let snap = Arc::clone(&snap_clone);
+                    let app_clone = app.clone();
+                    thread::Builder::new()
+                        .name("tok-agent-conn".to_string())
+                        .spawn(move || {
+                            let _g = guard;
+                            let _ = stream.set_read_timeout(Some(Duration::from_secs(IO_TIMEOUT_SECS)));
+                            let _ = stream.set_write_timeout(Some(Duration::from_secs(IO_TIMEOUT_SECS)));
+                            let settings = st.lock().map(|s| s.snapshot()).unwrap_or_default();
+                            let _ = handle_connection(stream, &settings, &snap, &sess, &app_clone);
+                        })
+                        .ok();
+                }
+            })
+            .ok();
+
+        let latest = settings_store.lock().map(|s| s.snapshot()).unwrap_or_default();
+        self.status(&latest)
+    }
+}
+
+struct ParsedRequest {
+    method: String,
+    path: String,
+    headers: BTreeMap<String, String>,
+    body: Vec<u8>,
+}
+
+fn read_http_request(stream: &mut TcpStream) -> Result<ParsedRequest, (u16, String)> {
+    let mut buf = Vec::with_capacity(4096);
+    let mut temp = [0u8; 4096];
+    let header_end;
+
+    loop {
+        let n = stream
+            .read(&mut temp)
+            .map_err(|_| (408, "Request read timeout".to_string()))?;
+        if n == 0 {
+            return Err((400, "Empty request".to_string()));
+        }
+        buf.extend_from_slice(&temp[..n]);
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            header_end = pos + 4;
+            break;
+        }
+        if buf.len() > MAX_HEADER_BYTES {
+            return Err((431, "Request headers too large".to_string()));
+        }
+    }
+
+    let header_str = std::str::from_utf8(&buf[..header_end])
+        .map_err(|_| (400, "Invalid UTF-8 headers".to_string()))?;
+    let mut lines = header_str.split("\r\n");
+    let req_line = lines
+        .next()
+        .ok_or_else(|| (400, "Missing request line".to_string()))?;
+    let mut parts = req_line.split_whitespace();
+    let method = parts
+        .next()
+        .ok_or_else(|| (400, "Missing HTTP method".to_string()))?
+        .to_ascii_uppercase();
+    let raw_target = parts
+        .next()
+        .ok_or_else(|| (400, "Missing HTTP path".to_string()))?;
+    let path = raw_target
+        .split('?')
+        .next()
+        .unwrap_or(raw_target)
+        .to_string();
+
+    let mut headers = BTreeMap::new();
+    for line in lines {
+        if line.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = line.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+
+    if headers
+        .get("transfer-encoding")
+        .is_some_and(|v| v.to_ascii_lowercase().contains("chunked"))
+    {
+        return Err((501, "Chunked Transfer-Encoding is not supported".to_string()));
+    }
+
+    let content_len: usize = headers
+        .get("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    if content_len > MAX_REQUEST_BYTES {
+        return Err((413, "Request body exceeds 1 MB limit".to_string()));
+    }
+
+    let mut body = buf[header_end..].to_vec();
+    while body.len() < content_len {
+        let to_read = (content_len - body.len()).min(temp.len());
+        let n = stream
+            .read(&mut temp[..to_read])
+            .map_err(|_| (408, "Body read timeout".to_string()))?;
+        if n == 0 {
+            break;
+        }
+        body.extend_from_slice(&temp[..n]);
+    }
+    body.truncate(content_len);
+
+    Ok(ParsedRequest {
+        method,
+        path,
+        headers,
+        body,
+    })
+}
+
+fn write_json_response(stream: &mut TcpStream, status: u16, reason: &str, payload: &Value) {
+    let body = serde_json::to_vec(payload).unwrap_or_else(|_| b"{}".to_vec());
+    let head = format!(
+        "HTTP/1.1 {status} {reason}\r\n\
+         Content-Type: application/json; charset=utf-8\r\n\
+         Content-Length: {}\r\n\
+         Cache-Control: no-store\r\n\
+         X-Content-Type-Options: nosniff\r\n\
+         Connection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.write_all(&body);
+    let _ = stream.flush();
+}
+
+fn write_empty_response(stream: &mut TcpStream, status: u16, reason: &str) {
+    let head = format!(
+        "HTTP/1.1 {status} {reason}\r\n\
+         Content-Length: 0\r\n\
+         Cache-Control: no-store\r\n\
+         Connection: close\r\n\r\n"
+    );
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.flush();
+}
+
+fn handle_connection(
+    mut stream: TcpStream,
+    settings: &BTreeMap<String, String>,
+    latest_snapshot: &Arc<Mutex<Option<Value>>>,
+    session: &Arc<Mutex<WorkspaceSession>>,
+    app: &AppHandle,
+) -> Result<(), ()> {
+    let req = match read_http_request(&mut stream) {
+        Ok(r) => r,
+        Err((code, msg)) => {
+            write_json_response(&mut stream, code, "Error", &json!({ "error": msg }));
+            return Ok(());
+        }
+    };
+
+    // Guard against DNS rebinding and cross-origin browser requests.
+    match req.headers.get("host") {
+        Some(host) if is_allowed_host_header(host) => {}
+        Some(_) => {
+            write_json_response(&mut stream, 403, "Forbidden", &json!({ "error": "Invalid Host header" }));
+            return Ok(());
+        }
+        None => {
+            write_json_response(&mut stream, 400, "Bad Request", &json!({ "error": "Missing Host header" }));
+            return Ok(());
+        }
+    }
+    if !is_allowed_origin_header(req.headers.get("origin").map(|s| s.as_str())) {
+        write_json_response(&mut stream, 403, "Forbidden", &json!({ "error": "Disallowed Origin header" }));
+        return Ok(());
+    }
+
+    if req.method == "GET" && req.path == "/health" {
+        write_json_response(
+            &mut stream,
+            200,
+            "OK",
+            &json!({
+                "ok": true,
+                "protocol": "tok-agent/1.0",
+                "mcp": true,
+                "acp": true,
+                "saferMode": is_safer_environment()
+            }),
+        );
+        return Ok(());
+    }
+
+    // Require Bearer token on all other endpoints.
+    let expected_token = settings
+        .get(SETTING_AGENT_TOKEN)
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty());
+    let Some(expected) = expected_token else {
+        write_json_response(&mut stream, 503, "Unavailable", &json!({ "error": "Agent API token is not configured" }));
+        return Ok(());
+    };
+    let supplied = req
+        .headers
+        .get("authorization")
+        .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
+        .map(|s| s.trim())
+        .unwrap_or("");
+    if !constant_time_eq(supplied.as_bytes(), expected.as_bytes()) {
+        write_json_response(&mut stream, 401, "Unauthorized", &json!({ "error": "Invalid or missing Bearer token" }));
+        return Ok(());
+    }
+
+    let allow_writes = parse_bool_setting(settings, SETTING_AGENT_ALLOW_WRITES);
+
+    match (req.method.as_str(), req.path.as_str()) {
+        ("GET", "/api/v1/capabilities") => match get_capabilities_manifest() {
+            Ok(v) => write_json_response(&mut stream, 200, "OK", &v),
+            Err(e) => write_json_response(&mut stream, 500, "Error", &json!({ "error": e })),
+        },
+        ("GET", "/api/v1/document/snapshot") => {
+            let snap = latest_snapshot
+                .lock()
+                .ok()
+                .and_then(|g| g.clone())
+                .unwrap_or_else(|| json!({ "available": false }));
+            write_json_response(&mut stream, 200, "OK", &snap);
+        }
+        ("POST", "/api/v1/ir/validate") => {
+            let raw = String::from_utf8_lossy(&req.body);
+            let snap = latest_snapshot.lock().ok().and_then(|g| g.clone());
+            match validate_ir_plan_with_snapshot(&raw, snap.as_ref()) {
+                Ok(res) => write_json_response(&mut stream, 200, "OK", &json!(res)),
+                Err(e) => write_json_response(&mut stream, 400, "Bad Request", &json!({ "error": e })),
+            }
+        }
+        ("POST", "/api/v1/ir/apply") => {
+            if !allow_writes {
+                write_json_response(
+                    &mut stream,
+                    403,
+                    "Forbidden",
+                    &json!({ "error": "Agent API is in read-only mode. Enable writes in Settings > AI Assistant." }),
+                );
+                return Ok(());
+            }
+            let raw = String::from_utf8_lossy(&req.body);
+            let snap = latest_snapshot.lock().ok().and_then(|g| g.clone());
+            match validate_ir_plan_with_snapshot(&raw, snap.as_ref()) {
+                Ok(res) => {
+                    emit_ir_apply_event(app, &res.summary, &res.accepted_actions);
+                    write_json_response(
+                        &mut stream,
+                        202,
+                        "Accepted",
+                        &json!({
+                            "dispatched": res.accepted_actions.len(),
+                            "rejected": res.rejected_actions,
+                            "warnings": res.warnings
+                        }),
+                    );
+                }
+                Err(e) => write_json_response(&mut stream, 400, "Bad Request", &json!({ "error": e })),
+            }
+        }
+        ("POST", "/mcp") | ("POST", "/acp") => {
+            let rpc: Value = match serde_json::from_slice(&req.body) {
+                Ok(v) => v,
+                Err(e) => {
+                    write_json_response(
+                        &mut stream,
+                        400,
+                        "Bad Request",
+                        &json!({
+                            "jsonrpc": "2.0",
+                            "id": null,
+                            "error": { "code": -32700, "message": format!("Parse error: {e}") }
+                        }),
+                    );
+                    return Ok(());
+                }
+            };
+            match dispatch_mcp_jsonrpc(&rpc, allow_writes, latest_snapshot, session, app) {
+                Some(response) => write_json_response(&mut stream, 200, "OK", &response),
+                None => write_empty_response(&mut stream, 204, "No Content"),
+            }
+        }
+        _ => {
+            write_json_response(&mut stream, 404, "Not Found", &json!({ "error": "Route not found" }));
+        }
+    }
+    Ok(())
+}
+
+fn emit_ir_apply_event(app: &AppHandle, summary: &str, actions: &[AiIrOp]) {
+    let _ = app.emit(
+        "tok:event",
+        json!({
+            "type": "agent-ir-apply",
+            "summary": summary,
+            "actions": actions
+        }),
+    );
+}
+
+fn desktop_mcp_tools() -> Value {
+    json!([
+        {
+            "name": "tok_get_capabilities",
+            "description": "Return the complete TypesetOK AI Action IR capability manifest JSON (32 ops).",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "tok_get_document_snapshot",
+            "description": "Return the latest structured JSON snapshot of the active document open in TypesetOK Desktop.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "tok_validate_ir",
+            "description": "Validate an AI Action IR JSON plan (with snapshot cross-reference warnings) without modifying the document.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["planJson"],
+                "properties": { "planJson": { "type": "string" } }
+            }
+        },
+        {
+            "name": "tok_apply_ir",
+            "description": "Validate and dispatch IR layout/editing actions to the running TypesetOK Desktop window (requires writes enabled in Settings).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["planJson"],
+                "properties": { "planJson": { "type": "string" } }
+            }
+        },
+        {
+            "name": "tok_proofread_sacred",
+            "description": "Run sacred-text proofreading (Divine Names, spelling/markers) on the active document in TypesetOK Desktop.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "tok_preflight",
+            "description": "Run prepress preflight checks on the active document in TypesetOK Desktop.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "tok_generate_toc",
+            "description": "Generate Table of Contents preview entries from the active document in TypesetOK Desktop.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "tok_generate_indexes",
+            "description": "Generate Torah index entries (sources, persons, topics) from the active document in TypesetOK Desktop.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "tok_vocalize_text",
+            "description": "Add Hebrew nikud using TypesetOK's offline Nakdan engine.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["text"],
+                "properties": { "text": { "type": "string" } }
+            }
+        },
+        {
+            "name": "tok_translate_text",
+            "description": "Translate text offline between Hebrew, Aramaic, and English.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["text", "direction"],
+                "properties": {
+                    "text": { "type": "string" },
+                    "direction": { "type": "string", "enum": ["he_to_en", "en_to_he", "ar_to_he", "he_to_ar"] }
+                }
+            }
+        }
+    ])
+}
+
+fn dispatch_mcp_jsonrpc(
+    req: &Value,
+    allow_writes: bool,
+    latest_snapshot: &Arc<Mutex<Option<Value>>>,
+    session: &Arc<Mutex<WorkspaceSession>>,
+    app: &AppHandle,
+) -> Option<Value> {
+    let has_id = req.get("id").is_some();
+    let id = req.get("id").cloned().unwrap_or(Value::Null);
+    let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
+    let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
+
+    if !has_id && method.starts_with("notifications/") {
+        return None;
+    }
+
+    let result = match method {
+        "initialize" => Ok(json!({
+            "protocolVersion": "2024-11-05",
+            "capabilities": {
+                "tools": {},
+                "resources": {}
+            },
+            "serverInfo": {
+                "name": "typesetok-desktop-agent-api",
+                "version": env!("CARGO_PKG_VERSION")
+            }
+        })),
+        "notifications/initialized" | "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({ "tools": desktop_mcp_tools() })),
+        "resources/list" => Ok(json!({
+            "resources": [{
+                "uri": "tok://capabilities/ir",
+                "name": "TypesetOK AI Action IR Capabilities",
+                "mimeType": "application/json"
+            }]
+        })),
+        "resources/read" => {
+            let uri = params.get("uri").and_then(|v| v.as_str()).unwrap_or("");
+            if uri == "tok://capabilities/ir" {
+                Ok(json!({
+                    "contents": [{
+                        "uri": uri,
+                        "mimeType": "application/json",
+                        "text": AI_CAPABILITIES_JSON
+                    }]
+                }))
+            } else {
+                Err((-32602, format!("Unknown resource URI: {uri}")))
+            }
+        }
+        "tools/call" => {
+            let tool = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            match tool {
+                "tok_get_capabilities" => Ok(json!({
+                    "content": [{ "type": "text", "text": AI_CAPABILITIES_JSON }]
+                })),
+                "tok_get_document_snapshot" => {
+                    let snap = latest_snapshot
+                        .lock()
+                        .ok()
+                        .and_then(|g| g.clone())
+                        .unwrap_or_else(|| json!({ "available": false }));
+                    Ok(json!({
+                        "content": [{ "type": "text", "text": serde_json::to_string_pretty(&snap).unwrap_or_default() }]
+                    }))
+                }
+                "tok_validate_ir" => {
+                    let plan_json = args.get("planJson").and_then(|v| v.as_str()).unwrap_or("");
+                    let snap = latest_snapshot.lock().ok().and_then(|g| g.clone());
+                    match validate_ir_plan_with_snapshot(plan_json, snap.as_ref()) {
+                        Ok(res) => Ok(json!({
+                            "content": [{ "type": "text", "text": serde_json::to_string_pretty(&res).unwrap_or_default() }]
+                        })),
+                        Err(e) => Ok(json!({
+                            "isError": true,
+                            "content": [{ "type": "text", "text": e }]
+                        })),
+                    }
+                }
+                "tok_apply_ir" => {
+                    if !allow_writes {
+                        Ok(json!({
+                            "isError": true,
+                            "content": [{ "type": "text", "text": "Agent API is read-only. Enable writes in Settings > AI Assistant." }]
+                        }))
+                    } else {
+                        let plan_json = args.get("planJson").and_then(|v| v.as_str()).unwrap_or("");
+                        let snap = latest_snapshot.lock().ok().and_then(|g| g.clone());
+                        match validate_ir_plan_with_snapshot(plan_json, snap.as_ref()) {
+                            Ok(res) => {
+                                emit_ir_apply_event(app, &res.summary, &res.accepted_actions);
+                                Ok(json!({
+                                    "content": [{
+                                        "type": "text",
+                                        "text": serde_json::to_string_pretty(&json!({
+                                            "dispatched": res.accepted_actions.len(),
+                                            "rejected": res.rejected_actions,
+                                            "warnings": res.warnings
+                                        })).unwrap_or_default()
+                                    }]
+                                }))
+                            }
+                            Err(e) => Ok(json!({
+                                "isError": true,
+                                "content": [{ "type": "text", "text": e }]
+                            })),
+                        }
+                    }
+                }
+                "tok_proofread_sacred" => match session.lock() {
+                    Ok(res) => match res.document() {
+                        Some(doc) => {
+                            let issues = proofread_sacred_text(doc.root());
+                            Ok(json!({
+                                "content": [{ "type": "text", "text": serde_json::to_string_pretty(&issues).unwrap_or_default() }]
+                            }))
+                        }
+                        None => Ok(json!({
+                            "isError": true,
+                            "content": [{ "type": "text", "text": "No active document loaded in WorkspaceSession." }]
+                        })),
+                    },
+                    Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
+                },
+                "tok_preflight" => match session.lock() {
+                    Ok(res) => match res.document() {
+                        Some(doc) => {
+                            let pages: Vec<_> =
+                                res.last_pages().iter().map(|p| (**p).clone()).collect();
+                            let report = evaluate_preflight(
+                                doc.root(),
+                                &pages,
+                                res.font_manager(),
+                                res.assets_package(),
+                                &PreflightRequest::default(),
+                            );
+                            Ok(json!({
+                                "content": [{ "type": "text", "text": serde_json::to_string_pretty(&report).unwrap_or_default() }]
+                            }))
+                        }
+                        None => Ok(json!({
+                            "isError": true,
+                            "content": [{ "type": "text", "text": "No active document loaded in WorkspaceSession." }]
+                        })),
+                    },
+                    Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
+                },
+                "tok_generate_toc" => match session.lock() {
+                    Ok(res) => match res.document() {
+                        Some(doc) => {
+                            let preview = generate_toc_preview(doc.root(), &TocConfig::default());
+                            Ok(json!({
+                                "content": [{ "type": "text", "text": serde_json::to_string_pretty(&preview).unwrap_or_default() }]
+                            }))
+                        }
+                        None => Ok(json!({
+                            "isError": true,
+                            "content": [{ "type": "text", "text": "No active document loaded in WorkspaceSession." }]
+                        })),
+                    },
+                    Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
+                },
+                "tok_generate_indexes" => match session.lock() {
+                    Ok(res) => match res.document() {
+                        Some(doc) => {
+                            let report =
+                                generate_indexes_report(doc.root(), &IndexAppendixConfig::default());
+                            Ok(json!({
+                                "content": [{ "type": "text", "text": serde_json::to_string_pretty(&report).unwrap_or_default() }]
+                            }))
+                        }
+                        None => Ok(json!({
+                            "isError": true,
+                            "content": [{ "type": "text", "text": "No active document loaded in WorkspaceSession." }]
+                        })),
+                    },
+                    Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
+                },
+                "tok_vocalize_text" => {
+                    let text = args.get("text").and_then(|v| v.as_str()).unwrap_or("").trim();
+                    if text.is_empty() {
+                        Ok(json!({
+                            "isError": true,
+                            "content": [{ "type": "text", "text": "Missing required string argument 'text'" }]
+                        }))
+                    } else {
+                        let out = vocalize_text(text, &NikudOptions::default());
+                        Ok(json!({
+                            "content": [{ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap_or_default() }]
+                        }))
+                    }
+                }
+                "tok_translate_text" => {
+                    let text = args.get("text").and_then(|v| v.as_str()).unwrap_or("").trim();
+                    let dir = args.get("direction").and_then(|v| v.as_str()).unwrap_or("he_to_en");
+                    if text.is_empty() {
+                        Ok(json!({
+                            "isError": true,
+                            "content": [{ "type": "text", "text": "Missing required string argument 'text'" }]
+                        }))
+                    } else {
+                        let (src, dst) = match dir {
+                            "en_to_he" => (TranslationLanguage::En, TranslationLanguage::He),
+                            "ar_to_he" => (TranslationLanguage::Arc, TranslationLanguage::He),
+                            "he_to_ar" => (TranslationLanguage::He, TranslationLanguage::Arc),
+                            _ => (TranslationLanguage::He, TranslationLanguage::En),
+                        };
+                        let opts = TranslateOptions {
+                            source_lang: src,
+                            target_lang: dst,
+                            ..Default::default()
+                        };
+                        let (translated, words_translated) = translate_text(text, &opts);
+                        Ok(json!({
+                            "content": [{
+                                "type": "text",
+                                "text": serde_json::to_string_pretty(&json!({
+                                    "text": translated,
+                                    "wordsTranslated": words_translated
+                                })).unwrap_or_default()
+                            }]
+                        }))
+                    }
+                }
+                _ => Err((-32601, format!("Unknown tool: {tool}"))),
+            }
+        }
+        _ => Err((-32601, format!("Method not found: {method}"))),
+    };
+
+    Some(match result {
+        Ok(res) => json!({ "jsonrpc": "2.0", "id": id, "result": res }),
+        Err((code, msg)) => json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": { "code": code, "message": msg }
+        }),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generates_64_hex_os_token_and_verifies_constant_time() {
+        let t1 = generate_os_token().unwrap();
+        let t2 = generate_os_token().unwrap();
+        assert_eq!(t1.len(), 64);
+        assert!(t1.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(t1, t2);
+        assert!(constant_time_eq(t1.as_bytes(), t1.as_bytes()));
+        assert!(!constant_time_eq(t1.as_bytes(), t2.as_bytes()));
+        assert!(!constant_time_eq(b"abc", b"abcd"));
+    }
+
+    #[test]
+    fn guards_host_and_origin_headers_against_rebinding_and_csrf() {
+        assert!(is_allowed_host_header("127.0.0.1:18495"));
+        assert!(is_allowed_host_header("localhost:18495"));
+        assert!(is_allowed_host_header("[::1]:18495"));
+        assert!(!is_allowed_host_header("evil.example:18495"));
+        assert!(!is_allowed_host_header(""));
+
+        assert!(is_allowed_origin_header(None));
+        assert!(is_allowed_origin_header(Some("http://127.0.0.1:18495")));
+        assert!(is_allowed_origin_header(Some("http://localhost:5173")));
+        assert!(is_allowed_origin_header(Some("tauri://localhost")));
+        assert!(is_allowed_origin_header(Some("https://tauri.localhost")));
+        assert!(!is_allowed_origin_header(Some("https://evil.example")));
+        // Previously bypassed starts_with("http://127.0.0.1")!
+        assert!(!is_allowed_origin_header(Some("http://127.0.0.1.evil.com")));
+        assert!(!is_allowed_origin_header(Some("http://localhost.evil.com:18495")));
+        assert!(!is_allowed_origin_header(Some("null")));
+    }
+
+    #[test]
+    fn desktop_mcp_exposes_10_tools() {
+        let tools = desktop_mcp_tools();
+        let arr = tools.as_array().unwrap();
+        assert_eq!(arr.len(), 10);
+        let names: Vec<&str> = arr.iter().filter_map(|t| t["name"].as_str()).collect();
+        assert!(names.contains(&"tok_proofread_sacred"));
+        assert!(names.contains(&"tok_preflight"));
+        assert!(names.contains(&"tok_vocalize_text"));
+        assert!(names.contains(&"tok_translate_text"));
+        assert!(names.contains(&"tok_generate_toc"));
+        assert!(names.contains(&"tok_generate_indexes"));
+    }
+}

@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent_api;
+mod ai;
+mod ai_ir;
 mod assets;
 mod commands;
 mod fonts;
@@ -173,7 +176,7 @@ fn main() {
 
             let settings_path = user_data_dir.join("settings.json");
             let settings_store = SettingsStore::load(settings_path);
-            let settings_snapshot = settings_store.snapshot();
+            let settings_snapshot = settings_store.redacted_snapshot();
 
             let startup_file = find_startup_file_arg();
             let startup_action = if startup_file.is_none() {
@@ -202,12 +205,19 @@ fn main() {
             logger.info("TypesetOK Tauri shell starting");
             let plugin_system = PluginSystem::load(&user_data_dir);
 
+            let session_arc = Arc::new(Mutex::new(WorkspaceSession::new()));
+            let settings_arc = Arc::new(Mutex::new(settings_store));
+            let agent_api = agent_api::AgentApiServer::default();
+            let _ = agent_api.sync_with_settings(&settings_arc, &session_arc, app.handle().clone());
+
             let state = AppState {
-                session: Arc::new(Mutex::new(WorkspaceSession::new())),
-                settings: Mutex::new(settings_store),
+                session: session_arc,
+                settings: settings_arc,
                 paths: Mutex::new(path_policy),
                 plugins: Mutex::new(plugin_system),
                 logger,
+                agent_api,
+                ai_cancels: Mutex::new(std::collections::HashMap::new()),
                 is_dirty: AtomicBool::new(false),
                 startup_file,
                 startup_action,
@@ -371,6 +381,17 @@ fn main() {
             commands::tok_otzaria_resolve_ref,
             commands::tok_otzaria_browse_portable,
             commands::tok_otzaria_verify_document,
+            commands::tok_ai_get_config,
+            commands::tok_ai_test_connection,
+            commands::tok_ai_run_task,
+            commands::tok_ai_get_capabilities,
+            commands::tok_ai_validate_ir,
+            commands::tok_ai_plan_commands,
+            commands::tok_ai_cancel,
+            commands::tok_agent_api_get_status,
+            commands::tok_agent_api_configure,
+            commands::tok_agent_api_rotate_token,
+            commands::tok_agent_api_update_snapshot,
             commands::tok_visual_diff_documents,
             commands::tok_export_epub3,
             commands::tok_run_offline_ocr,

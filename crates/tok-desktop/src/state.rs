@@ -14,6 +14,12 @@ use tok_engine_service::{write_atomic, WorkspaceSession};
 const MAX_SETTING_KEY_LEN: usize = 128;
 const MAX_SETTING_VAL_LEN: usize = 2 * 1024 * 1024;
 const FORBIDDEN_SETTING_KEYS: &[&str] = &["__proto__", "constructor", "prototype"];
+/// Keys holding credentials or bearer tokens; never exposed to the WebView via bootstrap or read_settings.
+pub const SECRET_SETTING_KEYS: &[&str] = &["tok_ai_api_key", "tok_agent_api_token"];
+
+pub fn is_secret_setting_key(key: &str) -> bool {
+    SECRET_SETTING_KEYS.contains(&key)
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct InstallRegistryInfo {
@@ -175,6 +181,14 @@ impl SettingsStore {
 
     pub fn snapshot(&self) -> BTreeMap<String, String> {
         self.map.clone()
+    }
+
+    pub fn redacted_snapshot(&self) -> BTreeMap<String, String> {
+        self.map
+            .iter()
+            .filter(|(k, _)| !is_secret_setting_key(k))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
     }
 
     pub fn set(&mut self, key: String, value: String) -> Result<(), String> {
@@ -382,14 +396,27 @@ pub const SUPPORTED_CAPABILITIES: &[&str] = &[
     "otzariaOpenLink",
     "otzariaResolveRef",
     "otzariaBrowsePortable",
+    "aiGetConfig",
+    "aiTestConnection",
+    "aiRunTask",
+    "aiGetCapabilities",
+    "aiValidateIr",
+    "aiPlanCommands",
+    "aiCancel",
+    "agentApiGetStatus",
+    "agentApiConfigure",
+    "agentApiRotateToken",
+    "agentApiUpdateSnapshot",
 ];
 
 pub struct AppState {
     pub session: Arc<Mutex<WorkspaceSession>>,
-    pub settings: Mutex<SettingsStore>,
+    pub settings: Arc<Mutex<SettingsStore>>,
     pub paths: Mutex<PathPolicy>,
     pub plugins: Mutex<PluginSystem>,
     pub logger: Arc<TokLogger>,
+    pub agent_api: crate::agent_api::AgentApiServer,
+    pub ai_cancels: Mutex<std::collections::HashMap<String, futures_util::future::AbortHandle>>,
     pub is_dirty: AtomicBool,
     pub startup_file: Option<String>,
     pub startup_action: Option<String>,
@@ -433,6 +460,30 @@ mod tests {
             reloaded.snapshot().get("tok_lang").map(String::as_str),
             Some("he")
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_store_redacts_secret_keys() {
+        let dir = env::temp_dir().join(format!("tok_desktop_secrets_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+
+        let mut store = SettingsStore::load(path);
+        store.set("tok_ai_model".to_string(), "gpt-4o-mini".to_string()).unwrap();
+        store.set("tok_ai_api_key".to_string(), "sk-live-secret".to_string()).unwrap();
+        store.set("tok_agent_api_token".to_string(), "deadbeef".to_string()).unwrap();
+
+        let raw = store.snapshot();
+        assert!(raw.contains_key("tok_ai_api_key"));
+        assert!(raw.contains_key("tok_agent_api_token"));
+
+        let redacted = store.redacted_snapshot();
+        assert_eq!(redacted.get("tok_ai_model").map(String::as_str), Some("gpt-4o-mini"));
+        assert!(!redacted.contains_key("tok_ai_api_key"));
+        assert!(!redacted.contains_key("tok_agent_api_token"));
 
         let _ = fs::remove_dir_all(&dir);
     }
