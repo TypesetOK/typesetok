@@ -63,7 +63,7 @@ const TECHNICAL_PATTERNS: Array<{ re: RegExp; key: string }> = [
     key: 'errVerificationFailed',
   },
   {
-    re: /\b(safe mode|safer|blocked by policy|path policy|outside allowed|blocked unsupported|not authorized)\b/i,
+    re: /\b(safe mode|safer|blocked by policy|path\s*policy|unc network path|outside allowed|blocked unsupported|not authorized)\b/i,
     key: 'errBlockedByPolicy',
   },
   // File Format / Parsing / JSON / ZIP / Archive

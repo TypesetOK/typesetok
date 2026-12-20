@@ -126,7 +126,7 @@ pub fn tok_get_projects_dir(state: State<'_, AppState>) -> Result<String, String
         .paths
         .lock()
         .map_err(|_| "PathPolicy lock poisoned".to_string())?;
-    Ok(guard.projects_dir().to_string_lossy().into_owned())
+    Ok(crate::state::strip_verbatim_prefix(guard.projects_dir()))
 }
 
 #[tauri::command]

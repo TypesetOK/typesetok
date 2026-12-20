@@ -124,6 +124,7 @@ describe('friendly error messages', () => {
       'Settings lock poisoned',
       '0x800700AA resource is in use',
       'TypeError: Cannot read properties of undefined (reading foo) at bar.js:12:4',
+      'UNC network paths are blocked by PathPolicy',
     ];
 
     i18n.setLanguage('he');
@@ -141,6 +142,10 @@ describe('friendly error messages', () => {
       assert.ok(!/[\u0590-\u05FF]/.test(res.message), `Unexpected Hebrew in EN mode: ${res.message}`);
       assert.ok(!/os error \d+|serde_json|0x8007|TypeError:/i.test(res.message), `Leaked jargon in EN: ${res.message}`);
     }
+
+    i18n.setLanguage('he');
+    const policyRes = humanizeError(new Error('UNC network paths are blocked by PathPolicy'));
+    assert.ok(policyRes.message.includes('מדיניות האבטחה'), `Expected policy message, got: ${policyRes.message}`);
   });
 
   it('preserves clean short user-facing messages', async () => {

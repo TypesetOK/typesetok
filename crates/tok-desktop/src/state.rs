@@ -397,8 +397,32 @@ pub struct PathPolicy {
     authorized_update_paths: HashSet<PathBuf>,
 }
 
+fn is_windows_verbatim_drive_path(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    (s.starts_with(r"\\?\") || s.starts_with("//?/"))
+        && bytes.len() >= 7
+        && bytes[4].is_ascii_alphabetic()
+        && bytes[5] == b':'
+        && (bytes[6] == b'\\' || bytes[6] == b'/')
+}
+
+/// Strips Windows' local verbatim drive prefix (`\\?\C:\...` -> `C:\...`) for UI-facing paths.
+pub fn strip_verbatim_prefix(path: &Path) -> String {
+    let s = path.to_string_lossy();
+    if is_windows_verbatim_drive_path(&s) {
+        s[4..].to_string()
+    } else {
+        s.into_owned()
+    }
+}
+
 fn is_unc_path(path: &Path) -> bool {
     let s = path.to_string_lossy();
+    // Local verbatim drive paths (`\\?\C:\...`) are returned by `fs::canonicalize` on Windows
+    // and are not UNC network paths. `\\?\UNC\...`, `\\.\...`, and `\\server\share` remain blocked.
+    if is_windows_verbatim_drive_path(&s) {
+        return false;
+    }
     s.starts_with(r"\\") || s.starts_with("//")
 }
 
@@ -743,6 +767,52 @@ mod tests {
 
         policy.authorize_dir(&outside);
         assert!(policy.assert_authorized(&sibling_file).is_ok());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn path_policy_allows_windows_verbatim_drive_paths_and_blocks_unc() {
+        let dir = env::temp_dir().join(format!("tok_desktop_verbatim_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let projects = dir.join("projects");
+        fs::create_dir_all(&projects).unwrap();
+
+        let policy = PathPolicy::new(projects.clone());
+        let file = projects.join("book.tok");
+        let canonical_file = normalize_path(&file).unwrap();
+        assert!(policy.assert_authorized(&canonical_file).is_ok());
+
+        // Simulated Windows verbatim local drive paths must not be flagged as UNC.
+        let verbatim_local = Path::new(r"\\?\C:\Users\Test\Documents\TypesetOK Projects\book.tok");
+        assert!(!is_unc_path(verbatim_local));
+        assert_eq!(
+            strip_verbatim_prefix(verbatim_local),
+            r"C:\Users\Test\Documents\TypesetOK Projects\book.tok"
+        );
+        assert!(!is_unc_path(Path::new(r"//?/C:/Users/Test/book.tok")));
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"//?/C:/Users/Test/book.tok")),
+            r"C:/Users/Test/book.tok"
+        );
+
+        // Real UNC, verbatim UNC, and device namespace paths remain blocked.
+        for blocked in [
+            r"\\server\share\book.tok",
+            r"//server/share/book.tok",
+            r"\\?\UNC\server\share\book.tok",
+            r"\\?\unc\server\share\book.tok",
+            r"//?/UNC/server/share/book.tok",
+            r"\\.\PIPE\secret",
+            r"\\?\GLOBALROOT\Device\Harddisk0\DR0",
+        ] {
+            let p = Path::new(blocked);
+            assert!(is_unc_path(p), "Expected UNC block for: {blocked}");
+            assert!(
+                policy.assert_authorized(p).is_err(),
+                "Expected PathPolicy rejection for: {blocked}"
+            );
+        }
 
         let _ = fs::remove_dir_all(&dir);
     }

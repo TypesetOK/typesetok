@@ -440,6 +440,31 @@ export class TypesetOkApp {
       setZoom: (pct) => this.canvas?.setZoom(pct),
       toggleMarginsGuide: () => this.canvas?.toggleMarginsGuide(),
       toggleBaselineGuide: () => this.canvas?.toggleBaselineGuide(),
+      exportPdf: () => this.handleSystemAction('export-pdf'),
+      exportHtml: () => {
+        const story = this.storyEditor ? this.storyEditor.getStory(true) : [];
+        const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const body = story.map((p) => `<p class="${esc(p.styleId || '')}">${esc(p.text || '')}</p>`).join('\n');
+        const html = `<!DOCTYPE html><html dir="${i18n.getDirection()}" lang="${i18n.getLanguage()}"><head><meta charset="utf-8"><title>${esc(this.documentTitle)}</title></head><body>\n${body}\n</body></html>`;
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${(this.documentTitle || 'document').replace(/[\\/:*?"<>|]+/g, '_')}.html`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      },
+      on: (event, listener) => {
+        const handler = (ev: Event) => {
+          const detail = (ev as CustomEvent).detail;
+          if (Array.isArray(detail)) listener(...detail);
+          else if (detail !== undefined) listener(detail);
+          else listener();
+        };
+        const domEvent = `tok-plugin:${event}`;
+        window.addEventListener(domEvent, handler);
+        return { dispose: () => window.removeEventListener(domEvent, handler) };
+      },
     });
   }
 
@@ -5458,6 +5483,7 @@ export class TypesetOkApp {
           return true;
         } catch (err: any) {
           console.error('[TOK] Failed to save document:', err);
+          this.recordOperationError('Save document failed', err);
           if (!options.silent) {
             this.showToast(tf('toastSaveError', { error: friendlyErrorText(err) }), true);
           }
@@ -5501,6 +5527,7 @@ export class TypesetOkApp {
           return true;
         } catch (err: any) {
           console.error('[TOK] Failed to export/save file:', err);
+          this.recordOperationError('Export/save file failed', err);
           if (!options.silent) {
             this.showToast(tf('toastSaveError', { error: friendlyErrorText(err) }), true);
           }
@@ -6333,6 +6360,7 @@ export class TypesetOkApp {
             }
           }).catch((err: any) => {
             console.error('[TOK] Save dialog error:', err);
+            this.recordOperationError('Save dialog failed', err);
             this.showToast(tf('toastSaveError', { error: friendlyErrorText(err) }), true);
           });
         } else {
@@ -6928,6 +6956,16 @@ export class TypesetOkApp {
   }
 
   private errorHandlersInstalled = false;
+
+  private recordOperationError(context: string, err: unknown): void {
+    const raw = extractRawErrorMessage(err);
+    const line = `${context}: ${raw || String(err)}`;
+    recordClientErrorLine(line);
+    const host = getHostBridge();
+    if (host.has('logClientError') && host.logClientError) {
+      void host.logClientError('error', line).catch(() => {});
+    }
+  }
 
   private installGlobalErrorHandlers(): void {
     if (this.errorHandlersInstalled || typeof window === 'undefined') return;
