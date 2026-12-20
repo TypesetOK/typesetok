@@ -14,9 +14,9 @@
 | [`.gitignore`](../.gitignore) | רשימת קבצים ותיקיות להתעלמות ב-Git (`node_modules`, `target`, `dist`, וכו') |
 | [`AGENTS.md`](../AGENTS.md) | חוקי פרויקט מחייבים (ממשק, איסור אימוג'ים, כללי CHANGELOG ושחרור, חתימה ואימות עדכונים) |
 | [`audit.toml`](../audit.toml) | תצורת `cargo-audit` לסריקת פגיעויות אבטחה בתלויות Rust |
-| [`Cargo.toml`](../Cargo.toml) | מניפסט סביבת העבודה של Rust (9 חבילות workspace ותלויות משותפות, גרסה `0.72.1`) |
+| [`Cargo.toml`](../Cargo.toml) | מניפסט סביבת העבודה של Rust (9 חבילות workspace ותלויות משותפות, גרסה `0.72.2`) |
 | [`Cargo.lock`](../Cargo.lock) | נעילת גרסאות מדויקת של תלויות Rust |
-| [`package.json`](../package.json) | מניפסט Monorepo של Node/TypeScript, סקריפטי בנייה, בדיקות, אריזה והרצת Tauri (`0.72.1`) |
+| [`package.json`](../package.json) | מניפסט Monorepo של Node/TypeScript, סקריפטי בנייה, בדיקות, אריזה והרצת Tauri (`0.72.2`) |
 | [`package-lock.json`](../package-lock.json) | נעילת גרסאות מדויקת של תלויות npm |
 | [`tsconfig.json`](../tsconfig.json) | תצורת הידור TypeScript ראשית המקשרת בין 3 חבילות `packages/` |
 | [`README.md`](../README.md) | התיעוד הראשי של הפרויקט (באנגלית) |

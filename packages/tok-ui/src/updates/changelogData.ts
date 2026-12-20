@@ -6,6 +6,47 @@ import { ChangelogEntry } from './types';
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    "version": "0.72.2",
+    "releaseDate": "2026-12-20",
+    "importance": "patch",
+    "title": {
+      "he": "תיקון פתיחת חלון העדכון והשלמת זמינות תכונות AI ותרגום (0.72.2)",
+      "en": "Fixed Blank Auto-Updater Window & Restored AI and Translation Capabilities (0.72.2)"
+    },
+    "summary": {
+      "he": "גרסת תיקונים הפותרת תקלה שבה חלון העדכון האוטומטי נפתח ריק ולבן בעת לחיצה על הורדה והתקנה ב-Windows, ומחזירה זמינות מלאה להגדרות התרגום ובדיקת החיבור, לתשובות זורמות וכלי עזר בעוזר ה-AI, ולאישור פעולות עריכה של כלים חיצוניים בגרסת שולחן העבודה.",
+      "en": "Patch release fixing an issue where the auto-updater window opened blank and white when clicking Download & Install on Windows, and restoring full availability of translation settings and connection testing, streaming responses and tools in the AI assistant, and external tool write approval in the desktop app."
+    },
+    "changes": [
+      {
+        "category": "fixes",
+        "text": {
+          "he": "תיקון תקלה שבה חלון העדכון האוטומטי נפתח ריק ולבן ונתקע לאחר לחיצה על \"הורדה והתקנה\" ב-Windows, כך שמד ההתקדמות ופרטי ההורדה מוצגים מיידית ובאופן תקין",
+          "en": "Fixed an issue where the auto-updater window opened blank and unresponsive after clicking Download & Install on Windows, so download details and progress now display immediately"
+        }
+      },
+      {
+        "category": "improvements",
+        "text": {
+          "he": "התאמת צבע הרקע של חלון העדכון למצב התצוגה הבהיר או הכהה, מיקוד אוטומטי בחלון העדכון ומעבר חלק יותר בעת סגירת החלון הראשי לתהליך ההתקנה",
+          "en": "Matched the updater window background to the active light or dark theme, focused the updater window automatically, and smoothed the transition when closing the main window for installation"
+        }
+      },
+      {
+        "category": "fixes",
+        "text": {
+          "he": "השלמת הזמינות בגרסת שולחן העבודה של הגדרות התרגום ובדיקת החיבור לשירות, תשובות זורמות והרצת כלי עזר בעוזר ה-AI, ואישור פעולות עריכה מכלים חיצוניים",
+          "en": "Restored desktop availability for translation settings and connection testing, streaming AI assistant responses and helper tools, and approval prompts for external tool edits"
+        }
+      }
+    ],
+    "highlights": [],
+    "badge": {
+      "he": "תיקון חלון העדכון האוטומטי והשלמת זמינות כלים בגרסת שולחן העבודה",
+      "en": "Auto-Updater Window Fix & Desktop Capability Sync"
+    }
+  },
+  {
     "version": "0.72.1",
     "releaseDate": "2026-12-20",
     "importance": "major",

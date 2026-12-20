@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>Current Version: v0.72.1</strong> •
+  <strong>Current Version: v0.72.2</strong> •
   <a href="https://github.com/TypesetOK/typesetok/releases">Download</a> •
   <a href="#features">Features</a> •
   <a href="#installation">Installation</a> •

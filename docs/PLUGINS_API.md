@@ -64,7 +64,7 @@ my-hebrew-plugin/
     "ui:commands",
     "ui:notifications"
   ],
-  "minTokVersion": "0.72.1"
+  "minTokVersion": "0.72.2"
 }
 ```
 
@@ -306,7 +306,7 @@ tok.subscriptions.push(sub);
 ### `tok.env` - סטטוס סביבה ומצב בטוח
 
 מספק מידע חיוני על מצב האבטחה של התוכנה:
-* `tok.env.appVersion`: גרסת התוכנה המותקנת (למשל `"0.72.1"`).
+* `tok.env.appVersion`: גרסת התוכנה המותקנת (למשל `"0.72.2"`).
 * `tok.env.isSafeMode`: האם פועל מצב בטוח (Safe Mode).
 * `tok.env.isSaferActive`: האם זוהתה סביבת עמדות מחשב מנוהלת (סייפר).
 * `tok.env.platform`: מערכת ההפעלה (`win32`, `darwin`, `linux`).
