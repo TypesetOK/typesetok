@@ -1,4 +1,6 @@
 import { ModalController } from './ModalController';
+import { i18n, t, tf } from '../i18n';
+import { friendlyErrorText } from '../utils/friendlyErrors';
 import { el, button, iconButton, selectField } from '../ui';
 import { OcrDocumentResultPayload, TokHostBridge } from '../platform/hostBridge';
 
@@ -30,7 +32,7 @@ export class OcrImportModal {
 
   public show(): void {
     this.isVisible = true;
-    this.element.dir = 'rtl';
+    this.element.dir = i18n.getDirection();
     this.render();
     this.element.classList.add('tok-open');
     this.modal.opened();
@@ -46,7 +48,7 @@ export class OcrImportModal {
   private async pickAndRunOcr(): Promise<void> {
     const bridge = this.callbacks.getHostBridge();
     if (!bridge?.showImportDialog || !bridge?.runOfflineOcr) {
-      this.statusText = 'מנוע ה-OCR האופליין זמין במצב שולחן עבודה';
+      this.statusText = t('ocrDesktopOnly');
       this.render();
       return;
     }
@@ -57,7 +59,7 @@ export class OcrImportModal {
 
     this.filePath = picked;
     this.isLoading = true;
-    this.statusText = 'מנתח מבנה דף ומזהה טקסט עברי/ארמי אופליין...';
+    this.statusText = t('ocrProcessing');
     this.render();
     try {
       this.result = await bridge.runOfflineOcr(picked, this.langMode);
@@ -66,9 +68,9 @@ export class OcrImportModal {
       const warnings = this.result.pages.flatMap((p) => p.warnings);
       this.statusText = warnings.length
         ? warnings[0]
-        : `זוהו ${this.result.totalCharacters} תווים (${this.result.engineUsed})`;
+        : tf('ocrResultSummary', { chars: this.result.totalCharacters, engine: this.result.engineUsed });
     } catch (err) {
-      this.statusText = `שגיאה בזיהוי טקסט סרוק: ${String(err)}`;
+      this.statusText = tf('ocrErrorPrefix', { error: friendlyErrorText(err) });
     } finally {
       this.isLoading = false;
       if (this.isVisible) this.render();
@@ -92,25 +94,25 @@ export class OcrImportModal {
         'h2',
         undefined,
         { 'data-modal-title': 'true', style: 'margin:0;font-size:17px;font-weight:700;' },
-        'OCR עברי וארמי אופליין (מסמכים סרוקים)'
+        t('ocrTitle')
       )
     );
-    head.appendChild(iconButton('close', 'סגור', () => this.hide(), { size: 16 }));
+    head.appendChild(iconButton('close', t('close'), () => this.hide(), { size: 16 }));
     dialog.appendChild(head);
 
     const body = el('div', 'tok-modal-form', {
-      dir: 'rtl',
+      dir: i18n.getDirection(),
       style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;max-height:76vh;overflow:auto;',
     });
 
     body.appendChild(
       selectField(
-        'שפה וסוג כתב',
+        t('ocrLangLabel'),
         [
-          { value: 'hebrew_and_aramaic', label: 'עברית וארמית (תלמוד ומפרשים)' },
-          { value: 'hebrew_only', label: 'עברית בלבד' },
-          { value: 'hebrew_rashi_script', label: 'כתב רש"י / ספרי קודש' },
-          { value: 'hebrew_and_english', label: 'עברית ואנגלית' },
+          { value: 'hebrew_and_aramaic', label: t('ocrLangHeArc') },
+          { value: 'hebrew_only', label: t('ocrLangHeOnly') },
+          { value: 'hebrew_rashi_script', label: t('ocrLangRashi') },
+          { value: 'hebrew_and_english', label: t('ocrLangHeEn') },
         ],
         this.langMode,
         (v) => {
@@ -121,7 +123,7 @@ export class OcrImportModal {
 
     const pickRow = el('div', undefined, { style: 'display:flex;gap:8px;align-items:center;' });
     pickRow.appendChild(
-      button(this.isLoading ? 'מזהה טקסט...' : 'בחר תמונה / PDF סרוק להרצת OCR', {
+      button(t(this.isLoading ? 'ocrRunningBtn' : 'ocrSelectFile'), {
         className: 'tok-btn',
         attrs: { disabled: this.isLoading },
         onClick: () => void this.pickAndRunOcr(),
@@ -147,7 +149,7 @@ export class OcrImportModal {
 
     const textArea = el('textarea', 'tok-input', {
       rows: '10',
-      placeholder: 'הטקסט המזוהה מהסריקה יופיע כאן לעריכה לפני שילוב בספר...',
+      placeholder: t('ocrOutputPlaceholder'),
       style: 'width:100%;font-family:var(--tok-font-hebrew-body);font-size:14px;line-height:1.6;',
     }) as HTMLTextAreaElement;
     textArea.value = this.editedText;
@@ -162,9 +164,9 @@ export class OcrImportModal {
       style:
         'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
     });
-    footer.appendChild(button('ביטול', { className: 'tok-btn', onClick: () => this.hide() }));
+    footer.appendChild(button(t('cancel'), { className: 'tok-btn', onClick: () => this.hide() }));
     footer.appendChild(
-      button('הכנס טקסט לספר', {
+      button(t('ocrInsertBtn'), {
         className: 'tok-btn tok-btn-primary',
         attrs: { disabled: !this.editedText.trim() },
         onClick: () => {
@@ -174,7 +176,7 @@ export class OcrImportModal {
             .filter(Boolean);
           if (paras.length > 0) {
             this.callbacks.onInsertRecognizedText(paras);
-            this.callbacks.onNotify?.(`הוכנסו ${paras.length} פסקאות מה-OCR לספר`, 'success');
+            this.callbacks.onNotify?.(tf('ocrInsertedToast', { n: paras.length }), 'success');
             this.hide();
           }
         },

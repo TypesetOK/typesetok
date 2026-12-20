@@ -1,4 +1,5 @@
 import type { StoryEditor } from 'tok-story-editor';
+import { t, tf } from '../i18n';
 import { el, iconButton } from '../ui';
 
 export interface FindReplaceBarDeps {
@@ -21,15 +22,15 @@ export function createFindReplaceBar(deps: FindReplaceBarDeps): FindReplaceBarRe
 
   const findInput = el('input', 'tok-input', {
     type: 'text',
-    'aria-label': 'חיפוש טקסט',
-    placeholder: 'חיפוש טקסט...',
+    'aria-label': t('findAriaLabel'),
+    placeholder: t('findPlaceholder'),
     style: 'width:140px;height:24px;font-size:12px;padding:0 6px;'
   }) as HTMLInputElement;
 
   const replaceInput = el('input', 'tok-input', {
     type: 'text',
-    'aria-label': 'החלפה בטקסט',
-    placeholder: 'החלפה ב...',
+    'aria-label': t('replaceAriaLabel'),
+    placeholder: t('replacePlaceholder'),
     style: 'width:130px;height:24px;font-size:12px;padding:0 6px;'
   }) as HTMLInputElement;
 
@@ -48,19 +49,19 @@ export function createFindReplaceBar(deps: FindReplaceBarDeps): FindReplaceBarRe
     }
     const matches = deps.getStoryEditor().findAll({ query: q, ignoreNiqqud });
     if (matches.length === 0) {
-      matchBadge.textContent = '0 נמצאו';
+      matchBadge.textContent = tf('findMatchesCount', { n: 0 });
       matchBadge.style.color = 'var(--tok-status-error, #ef4444)';
     } else {
-      matchBadge.textContent = `${matches.length} נמצאו`;
+      matchBadge.textContent = tf('findMatchesCount', { n: matches.length });
       matchBadge.style.color = 'var(--tok-text-muted)';
     }
   };
 
   const niqqudBtn = el('button', 'tok-btn tok-btn-xs tok-btn-primary', {
     type: 'button',
-    title: 'התעלם מניקוד ומטעמים בחיפוש',
+    title: t('findIgnoreNiqqudTitle'),
     style: 'height:24px;padding:0 6px;'
-  }, 'ללא ניקוד');
+  }, t('findIgnoreNiqqud'));
   niqqudBtn.addEventListener('click', () => {
     ignoreNiqqud = !ignoreNiqqud;
     if (ignoreNiqqud) {
@@ -75,9 +76,9 @@ export function createFindReplaceBar(deps: FindReplaceBarDeps): FindReplaceBarRe
 
   const prevBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
     type: 'button',
-    title: 'הקודם',
+    title: t('findPrevTitle'),
     style: 'height:24px;padding:0 6px;'
-  }, '↑ הקודם');
+  }, t('findPrev'));
   prevBtn.addEventListener('click', () => {
     const q = findInput.value;
     if (q) {
@@ -88,9 +89,9 @@ export function createFindReplaceBar(deps: FindReplaceBarDeps): FindReplaceBarRe
 
   const nextBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
     type: 'button',
-    title: 'הבא',
+    title: t('findNextTitle'),
     style: 'height:24px;padding:0 6px;'
-  }, '↓ הבא');
+  }, t('findNext'));
   nextBtn.addEventListener('click', () => {
     const q = findInput.value;
     if (q) {
@@ -130,35 +131,35 @@ export function createFindReplaceBar(deps: FindReplaceBarDeps): FindReplaceBarRe
 
   const replaceBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
     type: 'button',
-    title: 'החלף מופע נוכחי',
+    title: t('findReplaceTitle'),
     style: 'height:24px;padding:0 6px;'
-  }, 'החלף');
+  }, t('findReplaceBtn'));
   replaceBtn.addEventListener('click', () => {
     const q = findInput.value;
     if (q) {
       const replaced = deps.getStoryEditor().replaceNext(replaceInput.value, { query: q, ignoreNiqqud });
       deps.onAfterReplace();
       updateMatchBadge();
-      if (replaced) deps.showToast('מופע הוחלף בהצלחה');
+      if (replaced) deps.showToast(t('findReplacedOne'));
     }
   });
 
   const replaceAllBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
     type: 'button',
-    title: 'החלף את כל המופעים',
+    title: t('findReplaceAllTitle'),
     style: 'height:24px;padding:0 6px;'
-  }, 'החלף הכל');
+  }, t('findReplaceAllBtn'));
   replaceAllBtn.addEventListener('click', () => {
     const q = findInput.value;
     if (q) {
       const count = deps.getStoryEditor().replaceAll(replaceInput.value, { query: q, ignoreNiqqud });
       deps.onAfterReplace();
       updateMatchBadge();
-      deps.showToast(`הוחלפו ${count} מופעים`);
+      deps.showToast(tf('findReplacedMany', { n: count }));
     }
   });
 
-  const closeBtn = iconButton('close', 'סגור (Esc)', () => {
+  const closeBtn = iconButton('close', t('findCloseEsc'), () => {
     deps.onClose();
   }, { size: 12, className: 'tok-btn tok-btn-ghost tok-btn-xs' });
 

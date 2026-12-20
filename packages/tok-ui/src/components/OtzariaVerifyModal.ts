@@ -1,4 +1,6 @@
 import { ModalController } from './ModalController';
+import { i18n, t, tf } from '../i18n';
+import { friendlyErrorText } from '../utils/friendlyErrors';
 import { el, button, iconButton } from '../ui';
 import {
   OtzariaVerifyItemPayload,
@@ -31,7 +33,7 @@ export class OtzariaVerifyModal {
 
   public show(): void {
     this.isVisible = true;
-    this.element.dir = 'rtl';
+    this.element.dir = i18n.getDirection();
     this.render();
     this.element.classList.add('tok-open');
     this.modal.opened();
@@ -48,20 +50,25 @@ export class OtzariaVerifyModal {
   private async runVerification(): Promise<void> {
     const bridge = this.callbacks.getHostBridge();
     if (!bridge?.otzariaVerifyDocument) {
-      this.statusText = 'אימות מראי מקומות באוצריא זמין במצב שולחן עבודה';
+      this.statusText = t('otzariaVerifyDesktopOnly');
       this.render();
       return;
     }
     this.isLoading = true;
-    this.statusText = 'מאמת מראי מקומות מול אוצריא וכללי הש"ס והשו"ע...';
+    this.statusText = t('otzariaVerifyRunning');
     this.render();
     try {
       const docJson = this.callbacks.getDocumentJson();
       this.report = await bridge.otzariaVerifyDocument(docJson);
       this.selectedItem = this.report.items[0] ?? null;
-      this.statusText = `נסרקו ${this.report.totalCitations} מראי מקומות: ${this.report.verifiedCount} מאומתים, ${this.report.invalidCount} שגויים, ${this.report.unresolvedCount} תקינים מבנית`;
+      this.statusText = tf('otzariaVerifySummary', {
+        total: this.report.totalCitations,
+        verified: this.report.verifiedCount,
+        invalid: this.report.invalidCount,
+        unresolved: this.report.unresolvedCount,
+      });
     } catch (err) {
-      this.statusText = `שגיאה באימות מראי מקומות: ${String(err)}`;
+      this.statusText = tf('otzariaVerifyError', { error: friendlyErrorText(err) });
     } finally {
       this.isLoading = false;
       if (this.isVisible) this.render();
@@ -74,7 +81,7 @@ export class OtzariaVerifyModal {
     try {
       await bridge.otzariaOpenLink(uri);
     } catch (err) {
-      this.callbacks.onNotify?.(`לא ניתן לפתוח את אוצריא: ${String(err)}`, 'error');
+      this.callbacks.onNotify?.(tf('otzariaVerifyOpenError', { error: friendlyErrorText(err) }), 'error');
     }
   }
 
@@ -95,14 +102,14 @@ export class OtzariaVerifyModal {
         'h2',
         undefined,
         { 'data-modal-title': 'true', style: 'margin:0;font-size:17px;font-weight:700;' },
-        'אימות מראי מקומות ודוח מקורות (אוצריא)'
+        t('otzariaVerifyTitle')
       )
     );
-    head.appendChild(iconButton('close', 'סגור', () => this.hide(), { size: 16 }));
+    head.appendChild(iconButton('close', t('close'), () => this.hide(), { size: 16 }));
     dialog.appendChild(head);
 
     const body = el('div', 'tok-modal-form', {
-      dir: 'rtl',
+      dir: i18n.getDirection(),
       style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;max-height:76vh;overflow:auto;',
     });
 
@@ -123,13 +130,13 @@ export class OtzariaVerifyModal {
       };
       return b;
     };
-    tabs.appendChild(mkTab('all', `הכל (${this.report?.totalCitations ?? 0})`));
-    tabs.appendChild(mkTab('invalid', `שגויים (${this.report?.invalidCount ?? 0})`));
-    tabs.appendChild(mkTab('verified', `מאומתים (${this.report?.verifiedCount ?? 0})`));
-    tabs.appendChild(mkTab('unresolved', `תקינים מבנית (${this.report?.unresolvedCount ?? 0})`));
+    tabs.appendChild(mkTab('all', tf('otzariaVerifyTabAll', { n: this.report?.totalCitations ?? 0 })));
+    tabs.appendChild(mkTab('invalid', tf('otzariaVerifyTabInvalid', { n: this.report?.invalidCount ?? 0 })));
+    tabs.appendChild(mkTab('verified', tf('otzariaVerifyTabVerified', { n: this.report?.verifiedCount ?? 0 })));
+    tabs.appendChild(mkTab('unresolved', tf('otzariaVerifyTabUnresolved', { n: this.report?.unresolvedCount ?? 0 })));
     topBar.appendChild(tabs);
     topBar.appendChild(
-      button(this.isLoading ? 'בודק...' : 'סרוק מחדש', {
+      button(t(this.isLoading ? 'otzariaVerifyChecking' : 'otzariaVerifyRescan'), {
         className: 'tok-btn',
         attrs: { disabled: this.isLoading },
         onClick: () => void this.runVerification(),
@@ -158,7 +165,7 @@ export class OtzariaVerifyModal {
           'div',
           undefined,
           { style: 'color:var(--tok-text-muted);text-align:center;padding:18px 0;font-size:13px;' },
-          'אין מראי מקומות תואמים לסינון זה'
+          t('otzariaVerifyEmpty')
         )
       );
     } else {
@@ -171,10 +178,10 @@ export class OtzariaVerifyModal {
               : '#f59e0b';
         const statusLabel =
           item.status === 'invalid'
-            ? 'שגוי'
+            ? t('otzariaVerifyStatusInvalid')
             : item.status === 'verified'
-              ? 'מאומת'
-              : 'תקין מבנית';
+              ? t('otzariaVerifyStatusVerified')
+              : t('otzariaVerifyStatusUnresolved');
         const row = el('div', undefined, {
           style:
             'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;border-radius:6px;background:var(--tok-bg-surface-1);border:1px solid var(--tok-border-subtle);cursor:pointer;',
@@ -202,7 +209,7 @@ export class OtzariaVerifyModal {
             statusLabel
           )
         );
-        const linkBtn = button('פתח באוצריא', {
+        const linkBtn = button(t('otzariaVerifyOpenBtn'), {
           className: 'tok-btn',
           onClick: (e) => {
             e?.stopPropagation?.();
@@ -226,7 +233,7 @@ export class OtzariaVerifyModal {
           'div',
           undefined,
           { style: 'font-size:12px;font-weight:700;margin-bottom:4px;' },
-          `תצוגה מקדימה: ${this.selectedItem.rawMatch}`
+          tf('otzariaVerifyPreviewLabel', { ref: this.selectedItem.rawMatch })
         )
       );
       previewCard.appendChild(
@@ -234,8 +241,7 @@ export class OtzariaVerifyModal {
           'div',
           undefined,
           { style: 'font-size:12px;color:var(--tok-text-secondary);line-height:1.5;' },
-          this.selectedItem.previewSnippet ||
-            'אין תצוגה מקדימה זמינה (הפעל את גשר אוצריא לצפייה בטקסט המקור המלא).'
+          this.selectedItem.previewSnippet || t('otzariaVerifyNoPreview')
         )
       );
       body.appendChild(previewCard);
@@ -247,7 +253,7 @@ export class OtzariaVerifyModal {
       style:
         'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
     });
-    footer.appendChild(button('סגור', { className: 'tok-btn tok-btn-primary', onClick: () => this.hide() }));
+    footer.appendChild(button(t('close'), { className: 'tok-btn tok-btn-primary', onClick: () => this.hide() }));
     dialog.appendChild(footer);
 
     this.element.appendChild(dialog);

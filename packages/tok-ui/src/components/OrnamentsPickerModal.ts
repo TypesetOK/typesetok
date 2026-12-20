@@ -1,4 +1,5 @@
 import { ModalController } from './ModalController';
+import { i18n, t } from '../i18n';
 import { el, button, iconButton } from '../ui';
 import { getHostBridge } from '../platform/hostBridge.js';
 
@@ -10,12 +11,12 @@ export interface LocalOrnamentEntry {
   size_bytes: number;
 }
 
-const BUILTIN_ORNAMENTS: Array<{ id: string; label: string }> = [
-  { id: 'menorah_divider', label: 'עיטור אמצעי קלאסי' },
-  { id: 'crown_torah', label: 'כתר תורה' },
-  { id: 'floral_parasha', label: 'עיטור פרשה / פרחים' },
-  { id: 'star_tailpiece', label: 'כוכב סיום חבורה' },
-  { id: 'folio_cartouche', label: 'מסגרת קרטוש' },
+const BUILTIN_ORNAMENTS: Array<{ id: string; labelKey: string }> = [
+  { id: 'menorah_divider', labelKey: 'ornamentMenorah' },
+  { id: 'crown_torah', labelKey: 'ornamentCrown' },
+  { id: 'floral_parasha', labelKey: 'ornamentFloral' },
+  { id: 'star_tailpiece', labelKey: 'ornamentStar' },
+  { id: 'folio_cartouche', labelKey: 'ornamentCartouche' },
 ];
 
 export class OrnamentsPickerModal {
@@ -34,7 +35,7 @@ export class OrnamentsPickerModal {
   public async show(): Promise<void> {
     await this.loadLocal();
     this.isVisible = true;
-    this.element.dir = 'rtl';
+    this.element.dir = i18n.getDirection();
     this.render();
     this.element.classList.add('tok-open');
     this.modal.opened();
@@ -69,16 +70,16 @@ export class OrnamentsPickerModal {
     const head = el('div', 'tok-modal-header', {
       style: 'display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--tok-border-subtle);'
     });
-    head.appendChild(el('h2', undefined, { 'data-modal-title': 'true', style: 'margin:0;font-size:17px;font-weight:700;' }, 'ספריית עיטורים מקומית (PNG / JPEG / SVG)'));
-    head.appendChild(iconButton('close', 'סגור', () => this.hide(), { size: 16 }));
+    head.appendChild(el('h2', undefined, { 'data-modal-title': 'true', style: 'margin:0;font-size:17px;font-weight:700;' }, t('ornamentsTitle')));
+    head.appendChild(iconButton('close', t('close'), () => this.hide(), { size: 16 }));
     dialog.appendChild(head);
 
-    const body = el('div', 'tok-modal-body', { dir: 'rtl', style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;' });
+    const body = el('div', 'tok-modal-body', { dir: i18n.getDirection(), style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;' });
 
-    body.appendChild(el('div', 'tok-inspector-sub', undefined, 'עיטורים מובנים לספרי קודש'));
+    body.appendChild(el('div', 'tok-inspector-sub', undefined, t('ornamentsBuiltinHeader')));
     const builtinGrid = el('div', undefined, { style: 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;' });
     for (const item of BUILTIN_ORNAMENTS) {
-      builtinGrid.appendChild(button(item.label, {
+      builtinGrid.appendChild(button(t(item.labelKey), {
         className: 'tok-btn tok-btn-secondary tok-btn-sm',
         onClick: () => {
           this.onSelect(item.id);
@@ -88,9 +89,9 @@ export class OrnamentsPickerModal {
     }
     body.appendChild(builtinGrid);
 
-    body.appendChild(el('div', 'tok-inspector-sub', { style: 'margin-top:4px;' }, 'עיטורים מקומיים מהמחשב (PNG / JPEG / SVG)'));
+    body.appendChild(el('div', 'tok-inspector-sub', { style: 'margin-top:4px;' }, t('ornamentsLocalHeader')));
     if (this.localEntries.length === 0) {
-      body.appendChild(el('div', 'tok-muted-note', undefined, 'לא נמצאו עיטורים בתיקייה המקומית. ניתן לייבא קובץ מהמחשב.'));
+      body.appendChild(el('div', 'tok-muted-note', undefined, t('ornamentsLocalEmpty')));
     } else {
       const localList = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto;' });
       for (const entry of this.localEntries) {
@@ -106,7 +107,7 @@ export class OrnamentsPickerModal {
     }
 
     const actions = el('div', undefined, { style: 'display:flex;justify-content:space-between;gap:8px;margin-top:8px;' });
-    actions.appendChild(button('ייבא עיטור מקובץ...', {
+    actions.appendChild(button(t('ornamentsImportBtn'), {
       className: 'tok-btn tok-btn-primary tok-btn-sm',
       onClick: async () => {
         try {
@@ -124,7 +125,7 @@ export class OrnamentsPickerModal {
         }
       }
     }));
-    actions.appendChild(button('סגור', {
+    actions.appendChild(button(t('close'), {
       className: 'tok-btn tok-btn-secondary tok-btn-sm',
       onClick: () => this.hide()
     }));

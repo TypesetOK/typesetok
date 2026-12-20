@@ -1,4 +1,6 @@
 import { ModalController } from './ModalController';
+import { i18n, t, tf } from '../i18n';
+import { friendlyErrorText } from '../utils/friendlyErrors';
 import { el, button, iconButton } from '../ui';
 import { TokHostBridge, VisualDiffReportPayload } from '../platform/hostBridge';
 
@@ -28,7 +30,7 @@ export class VisualDiffModal {
 
   public show(): void {
     this.isVisible = true;
-    this.element.dir = 'rtl';
+    this.element.dir = i18n.getDirection();
     if (!this.baselineSnapshot) {
       this.saveBaseline();
     }
@@ -46,15 +48,15 @@ export class VisualDiffModal {
 
   private saveBaseline(): void {
     this.baselineSnapshot = JSON.parse(JSON.stringify(this.callbacks.getDocumentJson()));
-    this.baselineSavedAt = new Date().toLocaleTimeString('he-IL');
-    this.statusText = `נשמרה טיוטת בסיס להשוואה (${this.baselineSavedAt}). בצע עריכות ולחץ "השווה לגרסה הנוכחית".`;
+    this.baselineSavedAt = new Date().toLocaleTimeString(i18n.getLanguage() === 'he' ? 'he-IL' : 'en-US');
+    this.statusText = tf('visualDiffBaselineSaved', { time: this.baselineSavedAt });
     this.render();
   }
 
   private async runDiff(): Promise<void> {
     const bridge = this.callbacks.getHostBridge();
     if (!bridge?.visualDiffDocuments) {
-      this.statusText = 'השוואת גרסאות ויזואלית זמינה במצב שולחן עבודה';
+      this.statusText = t('visualDiffDesktopOnly');
       this.render();
       return;
     }
@@ -63,14 +65,20 @@ export class VisualDiffModal {
       return;
     }
     this.isLoading = true;
-    this.statusText = 'מעמד ומשווה עמודים בין הטיוטות...';
+    this.statusText = t('visualDiffComparing');
     this.render();
     try {
       const current = this.callbacks.getDocumentJson();
       this.report = await bridge.visualDiffDocuments(this.baselineSnapshot, current);
-      this.statusText = `השוואה הושלמה: ${this.report.unchangedCount} ללא שינוי, ${this.report.modifiedCount} שונו, ${this.report.shiftedCount} זזו, ${this.report.addedCount} נוספו, ${this.report.removedCount} הוסרו.`;
+      this.statusText = tf('visualDiffSummary', {
+        unchanged: this.report.unchangedCount,
+        modified: this.report.modifiedCount,
+        shifted: this.report.shiftedCount,
+        added: this.report.addedCount,
+        removed: this.report.removedCount,
+      });
     } catch (err) {
-      this.statusText = `שגיאה בהשוואת גרסאות: ${String(err)}`;
+      this.statusText = tf('visualDiffError', { error: friendlyErrorText(err) });
     } finally {
       this.isLoading = false;
       if (this.isVisible) this.render();
@@ -94,14 +102,14 @@ export class VisualDiffModal {
         'h2',
         undefined,
         { 'data-modal-title': 'true', style: 'margin:0;font-size:17px;font-weight:700;' },
-        'השוואת גרסאות ויזואלית (Visual Diff)'
+        t('visualDiffTitle')
       )
     );
-    head.appendChild(iconButton('close', 'סגור', () => this.hide(), { size: 16 }));
+    head.appendChild(iconButton('close', t('close'), () => this.hide(), { size: 16 }));
     dialog.appendChild(head);
 
     const body = el('div', 'tok-modal-form', {
-      dir: 'rtl',
+      dir: i18n.getDirection(),
       style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;max-height:76vh;overflow:auto;',
     });
 
@@ -110,13 +118,13 @@ export class VisualDiffModal {
     });
     const btns = el('div', undefined, { style: 'display:flex;gap:8px;' });
     btns.appendChild(
-      button('קבע גרסה נוכחית כבסיס', {
+      button(t('visualDiffSetBaseline'), {
         className: 'tok-btn',
         onClick: () => this.saveBaseline(),
       })
     );
     btns.appendChild(
-      button(this.isLoading ? 'משווה...' : 'השווה מול הבסיס', {
+      button(t(this.isLoading ? 'visualDiffComparingBtn' : 'visualDiffCompareBtn'), {
         className: 'tok-btn tok-btn-primary',
         attrs: { disabled: this.isLoading },
         onClick: () => void this.runDiff(),
@@ -124,7 +132,7 @@ export class VisualDiffModal {
     );
     toolbar.appendChild(btns);
 
-    const filterBtn = button(this.showChangedOnly ? 'מציג שינויים בלבד' : 'מציג את כל העמודים', {
+    const filterBtn = button(t(this.showChangedOnly ? 'visualDiffChangedOnly' : 'visualDiffAllPages'), {
       className: 'tok-btn',
       onClick: () => {
         this.showChangedOnly = !this.showChangedOnly;
@@ -155,7 +163,7 @@ export class VisualDiffModal {
           'div',
           undefined,
           { style: 'color:var(--tok-text-muted);text-align:center;padding:24px 0;font-size:13px;' },
-          'לחץ על "השווה מול הבסיס" כדי לזהות עמודים שזזו או השתנו.'
+          t('visualDiffPrompt')
         )
       );
     } else if (items.length === 0) {
@@ -164,7 +172,7 @@ export class VisualDiffModal {
           'div',
           undefined,
           { style: 'color:var(--tok-text-muted);text-align:center;padding:24px 0;font-size:13px;' },
-          'לא נמצאו שינויים בין הגרסאות.'
+          t('visualDiffNoChanges')
         )
       );
     } else {
@@ -177,11 +185,11 @@ export class VisualDiffModal {
           removed: '#ef4444',
         };
         const statusLabels: Record<string, string> = {
-          unchanged: 'ללא שינוי',
-          modified: 'השתנה',
-          shifted: 'זז עמוד',
-          added: 'נוסף',
-          removed: 'הוסר',
+          unchanged: t('visualDiffStatusUnchanged'),
+          modified: t('visualDiffStatusModified'),
+          shifted: t('visualDiffStatusShifted'),
+          added: t('visualDiffStatusAdded'),
+          removed: t('visualDiffStatusRemoved'),
         };
         const card = el('div', undefined, {
           style:
@@ -191,7 +199,7 @@ export class VisualDiffModal {
           style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;',
         });
         rowTop.appendChild(
-          el('strong', undefined, { style: 'font-size:13px;' }, `עמוד ${item.pageGematria} (${item.pageNumber})`)
+          el('strong', undefined, { style: 'font-size:13px;' }, tf('visualDiffPageLabel', { g: item.pageGematria, n: item.pageNumber }))
         );
         rowTop.appendChild(
           el(
@@ -225,7 +233,7 @@ export class VisualDiffModal {
       style:
         'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
     });
-    footer.appendChild(button('סגור', { className: 'tok-btn tok-btn-primary', onClick: () => this.hide() }));
+    footer.appendChild(button(t('close'), { className: 'tok-btn tok-btn-primary', onClick: () => this.hide() }));
     dialog.appendChild(footer);
 
     this.element.appendChild(dialog);

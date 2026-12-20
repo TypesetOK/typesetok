@@ -1,4 +1,6 @@
 import { ModalController } from './ModalController';
+import { i18n, t, tf } from '../i18n';
+import { friendlyErrorText } from '../utils/friendlyErrors';
 import { el, button, iconButton, selectField, switchRow } from '../ui';
 import {
   TocConfigPayload,
@@ -22,7 +24,7 @@ export class TocModal {
   private isLoading = false;
 
   private config: TocConfigPayload = {
-    title: 'תוכן העניינים',
+    title: t('tocDefaultTitle'),
     mode: 'LineByLine',
     max_level: 3,
     use_gematria_pages: true,
@@ -45,7 +47,7 @@ export class TocModal {
 
   public show(): void {
     this.isVisible = true;
-    this.element.dir = 'rtl';
+    this.element.dir = i18n.getDirection();
     this.render();
     this.element.classList.add('tok-open');
     this.modal.opened();
@@ -62,22 +64,22 @@ export class TocModal {
   private async refreshPreview(): Promise<void> {
     const bridge = this.callbacks.getHostBridge();
     if (!bridge?.generateToc) {
-      this.statusText = 'מנוע תוכן העניינים זמין במצב שולחן עבודה';
+      this.statusText = t('tocDesktopOnly');
       this.render();
       return;
     }
     this.isLoading = true;
-    this.statusText = 'מחשב מספרי עמודים...';
+    this.statusText = t('tocComputing');
     this.render();
     try {
       const docJson = this.callbacks.getDocumentJson();
       const res = await bridge.generateToc(docJson, this.config);
       this.entries = Array.isArray(res?.entries) ? res.entries : [];
       this.statusText = this.entries.length
-        ? `נמצאו ${this.entries.length} כותרות`
-        : 'לא נמצאו כותרות במסמך (הגדר רמת כותרת או מתאר)';
+        ? tf('tocFoundCount', { n: this.entries.length })
+        : t('tocNoHeadings');
     } catch (err) {
-      this.statusText = `שגיאה בחישוב תוכן עניינים: ${String(err)}`;
+      this.statusText = tf('tocComputeError', { error: friendlyErrorText(err) });
     } finally {
       this.isLoading = false;
       if (this.isVisible) this.render();
@@ -87,7 +89,7 @@ export class TocModal {
   private async applyToDocument(): Promise<void> {
     const bridge = this.callbacks.getHostBridge();
     if (!bridge?.insertTocSection) {
-      this.callbacks.onNotify?.('הוספת תוכן עניינים זמינה במצב שולחן עבודה', 'error');
+      this.callbacks.onNotify?.(t('tocInsertDesktopOnly'), 'error');
       return;
     }
     this.isLoading = true;
@@ -98,13 +100,13 @@ export class TocModal {
       if (res?.document) {
         this.callbacks.onApplyDocument(res.document);
         this.callbacks.onNotify?.(
-          `תוכן העניינים הוטמע במסמך (${res.entries?.length ?? 0} ערכים)`,
+          tf('tocInsertedToast', { n: res.entries?.length ?? 0 }),
           'success'
         );
         this.hide();
       }
     } catch (err) {
-      this.statusText = `שגיאה בהטמעת תוכן עניינים: ${String(err)}`;
+      this.statusText = tf('tocInsertError', { error: friendlyErrorText(err) });
     } finally {
       this.isLoading = false;
       if (this.isVisible) this.render();
@@ -128,19 +130,19 @@ export class TocModal {
         'h2',
         undefined,
         { 'data-modal-title': 'true', style: 'margin:0;font-size:17px;font-weight:700;' },
-        'תוכן עניינים אוטומטי'
+        t('tocModalTitle')
       )
     );
-    head.appendChild(iconButton('close', 'סגור', () => this.hide(), { size: 16 }));
+    head.appendChild(iconButton('close', t('close'), () => this.hide(), { size: 16 }));
     dialog.appendChild(head);
 
     const body = el('div', 'tok-modal-form', {
-      dir: 'rtl',
+      dir: i18n.getDirection(),
       style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;max-height:76vh;overflow:auto;',
     });
 
     const rowTitle = el('div', 'tok-field');
-    rowTitle.appendChild(el('label', 'tok-field-label', undefined, 'כותרת תוכן העניינים'));
+    rowTitle.appendChild(el('label', 'tok-field-label', undefined, t('tocFieldTitle')));
     const titleInput = el('input', 'tok-input', {
       type: 'text',
       value: this.config.title,
@@ -155,10 +157,10 @@ export class TocModal {
     const grid = el('div', 'tok-two-col-grid');
 
     const modeField = selectField(
-      'אופן פריסה',
+      t('tocModeLabel'),
       [
-        { value: 'LineByLine', label: 'שורה-שורה עם מובילי נקודות' },
-        { value: 'InlineRunIn', label: 'רציף (זורם לחיסכון בעמודים)' },
+        { value: 'LineByLine', label: t('tocModeLineByLine') },
+        { value: 'InlineRunIn', label: t('tocModeInline') },
       ],
       this.config.mode,
       (v) => {
@@ -169,12 +171,12 @@ export class TocModal {
     grid.appendChild(modeField);
 
     const levelField = selectField(
-      'עומק כותרות מרבי',
+      t('tocMaxLevelLabel'),
       [
-        { value: '1', label: 'רמה 1 (שערים/חלקים)' },
-        { value: '2', label: 'עד רמה 2 (סימנים/פרקים)' },
-        { value: '3', label: 'עד רמה 3 (סעיפים)' },
-        { value: '4', label: 'עד רמה 4' },
+        { value: '1', label: t('tocLevel1') },
+        { value: '2', label: t('tocLevel2') },
+        { value: '3', label: t('tocLevel3') },
+        { value: '4', label: t('tocLevel4') },
       ],
       String(this.config.max_level),
       (v) => {
@@ -189,11 +191,11 @@ export class TocModal {
 
     if (this.config.mode === 'LineByLine') {
       const dotField = selectField(
-        'תו מוביל',
+        t('tocDotLeaderLabel'),
         [
-          { value: '.', label: 'נקודות (...)' },
-          { value: '-', label: 'מקווקו (---)' },
-          { value: ' ', label: 'ללא מוביל' },
+          { value: '.', label: t('tocLeaderDots') },
+          { value: '-', label: t('tocLeaderDashes') },
+          { value: ' ', label: t('tocLeaderNone') },
         ],
         this.config.dot_leader_char,
         (v) => {
@@ -204,12 +206,12 @@ export class TocModal {
       grid2.appendChild(dotField);
     } else {
       const sepField = selectField(
-        'מפריד רציף',
+        t('tocInlineSepLabel'),
         [
-          { value: ' ◆ ', label: 'מעוין (◆)' },
-          { value: ' ❖ ', label: 'עיטור (❖)' },
-          { value: ' • ', label: 'נקודה (•)' },
-          { value: ' | ', label: 'קו מפריד (|)' },
+          { value: ' ◆ ', label: t('tocSepDiamond') },
+          { value: ' ❖ ', label: t('tocSepOrnament') },
+          { value: ' • ', label: t('tocSepBullet') },
+          { value: ' | ', label: t('tocSepPipe') },
         ],
         this.config.inline_separator,
         (v) => {
@@ -221,7 +223,7 @@ export class TocModal {
     }
 
     const sizeRow = el('div', 'tok-field');
-    sizeRow.appendChild(el('label', 'tok-field-label', undefined, 'גודל גופן (pt)'));
+    sizeRow.appendChild(el('label', 'tok-field-label', undefined, t('tocFontSizeLabel')));
     const sizeInput = el('input', 'tok-input', {
       type: 'number',
       min: '8',
@@ -242,7 +244,7 @@ export class TocModal {
 
     body.appendChild(
       switchRow(
-        'מספרי עמודים בגימטריא',
+        t('torahIndexUseGematria'),
         this.config.use_gematria_pages,
         (checked) => {
           this.config.use_gematria_pages = checked;
@@ -263,7 +265,7 @@ export class TocModal {
       )
     );
     previewHeader.appendChild(
-      button(this.isLoading ? 'מחשב...' : 'רענן תצוגה מקדימה', {
+      button(t(this.isLoading ? 'tocComputingShort' : 'tocRefreshPreview'), {
         className: 'tok-btn',
         attrs: { disabled: this.isLoading },
         onClick: () => void this.refreshPreview(),
@@ -282,7 +284,7 @@ export class TocModal {
           'div',
           undefined,
           { style: 'color:var(--tok-text-muted);text-align:center;padding:16px 0;' },
-          'אין ערכים להצגה בתוכן העניינים'
+          t('tocEmptyPreview')
         )
       );
     } else if (this.config.mode === 'LineByLine') {
@@ -325,9 +327,9 @@ export class TocModal {
       style:
         'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
     });
-    footer.appendChild(button('ביטול', { className: 'tok-btn', onClick: () => this.hide() }));
+    footer.appendChild(button(t('cancel'), { className: 'tok-btn', onClick: () => this.hide() }));
     footer.appendChild(
-      button('הפק והוסף לספר', {
+      button(t('tocInsertBtn'), {
         className: 'tok-btn tok-btn-primary',
         attrs: { disabled: this.isLoading || this.entries.length === 0 },
         onClick: () => void this.applyToDocument(),
