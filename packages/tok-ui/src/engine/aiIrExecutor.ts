@@ -440,6 +440,7 @@ export interface AiIrExecutionContext {
 export interface AiIrExecutionResult {
   appliedCount: number;
   failed: Array<{ op: string; reason: string }>;
+  createdParaIds: string[];
 }
 
 function buildStylePatchFromAction(action: AiIrOp): ParagraphStylePatch {
@@ -468,6 +469,7 @@ export function executeAiIrActions(
 ): AiIrExecutionResult {
   let appliedCount = 0;
   const failed: Array<{ op: string; reason: string }> = [];
+  const createdParaIds: string[] = [];
 
   for (const action of actions) {
     try {
@@ -523,6 +525,9 @@ export function executeAiIrActions(
               ...(typeof action.fontSizePt === 'number' ? { fontSizePt: action.fontSizePt } : {}),
               ...(typeof action.color === 'string' ? { color: action.color } : {}),
               ...(typeof action.ornamentId === 'string' ? { ornamentId: action.ornamentId as any } : {}),
+              ...(typeof action.ornamentEmbedNumber === 'boolean' ? { ornamentEmbedNumber: action.ornamentEmbedNumber } : {}),
+              ...(typeof action.ornamentWidthPt === 'number' ? { ornamentWidthPt: action.ornamentWidthPt } : {}),
+              ...(typeof action.ornamentHeightPt === 'number' ? { ornamentHeightPt: action.ornamentHeightPt } : {}),
             },
           });
           break;
@@ -687,6 +692,7 @@ export function executeAiIrActions(
               : (paras[0]?.styleId || 'default-body'),
             text: String(action.text),
           };
+          createdParaIds.push(newPara.id);
           const afterId = typeof action.afterParaId === 'string' ? action.afterParaId : undefined;
           const afterIdx = afterId ? paras.findIndex((p) => p.id === afterId) : -1;
           const next = afterIdx >= 0
@@ -852,6 +858,67 @@ export function executeAiIrActions(
           else rules.push(rule);
           break;
         }
+        case 'set_commentary_sync_mode':
+          ctx.applySettingsPatch({ commentarySyncMode: String(action.mode) } as any);
+          break;
+        case 'set_layout_template_preset': {
+          const tpl = String(action.templateType) as TemplateType;
+          ctx.applyTemplate(tpl);
+          const patch: Partial<DocumentSettings> = {};
+          if (typeof action.pagePreset === 'string') {
+            patch.pageSize = action.pagePreset as DocumentSettings['pageSize'];
+          }
+          if (action.applyDefaultMargins !== false) {
+            if (tpl === 'gemara' || tpl === 'mikraot') {
+              patch.marginTopMm = 18;
+              patch.marginBottomMm = 20;
+              patch.marginInsideMm = 20;
+              patch.marginOutsideMm = 16;
+            }
+          }
+          if (Object.keys(patch).length > 0) ctx.applySettingsPatch(patch);
+          break;
+        }
+        case 'insert_paragraphs_batch':
+        case 'replace_flow_content': {
+          const flowId = typeof action.flowId === 'string' && action.flowId.trim()
+            ? action.flowId.trim()
+            : ctx.activeFlowId;
+          const existing = action.op === 'replace_flow_content' || action.replaceExisting === true
+            ? []
+            : ctx.getFlowParagraphs(flowId);
+          const list = Array.isArray(action.paragraphs) ? action.paragraphs : [];
+          const added: StoryParagraph[] = [];
+          for (const rawItem of list) {
+            const item = (rawItem || {}) as Record<string, unknown>;
+            const txt = String(item.text || '');
+            if (!txt.trim()) continue;
+            const pid = `ai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+            createdParaIds.push(pid);
+            const p: StoryParagraph = {
+              id: pid,
+              styleId: typeof item.styleId === 'string' && item.styleId.trim()
+                ? item.styleId.trim()
+                : (existing[0]?.styleId || flowId),
+              text: txt,
+              ...(item.dropCap === true
+                ? { patch: { dropCap: { enabled: true, lines: 2, charactersCount: 1, wholeWord: true, fontWeight: 700, marginPt: 6 } } }
+                : {}),
+            };
+            added.push(p);
+          }
+          ctx.updateFlowParagraphs(flowId, [...existing, ...added], `AI: ${action.op}`);
+          break;
+        }
+        case 'add_anchor':
+          ctx.applySettingsPatch({ commentarySyncMode: 'manual' } as any);
+          break;
+        case 'clear_anchors':
+          ctx.applySettingsPatch({ commentarySyncMode: 'continuous' } as any);
+          break;
+        case 'apply_span_style':
+          // Handled directly by Rust engine; UI accepts cleanly without blocking batch.
+          break;
         case 'delete_paragraph': {
           const flowId = typeof action.flowId === 'string' && action.flowId.trim() ? action.flowId.trim() : ctx.activeFlowId;
           const paraId = String(action.paraId);
@@ -1229,7 +1296,7 @@ export function executeAiIrActions(
     }
   }
 
-  return { appliedCount, failed };
+  return { appliedCount, failed, createdParaIds };
 }
 
 export interface IrDiffPreviewItem {

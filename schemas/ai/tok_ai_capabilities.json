@@ -124,9 +124,12 @@
         "fontFamily": "optional string",
         "fontSizePt": "optional number (6..48)",
         "color": "optional hex color '#RGB' or '#RRGGBB'",
-        "ornamentId": "optional string: 'none' | 'folio_cartouche' | 'folio_scroll' | 'folio_circle' | 'folio_ring' | 'folio_diamond' | 'folio_octagon' | 'folio_shield' | 'folio_brackets' | 'folio_crown' | 'folio_star' | 'folio_laurel'"
+        "ornamentId": "optional string: 'none' | 'folio_cartouche' | 'folio_scroll' | 'folio_circle' | 'folio_ring' | 'folio_diamond' | 'folio_octagon' | 'folio_shield' | 'folio_brackets' | 'folio_crown' | 'folio_star' | 'folio_laurel'",
+        "ornamentEmbedNumber": "optional boolean (embed page number inside ornament)",
+        "ornamentWidthPt": "optional number (12..300)",
+        "ornamentHeightPt": "optional number (8..120)"
       },
-      "example": { "op": "set_page_numbering", "enabled": true, "method": "hebrew-gematria", "placement": "top-outer", "ornamentId": "folio_brackets" }
+      "example": { "op": "set_page_numbering", "enabled": true, "method": "hebrew-gematria", "placement": "top-outer", "ornamentId": "folio_brackets", "ornamentEmbedNumber": true, "ornamentWidthPt": 72, "ornamentHeightPt": 22 }
     },
     {
       "op": "set_running_header",
@@ -591,6 +594,80 @@
         "format": "string: 'standard' | 'with-geresh' | 'talmudic'"
       },
       "example": { "op": "set_gematria_format", "format": "with-geresh" }
+    },
+    {
+      "op": "set_commentary_sync_mode",
+      "description": "Control multi-flow commentary synchronization mode to avoid unintended vertical gaps.",
+      "params": {
+        "mode": "string: 'continuous' | 'dibur_hamatchil' | 'manual'"
+      },
+      "example": { "op": "set_commentary_sync_mode", "mode": "continuous" }
+    },
+    {
+      "op": "add_anchor",
+      "description": "Bind a commentary paragraph to a primary paragraph manually.",
+      "params": {
+        "primaryFlowId": "optional string (defaults to 'gemara')",
+        "primaryParaId": "non-empty string",
+        "commentaryFlowId": "non-empty string",
+        "commentaryParaId": "non-empty string",
+        "label": "optional string"
+      },
+      "example": { "op": "add_anchor", "primaryFlowId": "gemara", "primaryParaId": "p1", "commentaryFlowId": "rashi", "commentaryParaId": "r1", "label": "ד\"ה מאימתי" }
+    },
+    {
+      "op": "clear_anchors",
+      "description": "Clear manual commentary anchors across the document or for a single commentary flow.",
+      "params": {
+        "commentaryFlowId": "optional string"
+      },
+      "example": { "op": "clear_anchors" }
+    },
+    {
+      "op": "insert_paragraphs_batch",
+      "description": "Insert up to 500 paragraphs into a flow in a single IR operation; returns createdParaIds.",
+      "params": {
+        "flowId": "optional string",
+        "paragraphs": "array of { text, styleId?, dropCap? }",
+        "replaceExisting": "optional boolean"
+      },
+      "example": { "op": "insert_paragraphs_batch", "flowId": "gemara", "paragraphs": [{ "text": "פסקה ראשונה", "dropCap": true }], "replaceExisting": true }
+    },
+    {
+      "op": "replace_flow_content",
+      "description": "Replace all paragraphs inside a target flow in one operation; returns createdParaIds.",
+      "params": {
+        "flowId": "non-empty string",
+        "paragraphs": "array of { text, styleId?, dropCap? }"
+      },
+      "example": { "op": "replace_flow_content", "flowId": "rashi", "paragraphs": [{ "text": "רש״י: פירוש לדוגמה." }] }
+    },
+    {
+      "op": "set_layout_template_preset",
+      "description": "Apply a complete template preset including margins, layout kind, flows, and default commentary fonts (Noto Rashi Hebrew for Rashi/Tosafot).",
+      "params": {
+        "templateType": "string: 'gemara' | 'prose' | 'notes' | 'mikraot' | 'bulletin' | 'blank'",
+        "pagePreset": "optional string",
+        "applyDefaultFonts": "optional boolean",
+        "applyDefaultMargins": "optional boolean"
+      },
+      "example": { "op": "set_layout_template_preset", "templateType": "gemara", "applyDefaultFonts": true, "applyDefaultMargins": true }
+    },
+    {
+      "op": "apply_span_style",
+      "description": "Apply inline character styling across regex matches in a flow or paragraph (e.g. Dibur HaMatchil bolding).",
+      "params": {
+        "flowId": "optional string",
+        "paraId": "optional string",
+        "pattern": "non-empty regex string",
+        "fontFamily": "optional string",
+        "fontSizePt": "optional number (5..72)",
+        "fontWeight": "optional integer (100..900)",
+        "color": "optional hex color",
+        "italic": "optional boolean",
+        "underline": "optional boolean"
+      },
+      "example": { "op": "apply_span_style", "flowId": "rashi", "pattern": "^[^—:.]{1,40}[—:.]", "fontWeight": 700 }
     }
   ]
 }

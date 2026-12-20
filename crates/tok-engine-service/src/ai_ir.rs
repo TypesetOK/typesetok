@@ -141,6 +141,12 @@ pub enum AiIrOp {
         color: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ornament_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ornament_embed_number: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ornament_width_pt: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ornament_height_pt: Option<f64>,
     },
     #[serde(rename_all = "camelCase")]
     SetRunningHeader {
@@ -614,6 +620,76 @@ pub enum AiIrOp {
     },
     #[serde(rename_all = "camelCase")]
     SetGematriaFormat { format: String },
+    #[serde(rename_all = "camelCase")]
+    SetCommentarySyncMode { mode: String },
+    #[serde(rename_all = "camelCase")]
+    AddAnchor {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        primary_flow_id: Option<String>,
+        primary_para_id: String,
+        commentary_flow_id: String,
+        commentary_para_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    ClearAnchors {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commentary_flow_id: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    InsertParagraphsBatch {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flow_id: Option<String>,
+        paragraphs: Vec<BatchParagraphSpec>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replace_existing: Option<bool>,
+    },
+    #[serde(rename_all = "camelCase")]
+    ReplaceFlowContent {
+        flow_id: String,
+        paragraphs: Vec<BatchParagraphSpec>,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetLayoutTemplatePreset {
+        template_type: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        page_preset: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        apply_default_fonts: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        apply_default_margins: Option<bool>,
+    },
+    #[serde(rename_all = "camelCase")]
+    ApplySpanStyle {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flow_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        para_id: Option<String>,
+        pattern: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        font_family: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        font_size_pt: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        font_weight: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        italic: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        underline: Option<bool>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchParagraphSpec {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drop_cap: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -655,6 +731,8 @@ pub struct IrApplyFailure {
 pub struct IrApplyReport {
     pub applied_count: usize,
     pub failed: Vec<IrApplyFailure>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub created_para_ids: Vec<String>,
 }
 
 pub fn get_capabilities_manifest() -> Result<Value, String> {
@@ -936,6 +1014,8 @@ fn validate_ir_op(op: &AiIrOp) -> Result<(), String> {
             font_size_pt,
             color,
             ornament_id,
+            ornament_width_pt,
+            ornament_height_pt,
             ..
         } => {
             check_opt_enum("method", method.as_deref(), PAGE_NUM_METHODS)?;
@@ -948,6 +1028,8 @@ fn validate_ir_op(op: &AiIrOp) -> Result<(), String> {
             check_opt_range("fontSizePt", *font_size_pt, 6.0, 48.0)?;
             check_opt_hex_color(color.as_deref())?;
             check_opt_enum("ornamentId", ornament_id.as_deref(), PAGE_NUM_ORNAMENTS)?;
+            check_opt_range("ornamentWidthPt", *ornament_width_pt, 12.0, 300.0)?;
+            check_opt_range("ornamentHeightPt", *ornament_height_pt, 8.0, 120.0)?;
         }
         AiIrOp::SetRunningHeader {
             recto_rule,
@@ -1391,6 +1473,74 @@ fn validate_ir_op(op: &AiIrOp) -> Result<(), String> {
         AiIrOp::SetGematriaFormat { format } => {
             check_enum("format", format, &["standard", "with-geresh", "talmudic"])?;
         }
+        AiIrOp::SetCommentarySyncMode { mode } => {
+            check_enum("mode", mode, &["continuous", "dibur_hamatchil", "manual"])?;
+        }
+        AiIrOp::AddAnchor {
+            primary_para_id,
+            commentary_flow_id,
+            commentary_para_id,
+            ..
+        } => {
+            check_non_empty("primaryParaId", primary_para_id)?;
+            check_non_empty("commentaryFlowId", commentary_flow_id)?;
+            check_non_empty("commentaryParaId", commentary_para_id)?;
+        }
+        AiIrOp::ClearAnchors { .. } => {}
+        AiIrOp::InsertParagraphsBatch { paragraphs, .. } => {
+            if paragraphs.is_empty() {
+                return Err("insert_paragraphs_batch requires at least one paragraph".to_string());
+            }
+            if paragraphs.len() > 500 {
+                return Err("insert_paragraphs_batch exceeds 500 paragraphs per action".to_string());
+            }
+            for p in paragraphs {
+                check_non_empty("text", &p.text)?;
+            }
+        }
+        AiIrOp::ReplaceFlowContent {
+            flow_id,
+            paragraphs,
+        } => {
+            check_non_empty("flowId", flow_id)?;
+            if paragraphs.len() > 500 {
+                return Err("replace_flow_content exceeds 500 paragraphs per action".to_string());
+            }
+            for p in paragraphs {
+                check_non_empty("text", &p.text)?;
+            }
+        }
+        AiIrOp::SetLayoutTemplatePreset {
+            template_type,
+            page_preset,
+            ..
+        } => {
+            check_enum("templateType", template_type, TEMPLATES)?;
+            check_opt_enum("pagePreset", page_preset.as_deref(), PAGE_PRESETS)?;
+        }
+        AiIrOp::ApplySpanStyle {
+            pattern,
+            font_size_pt,
+            font_weight,
+            color,
+            ..
+        } => {
+            check_non_empty("pattern", pattern)?;
+            if pattern.chars().count() > 256 {
+                return Err("pattern exceeds 256 characters".to_string());
+            }
+            regex::RegexBuilder::new(pattern)
+                .size_limit(200_000)
+                .build()
+                .map_err(|e| format!("Invalid regex pattern '{pattern}': {e}"))?;
+            check_opt_range("fontSizePt", *font_size_pt, 5.0, 72.0)?;
+            if let Some(w) = font_weight {
+                if !(100..=900).contains(w) {
+                    return Err(format!("fontWeight must be between 100 and 900 (got {w})"));
+                }
+            }
+            check_opt_hex_color(color.as_deref())?;
+        }
     }
     Ok(())
 }
@@ -1575,6 +1725,13 @@ fn op_name(op: &AiIrOp) -> &'static str {
         AiIrOp::ToggleGrepRule { .. } => "toggle_grep_rule",
         AiIrOp::AddPreflightWaiver { .. } => "add_preflight_waiver",
         AiIrOp::SetGematriaFormat { .. } => "set_gematria_format",
+        AiIrOp::SetCommentarySyncMode { .. } => "set_commentary_sync_mode",
+        AiIrOp::AddAnchor { .. } => "add_anchor",
+        AiIrOp::ClearAnchors { .. } => "clear_anchors",
+        AiIrOp::InsertParagraphsBatch { .. } => "insert_paragraphs_batch",
+        AiIrOp::ReplaceFlowContent { .. } => "replace_flow_content",
+        AiIrOp::SetLayoutTemplatePreset { .. } => "set_layout_template_preset",
+        AiIrOp::ApplySpanStyle { .. } => "apply_span_style",
     }
 }
 
@@ -2288,6 +2445,7 @@ fn reindex_flow(flow: &mut Flow) {
 /// Used by `tok-cli mcp` and headless automation pipelines.
 pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) -> IrApplyReport {
     let mut applied_count = 0usize;
+    let mut created_para_ids: Vec<String> = Vec::new();
     let mut failed = Vec::new();
 
     for (index, op) in actions.iter().enumerate() {
@@ -2505,6 +2663,9 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                 font_size_pt,
                 color,
                 ornament_id,
+                ornament_embed_number,
+                ornament_width_pt,
+                ornament_height_pt,
             } => {
                 let obj = ensure_doc_settings_obj(root);
                 let pn = obj.entry("pageNumbering").or_insert_with(|| json!({}));
@@ -2530,6 +2691,15 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                     }
                     if let Some(v) = ornament_id {
                         pm.insert("ornamentId".into(), json!(v));
+                    }
+                    if let Some(v) = ornament_embed_number {
+                        pm.insert("ornamentEmbedNumber".into(), json!(v));
+                    }
+                    if let Some(v) = ornament_width_pt {
+                        pm.insert("ornamentWidthPt".into(), json!(v));
+                    }
+                    if let Some(v) = ornament_height_pt {
+                        pm.insert("ornamentHeightPt".into(), json!(v));
                     }
                 }
                 Ok(())
@@ -2971,6 +3141,7 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                     .or_else(|| flow.paragraphs.first().map(|p| p.style_id.clone()))
                     .unwrap_or_else(|| "default-body".to_string());
                 let node = ParagraphNode::new(FractionalIndex::new("z0000"), sid, text);
+                created_para_ids.push(node.id.to_string());
                 if let Some(after) = after_para_id {
                     if let Some(pos) = flow
                         .paragraphs
@@ -3703,6 +3874,276 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                 ensure_doc_settings_obj(root).insert("gematriaFormat".into(), json!(format));
                 Ok(())
             }
+            AiIrOp::SetCommentarySyncMode { mode } => {
+                root.commentary_sync_mode = Some(mode.clone());
+                ensure_doc_settings_obj(root).insert("commentarySyncMode".into(), json!(mode));
+                Ok(())
+            }
+            AiIrOp::AddAnchor {
+                primary_flow_id,
+                primary_para_id,
+                commentary_flow_id,
+                commentary_para_id,
+                label,
+            } => {
+                let pfid = primary_flow_id
+                    .as_deref()
+                    .unwrap_or("gemara");
+                let primary_node = root
+                    .sections
+                    .iter()
+                    .flat_map(|s| &s.flows)
+                    .find(|f| f.id.0 == pfid)
+                    .and_then(|f| {
+                        f.paragraphs
+                            .iter()
+                            .find(|p| p.id.to_string() == *primary_para_id)
+                            .map(|p| (f.id.clone(), p.id))
+                    })
+                    .ok_or_else(|| format!("Primary paragraph '{primary_para_id}' not found in flow '{pfid}'"))?;
+                let comm_node = root
+                    .sections
+                    .iter()
+                    .flat_map(|s| &s.flows)
+                    .find(|f| f.id.0 == *commentary_flow_id)
+                    .and_then(|f| {
+                        f.paragraphs
+                            .iter()
+                            .find(|p| p.id.to_string() == *commentary_para_id)
+                            .map(|p| (f.id.clone(), p.id))
+                    })
+                    .ok_or_else(|| format!("Commentary paragraph '{commentary_para_id}' not found in flow '{commentary_flow_id}'"))?;
+                let map = root
+                    .multi_flow_anchors
+                    .get_or_insert_with(tok_core::multi_flow_anchor::MultiFlowAnchorMap::new);
+                let anchor_id = tok_core::multi_flow_anchor::AnchorId::new(format!(
+                    "manual_{}_{}",
+                    commentary_flow_id, commentary_para_id
+                ));
+                let mut def = tok_core::multi_flow_anchor::AnchorDefinition::new(
+                    anchor_id.clone(),
+                    primary_node.0,
+                    primary_node.1,
+                    tok_core::anchor::TextAnchor::start_of(primary_node.1),
+                );
+                if let Some(lbl) = label {
+                    def = def.with_label(lbl.clone());
+                }
+                map.register_anchor(def);
+                map.link_commentary(tok_core::multi_flow_anchor::CommentaryLink::new(
+                    comm_node.0,
+                    comm_node.1,
+                    anchor_id,
+                ));
+                root.commentary_sync_mode = Some("manual".to_string());
+                Ok(())
+            }
+            AiIrOp::ClearAnchors { commentary_flow_id } => {
+                if let Some(fid) = commentary_flow_id {
+                    if let Some(map) = root.multi_flow_anchors.as_mut() {
+                        for links in map.anchor_to_commentaries.values_mut() {
+                            links.retain(|l| l.commentary_flow_id.0 != *fid);
+                        }
+                    }
+                } else {
+                    root.multi_flow_anchors = None;
+                    for sec in &mut root.sections {
+                        sec.anchors = tok_core::multi_flow_anchor::MultiFlowAnchorMap::new();
+                    }
+                }
+                Ok(())
+            }
+            AiIrOp::InsertParagraphsBatch {
+                flow_id,
+                paragraphs,
+                replace_existing,
+            } => {
+                let flow = find_flow_mut(root, flow_id.as_deref())
+                    .ok_or_else(|| "Target flow not found".to_string())?;
+                if replace_existing.unwrap_or(false) {
+                    flow.paragraphs.clear();
+                }
+                let default_sid = flow
+                    .paragraphs
+                    .first()
+                    .map(|p| p.style_id.clone())
+                    .unwrap_or_else(|| flow.id.0.clone());
+                for spec in paragraphs {
+                    let sid = spec
+                        .style_id
+                        .clone()
+                        .unwrap_or_else(|| default_sid.clone());
+                    let mut node =
+                        ParagraphNode::new(FractionalIndex::new("z0000"), sid, spec.text.clone());
+                    if spec.drop_cap == Some(true) {
+                        node = node.with_drop_cap(DropCapConfig {
+                            enabled: true,
+                            lines: 2,
+                            characters_count: 1,
+                            whole_word: true,
+                            font_family: None,
+                            font_weight: 700,
+                            margin_pt: 6.0,
+                            font_size_pt: None,
+                        });
+                    }
+                    created_para_ids.push(node.id.to_string());
+                    flow.paragraphs.push(node);
+                }
+                reindex_flow(flow);
+                Ok(())
+            }
+            AiIrOp::ReplaceFlowContent {
+                flow_id,
+                paragraphs,
+            } => {
+                let flow = find_flow_mut(root, Some(flow_id.as_str()))
+                    .ok_or_else(|| format!("Flow '{flow_id}' not found"))?;
+                let default_sid = flow
+                    .paragraphs
+                    .first()
+                    .map(|p| p.style_id.clone())
+                    .unwrap_or_else(|| flow.id.0.clone());
+                flow.paragraphs.clear();
+                for spec in paragraphs {
+                    let sid = spec
+                        .style_id
+                        .clone()
+                        .unwrap_or_else(|| default_sid.clone());
+                    let mut node =
+                        ParagraphNode::new(FractionalIndex::new("z0000"), sid, spec.text.clone());
+                    if spec.drop_cap == Some(true) {
+                        node = node.with_drop_cap(DropCapConfig {
+                            enabled: true,
+                            lines: 2,
+                            characters_count: 1,
+                            whole_word: true,
+                            font_family: None,
+                            font_weight: 700,
+                            margin_pt: 6.0,
+                            font_size_pt: None,
+                        });
+                    }
+                    created_para_ids.push(node.id.to_string());
+                    flow.paragraphs.push(node);
+                }
+                reindex_flow(flow);
+                Ok(())
+            }
+            AiIrOp::SetLayoutTemplatePreset {
+                template_type,
+                page_preset,
+                apply_default_fonts,
+                apply_default_margins,
+            } => {
+                let obj = ensure_doc_settings_obj(root);
+                obj.insert("templateType".into(), json!(template_type));
+                if let Some(pp) = page_preset {
+                    obj.insert("pageSize".into(), json!(pp));
+                }
+                if apply_default_margins.unwrap_or(true) {
+                    let (top, bot, ins, out) = match template_type.as_str() {
+                        "gemara" | "mikraot" => (18.0, 20.0, 20.0, 16.0),
+                        _ => (22.0, 22.0, 24.0, 18.0),
+                    };
+                    obj.insert("marginTopMm".into(), json!(top));
+                    obj.insert("marginBottomMm".into(), json!(bot));
+                    obj.insert("marginInsideMm".into(), json!(ins));
+                    obj.insert("marginOutsideMm".into(), json!(out));
+                }
+                if apply_default_fonts.unwrap_or(true) && (template_type == "gemara" || template_type == "mikraot") {
+                    let ensure_style = |styles: &mut Vec<ParagraphStyle>, id: &str, name: &str, font: &str, sz: f32, lh: f32, wt: u16| {
+                        if let Some(s) = styles.iter_mut().find(|s| s.id == id) {
+                            s.font_family = font.to_string();
+                            s.font_size_pt = sz;
+                            s.line_height_pt = lh;
+                            s.font_weight = wt;
+                        } else {
+                            styles.push(ParagraphStyle {
+                                id: id.to_string(),
+                                name: name.to_string(),
+                                font_family: font.to_string(),
+                                font_size_pt: sz,
+                                line_height_pt: lh,
+                                font_weight: wt,
+                                ..Default::default()
+                            });
+                        }
+                    };
+                    ensure_style(&mut root.paragraph_styles, "gemara", "גמרא", "Frank Ruhl Libre", 13.0, 18.0, 700);
+                    ensure_style(&mut root.paragraph_styles, "rashi", "רש״י", "Noto Rashi Hebrew", 10.5, 14.5, 400);
+                    ensure_style(&mut root.paragraph_styles, "tosafot", "תוספות", "Noto Rashi Hebrew", 10.0, 14.0, 400);
+                    if template_type == "gemara" {
+                        if let Some(sec) = root.sections.first_mut() {
+                            sec.layout_kind = Some("tzurat_hadaf".to_string());
+                            for req in [("gemara", FlowType::Main), ("rashi", FlowType::CommentA), ("tosafot", FlowType::CommentB)] {
+                                if !sec.flows.iter().any(|f| f.id.0 == req.0) {
+                                    sec.flows.push(Flow::new(FlowId::new(req.0), req.1));
+                                }
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            }
+            AiIrOp::ApplySpanStyle {
+                flow_id,
+                para_id,
+                pattern,
+                font_family,
+                font_size_pt,
+                font_weight,
+                color,
+                italic,
+                underline,
+            } => {
+                let re = regex::RegexBuilder::new(pattern)
+                    .size_limit(200_000)
+                    .build()
+                    .map_err(|e| format!("Invalid regex pattern '{pattern}': {e}"))?;
+                let mut fmt = CharacterFormat::default();
+                if let Some(v) = font_family {
+                    fmt.font_family = Some(v.clone());
+                }
+                if let Some(v) = font_size_pt {
+                    fmt.font_size_pt = Some(*v as f32);
+                }
+                if let Some(v) = font_weight {
+                    fmt.font_weight = Some(*v as u16);
+                }
+                if let Some(v) = italic {
+                    fmt.italic = Some(*v);
+                }
+                if let Some(v) = underline {
+                    fmt.underline = Some(*v);
+                }
+                if let Some(hex) = color {
+                    fmt.color = Some(parse_hex_color(hex)?);
+                }
+                for sec in &mut root.sections {
+                    for flow in &mut sec.flows {
+                        if let Some(fid) = flow_id {
+                            if flow.id.0 != *fid {
+                                continue;
+                            }
+                        }
+                        for p in &mut flow.paragraphs {
+                            if let Some(pid) = para_id {
+                                if p.id.to_string() != *pid {
+                                    continue;
+                                }
+                            }
+                            let text_snapshot = p.text.clone();
+                            for m in re.find_iter(&text_snapshot) {
+                                let start_chars = text_snapshot[..m.start()].chars().count();
+                                let end_chars = text_snapshot[..m.end()].chars().count();
+                                p.format_range(start_chars, end_chars, fmt.clone());
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            }
         }
         })();
 
@@ -3718,6 +4159,7 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
     IrApplyReport {
         applied_count,
         failed,
+        created_para_ids,
     }
 }
 
