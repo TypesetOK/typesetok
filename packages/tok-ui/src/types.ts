@@ -268,6 +268,7 @@ export interface FootnoteApparatusConfigData {
   font_family?: string;
   font_size_pt?: number;
   line_height_pt?: number;
+  placement?: 'FootOfPage' | 'EndOfSection' | 'EndOfBook';
 }
 
 export interface GrepRuleData {

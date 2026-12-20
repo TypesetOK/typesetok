@@ -8,8 +8,13 @@ import type {
   AiIrOp,
   AiChatMessage,
   AiCommandPlanResponse,
+  AiStreamEvent,
+  AiUsageStats,
 } from '../platform/hostBridge.js';
-import { describeAiIrOp } from '../engine/aiIrExecutor.js';
+import { computeIrDiffPreview, describeAiIrOp } from '../engine/aiIrExecutor.js';
+import { verifySacredTextPreservation } from '../engine/sacredTextGuard.js';
+import { splitTextIntoChunks, joinChunks } from '../engine/textChunker.js';
+import type { MultiFlowDocumentState } from '../engine/FlowPaginator.js';
 
 export type AiDiffTokenKind = 'equal' | 'insert' | 'delete';
 
@@ -97,29 +102,47 @@ export function computeDiffStats(tokens: AiDiffToken[]): { addedWords: number; r
 }
 
 export type AiModalMode = 'layout_ir' | 'text_edit';
+export type AiDisplayMode = 'modal' | 'docked';
 
 export interface AiAssistantContext {
   initialMode?: AiModalMode;
+  documentKey?: string;
   sourceText: string;
   scopeLabel: string;
   applyMode: 'selection' | 'paragraph' | 'copy_only';
   onApply: (revisedText: string) => void;
   getDocumentSnapshot?: () => Record<string, unknown>;
+  getDocumentState?: () => MultiFlowDocumentState;
+  getPageCount?: () => number;
+  getDocumentRoot?: () => unknown;
   captureScreenshot?: () => Promise<string | null>;
   onApplyIrActions?: (actions: AiIrOp[]) => { appliedCount: number; failed: Array<{ op: string; reason: string }> };
   canUndoLastIrBatch?: () => boolean;
   onUndoLastIrBatch?: () => boolean;
+  onRequestDockToggle?: (nextMode: AiDisplayMode) => void;
 }
 
 export interface AiAssistantModalCallbacks {
   onOpenSettings: () => void;
   onToast: (msg: string, isError?: boolean) => void;
+  onDockModeChange?: (mode: AiDisplayMode) => void;
 }
 
 interface TaskOption {
   id: AiTaskKind;
   labelKey: string;
 }
+
+interface ChatTurn {
+  role: 'user' | 'assistant';
+  text: string;
+  plan?: AiCommandPlanResponse;
+  appliedCount?: number;
+}
+
+const MAX_PERSISTED_TURNS = 30;
+const CHAT_STORAGE_PREFIX = 'tok.ai.chat.v1.';
+const CHUNK_THRESHOLD_CHARS = 6_000;
 
 const TASK_OPTIONS: TaskOption[] = [
   { id: 'proofread', labelKey: 'aiTaskProofread' },
@@ -138,6 +161,20 @@ const IR_PRESETS: Array<{ labelKey: string; promptKey: string }> = [
   { labelKey: 'aiPresetTocIndexLabel', promptKey: 'aiPresetTocIndexPrompt' },
 ];
 
+function providerDisplayName(provider: string): string {
+  switch (provider) {
+    case 'ollama': return 'Ollama';
+    case 'anthropic': return 'Anthropic';
+    case 'gemini': return 'Gemini';
+    default: return 'OpenAI-compatible';
+  }
+}
+
+function formatUsageBadge(usage?: AiUsageStats | null): string {
+  if (!usage || !usage.totalTokens) return '';
+  return `${usage.promptTokens}+${usage.completionTokens} tok`;
+}
+
 export class AiAssistantModal {
   public element: HTMLElement;
   private modal: ModalController;
@@ -145,6 +182,11 @@ export class AiAssistantModal {
   private context: AiAssistantContext | null = null;
   private config: AiConfigView | null = null;
   private mode: AiModalMode = 'layout_ir';
+  private displayMode: AiDisplayMode = 'modal';
+
+  // Per-document chat isolation
+  private currentDocKey = 'default';
+  private chatTurnsByDoc = new Map<string, ChatTurn[]>();
 
   // Text editing state
   private selectedTask: AiTaskKind = 'proofread';
@@ -153,6 +195,8 @@ export class AiAssistantModal {
   private resultText = '';
   private resultMeta = '';
   private viewMode: 'diff' | 'edit' = 'diff';
+  private chunkProgressNote = '';
+  private offlineToolOutput = '';
 
   // IR Layout planner (multi-turn chat) state
   private irPrompt = '';
@@ -162,12 +206,14 @@ export class AiAssistantModal {
   private capabilitiesJson: Record<string, unknown> | null = null;
   private irPlan: AiCommandPlanResponse | null = null;
   private selectedIrIndices = new Set<number>();
-  private chatTurns: Array<{
-    role: 'user' | 'assistant';
-    text: string;
-    plan?: AiCommandPlanResponse;
-    appliedCount?: number;
-  }> = [];
+  private lastApplyDeltaNote = '';
+
+  // Streaming state
+  private streamingText = '';
+  private streamingThinking = '';
+  private activeToolStatus = '';
+  private streamUsage: AiUsageStats | null = null;
+  private unsubStream: (() => void) | null = null;
 
   private errorMessage = '';
   private isRunning = false;
@@ -175,50 +221,184 @@ export class AiAssistantModal {
   private isVisible = false;
   private requestSeq = 0;
 
-  constructor(callbacks: AiAssistantModalCallbacks) {
+  constructor(callbacks: AiAssistantModalCallbacks, initialDisplayMode: AiDisplayMode = 'modal') {
     this.callbacks = callbacks;
-    this.element = el('div', 'tok-overlay tok-ai-overlay');
-    this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
+    this.displayMode = initialDisplayMode;
+    this.element = el(
+      'div',
+      initialDisplayMode === 'docked' ? 'tok-ai-docked-inner' : 'tok-overlay tok-ai-overlay'
+    );
+    this.modal = new ModalController(this.element, () => {
+      if (!this.isRunning) this.hide();
+    }, { closeOnBackdrop: true });
 
     i18n.onChange(() => {
       if (this.isVisible) this.render();
     });
   }
 
+  public getDisplayMode(): AiDisplayMode {
+    return this.displayMode;
+  }
+
+  public isOpen(): boolean {
+    return this.isVisible;
+  }
+
+  private get chatTurns(): ChatTurn[] {
+    let turns = this.chatTurnsByDoc.get(this.currentDocKey);
+    if (!turns) {
+      turns = this.loadPersistedChat(this.currentDocKey);
+      this.chatTurnsByDoc.set(this.currentDocKey, turns);
+    }
+    return turns;
+  }
+
+  private set chatTurns(next: ChatTurn[]) {
+    this.chatTurnsByDoc.set(this.currentDocKey, next);
+    this.persistChat(this.currentDocKey, next);
+  }
+
+  private loadPersistedChat(docKey: string): ChatTurn[] {
+    if (typeof localStorage === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(`${CHAT_STORAGE_PREFIX}${docKey}`);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((t: any) => t && (t.role === 'user' || t.role === 'assistant') && typeof t.text === 'string')
+        .slice(-MAX_PERSISTED_TURNS);
+    } catch {
+      return [];
+    }
+  }
+
+  private persistChat(docKey: string, turns: ChatTurn[]): void {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      const trimmed = turns.slice(-MAX_PERSISTED_TURNS).map((turn) => ({
+        role: turn.role,
+        text: turn.text,
+        ...(turn.appliedCount ? { appliedCount: turn.appliedCount } : {}),
+        ...(turn.plan ? { plan: { ...turn.plan, rawJson: '' } } : {}),
+      }));
+      localStorage.setItem(`${CHAT_STORAGE_PREFIX}${docKey}`, JSON.stringify(trimmed));
+    } catch {
+      // Ignore quota/storage errors
+    }
+  }
+
+  private ensureStreamSubscription(): void {
+    if (this.unsubStream) return;
+    const host = getHostBridge();
+    if (host.has('aiOnStream') && host.aiOnStream) {
+      this.unsubStream = host.aiOnStream((ev) => this.handleStreamEvent(ev));
+    }
+  }
+
+  private handleStreamEvent(ev: AiStreamEvent): void {
+    if (!this.activeRequestId || ev.requestId !== this.activeRequestId) return;
+    switch (ev.type) {
+      case 'delta':
+        if (ev.channel === 'thinking') {
+          this.streamingThinking += ev.chunk;
+        } else {
+          this.streamingText += ev.chunk;
+        }
+        this.updateStreamingPreviewInDom();
+        break;
+      case 'tool_status':
+        this.activeToolStatus = `${ev.tool}: ${ev.status}`;
+        this.updateStreamingPreviewInDom();
+        break;
+      case 'usage':
+        this.streamUsage = ev.usage;
+        break;
+      case 'error':
+        this.errorMessage = ev.message;
+        break;
+      default:
+        break;
+    }
+  }
+
+  private updateStreamingPreviewInDom(): void {
+    const liveBox = this.element.querySelector<HTMLElement>('[data-tok-ai-stream-box="1"]');
+    if (!liveBox) return;
+    const parts: string[] = [];
+    if (this.activeToolStatus) parts.push(`[${this.activeToolStatus}]`);
+    if (this.streamingText) parts.push(this.streamingText.slice(-800));
+    else if (this.streamingThinking) parts.push(this.streamingThinking.slice(-400));
+    liveBox.textContent = parts.join('\n') || t('aiIrGenerating');
+  }
+
   public show(context: AiAssistantContext): void {
     this.context = context;
+    const nextDocKey = (context.documentKey || 'default').slice(0, 120);
+    if (nextDocKey !== this.currentDocKey) {
+      this.currentDocKey = nextDocKey;
+      this.irPlan = null;
+      this.selectedIrIndices.clear();
+      this.lastApplyDeltaNote = '';
+      this.offlineToolOutput = '';
+    }
     this.mode = context.initialMode ?? (context.getDocumentSnapshot && context.onApplyIrActions ? 'layout_ir' : 'text_edit');
     this.sourceText = context.sourceText;
     this.resultText = '';
     this.resultMeta = '';
-    this.irPlan = null;
-    this.selectedIrIndices.clear();
+    this.chunkProgressNote = '';
     this.errorMessage = '';
     this.viewMode = 'diff';
     this.isRunning = false;
     this.isVisible = true;
     this.screenshotDataUrl = null;
     this.screenshotStatusNote = '';
-    this.element.classList.add('tok-open');
+    this.ensureStreamSubscription();
+    if (this.displayMode === 'modal') {
+      this.element.classList.add('tok-open');
+      this.modal.opened();
+    }
     this.render();
-    this.modal.opened();
     void this.refreshConfigAndCapabilities();
     if (this.attachScreenshot && this.mode === 'layout_ir') {
       void this.tryCaptureScreenshot();
     }
   }
 
+  public updateContext(context: AiAssistantContext): void {
+    const nextDocKey = (context.documentKey || 'default').slice(0, 120);
+    this.context = context;
+    if (nextDocKey !== this.currentDocKey) {
+      this.currentDocKey = nextDocKey;
+      this.irPlan = null;
+      this.selectedIrIndices.clear();
+      this.lastApplyDeltaNote = '';
+      this.offlineToolOutput = '';
+      if (this.isVisible) this.render();
+    }
+  }
+
   public hide(): void {
     this.cancelActiveRequest(true);
     this.isVisible = false;
-    this.element.classList.remove('tok-open');
-    this.modal.closed();
+    if (this.unsubStream) {
+      this.unsubStream();
+      this.unsubStream = null;
+    }
+    if (this.displayMode === 'modal') {
+      this.element.classList.remove('tok-open');
+      this.modal.closed();
+    }
   }
 
   private cancelActiveRequest(silent = false): void {
     this.requestSeq++;
     const rid = this.activeRequestId;
     this.activeRequestId = null;
+    this.streamingText = '';
+    this.streamingThinking = '';
+    this.activeToolStatus = '';
     if (rid) {
       const host = getHostBridge();
       if (host.has('aiCancel') && host.aiCancel) {
@@ -229,6 +409,7 @@ export class AiAssistantModal {
       }
     }
     this.isRunning = false;
+    this.chunkProgressNote = '';
     if (!silent && this.isVisible) this.render();
   }
 
@@ -295,33 +476,78 @@ export class AiAssistantModal {
   private async runTextTask(): Promise<void> {
     if (!this.canRunTextTask()) return;
     const host = getHostBridge();
-    if (!host.has('aiRunTask') || !host.aiRunTask) {
+    const useStream = Boolean(host.has('aiRunTaskStream') && host.aiRunTaskStream);
+    if (!useStream && (!host.has('aiRunTask') || !host.aiRunTask)) {
       this.errorMessage = t('aiHostUnavailable');
       this.render();
       return;
     }
 
     const reqId = ++this.requestSeq;
-    const cancelId = `tok-ai-text-${reqId}-${Date.now().toString(36)}`;
-    this.activeRequestId = cancelId;
     this.isRunning = true;
     this.errorMessage = '';
     this.resultText = '';
     this.resultMeta = '';
+    this.streamingText = '';
+    this.streamingThinking = '';
+    this.streamUsage = null;
+    this.chunkProgressNote = '';
+    this.ensureStreamSubscription();
+
+    const chunks = splitTextIntoChunks(this.sourceText, CHUNK_THRESHOLD_CHARS);
+    const totalChunks = chunks.length;
+    const startedAt = Date.now();
+    let lastProvider = this.config?.provider || 'ollama';
+    let lastModel = this.config?.model || '';
+    let totalUsage: AiUsageStats | null = null;
     this.render();
 
     try {
-      const resp = await host.aiRunTask({
-        task: this.selectedTask,
-        text: this.sourceText,
-        instruction: this.instruction.trim() || undefined,
-        language: i18n.getLanguage(),
-        requestId: cancelId,
-      });
-      if (reqId !== this.requestSeq || !this.isVisible) return;
-      this.resultText = resp.resultText;
-      const providerLabel = resp.provider === 'ollama' ? 'Ollama' : 'OpenAI-compatible';
-      this.resultMeta = `${providerLabel} · ${resp.model} · ${(resp.durationMs / 1000).toFixed(1)}s`;
+      const processedChunks = [];
+      for (let idx = 0; idx < chunks.length; idx++) {
+        if (reqId !== this.requestSeq || !this.isVisible) return;
+        const chunk = chunks[idx];
+        if (!chunk.text.trim()) {
+          processedChunks.push(chunk);
+          continue;
+        }
+        const cancelId = `tok-ai-text-${reqId}-${idx}-${Date.now().toString(36)}`;
+        this.activeRequestId = cancelId;
+        this.streamingText = '';
+        this.streamingThinking = '';
+        if (totalChunks > 1) {
+          this.chunkProgressNote = `${idx + 1}/${totalChunks}`;
+          this.render();
+        }
+        const payload = {
+          task: this.selectedTask,
+          text: chunk.text,
+          instruction: this.instruction.trim() || undefined,
+          language: i18n.getLanguage(),
+          requestId: cancelId,
+        };
+        const resp = useStream
+          ? await host.aiRunTaskStream!(payload)
+          : await host.aiRunTask!(payload);
+        if (reqId !== this.requestSeq || !this.isVisible) return;
+        lastProvider = resp.provider;
+        lastModel = resp.model;
+        if (resp.usage) {
+          totalUsage = totalUsage
+            ? {
+                promptTokens: totalUsage.promptTokens + resp.usage.promptTokens,
+                completionTokens: totalUsage.completionTokens + resp.usage.completionTokens,
+                totalTokens: totalUsage.totalTokens + resp.usage.totalTokens,
+              }
+            : { ...resp.usage };
+        }
+        processedChunks.push({ ...chunk, text: resp.resultText });
+      }
+      this.resultText = joinChunks(processedChunks);
+      const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
+      const usageTxt = formatUsageBadge(totalUsage || this.streamUsage);
+      const chunkNote = totalChunks > 1 ? ` · ${totalChunks} chunks` : '';
+      this.resultMeta = `${providerDisplayName(lastProvider)} · ${lastModel} · ${elapsedSec}s${usageTxt ? ` · ${usageTxt}` : ''}${chunkNote}`;
       this.viewMode = 'diff';
     } catch (err: any) {
       if (reqId !== this.requestSeq || !this.isVisible) return;
@@ -329,6 +555,9 @@ export class AiAssistantModal {
     } finally {
       if (reqId === this.requestSeq) {
         this.activeRequestId = null;
+        this.streamingText = '';
+        this.streamingThinking = '';
+        this.chunkProgressNote = '';
         this.isRunning = false;
         if (this.isVisible) this.render();
       }
@@ -338,7 +567,8 @@ export class AiAssistantModal {
   private async runIrPlanner(): Promise<void> {
     if (!this.canRunIrPlan() || !this.context?.getDocumentSnapshot) return;
     const host = getHostBridge();
-    if (!host.has('aiPlanCommands') || !host.aiPlanCommands) {
+    const useStream = Boolean(host.has('aiPlanCommandsStream') && host.aiPlanCommandsStream);
+    if (!useStream && (!host.has('aiPlanCommands') || !host.aiPlanCommands)) {
       this.errorMessage = t('aiHostUnavailable');
       this.render();
       return;
@@ -350,7 +580,13 @@ export class AiAssistantModal {
     this.isRunning = true;
     this.errorMessage = '';
     this.irPlan = null;
+    this.lastApplyDeltaNote = '';
+    this.streamingText = '';
+    this.streamingThinking = '';
+    this.activeToolStatus = '';
+    this.streamUsage = null;
     this.selectedIrIndices.clear();
+    this.ensureStreamSubscription();
     this.render();
 
     try {
@@ -364,20 +600,31 @@ export class AiAssistantModal {
       const snapshot = this.context.getDocumentSnapshot();
       const history: AiChatMessage[] = this.chatTurns.slice(-12).map((turn) => ({
         role: turn.role,
-        content: turn.plan ? turn.plan.rawJson : turn.text,
+        content: turn.plan?.rawJson
+          ? turn.plan.rawJson
+          : turn.plan
+            ? `${turn.text} (${turn.plan.acceptedActions.map((a) => a.op).join(', ')})`
+            : turn.text,
       }));
       const promptText = this.irPrompt.trim();
-      const resp = await host.aiPlanCommands({
+      const payload = {
         userPrompt: promptText,
         documentSnapshot: snapshot,
         history,
         screenshotBase64: screenshot,
         language: i18n.getLanguage(),
         requestId: cancelId,
-      });
+      };
+      const resp = useStream
+        ? await host.aiPlanCommandsStream!(payload)
+        : await host.aiPlanCommands!(payload);
       if (reqId !== this.requestSeq || !this.isVisible) return;
-      this.chatTurns.push({ role: 'user', text: promptText });
-      this.chatTurns.push({ role: 'assistant', text: resp.summary, plan: resp });
+      const nextTurns = [
+        ...this.chatTurns,
+        { role: 'user' as const, text: promptText },
+        { role: 'assistant' as const, text: resp.summary, plan: resp },
+      ];
+      this.chatTurns = nextTurns;
       this.irPrompt = '';
       this.irPlan = resp;
       this.selectedIrIndices = new Set(resp.acceptedActions.map((_, idx) => idx));
@@ -387,9 +634,66 @@ export class AiAssistantModal {
     } finally {
       if (reqId === this.requestSeq) {
         this.activeRequestId = null;
+        this.streamingText = '';
+        this.streamingThinking = '';
+        this.activeToolStatus = '';
         this.isRunning = false;
         if (this.isVisible) this.render();
       }
+    }
+  }
+
+  private async runOfflineTool(kind: 'vocalize' | 'strip_nikud' | 'proofread' | 'translate_ar' | 'translate_en' | 'otzaria_verify'): Promise<void> {
+    const host = getHostBridge();
+    this.errorMessage = '';
+    this.offlineToolOutput = '';
+    try {
+      if (kind === 'vocalize') {
+        if (!host.vocalizeText || !this.sourceText.trim()) return;
+        const res = await host.vocalizeText(this.sourceText);
+        this.resultText = res.text;
+        this.resultMeta = `Nakdan (offline) · ${res.wordsVocalized} words`;
+        this.mode = 'text_edit';
+        this.viewMode = 'diff';
+      } else if (kind === 'strip_nikud') {
+        if (!host.stripNikud || !this.sourceText.trim()) return;
+        const res = await host.stripNikud(this.sourceText);
+        this.resultText = res;
+        this.resultMeta = 'Strip nikud (offline)';
+        this.mode = 'text_edit';
+        this.viewMode = 'diff';
+      } else if (kind === 'translate_ar' || kind === 'translate_en') {
+        if (!host.translateText || !this.sourceText.trim()) return;
+        const res = await host.translateText(this.sourceText, {
+          sourceLang: kind === 'translate_ar' ? 'arc' : 'he',
+          targetLang: kind === 'translate_ar' ? 'he' : 'en',
+          preserveSacredNames: true,
+        });
+        this.resultText = res.text;
+        this.resultMeta = `Offline Translate · ${res.wordsTranslated} words`;
+        this.mode = 'text_edit';
+        this.viewMode = 'diff';
+      } else if (kind === 'proofread') {
+        if (!host.proofreadSacredText || !this.context?.getDocumentRoot) {
+          this.offlineToolOutput = t('aiOfflineUnavailable');
+        } else {
+          const issues = await host.proofreadSacredText(this.context.getDocumentRoot());
+          this.offlineToolOutput = issues.length === 0
+            ? t('aiOfflineProofClean')
+            : issues.slice(0, 12).map((it) => `• [${it.kind}] ${it.message} ("${it.snippet.slice(0, 40)}")`).join('\n');
+        }
+      } else if (kind === 'otzaria_verify') {
+        if (!host.otzariaVerifyDocument || !this.context?.getDocumentRoot) {
+          this.offlineToolOutput = t('aiOfflineUnavailable');
+        } else {
+          const rep = await host.otzariaVerifyDocument(this.context.getDocumentRoot());
+          this.offlineToolOutput = `${rep.verifiedCount}/${rep.totalCitations} verified · ${rep.invalidCount} invalid · ${rep.unresolvedCount} unresolved`;
+        }
+      }
+      if (this.isVisible) this.render();
+    } catch (err: any) {
+      this.errorMessage = err?.message ?? String(err);
+      if (this.isVisible) this.render();
     }
   }
 
@@ -401,33 +705,31 @@ export class AiAssistantModal {
         'align-items:center',
         'justify-content:space-between',
         'gap:10px',
-        'padding:10px 12px',
+        'padding:8px 12px',
         'border-radius:8px',
-        'font-size:13px',
+        'font-size:12px',
         'border:1px solid var(--tok-border-subtle)',
         'background:var(--tok-surface-2)',
       ].join(';'),
     });
 
     const msgWrap = el('div', undefined, { style: 'display:flex;align-items:center;gap:8px;min-width:0;' });
-
     if (!cfg || !cfg.enabled) {
-      msgWrap.appendChild(icon('info', 16));
+      msgWrap.appendChild(icon('info', 15));
       msgWrap.appendChild(el('span', undefined, undefined, t('aiDisabledBanner')));
       banner.style.borderColor = 'var(--tok-border-strong)';
     } else if (cfg.endpointBlockedBySafer) {
-      msgWrap.appendChild(icon('warning', 16));
+      msgWrap.appendChild(icon('warning', 15));
       msgWrap.appendChild(el('span', undefined, undefined, t('aiSaferBlockedBanner')));
       banner.style.borderColor = 'var(--tok-status-warning, #b45309)';
     } else if (!cfg.model.trim()) {
-      msgWrap.appendChild(icon('warning', 16));
+      msgWrap.appendChild(icon('warning', 15));
       msgWrap.appendChild(el('span', undefined, undefined, t('aiNoModelBanner')));
     } else {
-      msgWrap.appendChild(icon('sparkle', 16));
-      const providerLabel = cfg.provider === 'ollama' ? 'Ollama' : 'OpenAI-compatible';
-      msgWrap.appendChild(el('span', undefined, { dir: 'auto' }, `${providerLabel} · ${cfg.model}`));
+      msgWrap.appendChild(icon('sparkle', 15));
+      msgWrap.appendChild(el('span', undefined, { dir: 'auto' }, `${providerDisplayName(cfg.provider)} · ${cfg.model}`));
       if (cfg.saferModeActive) {
-        msgWrap.appendChild(el('span', 'tok-tag', { style: 'font-size:11px;' }, t('aiSaferLocalOnlyTag')));
+        msgWrap.appendChild(el('span', 'tok-tag', { style: 'font-size:10px;' }, t('aiSaferLocalOnlyTag')));
       }
     }
 
@@ -437,12 +739,67 @@ export class AiAssistantModal {
         className: 'tok-btn tok-btn-sm',
         icon: 'settings',
         onClick: () => {
-          this.hide();
+          if (this.displayMode === 'modal') this.hide();
           this.callbacks.onOpenSettings();
         },
       })
     );
     return banner;
+  }
+
+  private renderOfflineToolsRow(): HTMLElement {
+    const wrap = el('div', undefined, {
+      style: 'display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:8px;border:1px solid var(--tok-border-subtle);background:var(--tok-surface-2);',
+    });
+    wrap.appendChild(el('span', undefined, { style: 'font-size:11px;font-weight:600;color:var(--tok-text-secondary);' }, t('aiOfflineToolsLabel')));
+    const row = el('div', undefined, { style: 'display:flex;flex-wrap:wrap;gap:5px;' });
+    const mk = (labelKey: string, kind: 'vocalize' | 'strip_nikud' | 'proofread' | 'translate_ar' | 'translate_en' | 'otzaria_verify') =>
+      button(t(labelKey), {
+        className: 'tok-btn tok-btn-sm',
+        onClick: () => void this.runOfflineTool(kind),
+      });
+    row.append(
+      mk('aiOfflineVocalize', 'vocalize'),
+      mk('aiOfflineStripNikud', 'strip_nikud'),
+      mk('aiOfflineProofread', 'proofread'),
+      mk('aiOfflineTranslateAr', 'translate_ar'),
+      mk('aiOfflineTranslateEn', 'translate_en'),
+      mk('aiOfflineOtzariaVerify', 'otzaria_verify')
+    );
+    wrap.appendChild(row);
+    if (this.offlineToolOutput) {
+      wrap.appendChild(el('pre', undefined, {
+        dir: 'auto',
+        style: 'margin:4px 0 0;padding:8px;border-radius:6px;background:var(--tok-bg-surface-1);font-size:11px;max-height:120px;overflow:auto;white-space:pre-wrap;',
+      }, this.offlineToolOutput));
+    }
+    return wrap;
+  }
+
+  private renderSacredGuardAlert(original: string, proposed: string): HTMLElement | null {
+    const guard = verifySacredTextPreservation(original, proposed);
+    if (guard.safe) return null;
+    const isHe = i18n.getLanguage() !== 'en';
+    const hasError = guard.issues.some((i) => i.severity === 'error');
+    const box = el('div', undefined, {
+      role: 'alert',
+      dir: 'auto',
+      style: [
+        'padding:8px 10px',
+        'border-radius:6px',
+        `border:1px solid ${hasError ? 'var(--tok-status-error,#dc2626)' : 'var(--tok-status-warning,#b45309)'}`,
+        `background:${hasError ? 'rgba(220,38,38,0.10)' : 'rgba(180,83,9,0.10)'}`,
+        'font-size:12px',
+        'display:flex',
+        'flex-direction:column',
+        'gap:4px',
+      ].join(';'),
+    });
+    box.appendChild(el('strong', undefined, undefined, t('aiSacredGuardTitle')));
+    for (const issue of guard.issues) {
+      box.appendChild(el('span', undefined, undefined, isHe ? issue.messageHe : issue.messageEn));
+    }
+    return box;
   }
 
   private renderDiffView(): HTMLElement {
@@ -500,7 +857,6 @@ export class AiAssistantModal {
   }
 
   private renderIrMode(body: HTMLElement): void {
-    // Compact document context summary bar
     if (this.context?.getDocumentSnapshot) {
       const snap = this.context.getDocumentSnapshot();
       const s = (snap.settings && typeof snap.settings === 'object') ? (snap.settings as Record<string, unknown>) : null;
@@ -513,14 +869,19 @@ export class AiAssistantModal {
       }, tf('aiIrStatsSummary', { pages, size, cols, tpl })));
     }
 
-    // Conversation history thread
+    if (this.lastApplyDeltaNote) {
+      body.appendChild(el('div', undefined, {
+        style: 'padding:6px 10px;border-radius:6px;font-size:12px;border:1px solid var(--tok-status-ok,#166534);background:rgba(22,163,74,0.08);',
+      }, this.lastApplyDeltaNote));
+    }
+
     if (this.chatTurns.length === 0) {
       body.appendChild(el('div', undefined, {
         style: 'padding:10px 12px;border-radius:8px;background:var(--tok-surface-2);font-size:12px;color:var(--tok-text-secondary);line-height:1.5;',
       }, t('aiIrChatEmptyHint')));
     } else {
       const thread = el('div', undefined, {
-        style: 'display:flex;flex-direction:column;gap:8px;max-height:190px;overflow-y:auto;padding:4px 2px;',
+        style: 'display:flex;flex-direction:column;gap:8px;max-height:180px;overflow-y:auto;padding:4px 2px;',
       });
       for (const turn of this.chatTurns) {
         const isUser = turn.role === 'user';
@@ -569,7 +930,6 @@ export class AiAssistantModal {
     });
     body.appendChild(group(`${t('aiIrPromptLabel')} (${t('aiIrSubmitHint')})`, promptInput));
 
-    // Quick typesetting preset chips
     const presetRow = el('div', undefined, { style: 'display:flex;flex-wrap:wrap;gap:6px;' });
     for (const preset of IR_PRESETS) {
       const chip = el('button', 'tok-btn tok-btn-sm', {
@@ -586,7 +946,7 @@ export class AiAssistantModal {
     }
     body.appendChild(presetRow);
 
-    // Screenshot toggle + manual upload fallback
+    // Screenshot toggle + thumbnail preview + manual upload
     const shotRow = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:6px;' });
     const shotControls = el('div', undefined, { style: 'display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;' });
     shotControls.appendChild(switchRow(t('aiIrAttachScreenshot'), this.attachScreenshot, (checked) => {
@@ -619,18 +979,36 @@ export class AiAssistantModal {
       reader.readAsDataURL(file);
     });
     shotControls.appendChild(fileInput);
-    shotControls.appendChild(button(t('aiIrUploadScreenshot'), {
+    const shotBtns = el('div', undefined, { style: 'display:flex;gap:6px;' });
+    shotBtns.appendChild(button(t('aiIrUploadScreenshot'), {
       className: 'tok-btn tok-btn-sm',
       icon: 'image',
       onClick: () => fileInput.click(),
     }));
+    if (this.attachScreenshot && this.context?.captureScreenshot) {
+      shotBtns.appendChild(button(t('aiIrRefreshScreenshot'), {
+        className: 'tok-btn tok-btn-sm',
+        icon: 'refresh',
+        onClick: () => void this.tryCaptureScreenshot(),
+      }));
+    }
+    shotControls.appendChild(shotBtns);
     shotRow.appendChild(shotControls);
-    if (this.screenshotStatusNote && this.attachScreenshot) {
-      shotRow.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-muted);' }, this.screenshotStatusNote));
+
+    if (this.attachScreenshot && this.screenshotDataUrl) {
+      const thumbWrap = el('div', undefined, { style: 'display:flex;align-items:center;gap:10px;' });
+      thumbWrap.appendChild(el('img', undefined, {
+        src: this.screenshotDataUrl,
+        alt: t('aiIrAttachScreenshot'),
+        style: 'width:56px;height:76px;object-fit:cover;border-radius:4px;border:1px solid var(--tok-border-strong);background:#fff;',
+      }));
+      thumbWrap.appendChild(el('span', undefined, { style: 'font-size:11px;color:var(--tok-text-muted);' }, this.screenshotStatusNote));
+      shotRow.appendChild(thumbWrap);
+    } else if (this.screenshotStatusNote && this.attachScreenshot) {
+      shotRow.appendChild(el('span', undefined, { style: 'font-size:11px;color:var(--tok-text-muted);' }, this.screenshotStatusNote));
     }
     body.appendChild(shotRow);
 
-    // Action row
     const actionRow = el('div', undefined, { style: 'display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;' });
     const planBtn = button(this.isRunning ? t('aiIrGenerating') : (this.chatTurns.length > 0 ? t('aiIrSendChat') : t('aiIrGeneratePlan')), {
       className: 'tok-btn tok-btn-primary',
@@ -655,15 +1033,26 @@ export class AiAssistantModal {
           this.chatTurns = [];
           this.irPlan = null;
           this.selectedIrIndices.clear();
+          this.lastApplyDeltaNote = '';
           this.render();
         },
       }));
     }
     actionRow.appendChild(btnGroup);
-    actionRow.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-muted);' }, t('aiPrivacyNote')));
+    actionRow.appendChild(el('span', undefined, { style: 'font-size:11px;color:var(--tok-text-muted);' }, t('aiPrivacyNote')));
     body.appendChild(actionRow);
 
-    // Context JSON transparency panel
+    // Live streaming box
+    if (this.isRunning) {
+      body.appendChild(el('pre', undefined, {
+        dir: 'auto',
+        'data-tok-ai-stream-box': '1',
+        style: 'margin:0;padding:8px 10px;border-radius:6px;border:1px dashed var(--tok-border-strong);background:var(--tok-surface-2);font-size:11px;max-height:110px;overflow:auto;white-space:pre-wrap;',
+      }, this.streamingText || this.streamingThinking || t('aiIrGenerating')));
+    }
+
+    body.appendChild(this.renderOfflineToolsRow());
+
     if (this.context?.getDocumentSnapshot) {
       const details = el('details', undefined, {
         style: 'border:1px solid var(--tok-border-subtle);border-radius:8px;padding:8px 12px;background:var(--tok-surface-2);font-size:12px;',
@@ -671,7 +1060,7 @@ export class AiAssistantModal {
       details.appendChild(el('summary', undefined, { style: 'cursor:pointer;font-weight:600;color:var(--tok-text-secondary);' }, t('aiIrInspectContext')));
       const pre = el('pre', undefined, {
         dir: 'ltr',
-        style: 'max-height:180px;overflow:auto;margin:8px 0 0;padding:8px;background:var(--tok-bg-surface-1);border-radius:6px;font-size:11px;white-space:pre-wrap;',
+        style: 'max-height:160px;overflow:auto;margin:8px 0 0;padding:8px;background:var(--tok-bg-surface-1);border-radius:6px;font-size:11px;white-space:pre-wrap;',
       });
       const previewObj = {
         capabilitiesCount: Array.isArray((this.capabilitiesJson as any)?.ops)
@@ -692,12 +1081,12 @@ export class AiAssistantModal {
       }, this.errorMessage));
     }
 
-    // Validated IR plan review
+    // Validated IR plan review with Dry-Run Diff
     if (this.irPlan) {
       const plan = this.irPlan;
       const planWrap = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:8px;' });
-      const providerLabel = plan.provider === 'ollama' ? 'Ollama' : 'OpenAI-compatible';
-      const meta = `${providerLabel} · ${plan.model} · ${(plan.durationMs / 1000).toFixed(1)}s${plan.screenshotSent ? ' · PNG' : ''}`;
+      const usageTxt = formatUsageBadge(plan.usage || this.streamUsage);
+      const meta = `${providerDisplayName(plan.provider)} · ${plan.model} · ${(plan.durationMs / 1000).toFixed(1)}s${plan.screenshotSent ? ' · PNG' : ''}${usageTxt ? ` · ${usageTxt}` : ''}`;
       const planHead = el('div', undefined, { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;' });
       const titleMeta = el('div', undefined, { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;' });
       titleMeta.appendChild(el('span', undefined, { style: 'font-size:12px;font-weight:600;color:var(--tok-text-secondary);' }, `${t('aiIrPlanTitle')} · ${meta}`));
@@ -706,6 +1095,7 @@ export class AiAssistantModal {
       }
       planHead.appendChild(titleMeta);
 
+      const list = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:6px;' });
       if (plan.acceptedActions.length > 1) {
         const selControls = el('div', undefined, { style: 'display:flex;gap:4px;' });
         selControls.append(
@@ -713,9 +1103,7 @@ export class AiAssistantModal {
             className: 'tok-btn tok-btn-sm',
             onClick: () => {
               this.selectedIrIndices = new Set(plan.acceptedActions.map((_, idx) => idx));
-              list.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((box) => {
-                box.checked = true;
-              });
+              list.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((box) => { box.checked = true; });
               this.syncIrApplyButtonState();
             },
           }),
@@ -723,9 +1111,7 @@ export class AiAssistantModal {
             className: 'tok-btn tok-btn-sm',
             onClick: () => {
               this.selectedIrIndices.clear();
-              list.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((box) => {
-                box.checked = false;
-              });
+              list.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((box) => { box.checked = false; });
               this.syncIrApplyButtonState();
             },
           })
@@ -742,7 +1128,11 @@ export class AiAssistantModal {
       }
 
       const lang = i18n.getLanguage() === 'en' ? 'en' : 'he';
-      const list = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:6px;' });
+      const docState = this.context?.getDocumentState?.();
+      const previews: Array<{ index: number; op: string; label: string; before?: string; after?: string }> = docState
+        ? computeIrDiffPreview(plan.acceptedActions, docState, lang)
+        : plan.acceptedActions.map((op, index) => ({ index, op: op.op, label: describeAiIrOp(op, lang) }));
+
       plan.acceptedActions.forEach((op, idx) => {
         const row = el('label', undefined, {
           style: 'display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border:1px solid var(--tok-border-subtle);border-radius:6px;background:var(--tok-bg-surface-1);cursor:pointer;font-size:13px;',
@@ -757,8 +1147,15 @@ export class AiAssistantModal {
           else this.selectedIrIndices.delete(idx);
           this.syncIrApplyButtonState();
         });
-        const txtWrap = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:2px;min-width:0;' });
-        txtWrap.appendChild(el('span', undefined, { dir: 'auto' }, describeAiIrOp(op, lang)));
+        const txtWrap = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;' });
+        const preview = previews[idx];
+        txtWrap.appendChild(el('span', undefined, { dir: 'auto' }, preview.label));
+        if (preview.before !== undefined && preview.after !== undefined) {
+          txtWrap.appendChild(el('span', 'tok-tag', {
+            dir: 'ltr',
+            style: 'align-self:flex-start;font-size:10px;',
+          }, `${preview.before} -> ${preview.after}`));
+        }
         txtWrap.appendChild(el('code', undefined, { dir: 'ltr', style: 'font-size:11px;color:var(--tok-text-muted);' }, JSON.stringify(op)));
         row.append(cb, txtWrap);
         list.appendChild(row);
@@ -859,7 +1256,10 @@ export class AiAssistantModal {
 
     const runRow = el('div', undefined, { style: 'display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;' });
     const runGroup = el('div', undefined, { style: 'display:flex;align-items:center;gap:6px;' });
-    const runBtn = button(this.isRunning ? t('aiRunning') : t('aiRunAction'), {
+    const runLabel = this.isRunning
+      ? `${t('aiRunning')}${this.chunkProgressNote ? ` (${this.chunkProgressNote})` : ''}`
+      : t('aiRunAction');
+    const runBtn = button(runLabel, {
       className: 'tok-btn tok-btn-primary',
       icon: 'sparkle',
       attrs: { 'data-focus-key': 'ai-run', disabled: !this.canRunTextTask() },
@@ -874,8 +1274,18 @@ export class AiAssistantModal {
       }));
     }
     runRow.appendChild(runGroup);
-    runRow.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-muted);' }, t('aiPrivacyNote')));
+    runRow.appendChild(el('span', undefined, { style: 'font-size:11px;color:var(--tok-text-muted);' }, t('aiPrivacyNote')));
     body.appendChild(runRow);
+
+    if (this.isRunning) {
+      body.appendChild(el('pre', undefined, {
+        dir: 'auto',
+        'data-tok-ai-stream-box': '1',
+        style: 'margin:0;padding:8px 10px;border-radius:6px;border:1px dashed var(--tok-border-strong);background:var(--tok-surface-2);font-size:12px;max-height:110px;overflow:auto;white-space:pre-wrap;',
+      }, this.streamingText || t('aiRunning')));
+    }
+
+    body.appendChild(this.renderOfflineToolsRow());
 
     if (this.errorMessage) {
       body.appendChild(el('div', undefined, {
@@ -887,7 +1297,7 @@ export class AiAssistantModal {
 
     if (this.resultText) {
       const resultWrap = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:8px;' });
-      const resultHeader = el('div', undefined, { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;' });
+      const resultHeader = el('div', undefined, { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;' });
       const stats = computeDiffStats(computeWordDiff(this.sourceText.trim(), this.resultText.trim()));
       const statsText = tf('aiDiffStats', { added: stats.addedWords, removed: stats.removedWords });
       const metaLabel = this.resultMeta
@@ -899,21 +1309,20 @@ export class AiAssistantModal {
       toggleWrap.append(
         button(t('aiViewDiff'), {
           className: this.viewMode === 'diff' ? 'tok-btn tok-btn-sm tok-btn-primary' : 'tok-btn tok-btn-sm',
-          onClick: () => {
-            this.viewMode = 'diff';
-            this.render();
-          },
+          onClick: () => { this.viewMode = 'diff'; this.render(); },
         }),
         button(t('aiViewEdit'), {
           className: this.viewMode === 'edit' ? 'tok-btn tok-btn-sm tok-btn-primary' : 'tok-btn tok-btn-sm',
-          onClick: () => {
-            this.viewMode = 'edit';
-            this.render();
-          },
+          onClick: () => { this.viewMode = 'edit'; this.render(); },
         })
       );
       resultHeader.appendChild(toggleWrap);
       resultWrap.appendChild(resultHeader);
+
+      const guardAlert = this.renderSacredGuardAlert(this.sourceText, this.resultText);
+      if (guardAlert) {
+        resultWrap.appendChild(guardAlert);
+      }
 
       if (this.viewMode === 'diff') {
         resultWrap.appendChild(this.renderDiffView());
@@ -924,9 +1333,7 @@ export class AiAssistantModal {
           style: 'width:100%;resize:vertical;line-height:1.65;font-size:14px;',
         }) as HTMLTextAreaElement;
         resArea.value = this.resultText;
-        resArea.addEventListener('input', () => {
-          this.resultText = resArea.value;
-        });
+        resArea.addEventListener('input', () => { this.resultText = resArea.value; });
         resultWrap.appendChild(resArea);
       }
 
@@ -936,25 +1343,37 @@ export class AiAssistantModal {
 
   private render(): void {
     this.element.replaceChildren();
-    const card = el('div', 'tok-dialog', {
-      role: 'dialog',
-      'aria-modal': 'true',
+    const isDocked = this.displayMode === 'docked';
+    const card = el('div', isDocked ? 'tok-ai-panel-card' : 'tok-dialog', {
+      role: isDocked ? 'complementary' : 'dialog',
+      ...(isDocked ? {} : { 'aria-modal': 'true' }),
       'aria-labelledby': 'tok-ai-modal-title',
-      style: 'width:min(820px, calc(100vw - 32px));max-height:calc(100vh - 40px);display:flex;flex-direction:column;',
+      style: isDocked
+        ? 'width:100%;height:100%;display:flex;flex-direction:column;background:var(--tok-bg-surface-1);'
+        : 'width:min(860px, calc(100vw - 32px));max-height:calc(100vh - 40px);display:flex;flex-direction:column;',
     });
 
     const head = el('div', 'tok-dialog-head');
     const titleWrap = el('div', undefined, { style: 'display:flex;align-items:center;gap:8px;' });
-    titleWrap.appendChild(icon('sparkle', 18));
+    titleWrap.appendChild(icon('sparkle', 17));
     titleWrap.appendChild(el('h2', 'tok-dialog-title', { id: 'tok-ai-modal-title' }, t('aiModalTitle')));
     head.appendChild(titleWrap);
     head.appendChild(el('span', 'tok-grow'));
+    if (this.context?.onRequestDockToggle || this.callbacks.onDockModeChange) {
+      const nextMode: AiDisplayMode = isDocked ? 'modal' : 'docked';
+      head.appendChild(button(isDocked ? t('aiOpenAsModal') : t('aiDockToSide'), {
+        className: 'tok-btn tok-btn-sm',
+        onClick: () => {
+          if (this.context?.onRequestDockToggle) this.context.onRequestDockToggle(nextMode);
+          else this.callbacks.onDockModeChange?.(nextMode);
+        },
+      }));
+    }
     head.appendChild(iconButton('close', t('paletteHintClose'), () => this.hide(), { size: 16 }));
     card.appendChild(head);
 
-    // Mode switcher
     const modeBar = el('div', undefined, {
-      style: 'display:flex;gap:6px;padding:10px 20px 0;border-bottom:1px solid var(--tok-border-subtle);',
+      style: 'display:flex;gap:6px;padding:10px 16px 0;border-bottom:1px solid var(--tok-border-subtle);',
       role: 'tablist',
     });
     const mkModeBtn = (id: AiModalMode, labelKey: string) => {
@@ -984,7 +1403,7 @@ export class AiAssistantModal {
     card.appendChild(modeBar);
 
     const body = el('div', 'tok-dialog-body', {
-      style: 'display:flex;flex-direction:column;gap:14px;overflow-y:auto;padding:16px 20px;',
+      style: 'display:flex;flex-direction:column;gap:12px;overflow-y:auto;padding:14px 16px;flex:1;',
     });
 
     body.appendChild(this.renderStatusBanner());
@@ -1010,6 +1429,7 @@ export class AiAssistantModal {
           attrs: { 'data-focus-key': 'ai-ir-undo' },
           onClick: () => {
             if (this.context?.onUndoLastIrBatch?.()) {
+              this.lastApplyDeltaNote = '';
               this.callbacks.onToast(t('aiIrUndoneToast'));
               if (this.attachScreenshot) {
                 void this.tryCaptureScreenshot();
@@ -1021,7 +1441,9 @@ export class AiAssistantModal {
         }));
       }
       foot.appendChild(el('span', 'tok-grow'));
-      foot.appendChild(button(t('cancel'), { className: 'tok-btn', onClick: () => this.hide() }));
+      if (!isDocked) {
+        foot.appendChild(button(t('cancel'), { className: 'tok-btn', onClick: () => this.hide() }));
+      }
       foot.appendChild(button(tf('aiIrApplySelected', { count: selectedActions.length }), {
         className: 'tok-btn tok-btn-primary',
         icon: 'check',
@@ -1037,14 +1459,25 @@ export class AiAssistantModal {
             this.callbacks.onToast(t('aiIrNoActionsSelected'), true);
             return;
           }
+          const pagesBefore = this.context.getPageCount?.() ?? null;
           const res = this.context.onApplyIrActions(liveSelected);
+          const pagesAfter = this.context.getPageCount?.() ?? null;
+          if (pagesBefore !== null && pagesAfter !== null && res.appliedCount > 0) {
+            this.lastApplyDeltaNote = tf('aiPostApplyDelta', {
+              count: res.appliedCount,
+              before: pagesBefore,
+              after: pagesAfter,
+            });
+          }
           if (res.appliedCount > 0) {
-            for (let k = this.chatTurns.length - 1; k >= 0; k--) {
-              if (this.chatTurns[k].role === 'assistant') {
-                this.chatTurns[k].appliedCount = (this.chatTurns[k].appliedCount ?? 0) + res.appliedCount;
+            const turns = [...this.chatTurns];
+            for (let k = turns.length - 1; k >= 0; k--) {
+              if (turns[k].role === 'assistant') {
+                turns[k] = { ...turns[k], appliedCount: (turns[k].appliedCount ?? 0) + res.appliedCount };
                 break;
               }
             }
+            this.chatTurns = turns;
           }
           if (res.failed.length === 0) {
             this.callbacks.onToast(tf('aiIrAppliedToast', { count: res.appliedCount }));
@@ -1076,7 +1509,9 @@ export class AiAssistantModal {
         },
       }));
       foot.appendChild(el('span', 'tok-grow'));
-      foot.appendChild(button(t('cancel'), { className: 'tok-btn', onClick: () => this.hide() }));
+      if (!isDocked) {
+        foot.appendChild(button(t('cancel'), { className: 'tok-btn', onClick: () => this.hide() }));
+      }
       const canApply = Boolean(this.resultText.trim() && this.context && this.context.applyMode !== 'copy_only');
       foot.appendChild(button(t('aiApplyResult'), {
         className: 'tok-btn tok-btn-primary',
@@ -1088,7 +1523,8 @@ export class AiAssistantModal {
           this.callbacks.onToast(tf('aiAppliedToast', {
             task: t(TASK_OPTIONS.find((o) => o.id === this.selectedTask)?.labelKey || 'aiModalTitle'),
           }));
-          this.hide();
+          if (!isDocked) this.hide();
+          else this.render();
         },
       }));
     }

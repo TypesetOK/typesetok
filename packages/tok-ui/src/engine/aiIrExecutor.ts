@@ -22,18 +22,43 @@ export interface AiSnapshotInput {
   activePageIndex: number;
   pageCount: number;
   preflightStatus?: string;
+  focusParaId?: string | null;
+  availableFonts?: string[];
+  preflightSummary?: Record<string, unknown>;
 }
 
 export function buildAiDocumentSnapshot(input: AiSnapshotInput): Record<string, unknown> {
-  const { documentState, activeFlowId, activePageIndex, pageCount, preflightStatus } = input;
+  const {
+    documentState,
+    activeFlowId,
+    activePageIndex,
+    pageCount,
+    preflightStatus,
+    focusParaId,
+    availableFonts,
+    preflightSummary,
+  } = input;
   const s = documentState.settings;
 
   const flowsSummary: Record<string, unknown> = {};
+  const headingsOutline: Array<{ flowId: string; paraId: string; styleId: string; text: string }> = [];
+
   for (const [flowId, paras] of Object.entries(documentState.flows || {})) {
     const list = Array.isArray(paras) ? paras : [];
+    // Window around the focused paragraph when it lies beyond the first 20 paragraphs.
+    let sliceStart = 0;
+    if (focusParaId && flowId === activeFlowId && list.length > MAX_PARAS_PER_FLOW_IN_SNAPSHOT) {
+      const idx = list.findIndex((p) => p.id === focusParaId);
+      if (idx >= MAX_PARAS_PER_FLOW_IN_SNAPSHOT) {
+        sliceStart = Math.max(0, idx - Math.floor(MAX_PARAS_PER_FLOW_IN_SNAPSHOT / 2));
+      }
+    }
+    const slice = list.slice(sliceStart, sliceStart + MAX_PARAS_PER_FLOW_IN_SNAPSHOT);
+
     flowsSummary[flowId] = {
       paragraphCount: list.length,
-      paragraphs: list.slice(0, MAX_PARAS_PER_FLOW_IN_SNAPSHOT).map((p) => ({
+      ...(sliceStart > 0 ? { windowStartIndex: sliceStart } : {}),
+      paragraphs: slice.map((p) => ({
         id: p.id,
         styleId: p.styleId,
         textPreview:
@@ -43,6 +68,18 @@ export function buildAiDocumentSnapshot(input: AiSnapshotInput): Record<string, 
         ...(p.patch ? { patch: p.patch } : {}),
       })),
     };
+
+    for (const p of list) {
+      const sid = String(p.styleId || '').toLowerCase();
+      if ((sid.includes('heading') || sid.includes('title')) && headingsOutline.length < 80) {
+        headingsOutline.push({
+          flowId,
+          paraId: p.id,
+          styleId: p.styleId,
+          text: p.text.length > 100 ? `${p.text.slice(0, 100)}...` : p.text,
+        });
+      }
+    }
   }
 
   const stylesSummary: Record<string, unknown> = {};
@@ -112,6 +149,11 @@ export function buildAiDocumentSnapshot(input: AiSnapshotInput): Record<string, 
     ...(Array.isArray((documentState as any).masterPages) && (documentState as any).masterPages.length > 0
       ? { masterPages: (documentState as any).masterPages }
       : {}),
+    ...(headingsOutline.length > 0 ? { headingsOutline } : {}),
+    ...(Array.isArray(availableFonts) && availableFonts.length > 0
+      ? { availableFonts: availableFonts.slice(0, 100) }
+      : {}),
+    ...(preflightSummary ? { preflightSummary } : {}),
   };
 }
 
@@ -306,6 +348,64 @@ export function describeAiIrOp(action: AiIrOp, lang: 'he' | 'en' = 'he'): string
       return isEn ? `Insert Torah index appendix` : `הוספת מפתח תורני אוטומטי`;
     case 'set_master_page':
       return isEn ? `Master page '${action.name}' (${action.id})` : `עמוד אב '${action.name}' (${action.id})`;
+    case 'set_paragraph_style_id': {
+      const target = Array.isArray(action.paraIds) ? `${action.paraIds.length} paras` : `'${action.paraId}'`;
+      return isEn
+        ? `Assign style '${action.styleId}' to ${target}`
+        : `החלת סגנון '${action.styleId}' על ${target}`;
+    }
+    case 'batch_apply_paragraph_style':
+      return isEn
+        ? `Batch style update (${fmtPairs([['matchStyle', action.matchStyleId], ['pattern', action.matchPattern], ['style', action.styleId], ['size', action.fontSizePt]])})`
+        : `עדכון סגנון מרובה (${fmtPairs([['לפי סגנון', action.matchStyleId], ['תבנית', action.matchPattern], ['סגנון יעד', action.styleId], ['גודל', action.fontSizePt]])})`;
+    case 'duplicate_style':
+      return isEn
+        ? `Duplicate style '${action.sourceStyleId}' -> '${action.targetStyleId}'`
+        : `שכפול סגנון '${action.sourceStyleId}' -> '${action.targetStyleId}'`;
+    case 'delete_style':
+      return isEn ? `Delete style '${action.styleId}'` : `מחיקת סגנון '${action.styleId}'`;
+    case 'find_and_replace':
+      return isEn
+        ? `Find & replace "${action.find}" -> "${action.replace ?? ''}"`
+        : `חיפוש והחלפה "${action.find}" -> "${action.replace ?? ''}"`;
+    case 'vocalize_paragraph':
+      return isEn
+        ? `${action.strip ? 'Strip nikud' : 'Vocalize (Nakdan)'}${action.paraId ? ` on '${action.paraId}'` : ' on active flow'}`
+        : `${action.strip ? 'הסרת ניקוד' : 'ניקוד אופליין (נקדן)'}${action.paraId ? ` בפסקה '${action.paraId}'` : ' בתזרים הפעיל'}`;
+    case 'translate_paragraph':
+      return isEn
+        ? `Offline translate '${action.paraId}' (${action.direction})`
+        : `תרגום אופליין לפסקה '${action.paraId}' (${action.direction})`;
+    case 'apply_text_span_style':
+      return isEn
+        ? `Style "${action.matchText}" in '${action.paraId}'`
+        : `עיצוב "${action.matchText}" בפסקה '${action.paraId}'`;
+    case 'set_sidenote_margin_side':
+      return isEn ? `Sidenote margin side: ${action.side}` : `צד הערות שוליים/צד: ${action.side}`;
+    case 'assign_master_page':
+      return isEn
+        ? `Assign master page '${action.masterPageId}'`
+        : `שיוך עמוד אב '${action.masterPageId}'`;
+    case 'set_section_properties':
+      return isEn
+        ? `Section properties (${fmtPairs([['title', action.title], ['cols', action.columns], ['oddStart', action.startOnOddPage]])})`
+        : `מאפייני פרק/סקציה (${fmtPairs([['כותרת', action.title], ['טורים', action.columns], ['עמוד אי-זוגי', action.startOnOddPage]])})`;
+    case 'set_cover_and_frontmatter':
+      return isEn
+        ? `Cover & frontmatter (${fmtPairs([['title', action.title], ['author', action.author], ['binding', action.coverBinding]])})`
+        : `כריכה ופתח דבר (${fmtPairs([['כותרת', action.title], ['מחבר', action.author], ['כריכה', action.coverBinding]])})`;
+    case 'delete_grep_rule':
+      return isEn ? `Delete GREP rule '${action.id}'` : `מחיקת כלל GREP '${action.id}'`;
+    case 'toggle_grep_rule':
+      return isEn
+        ? `${action.enabled ? 'Enable' : 'Disable'} GREP rule '${action.id}'`
+        : `${action.enabled ? 'הפעלת' : 'כיבוי'} כלל GREP '${action.id}'`;
+    case 'add_preflight_waiver':
+      return isEn
+        ? `Add preflight waiver '${action.code}'`
+        : `הוספת ויתור Preflight '${action.code}'`;
+    case 'set_gematria_format':
+      return isEn ? `Gematria format: ${action.format}` : `פורמט גימטריה: ${action.format}`;
     default:
       return `${op}`;
   }
@@ -332,6 +432,9 @@ export interface AiIrExecutionContext {
   insertToc?: (op: AiIrOp) => void;
   insertTorahIndex?: (op: AiIrOp) => void;
   setMasterPage?: (op: AiIrOp) => void;
+  vocalizeParagraph?: (op: AiIrOp) => void;
+  translateParagraph?: (op: AiIrOp) => void;
+  setSectionProperties?: (op: AiIrOp) => void;
 }
 
 export interface AiIrExecutionResult {
@@ -652,6 +755,9 @@ export function executeAiIrActions(
             ...(typeof action.fontFamily === 'string' ? { font_family: action.fontFamily } : {}),
             ...(typeof action.fontSizePt === 'number' ? { font_size_pt: action.fontSizePt } : {}),
             ...(typeof action.lineHeightPt === 'number' ? { line_height_pt: action.lineHeightPt } : {}),
+            ...(action.placement === 'FootOfPage' || action.placement === 'EndOfSection' || action.placement === 'EndOfBook'
+              ? { placement: action.placement as 'FootOfPage' | 'EndOfSection' | 'EndOfBook' }
+              : {}),
           };
           if (idx >= 0) list[idx] = nextEntry;
           else list.push(nextEntry);
@@ -847,6 +953,272 @@ export function executeAiIrActions(
             else list.push({ ...action });
           }
           break;
+        case 'set_paragraph_style_id': {
+          const flowId = typeof action.flowId === 'string' && action.flowId.trim() ? action.flowId.trim() : ctx.activeFlowId;
+          const styleId = String(action.styleId);
+          const targets = new Set<string>();
+          if (typeof action.paraId === 'string' && action.paraId.trim()) targets.add(action.paraId.trim());
+          if (Array.isArray(action.paraIds)) {
+            for (const id of action.paraIds) targets.add(String(id));
+          }
+          const paras = ctx.getFlowParagraphs(flowId);
+          let matched = 0;
+          const next = paras.map((p) => {
+            if (!targets.has(p.id)) return p;
+            matched++;
+            return { ...p, styleId };
+          });
+          if (matched === 0) {
+            failed.push({ op: action.op, reason: `No matching paragraphs in flow '${flowId}'` });
+            continue;
+          }
+          ctx.updateFlowParagraphs(flowId, next, `AI: ${action.op}`);
+          break;
+        }
+        case 'batch_apply_paragraph_style': {
+          const flowId = typeof action.flowId === 'string' && action.flowId.trim() ? action.flowId.trim() : ctx.activeFlowId;
+          const matchStyle = typeof action.matchStyleId === 'string' ? action.matchStyleId.trim() : '';
+          let rx: RegExp | null = null;
+          if (typeof action.matchPattern === 'string' && action.matchPattern.trim()) {
+            rx = new RegExp(action.matchPattern);
+          }
+          const patch = buildStylePatchFromAction(action);
+          const extraPatch: Record<string, unknown> = {};
+          if (typeof action.keepWithNext === 'boolean') extraPatch.keepWithNext = action.keepWithNext;
+          const paras = ctx.getFlowParagraphs(flowId);
+          let changed = 0;
+          const next = paras.map((p) => {
+            if (matchStyle && p.styleId !== matchStyle) return p;
+            if (rx && !rx.test(p.text)) return p;
+            changed++;
+            return {
+              ...p,
+              ...(typeof action.styleId === 'string' && action.styleId.trim() ? { styleId: action.styleId.trim() } : {}),
+              ...(Object.keys(patch).length > 0 || Object.keys(extraPatch).length > 0
+                ? { patch: { ...(p.patch || {}), ...patch, ...extraPatch } }
+                : {}),
+            };
+          });
+          if (changed > 0) {
+            ctx.updateFlowParagraphs(flowId, next, `AI: ${action.op}`);
+          }
+          break;
+        }
+        case 'duplicate_style': {
+          const srcId = String(action.sourceStyleId);
+          const dstId = String(action.targetStyleId);
+          if (dstId === '__proto__' || dstId === 'constructor' || dstId === 'prototype') {
+            failed.push({ op: action.op, reason: `Disallowed targetStyleId '${dstId}'` });
+            continue;
+          }
+          const styles = ctx.documentState.styles ?? (ctx.documentState.styles = {});
+          if (!Object.prototype.hasOwnProperty.call(styles, srcId)) {
+            failed.push({ op: action.op, reason: `Source style '${srcId}' not found` });
+            continue;
+          }
+          styles[dstId] = {
+            ...styles[srcId],
+            id: dstId,
+            name: typeof action.name === 'string' ? action.name : dstId,
+            ...buildStylePatchFromAction(action),
+          };
+          break;
+        }
+        case 'delete_style': {
+          const styleId = String(action.styleId);
+          if (styleId === 'default-body') {
+            failed.push({ op: action.op, reason: `Cannot delete built-in style 'default-body'` });
+            continue;
+          }
+          const styles = ctx.documentState.styles;
+          if (!styles || !Object.prototype.hasOwnProperty.call(styles, styleId)) {
+            failed.push({ op: action.op, reason: `Style '${styleId}' not found` });
+            continue;
+          }
+          delete styles[styleId];
+          break;
+        }
+        case 'find_and_replace': {
+          const allFlows = !action.flowId || String(action.flowId).trim() === '*';
+          const flowIds = allFlows ? Object.keys(ctx.documentState.flows || {}) : [String(action.flowId).trim()];
+          const findStr = String(action.find);
+          const replaceStr = String(action.replace ?? '');
+          const isRegex = Boolean(action.isRegex);
+          const maxReps = typeof action.maxReplacements === 'number' ? action.maxReplacements : 10_000;
+          const rx = isRegex ? new RegExp(findStr, 'g') : null;
+          let count = 0;
+
+          for (const fid of flowIds) {
+            if (count >= maxReps) break;
+            const paras = ctx.getFlowParagraphs(fid);
+            let dirty = false;
+            const next = paras.map((p) => {
+              if (count >= maxReps) return p;
+              if (rx) {
+                rx.lastIndex = 0;
+                const updated = p.text.replace(rx, (m) => {
+                  if (count >= maxReps) return m;
+                  count++;
+                  dirty = true;
+                  return replaceStr;
+                });
+                return updated !== p.text ? { ...p, text: updated, spans: [] } : p;
+              }
+              if (!p.text.includes(findStr)) return p;
+              let out = '';
+              let rest = p.text;
+              let localChanged = false;
+              while (count < maxReps) {
+                const pos = rest.indexOf(findStr);
+                if (pos < 0) break;
+                out += rest.slice(0, pos) + replaceStr;
+                rest = rest.slice(pos + findStr.length);
+                count++;
+                localChanged = true;
+              }
+              out += rest;
+              if (localChanged) {
+                dirty = true;
+                return { ...p, text: out, spans: [] };
+              }
+              return p;
+            });
+            if (dirty) {
+              ctx.updateFlowParagraphs(fid, next, `AI: ${action.op}`);
+            }
+          }
+          break;
+        }
+        case 'vocalize_paragraph':
+          if (ctx.vocalizeParagraph) {
+            ctx.vocalizeParagraph(action);
+          } else {
+            failed.push({ op: action.op, reason: 'vocalizeParagraph handler not wired' });
+            continue;
+          }
+          break;
+        case 'translate_paragraph':
+          if (ctx.translateParagraph) {
+            ctx.translateParagraph(action);
+          } else {
+            failed.push({ op: action.op, reason: 'translateParagraph handler not wired' });
+            continue;
+          }
+          break;
+        case 'apply_text_span_style': {
+          const flowId = typeof action.flowId === 'string' && action.flowId.trim() ? action.flowId.trim() : ctx.activeFlowId;
+          const paraId = String(action.paraId);
+          const matchText = String(action.matchText);
+          const all = Boolean(action.allOccurrences);
+          const paras = ctx.getFlowParagraphs(flowId);
+          const idx = paras.findIndex((p) => p.id === paraId);
+          if (idx < 0) {
+            failed.push({ op: action.op, reason: `Paragraph '${paraId}' not found in flow '${flowId}'` });
+            continue;
+          }
+          const target = paras[idx];
+          const newSpans = [...(target.spans || [])];
+          let searchFrom = 0;
+          let added = 0;
+          const format: Record<string, unknown> = {};
+          if (typeof action.fontFamily === 'string') format.fontFamily = action.fontFamily;
+          if (typeof action.fontSizePt === 'number') format.fontSizePt = action.fontSizePt;
+          if (typeof action.fontWeight === 'number') format.fontWeight = action.fontWeight;
+          if (typeof action.italic === 'boolean') format.italic = action.italic;
+          if (typeof action.underline === 'boolean') format.underline = action.underline;
+          if (typeof action.trackingEm === 'number') format.trackingEm = action.trackingEm;
+          if (typeof action.color === 'string') format.color = action.color;
+
+          while (true) {
+            const pos = target.text.indexOf(matchText, searchFrom);
+            if (pos < 0) break;
+            newSpans.push({ start: pos, end: pos + matchText.length, format } as any);
+            added++;
+            searchFrom = pos + matchText.length;
+            if (!all) break;
+          }
+          if (added === 0) {
+            failed.push({ op: action.op, reason: `Text '${matchText}' not found in paragraph '${paraId}'` });
+            continue;
+          }
+          const next = paras.map((p, i) => (i === idx ? { ...p, spans: newSpans } : p));
+          ctx.updateFlowParagraphs(flowId, next, `AI: ${action.op}`);
+          break;
+        }
+        case 'set_sidenote_margin_side':
+          ctx.applySettingsPatch({ sidenoteMarginSide: action.side as DocumentSettings['sidenoteMarginSide'] });
+          break;
+        case 'assign_master_page': {
+          if (ctx.setSectionProperties) {
+            ctx.setSectionProperties(action);
+          } else {
+            (ctx.documentState as any).assignedMasterPages = {
+              ...((ctx.documentState as any).assignedMasterPages || {}),
+              [String(action.sectionId ?? action.sectionIndex ?? 0)]: String(action.masterPageId),
+            };
+          }
+          break;
+        }
+        case 'set_section_properties':
+          if (ctx.setSectionProperties) {
+            ctx.setSectionProperties(action);
+          } else {
+            const sections = ((ctx.documentState as any).sections ?? ((ctx.documentState as any).sections = [])) as Array<Record<string, unknown>>;
+            const idx = typeof action.sectionIndex === 'number' ? action.sectionIndex : 0;
+            if (!sections[idx]) sections[idx] = {};
+            sections[idx] = { ...sections[idx], ...action };
+          }
+          break;
+        case 'set_cover_and_frontmatter': {
+          const patch: Partial<DocumentSettings> = {};
+          if (typeof action.title === 'string') patch.title = action.title;
+          if (typeof action.author === 'string') patch.author = action.author;
+          if (typeof action.coverSubtitle === 'string') patch.coverSubtitle = action.coverSubtitle;
+          if (typeof action.coverBinding === 'string') patch.coverBinding = action.coverBinding as DocumentSettings['coverBinding'];
+          if (typeof action.suppressFirstPageHeader === 'boolean') {
+            const cur = ctx.documentState.settings?.runningHeader ?? {
+              rectoRule: 'CurrentSectionTitle' as const,
+              versoRule: 'DocumentTitle' as const,
+            };
+            patch.runningHeader = { ...cur, suppressFirstPage: action.suppressFirstPageHeader };
+          }
+          ctx.applySettingsPatch(patch);
+          break;
+        }
+        case 'delete_grep_rule': {
+          const rules = ctx.documentState.grepRules ?? [];
+          const id = String(action.id);
+          const next = rules.filter((r) => r.id !== id);
+          if (next.length === rules.length) {
+            failed.push({ op: action.op, reason: `GREP rule '${id}' not found` });
+            continue;
+          }
+          ctx.documentState.grepRules = next;
+          break;
+        }
+        case 'toggle_grep_rule': {
+          const rules = ctx.documentState.grepRules ?? [];
+          const id = String(action.id);
+          const rule = rules.find((r) => r.id === id);
+          if (!rule) {
+            failed.push({ op: action.op, reason: `GREP rule '${id}' not found` });
+            continue;
+          }
+          rule.enabled = Boolean(action.enabled);
+          break;
+        }
+        case 'add_preflight_waiver': {
+          const existing = ctx.documentState.settings?.preflightWaivers ?? [];
+          const code = String(action.code);
+          const entry = { code, reason: typeof action.reason === 'string' ? action.reason : '' };
+          const idx = existing.findIndex((w) => w.code === code);
+          const next = idx >= 0 ? existing.map((w, i) => (i === idx ? entry : w)) : [...existing, entry];
+          ctx.applySettingsPatch({ preflightWaivers: next });
+          break;
+        }
+        case 'set_gematria_format':
+          ctx.applySettingsPatch({ gematriaFormat: action.format as DocumentSettings['gematriaFormat'] });
+          break;
         default:
           failed.push({ op: action.op, reason: `Unsupported IR op '${action.op}'` });
           continue;
@@ -858,6 +1230,97 @@ export function executeAiIrActions(
   }
 
   return { appliedCount, failed };
+}
+
+export interface IrDiffPreviewItem {
+  index: number;
+  op: string;
+  label: string;
+  before?: string;
+  after?: string;
+}
+
+/**
+ * Computes human-readable before -> after preview labels for validated IR ops
+ * before the user applies them to the live document.
+ */
+export function computeIrDiffPreview(
+  actions: AiIrOp[],
+  documentState: MultiFlowDocumentState,
+  lang: 'he' | 'en' = 'he'
+): IrDiffPreviewItem[] {
+  const s = documentState.settings;
+  const styles = documentState.styles || {};
+  return actions.map((action, index) => {
+    const label = describeAiIrOp(action, lang);
+    let before: string | undefined;
+    let after: string | undefined;
+    switch (action.op) {
+      case 'set_page_size':
+        before = s ? `${s.pageWidthMm}x${s.pageHeightMm}mm` : undefined;
+        after = `${action.widthMm}x${action.heightMm}mm`;
+        break;
+      case 'set_margins':
+        before = s ? `${s.marginTopMm}/${s.marginBottomMm}/${s.marginInsideMm}/${s.marginOutsideMm}mm` : undefined;
+        after = `${action.topMm ?? s?.marginTopMm ?? '-'}/${action.bottomMm ?? s?.marginBottomMm ?? '-'}/${action.insideMm ?? s?.marginInsideMm ?? '-'}/${action.outsideMm ?? s?.marginOutsideMm ?? '-'}mm`;
+        break;
+      case 'set_columns':
+        before = s ? String(s.columns) : undefined;
+        after = String(action.count);
+        break;
+      case 'set_baseline_grid':
+        before = s ? `${s.baselineGridPt}pt` : undefined;
+        after = `${action.gridPt}pt`;
+        break;
+      case 'set_template':
+        before = documentState.templateType;
+        after = String(action.templateType);
+        break;
+      case 'update_style': {
+        const st = styles[String(action.styleId)] as Record<string, unknown> | undefined;
+        if (st && typeof action.fontSizePt === 'number') {
+          before = `${st.fontSizePt ?? '-'}pt`;
+          after = `${action.fontSizePt}pt`;
+        } else if (st && typeof action.fontFamily === 'string') {
+          before = String(st.fontFamily ?? '-');
+          after = action.fontFamily;
+        }
+        break;
+      }
+      case 'set_gematria_format':
+        before = s?.gematriaFormat;
+        after = String(action.format);
+        break;
+      case 'find_and_replace': {
+        const findStr = String(action.find ?? '');
+        let hits = 0;
+        if (findStr) {
+          const allFlows = !action.flowId || String(action.flowId) === '*';
+          const flowIds = allFlows ? Object.keys(documentState.flows || {}) : [String(action.flowId)];
+          for (const fid of flowIds) {
+            for (const p of documentState.flows[fid] || []) {
+              if (action.isRegex) {
+                try {
+                  const m = p.text.match(new RegExp(findStr, 'g'));
+                  if (m) hits += m.length;
+                } catch {
+                  // ignore invalid preview regex
+                }
+              } else if (p.text.includes(findStr)) {
+                hits += p.text.split(findStr).length - 1;
+              }
+            }
+          }
+        }
+        before = lang === 'en' ? `${hits} matches` : `${hits} התאמות`;
+        after = `"${action.replace ?? ''}"`;
+        break;
+      }
+      default:
+        break;
+    }
+    return { index, op: action.op, label, before, after };
+  });
 }
 
 /**

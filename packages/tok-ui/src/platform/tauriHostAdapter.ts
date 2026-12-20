@@ -124,11 +124,16 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'aiGetCapabilities',
   'aiValidateIr',
   'aiPlanCommands',
+  'aiRunTaskStream',
+  'aiPlanCommandsStream',
+  'aiRunTool',
+  'aiOnStream',
   'aiCancel',
   'agentApiGetStatus',
   'agentApiConfigure',
   'agentApiRotateToken',
   'agentApiUpdateSnapshot',
+  'agentApiRespondWriteApproval',
 ]);
 
 type RenderInputPayload =
@@ -763,6 +768,44 @@ export class TauriHostAdapter implements TokHostBridge {
     });
   }
 
+  public aiRunTaskStream(payload: import('./hostBridge.js').AiRunRequest) {
+    return this.invokeCmd<import('./hostBridge.js').AiRunResponse>('tok_ai_run_task_stream', {
+      payload,
+    });
+  }
+
+  public aiPlanCommandsStream(payload: import('./hostBridge.js').AiCommandPlanRequest) {
+    return this.invokeCmd<import('./hostBridge.js').AiCommandPlanResponse>('tok_ai_plan_commands_stream', {
+      payload,
+    });
+  }
+
+  public aiRunTool(payload: import('./hostBridge.js').AiToolCallRequest) {
+    return this.invokeCmd<import('./hostBridge.js').AiToolCallResponse>('tok_ai_run_tool', {
+      payload,
+    });
+  }
+
+  public aiOnStream(cb: (event: import('./hostBridge.js').AiStreamEvent) => void): () => void {
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void import('@tauri-apps/api/event')
+      .then(({ listen }) =>
+        listen<import('./hostBridge.js').AiStreamEvent>('tok:ai-stream', (ev) => {
+          if (active && ev?.payload) cb(ev.payload);
+        })
+      )
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }
+
   public aiCancel(requestId: string) {
     return this.invokeCmd<boolean>('tok_ai_cancel', { requestId });
   }
@@ -783,6 +826,13 @@ export class TauriHostAdapter implements TokHostBridge {
 
   public agentApiUpdateSnapshot(snapshot: Record<string, unknown>) {
     return this.invokeCmd<void>('tok_agent_api_update_snapshot', { snapshot });
+  }
+
+  public agentApiRespondWriteApproval(requestId: string, approved: boolean) {
+    return this.invokeCmd<boolean>('tok_agent_api_respond_write_approval', {
+      requestId,
+      approved,
+    });
   }
 
   public generateToc(

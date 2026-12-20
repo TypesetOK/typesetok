@@ -77,7 +77,7 @@ export interface OtzariaResolveResponse {
   error?: string | null;
 }
 
-export type AiProvider = 'ollama' | 'openai_compatible';
+export type AiProvider = 'ollama' | 'openai_compatible' | 'anthropic' | 'gemini';
 export type AiTaskKind =
   | 'proofread'
   | 'polish'
@@ -86,6 +86,33 @@ export type AiTaskKind =
   | 'structure_headings'
   | 'extract_citations'
   | 'custom';
+
+export interface AiUsageStats {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  cachedTokens?: number | null;
+}
+
+export type AiStreamEvent =
+  | { type: 'started'; requestId: string; provider: AiProvider; model: string }
+  | { type: 'delta'; requestId: string; channel: 'text' | 'thinking'; chunk: string }
+  | { type: 'tool_status'; requestId: string; tool: string; status: string }
+  | { type: 'usage'; requestId: string; usage: AiUsageStats }
+  | { type: 'completed'; requestId: string; durationMs: number }
+  | { type: 'error'; requestId: string; message: string };
+
+export interface AiToolCallRequest {
+  name: string;
+  arguments?: Record<string, unknown>;
+}
+
+export interface AiToolCallResponse {
+  name: string;
+  ok: boolean;
+  resultJson: string;
+  truncated: boolean;
+}
 
 export interface AiConfigView {
   enabled: boolean;
@@ -98,6 +125,9 @@ export interface AiConfigView {
   timeoutSecs: number;
   autoRepair: boolean;
   systemPrompt: string;
+  numCtx?: number;
+  maxTokens?: number;
+  compactManifest?: boolean;
   saferModeActive: boolean;
   endpointBlockedBySafer: boolean;
 }
@@ -129,6 +159,7 @@ export interface AiRunResponse {
   provider: AiProvider;
   model: string;
   durationMs: number;
+  usage?: AiUsageStats | null;
 }
 
 export type AiIrOp = { op: string; [key: string]: unknown };
@@ -165,6 +196,7 @@ export interface AiCommandPlanRequest {
   screenshotBase64?: string | null;
   language?: string;
   requestId?: string;
+  enableTools?: boolean;
 }
 
 export interface AiCommandPlanResponse extends AiIrValidationResult {
@@ -173,6 +205,8 @@ export interface AiCommandPlanResponse extends AiIrValidationResult {
   durationMs: number;
   screenshotSent: boolean;
   repairAttempts?: number;
+  usage?: AiUsageStats | null;
+  toolsUsed?: string[];
 }
 
 export interface AgentApiStatus {
@@ -516,11 +550,16 @@ export interface TokHostMethods {
   aiGetCapabilities?: () => Promise<Record<string, unknown>>;
   aiValidateIr?: (rawJson: string) => Promise<AiIrValidationResult>;
   aiPlanCommands?: (req: AiCommandPlanRequest) => Promise<AiCommandPlanResponse>;
+  aiRunTaskStream?: (req: AiRunRequest) => Promise<AiRunResponse>;
+  aiPlanCommandsStream?: (req: AiCommandPlanRequest) => Promise<AiCommandPlanResponse>;
+  aiRunTool?: (req: AiToolCallRequest) => Promise<AiToolCallResponse>;
+  aiOnStream?: (cb: (event: AiStreamEvent) => void) => () => void;
   aiCancel?: (requestId: string) => Promise<boolean>;
   agentApiGetStatus?: () => Promise<AgentApiStatus>;
   agentApiConfigure?: (req: AgentApiConfigureRequest) => Promise<AgentApiStatus>;
   agentApiRotateToken?: () => Promise<string>;
   agentApiUpdateSnapshot?: (snapshot: Record<string, unknown>) => Promise<void>;
+  agentApiRespondWriteApproval?: (requestId: string, approved: boolean) => Promise<boolean>;
 
   // Automatic Table of Contents
   generateToc?: (
@@ -1045,6 +1084,18 @@ export class WebPreviewAdapter implements TokHostBridge {
   public aiPlanCommands(): Promise<AiCommandPlanResponse> {
     return this.unavailable('aiPlanCommands');
   }
+  public aiRunTaskStream(): Promise<AiRunResponse> {
+    return this.unavailable('aiRunTaskStream');
+  }
+  public aiPlanCommandsStream(): Promise<AiCommandPlanResponse> {
+    return this.unavailable('aiPlanCommandsStream');
+  }
+  public aiRunTool(): Promise<AiToolCallResponse> {
+    return this.unavailable('aiRunTool');
+  }
+  public aiOnStream(): () => void {
+    return NOOP_UNSUB;
+  }
   public aiCancel(): Promise<boolean> {
     return Promise.resolve(false);
   }
@@ -1069,6 +1120,9 @@ export class WebPreviewAdapter implements TokHostBridge {
   }
   public agentApiUpdateSnapshot(): Promise<void> {
     return Promise.resolve();
+  }
+  public agentApiRespondWriteApproval(): Promise<boolean> {
+    return Promise.resolve(false);
   }
 }
 

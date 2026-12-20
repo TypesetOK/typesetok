@@ -1225,28 +1225,51 @@ export class SettingsModal {
       keyRow.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-muted);' }, t('aiApiKeyLocalNote')));
 
       const updateKeyVisibility = () => {
-        keyRow.style.display = curProvider === 'openai_compatible' ? 'flex' : 'none';
+        // Show API key input for all providers (optional for local Ollama, required for cloud endpoints).
+        keyRow.style.display = 'flex';
       };
       updateKeyVisibility();
+
+      const defaultUrlFor = (p: string): string => {
+        switch (p) {
+          case 'openai_compatible': return 'https://api.openai.com';
+          case 'anthropic': return 'https://api.anthropic.com';
+          case 'gemini': return 'https://generativelanguage.googleapis.com';
+          default: return 'http://127.0.0.1:11434';
+        }
+      };
+      const defaultModelPlaceholderFor = (p: string): string => {
+        switch (p) {
+          case 'openai_compatible': return 'gpt-4o-mini';
+          case 'anthropic': return 'claude-sonnet-4-20250514';
+          case 'gemini': return 'gemini-2.5-flash';
+          default: return 'qwen3:8b';
+        }
+      };
 
       providerCard.appendChild(group(t('aiProviderLabel'), selectField(t('aiProviderLabel'), [
         { value: 'ollama', label: t('aiProviderOllama') },
         { value: 'openai_compatible', label: t('aiProviderOpenAi') },
+        { value: 'anthropic', label: 'Anthropic (Claude)' },
+        { value: 'gemini', label: 'Google Gemini' },
       ], curProvider, (val) => {
-        curProvider = val as 'ollama' | 'openai_compatible';
+        curProvider = val as 'ollama' | 'openai_compatible' | 'anthropic' | 'gemini';
         void persistSetting('tok_ai_provider', curProvider).catch((err: any) => {
           this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
         });
-        const nextDefault = curProvider === 'ollama' ? 'http://127.0.0.1:11434' : 'https://api.openai.com';
-        if (!baseUrlInput.value.trim()
-          || baseUrlInput.value.trim() === 'http://127.0.0.1:11434'
-          || baseUrlInput.value.trim() === 'https://api.openai.com') {
+        const nextDefault = defaultUrlFor(curProvider);
+        const curVal = baseUrlInput.value.trim();
+        if (!curVal
+          || curVal === 'http://127.0.0.1:11434'
+          || curVal === 'https://api.openai.com'
+          || curVal === 'https://api.anthropic.com'
+          || curVal === 'https://generativelanguage.googleapis.com') {
           baseUrlInput.value = nextDefault;
           curBaseUrl = nextDefault;
           void persistSetting('tok_ai_base_url', nextDefault);
         }
         baseUrlInput.placeholder = nextDefault;
-        modelInput.placeholder = curProvider === 'ollama' ? 'gemma3:4b' : 'gpt-4o-mini';
+        modelInput.placeholder = defaultModelPlaceholderFor(curProvider);
         updateKeyVisibility();
       })));
 
@@ -1323,15 +1346,16 @@ export class SettingsModal {
       const presetsRow = el('div', undefined, { style: 'display:flex;flex-wrap:wrap;gap:6px;' });
       const providerPresets: Array<{
         label: string;
-        provider: 'ollama' | 'openai_compatible';
+        provider: 'ollama' | 'openai_compatible' | 'anthropic' | 'gemini';
         baseUrl: string;
         modelPlaceholder: string;
       }> = [
         { label: 'Ollama (local)', provider: 'ollama', baseUrl: 'http://127.0.0.1:11434', modelPlaceholder: 'qwen3:8b' },
         { label: 'LM Studio (local)', provider: 'openai_compatible', baseUrl: 'http://127.0.0.1:1234/v1', modelPlaceholder: 'local-model' },
         { label: 'OpenAI', provider: 'openai_compatible', baseUrl: 'https://api.openai.com', modelPlaceholder: 'gpt-4o-mini' },
+        { label: 'Anthropic', provider: 'anthropic', baseUrl: 'https://api.anthropic.com', modelPlaceholder: 'claude-sonnet-4-20250514' },
+        { label: 'Gemini', provider: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', modelPlaceholder: 'gemini-2.5-flash' },
         { label: 'OpenRouter', provider: 'openai_compatible', baseUrl: 'https://openrouter.ai/api/v1', modelPlaceholder: 'google/gemini-2.5-flash' },
-        { label: 'Gemini API', provider: 'openai_compatible', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', modelPlaceholder: 'gemini-2.5-flash' },
       ];
       for (const preset of providerPresets) {
         const chip = button(preset.label, {
@@ -1393,11 +1417,57 @@ export class SettingsModal {
         });
       });
 
+      const numCtxInput = el('input', 'tok-input', {
+        type: 'number',
+        min: '4096',
+        max: '131072',
+        step: '2048',
+        dir: 'ltr',
+        style: 'width:120px;',
+      }) as HTMLInputElement;
+      numCtxInput.value = String(cfg.numCtx ?? 16384);
+      numCtxInput.addEventListener('change', () => {
+        const val = Math.round(Number(numCtxInput.value));
+        if (!Number.isFinite(val)) return;
+        const clamped = Math.min(131072, Math.max(4096, val));
+        numCtxInput.value = String(clamped);
+        void persistSetting('tok_ai_num_ctx', String(clamped)).catch((err: any) => {
+          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+        });
+      });
+
+      const maxTokensInput = el('input', 'tok-input', {
+        type: 'number',
+        min: '256',
+        max: '32768',
+        step: '256',
+        dir: 'ltr',
+        style: 'width:120px;',
+      }) as HTMLInputElement;
+      maxTokensInput.value = String(cfg.maxTokens ?? 4096);
+      maxTokensInput.addEventListener('change', () => {
+        const val = Math.round(Number(maxTokensInput.value));
+        if (!Number.isFinite(val)) return;
+        const clamped = Math.min(32768, Math.max(256, val));
+        maxTokensInput.value = String(clamped);
+        void persistSetting('tok_ai_max_tokens', String(clamped)).catch((err: any) => {
+          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+        });
+      });
+
       advGrid.append(
         group(t('aiTemperatureLabel'), tempInput),
-        group(t('aiTimeoutLabel'), timeoutInput)
+        group(t('aiTimeoutLabel'), timeoutInput),
+        group(t('aiNumCtxLabel'), numCtxInput),
+        group(t('aiMaxTokensLabel'), maxTokensInput)
       );
       advBox.appendChild(advGrid);
+
+      advBox.appendChild(switchRow(t('aiCompactManifestToggle'), Boolean(cfg.compactManifest), (checked) => {
+        void persistSetting('tok_ai_compact_manifest', String(checked)).catch((err: any) => {
+          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+        });
+      }));
 
       advBox.appendChild(switchRow(t('aiAutoRepairToggle'), cfg.autoRepair !== false, (checked) => {
         void persistSetting('tok_ai_auto_repair', String(checked)).catch((err: any) => {
@@ -1545,7 +1615,7 @@ export class SettingsModal {
     } else {
       buildForm({
         enabled: hostSettings.get('tok_ai_enabled') === 'true',
-        provider: hostSettings.get('tok_ai_provider') === 'openai_compatible' ? 'openai_compatible' : 'ollama',
+        provider: (hostSettings.get('tok_ai_provider') as any) || 'ollama',
         baseUrl: hostSettings.get('tok_ai_base_url') || 'http://127.0.0.1:11434',
         model: hostSettings.get('tok_ai_model') || '',
         hasApiKey: false,
@@ -1554,6 +1624,9 @@ export class SettingsModal {
         timeoutSecs: Number(hostSettings.get('tok_ai_timeout_secs') || '90') || 90,
         autoRepair: hostSettings.get('tok_ai_auto_repair') !== 'false',
         systemPrompt: hostSettings.get('tok_ai_system_prompt') || '',
+        numCtx: Number(hostSettings.get('tok_ai_num_ctx') || '16384') || 16384,
+        maxTokens: Number(hostSettings.get('tok_ai_max_tokens') || '4096') || 4096,
+        compactManifest: hostSettings.get('tok_ai_compact_manifest') === 'true',
         saferModeActive: false,
         endpointBlockedBySafer: false,
       });
