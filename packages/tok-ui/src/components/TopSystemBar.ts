@@ -2,6 +2,7 @@ import { ViewMode } from '../types';
 import { t, i18n } from '../i18n';
 import { el, icon, iconButton, kbd, button, appIcon } from '../ui';
 import { getHostBridge } from '../platform/hostBridge.js';
+import { createWindowControls, type WindowControlsHandle } from './windowControls';
 
 export type WorkspaceMode = 'writing' | 'typesetting';
 
@@ -104,6 +105,7 @@ export class TopSystemBar {
   private undoBtn?: HTMLButtonElement;
   private redoBtn?: HTMLButtonElement;
   private toolbarEl?: HTMLElement;
+  private windowControls: WindowControlsHandle | null = null;
 
   constructor(callbacks: TopSystemBarCallbacks) {
     this.callbacks = callbacks;
@@ -262,6 +264,8 @@ export class TopSystemBar {
 
   private render(): void {
     this.closeDropdown();
+    this.windowControls?.destroy();
+    this.windowControls = null;
     this.element.innerHTML = '';
 
     // ---- 1. Separate Studio Window Title Bar (matches Welcome screen) ----
@@ -285,24 +289,13 @@ export class TopSystemBar {
 
     titleBar.appendChild(el('span', 'tok-grow', { 'data-tauri-drag-region': '' }));
 
-    const winControls = el('div', 'tok-window-controls');
-
-    const minBtn = el('button', 'tok-win-btn tok-win-min', { type: 'button', title: 'מזער', 'aria-label': 'Minimize' });
-    minBtn.innerHTML = '<svg viewBox="0 0 10 10"><line x1="1" y1="5" x2="9" y2="5" stroke-width="1.2" stroke-linecap="round"/></svg>';
-    minBtn.addEventListener('click', () => this.minimizeWindow());
-
-    const maxBtn = el('button', 'tok-win-btn tok-win-max', { type: 'button', title: 'הגדל/שחזר', 'aria-label': 'Maximize' });
-    maxBtn.innerHTML = '<svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke-width="1.1"/></svg>';
-    maxBtn.addEventListener('click', () => this.toggleMaximize());
-
-    const closeBtn = el('button', 'tok-win-btn tok-win-close', { type: 'button', title: 'סגור', 'aria-label': 'Close' });
-    closeBtn.innerHTML = '<svg viewBox="0 0 10 10"><line x1="2" y1="2" x2="8" y2="8" stroke-width="1.2" stroke-linecap="round"/><line x1="8" y1="2" x2="2" y2="8" stroke-width="1.2" stroke-linecap="round"/></svg>';
-    closeBtn.addEventListener('click', () => this.closeWindow());
-
-    winControls.appendChild(minBtn);
-    winControls.appendChild(maxBtn);
-    winControls.appendChild(closeBtn);
-    titleBar.appendChild(winControls);
+    this.windowControls = createWindowControls({
+      closeLabel: t('winClose'),
+      onMinimize: () => { void this.minimizeWindow(); },
+      onMaximize: () => { void this.toggleMaximize(); },
+      onClose: () => { void this.closeWindow(); }
+    });
+    titleBar.appendChild(this.windowControls.element);
     this.element.appendChild(titleBar);
 
     // ---- 2. Studio Action Toolbar ----
