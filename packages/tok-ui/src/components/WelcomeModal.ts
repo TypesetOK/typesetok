@@ -7,6 +7,7 @@ import { fillAppVersion } from '../appInfo';
 import { BatchQueuedFile, isSupportedImportFileName } from '../engine/batchFileOrder';
 import { createQueuedFileFromPath, createQueuedFileFromWebFile } from './BatchImportModal';
 import { getHostBridge } from '../platform/hostBridge.js';
+import { createWindowControls, type WindowControlsHandle } from './windowControls';
 import {
   RecentProject,
   isDemoProject,
@@ -74,6 +75,7 @@ export class WelcomeModal {
   private clockTimeEl: HTMLElement | null = null;
   private clockDateEl: HTMLElement | null = null;
   private footClockEl: HTMLElement | null = null;
+  private windowControls: WindowControlsHandle | null = null;
 
   constructor(callbacks: WelcomeModalCallbacks) {
     this.callbacks = callbacks;
@@ -139,6 +141,8 @@ export class WelcomeModal {
       clearInterval(this.clockTimer);
       this.clockTimer = null;
     }
+    this.windowControls?.destroy();
+    this.windowControls = null;
     if (!this.isVisible) return;
     this.isVisible = false;
     this.element.classList.remove('tok-open');
@@ -206,45 +210,31 @@ export class WelcomeModal {
   }
 
   private renderContent(): void {
+    this.windowControls?.destroy();
+    this.windowControls = null;
     this.element.innerHTML = '';
 
-    // ---- Top strip: brand, settings/about, standard window controls ----
+    // ---- Top strip: brand and standard window controls ----
     const topStrip = el('div', 'tok-welcome-top', { 'data-tauri-drag-region': '' });
     topStrip.addEventListener('dblclick', (e) => {
       if (e.target === topStrip) {
         const host = getHostBridge();
-        if (host.has('maximizeWindow')) void host.maximizeWindow();
+        if (host.has('maximizeWindow')) {
+          void host.maximizeWindow().then(() => this.windowControls?.syncMaximizedState());
+        }
       }
     });
     topStrip.appendChild(appIcon(24, 15));
     topStrip.appendChild(el('span', 'tok-brand-name', undefined, t('appName')));
     topStrip.appendChild(el('span', 'tok-grow', { 'data-tauri-drag-region': '' }));
 
-    const winControls = el('div', 'tok-window-controls');
-
-    const minBtn = el('button', 'tok-win-btn tok-win-min', { type: 'button', title: 'מזער', 'aria-label': 'Minimize' });
-    minBtn.innerHTML = '<svg viewBox="0 0 10 10"><line x1="1" y1="5" x2="9" y2="5" stroke-width="1.2" stroke-linecap="round"/></svg>';
-    minBtn.addEventListener('click', () => {
-      const host = getHostBridge();
-      if (host.has('minimizeWindow')) void host.minimizeWindow();
+    this.windowControls = createWindowControls({
+      closeLabel: t('exitApp'),
+      onClose: () => this.exitFromWindowButton()
     });
-
-    const maxBtn = el('button', 'tok-win-btn tok-win-max', { type: 'button', title: 'הגדל/שחזר', 'aria-label': 'Maximize' });
-    maxBtn.innerHTML = '<svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke-width="1.1"/></svg>';
-    maxBtn.addEventListener('click', () => {
-      const host = getHostBridge();
-      if (host.has('maximizeWindow')) void host.maximizeWindow();
-    });
-
-    const closeLabel = t('exitApp');
-    const closeBtn = el('button', 'tok-win-btn tok-win-close', { type: 'button', title: closeLabel, 'aria-label': closeLabel });
-    closeBtn.innerHTML = '<svg viewBox="0 0 10 10"><line x1="2" y1="2" x2="8" y2="8" stroke-width="1.2" stroke-linecap="round"/><line x1="8" y1="2" x2="2" y2="8" stroke-width="1.2" stroke-linecap="round"/></svg>';
-    closeBtn.addEventListener('click', () => this.exitFromWindowButton());
-
-    winControls.appendChild(minBtn);
-    winControls.appendChild(maxBtn);
-    winControls.appendChild(closeBtn);
-    topStrip.appendChild(winControls);
+    const { closeBtn } = this.windowControls;
+    closeBtn.classList.add('tok-win-close');
+    topStrip.appendChild(this.windowControls.element);
     this.element.appendChild(topStrip);
 
     // ---- Body ----
@@ -252,22 +242,16 @@ export class WelcomeModal {
     const card = el('div', 'tok-welcome-card tok-shelf');
 
     const head = el('header', 'tok-shelf-head');
-    head.appendChild(appIcon(40, 26));
+    head.appendChild(appIcon(42, 26));
     head.appendChild(el('h1', undefined, { id: 'tok-welcome-h', 'data-modal-title': '' }, t('appName')));
     card.appendChild(head);
 
     const actions = el('div', 'tok-shelf-actions');
-    actions.appendChild(button(t('shelfNewBook'), {
+    actions.appendChild(button(t('shelfCreateOrOpenBook'), {
       className: 'tok-btn tok-btn-primary tok-shelf-big',
       icon: 'plus',
       attrs: { 'data-focus-key': 'new-book' },
       onClick: () => this.callbacks.onNewBook({ wordFirst: false })
-    }));
-    actions.appendChild(button(t('shelfOpenExistingBook'), {
-      className: 'tok-btn tok-shelf-big',
-      icon: 'folder',
-      attrs: { 'data-focus-key': 'open-book' },
-      onClick: () => this.callbacks.onOpenProject()
     }));
     card.appendChild(actions);
 
@@ -311,17 +295,29 @@ export class WelcomeModal {
     if (i18n.getLanguage() === 'en') {
       foot.style.flexDirection = 'row-reverse';
     }
-    const guide = button(t('userGuide'), { className: 'tok-link', icon: 'help', iconSize: 15, onClick: () => this.callbacks.onOpenGuide?.() });
+    const guide = button(t('userGuide'), { className: 'tok-btn tok-btn-sm tok-welcome-foot-btn', icon: 'help', iconSize: 14, onClick: () => this.callbacks.onOpenGuide?.() });
     foot.appendChild(guide);
-    const verSpan = el('span');
+    const verSpan = el('span', 'tok-welcome-version');
     fillAppVersion(verSpan, (v) => tf('welcomeVersion', { v }));
     foot.appendChild(verSpan);
     this.footClockEl = el('span', 'tok-welcome-foot-clock', { 'aria-hidden': 'true' });
     foot.appendChild(this.footClockEl);
     foot.appendChild(el('span', 'tok-grow'));
     const corner = el('div', 'tok-shelf-corner');
-    corner.appendChild(button(t('sidebarSettings'), { className: 'tok-link', attrs: { 'data-focus-key': 'settings' }, onClick: () => this.callbacks.onOpenSettings?.() }));
-    corner.appendChild(button(t('sidebarAbout'), { className: 'tok-link', attrs: { 'data-focus-key': 'about' }, onClick: () => this.callbacks.onOpenAbout?.() }));
+    corner.appendChild(button(t('sidebarSettings'), {
+      className: 'tok-btn tok-btn-sm tok-welcome-foot-btn',
+      icon: 'settings',
+      iconSize: 14,
+      attrs: { 'data-focus-key': 'settings' },
+      onClick: () => this.callbacks.onOpenSettings?.()
+    }));
+    corner.appendChild(button(t('sidebarAbout'), {
+      className: 'tok-btn tok-btn-sm tok-welcome-foot-btn',
+      icon: 'info',
+      iconSize: 14,
+      attrs: { 'data-focus-key': 'about' },
+      onClick: () => this.callbacks.onOpenAbout?.()
+    }));
     foot.appendChild(corner);
     this.element.appendChild(foot);
 
