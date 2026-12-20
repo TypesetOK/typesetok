@@ -110,7 +110,7 @@
       /* Layout */
       --tok-top-bar-height:   52px;
       --tok-titlebar-height:  36px;
-      --tok-status-height:    28px;
+      --tok-status-height:    36px;
       --tok-rail-width:       68px;
       --tok-insp-rail-width:  60px;
       --tok-structure-width:  236px;
@@ -341,7 +341,10 @@
     .tok-brand-btn:hover { background: var(--tok-bg-surface-hover); }
     .tok-brand-btn:hover .tok-brand-mark { transform: scale(1.05); }
     .tok-brand-name {
-      font-size: 13.5px; font-weight: 700; letter-spacing: -0.01em; color: var(--tok-text-primary);
+      font-family: var(--tok-font-hebrew-body);
+      font-size: 16px; font-weight: 700; letter-spacing: -0.01em;
+      font-synthesis: none;
+      color: var(--tok-text-primary);
     }
     .tok-doc-title { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; }
     .tok-doc-title-name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--tok-text-primary); }
@@ -375,22 +378,32 @@
     .tok-search-pill:hover { border-color: var(--tok-border-strong); color: var(--tok-text-secondary); }
     .tok-search-pill > span:not(.tok-icon-wrap):not(.tok-kbd) { flex: 1; min-width: 0; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-    /* Window Controls (Min, Max, Close) */
+    /* Window Controls (Min, Max/Restore, Close) */
     .tok-window-controls {
-      display: flex; align-items: center; height: 100%; margin-inline-start: auto; flex: none;
+      display: flex; align-items: center; gap: 2px; height: 28px; padding: 2px;
+      margin-inline-start: auto; margin-inline-end: 8px; flex: none;
+      background: color-mix(in srgb, var(--tok-bg-surface-2) 70%, transparent);
+      border: 1px solid var(--tok-border-subtle);
+      border-radius: 8px;
     }
     .tok-win-btn {
-      width: 42px; height: 100%; min-height: var(--tok-titlebar-height, 36px); display: inline-flex; align-items: center; justify-content: center;
-      border: none; background: transparent; color: var(--tok-text-secondary); cursor: pointer;
-      transition: background 0.1s, color 0.1s;
+      width: 34px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
+      border: 1px solid transparent; border-radius: 6px;
+      background: transparent; color: var(--tok-text-primary); cursor: pointer;
+      transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.08s;
     }
     .tok-win-btn:hover {
-      background: var(--tok-bg-surface-hover); color: var(--tok-text-primary);
+      background: var(--tok-bg-surface-hover);
+      border-color: var(--tok-border-subtle);
+      color: var(--tok-text-primary);
+    }
+    .tok-win-btn:active {
+      transform: scale(0.94);
     }
     .tok-win-btn.tok-win-close:hover {
-      background: #E81123 !important; color: #FFFFFF !important;
+      background: #C42B1C !important; border-color: #C42B1C !important; color: #FFFFFF !important;
     }
-    .tok-win-btn svg { width: 10px; height: 10px; stroke: currentColor; }
+    .tok-win-btn svg { width: 12px; height: 12px; stroke: currentColor; display: block; }
 
     /* Dropdown menu (file menu) */
     .tok-quick-menu {
@@ -1172,19 +1185,73 @@
        ========================================================================== */
     .tok-status-bar {
       height: var(--tok-status-height); min-height: var(--tok-status-height);
-      display: flex; align-items: center; gap: 10px; padding: 0 14px;
-      background: var(--tok-bg-app); border-top: 1px solid var(--tok-border-subtle);
-      font-size: 0.923rem; color: var(--tok-text-secondary);
-      overflow-x: auto; scrollbar-width: none;
+      display: flex; align-items: center; gap: 8px; padding: 0 10px;
+      background: var(--tok-bg-surface-1); border-top: 1px solid var(--tok-border-subtle);
+      font-size: 12px; color: var(--tok-text-secondary);
+      overflow-x: auto; scrollbar-width: none; flex: none;
     }
-    .tok-status-sep { width: 1px; height: 14px; background: var(--tok-border-subtle); flex-shrink: 0; }
+    .tok-status-group { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: none; }
+    .tok-status-group-end { gap: 6px; }
+    .tok-status-sep { width: 1px; height: 18px; background: var(--tok-border-subtle); flex-shrink: 0; margin: 0 2px; }
     .tok-status-bar::-webkit-scrollbar { display: none; }
-    .tok-status-bar .tok-grow { flex: 1; }
-    .tok-status-btn { border: none; background: transparent; padding: 0 4px; height: 22px; border-radius: 4px; display: inline-flex; align-items: center; gap: 6px; color: inherit; font-size: 0.923rem; white-space: nowrap; flex-shrink: 0; }
+    .tok-status-bar .tok-grow { flex: 1; min-width: 8px; }
+    .tok-status-meta { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--tok-text-muted); padding: 0 4px; white-space: nowrap; }
+    .tok-status-meta strong { font-weight: 600; color: var(--tok-text-primary); }
+    .tok-status-layout { display: inline-flex; align-items: center; gap: 5px; color: var(--tok-text-muted); font-size: 11.5px; padding: 0 4px; white-space: nowrap; }
+    .tok-status-inline-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--tok-text-muted); display: inline-block; flex: none; }
+    .tok-status-btn {
+      border: 1px solid transparent; background: transparent; padding: 0 8px; height: 26px; border-radius: 6px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      color: var(--tok-text-secondary); font-size: 12px; font-weight: 500; white-space: nowrap; flex-shrink: 0;
+      cursor: pointer; transition: background 0.12s, border-color 0.12s, color 0.12s;
+    }
     .tok-status-btn:hover { background: var(--tok-bg-surface-hover); color: var(--tok-text-primary); }
-    .tok-status-ok { color: var(--tok-status-success); }
-    .tok-status-warn { color: var(--tok-status-warning); }
-    .tok-status-err { color: var(--tok-status-error); }
+    .tok-status-chip { color: var(--tok-text-secondary); }
+    .tok-status-action {
+      background: var(--tok-bg-surface-2);
+      border-color: var(--tok-border-subtle);
+      color: var(--tok-text-primary);
+      font-weight: 500;
+    }
+    .tok-status-action:hover {
+      background: var(--tok-bg-surface-hover);
+      border-color: var(--tok-border-strong);
+      color: var(--tok-text-primary);
+    }
+    .tok-status-busy { color: var(--tok-accent-text); font-size: 11.5px; cursor: default; }
+    .tok-status-busy .tok-spinner { width: 10px; height: 10px; border-width: 1.8px; }
+    .tok-status-preflight { font-weight: 600; padding: 0 10px; border-radius: 999px; }
+    .tok-status-preflight .tok-dot { width: 7px; height: 7px; }
+    .tok-status-ok {
+      color: var(--tok-status-success);
+      background: var(--tok-success-soft);
+      border-color: color-mix(in srgb, var(--tok-status-success) 32%, transparent);
+    }
+    .tok-status-ok:hover {
+      background: color-mix(in srgb, var(--tok-status-success) 16%, var(--tok-success-soft));
+      border-color: color-mix(in srgb, var(--tok-status-success) 48%, transparent);
+      color: var(--tok-status-success);
+    }
+    .tok-status-warn {
+      color: var(--tok-status-warning);
+      background: var(--tok-warning-soft);
+      border-color: color-mix(in srgb, var(--tok-status-warning) 35%, transparent);
+    }
+    .tok-status-warn:hover {
+      background: color-mix(in srgb, var(--tok-status-warning) 16%, var(--tok-warning-soft));
+      border-color: color-mix(in srgb, var(--tok-status-warning) 52%, transparent);
+      color: var(--tok-status-warning);
+    }
+    .tok-status-err {
+      color: var(--tok-status-error);
+      background: var(--tok-error-soft);
+      border-color: color-mix(in srgb, var(--tok-status-error) 35%, transparent);
+    }
+    .tok-status-err:hover {
+      background: color-mix(in srgb, var(--tok-status-error) 16%, var(--tok-error-soft));
+      border-color: color-mix(in srgb, var(--tok-status-error) 52%, transparent);
+      color: var(--tok-status-error);
+    }
 
     /* ==========================================================================
        Action HUD (floating text toolbar)
@@ -1398,7 +1465,7 @@
     .tok-welcome-clock {
       position: absolute;
       left: 40px;
-      bottom: 60px;
+      bottom: 66px;
       display: flex;
       flex-direction: column;
       align-items: flex-start;
@@ -1437,9 +1504,15 @@
       .tok-welcome-foot-clock { display: inline; }
     }
     .tok-welcome-card { width: 100%; max-width: 1040px; display: flex; flex-direction: column; gap: 22px; }
-    .tok-shelf-corner { display: flex; align-items: center; gap: 16px; margin-inline-end: 8px; font-size: 13px; }
-    .tok-shelf-head { display: flex; align-items: center; justify-content: center; gap: 12px; text-align: center; padding-top: 12px; }
-    .tok-shelf-head h1 { font-family: var(--tok-font-system); font-size: 34px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; }
+    .tok-shelf-corner { display: flex; align-items: center; gap: 8px; }
+    .tok-shelf-head { display: flex; align-items: center; justify-content: center; gap: 14px; text-align: center; padding-top: 12px; }
+    .tok-shelf-head .tok-app-icon { box-shadow: 0 2px 8px rgba(36, 29, 21, 0.14); }
+    .tok-shelf-head h1 {
+      font-family: var(--tok-font-hebrew-body);
+      font-size: 42px; font-weight: 700; line-height: 1.1; letter-spacing: -0.015em;
+      font-synthesis: none;
+      color: var(--tok-text-primary);
+    }
     .tok-shelf-head .tok-lead { font-size: 15px; color: var(--tok-text-secondary); margin-top: 6px; }
     .tok-shelf-actions { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
     .tok-shelf-big { height: 48px; padding: 0 24px; font-size: 15px; border-radius: 10px; gap: 8px; }
@@ -1744,10 +1817,25 @@
     .tok-wiz-cap { text-align: center; font-size: 13px; }
     .tok-wiz-cap-size { font-weight: 600; }
     .tok-dropzone.tok-drag { background: var(--tok-accent-soft); border-color: var(--tok-accent-text); color: var(--tok-accent-text); }
-    .tok-welcome-foot { height: 40px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 24px; border-top: 1px solid var(--tok-border-subtle); font-size: 12px; color: var(--tok-text-secondary); }
+    .tok-welcome-foot {
+      height: 46px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 18px;
+      background: var(--tok-bg-surface-1);
+      border-top: 1px solid var(--tok-border-subtle); font-size: 12px; color: var(--tok-text-secondary);
+    }
     .tok-welcome-foot .tok-grow { flex: 1; }
-    .tok-welcome-foot .tok-link { color: var(--tok-text-secondary); transition: color 0.12s; }
-    .tok-welcome-foot .tok-link:hover { color: var(--tok-text-primary); text-decoration: none; }
+    .tok-welcome-version { color: var(--tok-text-muted); font-size: 12px; padding: 0 4px; }
+    .tok-welcome-foot-btn {
+      height: 28px; padding: 0 11px; gap: 6px; font-size: 12px; font-weight: 500;
+      border-radius: 7px;
+      background: var(--tok-bg-surface-2);
+      border: 1px solid var(--tok-border-subtle);
+      color: var(--tok-text-primary);
+    }
+    .tok-welcome-foot-btn:hover:not(:disabled) {
+      background: var(--tok-bg-surface-hover);
+      border-color: var(--tok-border-strong);
+      color: var(--tok-text-primary);
+    }
     .tok-welcome-foot label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
     .tok-welcome-foot input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--tok-accent-primary); }
     .tok-link { border: none; background: transparent; padding: 0; color: var(--tok-accent-text); font-size: inherit; text-decoration: none; }
@@ -1851,20 +1939,20 @@
     .tok-updates-unread-dot {
       display: none;
       position: absolute;
-      top: -3px;
-      inset-inline-end: -3px;
+      top: -5px;
+      inset-inline-end: -5px;
       min-width: 16px;
       height: 16px;
       padding: 0 4px;
       box-sizing: border-box;
       border-radius: 999px;
-      background: #2563eb;
-      color: #ffffff;
+      background: var(--tok-accent-primary);
+      color: var(--tok-on-accent);
       font-size: 10px;
       font-weight: 700;
       line-height: 16px;
       text-align: center;
-      box-shadow: 0 0 0 2px var(--tok-bg-app, #ffffff);
+      box-shadow: 0 0 0 2px var(--tok-bg-surface-1);
       pointer-events: none;
     }
     .tok-updates-unread-dot.tok-visible {
