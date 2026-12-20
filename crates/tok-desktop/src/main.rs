@@ -203,6 +203,28 @@ fn main() {
             let init_script = build_init_script(&bootstrap, trace_enabled);
 
             let logger = Arc::new(TokLogger::new(&user_data_dir));
+            let startup_health =
+                logger.check_and_mark_session_start(&user_data_dir, env!("CARGO_PKG_VERSION"));
+            {
+                let panic_logger = Arc::clone(&logger);
+                let panic_dir = user_data_dir.clone();
+                let prev_hook = std::panic::take_hook();
+                std::panic::set_hook(Box::new(move |info| {
+                    let msg = if let Some(s) = info.payload().downcast_ref::<&str>() {
+                        (*s).to_string()
+                    } else if let Some(s) = info.payload().downcast_ref::<String>() {
+                        s.clone()
+                    } else {
+                        "Unknown panic payload".to_string()
+                    };
+                    let loc = info
+                        .location()
+                        .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+                        .unwrap_or_else(|| "unknown location".to_string());
+                    panic_logger.record_panic(&panic_dir, &format!("{msg} ({loc})"));
+                    prev_hook(info);
+                }));
+            }
             logger.info("TypesetOK Tauri shell starting");
             let plugin_system = PluginSystem::load(&user_data_dir);
 
@@ -217,6 +239,7 @@ fn main() {
                 paths: Mutex::new(path_policy),
                 plugins: Mutex::new(plugin_system),
                 logger,
+                startup_health: Mutex::new(startup_health),
                 agent_api,
                 ai_cancels: Mutex::new(std::collections::HashMap::new()),
                 is_dirty: AtomicBool::new(false),
@@ -401,6 +424,10 @@ fn main() {
             commands::tok_open_logs_folder,
             commands::tok_clean_old_logs,
             commands::tok_set_log_retention,
+            commands::tok_get_startup_health,
+            commands::tok_acknowledge_startup_health,
+            commands::tok_log_client_error,
+            commands::tok_get_diagnostic_log_text,
             commands::tok_check_for_updates,
             commands::tok_open_release_url,
             commands::tok_download_update,
@@ -458,6 +485,13 @@ fn main() {
             commands::tok_report_startup_trace,
             commands::analyze_page_layout,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running TypesetOK Tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building TypesetOK Tauri application")
+        .run(|app_handle, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                if let Some(state) = app_handle.try_state::<AppState>() {
+                    state.logger.mark_clean_exit(&state.user_data_dir);
+                }
+            }
+        });
 }

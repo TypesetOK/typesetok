@@ -1,3 +1,4 @@
+use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -6,6 +7,24 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_RETENTION_DAYS: u64 = 14;
+const SESSION_LOCK_FILE: &str = "session_active.lock";
+const LAST_CRASH_FILE: &str = "last_crash.json";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartupHealthReport {
+    pub had_unexpected_exit: bool,
+    pub kind: String,
+    pub summary: String,
+    pub timestamp: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SessionMarker {
+    pid: u32,
+    started_at: String,
+    version: String,
+}
 
 /// Daily rotating file logger for the Tauri desktop shell.
 pub struct TokLogger {
@@ -86,14 +105,118 @@ impl TokLogger {
         self.log("INFO", message);
     }
 
-    #[allow(dead_code)]
     pub fn warn(&self, message: &str) {
         self.log("WARN", message);
     }
 
-    #[allow(dead_code)]
     pub fn error(&self, message: &str) {
         self.log("ERROR", message);
+    }
+
+    fn current_timestamp_string() -> String {
+        let (y, mo, d, h, mi, s) = Self::current_date_ymd();
+        format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
+    }
+
+    /// Checks whether the previous session crashed or closed unexpectedly, then
+    /// writes a fresh session marker for the current process.
+    pub fn check_and_mark_session_start(
+        &self,
+        user_data_dir: &Path,
+        version: &str,
+    ) -> Option<StartupHealthReport> {
+        let crash_path = user_data_dir.join(LAST_CRASH_FILE);
+        let lock_path = user_data_dir.join(SESSION_LOCK_FILE);
+
+        let mut report: Option<StartupHealthReport> = None;
+
+        if crash_path.exists() {
+            if let Ok(raw) = fs::read_to_string(&crash_path) {
+                if let Ok(parsed) = serde_json::from_str::<StartupHealthReport>(&raw) {
+                    self.error(&format!(
+                        "Detected crash from previous session: {}",
+                        parsed.summary
+                    ));
+                    report = Some(parsed);
+                } else {
+                    self.error("Detected unreadable crash marker from previous session");
+                    report = Some(StartupHealthReport {
+                        had_unexpected_exit: true,
+                        kind: "panic".to_string(),
+                        summary: raw.lines().next().unwrap_or("Unknown crash").to_string(),
+                        timestamp: Self::current_timestamp_string(),
+                    });
+                }
+            }
+            let _ = fs::remove_file(&crash_path);
+            let _ = fs::remove_file(&lock_path);
+        } else if lock_path.exists() {
+            let prev_ts = fs::read_to_string(&lock_path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<SessionMarker>(&raw).ok())
+                .map(|m| m.started_at)
+                .unwrap_or_else(Self::current_timestamp_string);
+            self.warn(&format!(
+                "Detected unexpected closure of previous session (started at {prev_ts})"
+            ));
+            report = Some(StartupHealthReport {
+                had_unexpected_exit: true,
+                kind: "unexpected_exit".to_string(),
+                summary: format!("Previous session started at {prev_ts} did not close cleanly"),
+                timestamp: prev_ts,
+            });
+        }
+
+        let marker = SessionMarker {
+            pid: std::process::id(),
+            started_at: Self::current_timestamp_string(),
+            version: version.to_string(),
+        };
+        let _ = fs::create_dir_all(user_data_dir);
+        if let Ok(json) = serde_json::to_string(&marker) {
+            let _ = fs::write(&lock_path, json);
+        }
+
+        report
+    }
+
+    /// Removes the active session marker when the application shuts down cleanly.
+    pub fn mark_clean_exit(&self, user_data_dir: &Path) {
+        let lock_path = user_data_dir.join(SESSION_LOCK_FILE);
+        let _ = fs::remove_file(&lock_path);
+    }
+
+    /// Writes a panic entry to the daily log and persists a crash marker for the next launch.
+    pub fn record_panic(&self, user_data_dir: &Path, summary: &str) {
+        let ts = Self::current_timestamp_string();
+        self.log("PANIC", summary);
+        let report = StartupHealthReport {
+            had_unexpected_exit: true,
+            kind: "panic".to_string(),
+            summary: summary.to_string(),
+            timestamp: ts,
+        };
+        let crash_path = user_data_dir.join(LAST_CRASH_FILE);
+        if let Ok(json) = serde_json::to_string_pretty(&report) {
+            let _ = fs::write(&crash_path, json);
+        }
+    }
+
+    /// Builds a single plain-text diagnostic snapshot suitable for clipboard copy.
+    pub fn build_diagnostic_log_text(&self, version: &str, limit: usize) -> String {
+        let header = format!(
+            "TypesetOK Diagnostic Log\nVersion: {version}\nOS: {} ({})\nGenerated: {}\n{}\n",
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            Self::current_timestamp_string(),
+            "-".repeat(48)
+        );
+        let lines = self.get_recent_logs(limit);
+        if lines.is_empty() {
+            format!("{header}[No log entries]\n")
+        } else {
+            format!("{header}{}\n", lines.join("\n"))
+        }
     }
 
     pub fn get_recent_logs(&self, limit: usize) -> Vec<String> {
@@ -190,6 +313,43 @@ mod tests {
         assert_eq!(removed, 0);
         assert!(keep_file.exists());
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn session_marker_detects_unclean_exit_and_panic() {
+        let dir = std::env::temp_dir().join(format!("tok_health_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let logger = TokLogger::new(&dir);
+
+        // First launch has no prior marker
+        assert!(logger.check_and_mark_session_start(&dir, "0.61.1").is_none());
+        assert!(dir.join(SESSION_LOCK_FILE).exists());
+
+        // Simulating an unclean exit (marker still exists on next launch)
+        let unclean = logger.check_and_mark_session_start(&dir, "0.61.1");
+        assert!(unclean.is_some());
+        assert_eq!(unclean.unwrap().kind, "unexpected_exit");
+
+        // Clean exit removes marker
+        logger.mark_clean_exit(&dir);
+        assert!(!dir.join(SESSION_LOCK_FILE).exists());
+        assert!(logger.check_and_mark_session_start(&dir, "0.61.1").is_none());
+
+        // Panic marker takes precedence
+        logger.record_panic(&dir, "boom at main.rs:42");
+        let crash = logger.check_and_mark_session_start(&dir, "0.61.1");
+        assert!(crash.is_some());
+        let crash = crash.unwrap();
+        assert_eq!(crash.kind, "panic");
+        assert!(crash.summary.contains("boom at main.rs:42"));
+
+        // Diagnostic text includes version and PANIC line
+        let diag = logger.build_diagnostic_log_text("0.61.1", 50);
+        assert!(diag.contains("Version: 0.61.1"));
+        assert!(diag.contains("[PANIC] boom at main.rs:42"));
+
+        logger.mark_clean_exit(&dir);
         let _ = fs::remove_dir_all(&dir);
     }
 }

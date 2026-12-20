@@ -87,3 +87,36 @@ pub fn tok_set_log_retention(state: State<'_, AppState>, days: u64) {
     state.logger.set_retention_days(days);
 }
 
+#[tauri::command]
+pub fn tok_get_startup_health(
+    state: State<'_, AppState>,
+) -> Option<crate::logger::StartupHealthReport> {
+    state.startup_health.lock().ok().and_then(|g| g.clone())
+}
+
+#[tauri::command]
+pub fn tok_acknowledge_startup_health(state: State<'_, AppState>) {
+    if let Ok(mut g) = state.startup_health.lock() {
+        *g = None;
+    }
+}
+
+#[tauri::command]
+pub fn tok_log_client_error(state: State<'_, AppState>, level: String, message: String) {
+    let safe_level = match level.to_ascii_uppercase().as_str() {
+        "WARN" | "WARNING" => "UI-WARN",
+        "INFO" => "UI-INFO",
+        _ => "UI-ERROR",
+    };
+    let clipped: String = message.chars().take(4000).collect();
+    state.logger.log(safe_level, &clipped);
+}
+
+#[tauri::command]
+pub fn tok_get_diagnostic_log_text(state: State<'_, AppState>, limit: Option<usize>) -> String {
+    let count = limit.unwrap_or(200).clamp(10, 1000);
+    state
+        .logger
+        .build_diagnostic_log_text(env!("CARGO_PKG_VERSION"), count)
+}
+

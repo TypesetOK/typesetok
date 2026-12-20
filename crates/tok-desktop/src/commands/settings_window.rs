@@ -186,6 +186,9 @@ pub fn tok_is_maximized(window: WebviewWindow) -> Result<IsMaximizedResponse, St
 
 #[tauri::command]
 pub fn tok_quit_app(app: AppHandle) {
+    if let Some(state) = app.try_state::<AppState>() {
+        state.logger.mark_clean_exit(&state.user_data_dir);
+    }
     app.exit(0);
 }
 
@@ -221,6 +224,9 @@ pub fn tok_report_startup_trace(
                 let _ = win.close();
             }
             std::thread::sleep(std::time::Duration::from_millis(250));
+            if let Some(state) = app.try_state::<AppState>() {
+                state.logger.mark_clean_exit(&state.user_data_dir);
+            }
             app.exit(0);
         });
     }
