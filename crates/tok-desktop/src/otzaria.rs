@@ -419,6 +419,9 @@ pub fn validate_portable_exe_path(raw: &str) -> Result<PathBuf, String> {
     if trimmed.is_empty() {
         return Err("Otzaria portable path is empty".to_string());
     }
+    if trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
+        return Err("Otzaria portable path cannot be a UNC network path".to_string());
+    }
     let path = PathBuf::from(trimmed);
     if !path.is_absolute() {
         return Err("Otzaria portable path must be absolute".to_string());
@@ -427,6 +430,21 @@ pub fn validate_portable_exe_path(raw: &str) -> Result<PathBuf, String> {
         std::fs::canonicalize(&path).map_err(|e| format!("Invalid Otzaria portable path: {e}"))?;
     if !canon.is_file() {
         return Err("Otzaria portable path is not a file".to_string());
+    }
+    let file_name = canon
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let allowed_name = matches!(
+        file_name.as_str(),
+        "otzaria.exe" | "otzaria" | "otzaria-desktop.exe" | "otzaria_portable.exe"
+    ) || (file_name.contains("otzaria") && file_name.ends_with(".exe"));
+    if !allowed_name {
+        return Err(
+            "Otzaria portable executable filename must be an Otzaria binary (e.g. otzaria.exe)"
+                .to_string(),
+        );
     }
     #[cfg(windows)]
     {

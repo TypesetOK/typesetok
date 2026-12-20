@@ -513,7 +513,7 @@ pub fn translate_text(text: &str, opts: &TranslateOptions) -> (String, usize) {
         (TranslationLanguage::Arc, TranslationLanguage::En) => {
             (&store.arc_en, Some(&store.he_en), true, false)
         }
-        _ => (&store.he_en, None, false, false),
+        _ => return (text.to_string(), 0),
     };
 
     // Build custom glossary map (normalized key -> target)

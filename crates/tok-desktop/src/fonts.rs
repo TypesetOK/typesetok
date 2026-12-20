@@ -29,17 +29,19 @@ pub fn list_system_fonts() -> Vec<String> {
         _font_type: u32,
         lparam: isize,
     ) -> i32 {
-        if lpelfe.is_null() || lparam == 0 {
-            return 1;
-        }
-        let set = &mut *(lparam as *mut BTreeSet<String>);
-        let enum_lf = &*(lpelfe as *const ENUMLOGFONTEXW);
-        let raw = &enum_lf.elfLogFont.lfFaceName;
-        let len = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
-        let name = String::from_utf16_lossy(&raw[..len]).trim().to_string();
-        if !name.is_empty() && !name.starts_with('@') {
-            set.insert(name);
-        }
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if lpelfe.is_null() || lparam == 0 {
+                return;
+            }
+            let set = &mut *(lparam as *mut BTreeSet<String>);
+            let enum_lf = &*(lpelfe as *const ENUMLOGFONTEXW);
+            let raw = &enum_lf.elfLogFont.lfFaceName;
+            let len = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
+            let name = String::from_utf16_lossy(&raw[..len]).trim().to_string();
+            if !name.is_empty() && !name.starts_with('@') {
+                set.insert(name);
+            }
+        }));
         1
     }
 

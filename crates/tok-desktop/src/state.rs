@@ -240,8 +240,16 @@ pub struct PathPolicy {
     authorized_update_paths: HashSet<PathBuf>,
 }
 
-fn normalize_path(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap_or_else(|_| {
+fn is_unc_path(path: &Path) -> bool {
+    let s = path.to_string_lossy();
+    s.starts_with(r"\\") || s.starts_with("//")
+}
+
+fn normalize_path(path: &Path) -> Result<PathBuf, String> {
+    if is_unc_path(path) {
+        return Err("UNC network paths are blocked by PathPolicy".to_string());
+    }
+    Ok(fs::canonicalize(path).unwrap_or_else(|_| {
         if let Some(parent) = path.parent() {
             if let Ok(canon_parent) = fs::canonicalize(parent) {
                 if let Some(name) = path.file_name() {
@@ -250,13 +258,13 @@ fn normalize_path(path: &Path) -> PathBuf {
             }
         }
         path.to_path_buf()
-    })
+    }))
 }
 
 impl PathPolicy {
     pub fn new(projects_dir: PathBuf) -> Self {
         Self {
-            projects_dir: normalize_path(&projects_dir),
+            projects_dir: normalize_path(&projects_dir).unwrap_or(projects_dir),
             authorized_paths: HashSet::new(),
             authorized_dirs: HashSet::new(),
             authorized_update_paths: HashSet::new(),
@@ -268,22 +276,25 @@ impl PathPolicy {
     }
 
     pub fn authorize_path(&mut self, path: &Path) {
-        let norm = normalize_path(path);
-        self.authorized_paths.insert(norm);
+        if let Ok(norm) = normalize_path(path) {
+            self.authorized_paths.insert(norm);
+        }
     }
 
     pub fn authorize_dir(&mut self, path: &Path) {
-        let norm = normalize_path(path);
-        self.authorized_dirs.insert(norm);
+        if let Ok(norm) = normalize_path(path) {
+            self.authorized_dirs.insert(norm);
+        }
     }
 
     pub fn authorize_update_path(&mut self, path: &Path) {
-        let norm = normalize_path(path);
-        self.authorized_update_paths.insert(norm);
+        if let Ok(norm) = normalize_path(path) {
+            self.authorized_update_paths.insert(norm);
+        }
     }
 
     pub fn assert_authorized(&self, path: &Path) -> Result<PathBuf, String> {
-        let norm = normalize_path(path);
+        let norm = normalize_path(path)?;
         if norm.starts_with(&self.projects_dir) || self.authorized_paths.contains(&norm) {
             return Ok(norm);
         }
@@ -294,8 +305,8 @@ impl PathPolicy {
     }
 
     pub fn assert_authorized_update(&self, path: &Path) -> Result<PathBuf, String> {
-        let norm = normalize_path(path);
-        if self.authorized_update_paths.contains(&norm) || self.authorized_paths.contains(&norm) {
+        let norm = normalize_path(path)?;
+        if self.authorized_update_paths.contains(&norm) {
             return Ok(norm);
         }
         Err(format!("Access denied for update path: {}", path.display()))

@@ -23,13 +23,24 @@ pub fn tok_asset_font_url(file_name: &str) -> String {
 }
 
 fn is_allowed_origin(origin: &str) -> bool {
-    let lower = origin.trim().to_ascii_lowercase();
-    lower == "http://tauri.localhost"
-        || lower == "https://tauri.localhost"
-        || lower == "tauri://localhost"
-        || lower.starts_with("http://localhost:")
-        || lower == "http://localhost"
-        || lower.starts_with("http://127.0.0.1:")
+    let Ok(parsed) = reqwest::Url::parse(origin.trim()) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let h = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
+    match parsed.scheme() {
+        "tauri" => h == "localhost",
+        "http" | "https" => matches!(
+            h.as_str(),
+            "tauri.localhost" | "localhost" | "127.0.0.1" | "::1"
+        ),
+        _ => false,
+    }
 }
 
 fn percent_decode(input: &str) -> Option<String> {
@@ -155,6 +166,7 @@ pub fn handle_tok_asset_protocol<R: tauri::Runtime>(
                         .status(StatusCode::OK)
                         .header(CONTENT_TYPE, "application/pdf")
                         .header("Content-Disposition", "inline; filename=\"preview.pdf\"")
+                        .header("X-Content-Type-Options", "nosniff")
                         .header("Cache-Control", "no-store")
                         .header("Access-Control-Allow-Origin", &allow_origin)
                         .body(bytes)
@@ -172,6 +184,7 @@ pub fn handle_tok_asset_protocol<R: tauri::Runtime>(
                     let resp = Response::builder()
                         .status(StatusCode::OK)
                         .header(CONTENT_TYPE, mime)
+                        .header("X-Content-Type-Options", "nosniff")
                         .header("Cache-Control", "private, max-age=3600")
                         .header("Access-Control-Allow-Origin", &allow_origin)
                         .body(bytes)

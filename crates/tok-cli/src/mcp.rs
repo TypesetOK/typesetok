@@ -6,7 +6,7 @@
 //! sacred proofreading, offline Nakdan vocalization, offline translation, TOC, and Torah index tools.
 
 use serde_json::{json, Value};
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 use tok_core::hebrew::{vocalize_text, NikudOptions};
 use tok_core::translate::{translate_text, TranslateOptions, TranslationLanguage};
@@ -118,7 +118,7 @@ fn tools_schema() -> Value {
                 "required": ["text", "direction"],
                 "properties": {
                     "text": { "type": "string" },
-                    "direction": { "type": "string", "enum": ["he_to_en", "en_to_he", "ar_to_he", "he_to_ar"] }
+                    "direction": { "type": "string", "enum": ["he_to_en", "en_to_he", "ar_to_he"] }
                 }
             }
         },
@@ -151,6 +151,51 @@ fn text_result(text: String, is_error: bool) -> Value {
     }
 }
 
+const MAX_STDIN_LINE_BYTES: usize = 2 * 1024 * 1024;
+
+fn validate_mcp_path(raw: &str, must_exist: bool) -> Result<std::path::PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return Err("Invalid empty or NUL-containing path".to_string());
+    }
+    if trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
+        return Err("UNC network paths are not permitted in MCP".to_string());
+    }
+    let cwd = std::env::current_dir()
+        .and_then(std::fs::canonicalize)
+        .map_err(|e| format!("Failed to determine working directory: {e}"))?;
+    let base_root = std::env::var("TOK_MCP_ROOT")
+        .ok()
+        .map(std::path::PathBuf::from)
+        .and_then(|p| std::fs::canonicalize(p).ok())
+        .unwrap_or(cwd);
+    let candidate = Path::new(trimmed);
+    let joined = if candidate.is_absolute() {
+        candidate.to_path_buf()
+    } else {
+        base_root.join(candidate)
+    };
+    let resolved = if must_exist {
+        std::fs::canonicalize(&joined).map_err(|e| format!("Invalid input path '{trimmed}': {e}"))?
+    } else if let Some(parent) = joined.parent() {
+        let canon_parent = std::fs::canonicalize(parent)
+            .map_err(|e| format!("Invalid output directory for '{trimmed}': {e}"))?;
+        let file_name = joined
+            .file_name()
+            .ok_or_else(|| format!("Invalid output filename '{trimmed}'"))?;
+        canon_parent.join(file_name)
+    } else {
+        return Err(format!("Invalid output path '{trimmed}'"));
+    };
+    if !resolved.starts_with(&base_root) {
+        return Err(format!(
+            "Path '{trimmed}' is outside allowed MCP root '{}' (set TOK_MCP_ROOT to override).",
+            base_root.display()
+        ));
+    }
+    Ok(resolved)
+}
+
 fn req_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
     args.get(key)
         .and_then(|v| v.as_str())
@@ -166,43 +211,45 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
             validate_ir_plan(plan).map(|r| serde_json::to_string_pretty(&r).unwrap_or_default())
         }
         "tok_inspect_document" => (|| {
-            let input = req_str(args, "inputPath")?;
-            let (model, _, _) = load_package_or_doc(input, 12).map_err(|e| e.to_string())?;
+            let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
+            let (model, _, _) =
+                load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
             let snap = snapshot_document_root(model.root());
             Ok(serde_json::to_string_pretty(&snap).unwrap_or_default())
         })(),
         "tok_apply_ir" => (|| {
-            let input = req_str(args, "inputPath")?;
-            let output = req_str(args, "outputPath")?;
+            let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
+            let output_raw = req_str(args, "outputPath")?;
+            let out_path = validate_mcp_path(output_raw, false)?;
             let plan = req_str(args, "planJson")?;
             let validated = validate_ir_plan(plan)?;
             let (mut model, _, pkg) =
-                load_package_or_doc(input, 12).map_err(|e| e.to_string())?;
+                load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
             let report = apply_ir_to_document_root(model.root_mut(), &validated.accepted_actions);
-            let out_path = Path::new(output);
             if out_path
                 .extension()
                 .and_then(|e| e.to_str())
                 .is_some_and(|e| e.eq_ignore_ascii_case("tok"))
             {
                 let manifest = manifest_for_root(model.root());
-                save_package(&model, manifest, out_path, pkg.as_ref(), None)
+                save_package(&model, manifest, &out_path, pkg.as_ref(), None)
                     .map_err(|e| e.to_string())?;
             } else {
                 let json_bytes = serde_json::to_vec_pretty(model.root())
                     .map_err(|e| format!("Serialization failed: {e}"))?;
-                write_atomic(out_path, &json_bytes).map_err(|e| e.to_string())?;
+                write_atomic(&out_path, &json_bytes).map_err(|e| e.to_string())?;
             }
             Ok(serde_json::to_string_pretty(&json!({
-                "outputPath": output,
+                "outputPath": out_path.to_string_lossy(),
                 "report": report,
                 "rejected": validated.rejected_actions
             }))
             .unwrap_or_default())
         })(),
         "tok_typeset_document" => (|| {
-            let input = req_str(args, "inputPath")?;
-            let (model, _, _) = load_package_or_doc(input, 12).map_err(|e| e.to_string())?;
+            let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
+            let (model, _, _) =
+                load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
             let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(
                 model.root(),
             ));
@@ -227,11 +274,11 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
             .unwrap_or_default())
         })(),
         "tok_render_pdf" => (|| {
-            let input = req_str(args, "inputPath")?;
-            let output = req_str(args, "outputPath")?;
+            let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
+            let out_path = validate_mcp_path(req_str(args, "outputPath")?, false)?;
             let format = args.get("format").and_then(|v| v.as_str());
             let (model, manifest, pkg) =
-                load_package_or_doc(input, 12).map_err(|e| e.to_string())?;
+                load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
             let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(
                 model.root(),
             ));
@@ -246,17 +293,18 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
                 &req,
             )
             .map_err(|e| e.to_string())?;
-            write_atomic(Path::new(output), &bytes).map_err(|e| e.to_string())?;
+            write_atomic(&out_path, &bytes).map_err(|e| e.to_string())?;
             Ok(serde_json::to_string_pretty(&json!({
-                "outputPath": output,
+                "outputPath": out_path.to_string_lossy(),
                 "pages": pages.len(),
                 "bytes": bytes.len()
             }))
             .unwrap_or_default())
         })(),
         "tok_preflight" => (|| {
-            let input = req_str(args, "inputPath")?;
-            let (model, _, pkg) = load_package_or_doc(input, 12).map_err(|e| e.to_string())?;
+            let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
+            let (model, _, pkg) =
+                load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
             let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(
                 model.root(),
             ));
@@ -271,8 +319,9 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
             serde_json::to_string_pretty(&report).map_err(|e| e.to_string())
         })(),
         "tok_proofread_sacred" => (|| {
-            let input = req_str(args, "inputPath")?;
-            let (model, _, _) = load_package_or_doc(input, 12).map_err(|e| e.to_string())?;
+            let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
+            let (model, _, _) =
+                load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
             let issues = proofread_sacred_text(model.root());
             serde_json::to_string_pretty(&issues).map_err(|e| e.to_string())
         })(),
@@ -284,10 +333,14 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
         "tok_translate_text" => (|| {
             let text = req_str(args, "text")?;
             let (src, dst) = match req_str(args, "direction")? {
+                "he_to_en" => (TranslationLanguage::He, TranslationLanguage::En),
                 "en_to_he" => (TranslationLanguage::En, TranslationLanguage::He),
                 "ar_to_he" => (TranslationLanguage::Arc, TranslationLanguage::He),
-                "he_to_ar" => (TranslationLanguage::He, TranslationLanguage::Arc),
-                _ => (TranslationLanguage::He, TranslationLanguage::En),
+                other => {
+                    return Err(format!(
+                        "Unsupported translation direction '{other}'. Supported: he_to_en, en_to_he, ar_to_he."
+                    ));
+                }
             };
             let opts = TranslateOptions {
                 source_lang: src,
@@ -302,14 +355,16 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
             .map_err(|e| e.to_string())
         })(),
         "tok_generate_toc" => (|| {
-            let input = req_str(args, "inputPath")?;
-            let (model, _, _) = load_package_or_doc(input, 12).map_err(|e| e.to_string())?;
+            let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
+            let (model, _, _) =
+                load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
             let preview = generate_toc_preview(model.root(), &TocConfig::default());
             serde_json::to_string_pretty(&preview).map_err(|e| e.to_string())
         })(),
         "tok_generate_indexes" => (|| {
-            let input = req_str(args, "inputPath")?;
-            let (model, _, _) = load_package_or_doc(input, 12).map_err(|e| e.to_string())?;
+            let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
+            let (model, _, _) =
+                load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
             let report = generate_indexes_report(
                 model.root(),
                 &IndexAppendixConfig::default(),
@@ -394,8 +449,32 @@ pub fn run_mcp_stdio() -> Result<(), Box<dyn std::error::Error>> {
     let stdout = io::stdout();
     let mut out = stdout.lock();
 
-    for line_res in stdin.lock().lines() {
-        let line = line_res?;
+    let mut reader = stdin.lock();
+    loop {
+        let mut line = String::new();
+        let n = reader
+            .by_ref()
+            .take((MAX_STDIN_LINE_BYTES + 1) as u64)
+            .read_line(&mut line)?;
+        if n == 0 {
+            break;
+        }
+        if n > MAX_STDIN_LINE_BYTES {
+            let err = json!({
+                "jsonrpc": "2.0",
+                "id": null,
+                "error": { "code": -32600, "message": "Request line exceeds 2 MB limit" }
+            });
+            serde_json::to_writer(&mut out, &err)?;
+            out.write_all(b"\n")?;
+            out.flush()?;
+            // Drain remainder of oversized line
+            if !line.ends_with('\n') {
+                let mut discard = String::new();
+                let _ = reader.read_line(&mut discard);
+            }
+            continue;
+        }
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;

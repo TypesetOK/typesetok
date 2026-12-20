@@ -207,6 +207,10 @@ fn trigger_jumplist_refresh(snapshot: BTreeMap<String, String>, install_lang: Op
 
 fn validate_setting_entry(key: &str, value: &str) -> Result<(), String> {
     match key {
+        crate::agent_api::SETTING_AGENT_TOKEN => Err(
+            "Agent API token cannot be overwritten directly via settings; use the token rotation command."
+                .to_string(),
+        ),
         "otzaria_bridge_url" if !value.trim().is_empty() => {
             crate::otzaria::validate_bridge_url(value).map(|_| ())
         }
@@ -278,7 +282,7 @@ pub fn tok_get_app_info() -> AppInfoResponse {
     AppInfoResponse {
         version: env!("CARGO_PKG_VERSION"),
         name: "TypesetOK",
-        repo_url: "https://github.com/tovish/TypesetOK",
+        repo_url: "https://github.com/TypesetOK/TypesetOK",
     }
 }
 
@@ -386,7 +390,15 @@ pub async fn tok_show_open_dialog(
             .paths
             .lock()
             .map_err(|_| "PathPolicy lock poisoned".to_string())?;
-        guard.authorize_dir(&path);
+        guard.authorize_path(&path);
+        let lower_ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        if matches!(lower_ext.as_str(), "exe" | "zip" | "msi" | "appimage" | "dmg" | "deb") {
+            guard.authorize_update_path(&path);
+        }
         Ok(Some(path.to_string_lossy().into_owned()))
     } else {
         Ok(None)
@@ -537,14 +549,30 @@ pub async fn tok_scan_import_folder(
                 };
                 for entry in entries.flatten() {
                     let path = entry.path();
+                    let sym_meta = match fs::symlink_metadata(&path) {
+                        Ok(m) => m,
+                        Err(_) => continue,
+                    };
+                    if sym_meta.file_type().is_symlink() {
+                        continue;
+                    }
                     if path.is_dir() {
                         if recurse {
-                            queue.push_back(path);
+                            if let Ok(canon) = fs::canonicalize(&path) {
+                                if canon.starts_with(&root_dir) {
+                                    queue.push_back(canon);
+                                }
+                            }
                         }
                         continue;
                     }
                     if !path.is_file() {
                         continue;
+                    }
+                    if let Ok(canon_file) = fs::canonicalize(&path) {
+                        if !canon_file.starts_with(&root_dir) {
+                            continue;
+                        }
                     }
                     let ext = path
                         .extension()
@@ -656,7 +684,7 @@ pub async fn tok_show_save_dialog(
             .paths
             .lock()
             .map_err(|_| "PathPolicy lock poisoned".to_string())?;
-        guard.authorize_dir(&path);
+        guard.authorize_path(&path);
         Ok(Some(path.to_string_lossy().into_owned()))
     } else {
         Ok(None)
