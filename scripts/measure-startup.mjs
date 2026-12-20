@@ -107,11 +107,15 @@ function runOnce(target, userDataDir) {
     const child = spawn(target.targetPath, [], {
       cwd: rootDir,
       env: { ...process.env, TOK_STARTUP_TRACE: 'exit', TOK_USER_DATA_DIR: userDataDir },
-      stdio: ['ignore', 'pipe', 'ignore'],
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
     const marks = {};
     const mem = {};
     let buf = '';
+    let stderrTail = '';
+    child.stderr.on('data', (d) => {
+      stderrTail = (stderrTail + d.toString()).slice(-1000);
+    });
     child.stdout.on('data', (d) => {
       buf += d.toString();
       let nl;
@@ -126,12 +130,15 @@ function runOnce(target, userDataDir) {
     const timer = setTimeout(() => {
       killTree(child.pid);
       if ('main-shown' in marks) return resolve({ marks, mem }); // shown, but renderer timings never arrived
-      reject(new Error(`timeout waiting for startup trace of ${target.label} (got: ${Object.keys(marks).join(', ') || 'nothing'})`));
-    }, 20000);
-    child.on('exit', () => {
+      reject(new Error(`timeout waiting for startup trace of ${target.label} (got: ${Object.keys(marks).join(', ') || 'nothing'}${stderrTail ? `; stderr: ${stderrTail.trim()}` : ''})`));
+    }, 25000);
+    child.on('exit', (code) => {
       clearTimeout(timer);
-      if (!('main-shown' in marks)) reject(new Error(`run of ${target.label} ended without main-shown mark`));
-      else resolve({ marks, mem });
+      if (!('main-shown' in marks)) {
+        reject(new Error(`run of ${target.label} ended (code=${code}) without main-shown mark${stderrTail ? `; stderr: ${stderrTail.trim()}` : ''}`));
+      } else {
+        resolve({ marks, mem });
+      }
     });
   });
 }

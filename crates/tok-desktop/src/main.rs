@@ -235,21 +235,75 @@ fn main() {
             let _ = std::fs::create_dir_all(&webview_data_dir);
 
             let bg_color = initial_window_bg(&bootstrap.settings);
-            let win_builder =
-                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                    .title("TypesetOK")
-                    .inner_size(1440.0, 900.0)
-                    .min_inner_size(1024.0, 700.0)
-                    .decorations(false)
-                    .shadow(true)
-                    .maximized(true)
-                    .visible(true)
-                    .background_color(bg_color)
-                    .data_directory(webview_data_dir)
-                    .initialization_script(&init_script);
-
             trace_milestone(trace_enabled, "before-win-build", None);
-            win_builder.build()?;
+
+            const MAX_WEBVIEW_ATTEMPTS: usize = 6;
+            let mut build_err: Option<tauri::Error> = None;
+            for attempt in 1..=MAX_WEBVIEW_ATTEMPTS {
+                let win_builder =
+                    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                        .title("TypesetOK")
+                        .inner_size(1440.0, 900.0)
+                        .min_inner_size(1024.0, 700.0)
+                        .decorations(false)
+                        .shadow(true)
+                        .maximized(true)
+                        .visible(true)
+                        .background_color(bg_color)
+                        .data_directory(webview_data_dir.clone())
+                        .initialization_script(&init_script);
+                match win_builder.build() {
+                    Ok(_) => {
+                        build_err = None;
+                        break;
+                    }
+                    Err(e) => {
+                        let msg = e.to_string();
+                        let is_busy = msg.contains("0x800700AA")
+                            || msg.contains("800700aa")
+                            || msg.to_ascii_lowercase().contains("resource is in use");
+                        if is_busy && attempt < MAX_WEBVIEW_ATTEMPTS {
+                            std::thread::sleep(std::time::Duration::from_millis(600 * attempt as u64));
+                            build_err = Some(e);
+                            continue;
+                        }
+                        build_err = Some(e);
+                        break;
+                    }
+                }
+            }
+            if let Some(err) = build_err {
+                #[cfg(windows)]
+                {
+                    use std::ffi::OsStr;
+                    use std::os::windows::ffi::OsStrExt;
+                    use windows_sys::Win32::UI::WindowsAndMessaging::{
+                        MessageBoxW, MB_ICONERROR, MB_OK,
+                    };
+                    let title: Vec<u16> = OsStr::new("TypesetOK - WebView2 Error")
+                        .encode_wide()
+                        .chain(Some(0))
+                        .collect();
+                    let body_text = format!(
+                        "Failed to initialize the TypesetOK window (WebView2).\n\n\
+                         If TypesetOK was just closed or updated, wait a few seconds and try again.\n\n\
+                         Details: {err}"
+                    );
+                    let body: Vec<u16> = OsStr::new(&body_text)
+                        .encode_wide()
+                        .chain(Some(0))
+                        .collect();
+                    unsafe {
+                        MessageBoxW(
+                            std::ptr::null_mut(),
+                            body.as_ptr(),
+                            title.as_ptr(),
+                            MB_OK | MB_ICONERROR,
+                        );
+                    }
+                }
+                return Err(err.into());
+            }
             trace_milestone(trace_enabled, "main-window-created", None);
 
             Ok(())
