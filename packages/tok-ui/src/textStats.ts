@@ -31,6 +31,7 @@ export function countWords(text: string): number {
   return count;
 }
 
+const MAX_WORD_COUNT_CACHE = 4096;
 const wordCountCache = new Map<string, { text: string; count: number }>();
 
 export function getParagraphWordCount(id: string, text: string): number {
@@ -39,6 +40,12 @@ export function getParagraphWordCount(id: string, text: string): number {
     return cached.count;
   }
   const count = countWords(text);
+  if (wordCountCache.size >= MAX_WORD_COUNT_CACHE && !wordCountCache.has(id)) {
+    const oldestKey = wordCountCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      wordCountCache.delete(oldestKey);
+    }
+  }
   wordCountCache.set(id, { text, count });
   return count;
 }

@@ -1336,6 +1336,10 @@ export class SpreadCanvas {
   }
 
   private renderSpreads(): void {
+    for (const r of this.canvasRenderers.values()) {
+      r.destroy();
+    }
+    this.canvasRenderers.clear();
     this.innerContainer.innerHTML = '';
     this.sheetEntries.clear();
     if (this.pages.length === 0) {

@@ -1109,6 +1109,42 @@ export function spanJsonToSpan(json: TextSpanJson): TextSpan {
   };
 }
 
+const liveGrepRegexCache = new Map<string, RegExp | null>();
+const MAX_GREP_REGEX_CACHE = 256;
+
+function getCachedGrepRegex(pattern: string): RegExp | null {
+  if (liveGrepRegexCache.has(pattern)) {
+    return liveGrepRegexCache.get(pattern) ?? null;
+  }
+  let compiled: RegExp | null = null;
+  try {
+    compiled = new RegExp(pattern, 'gu');
+  } catch {
+    compiled = null;
+  }
+  if (liveGrepRegexCache.size >= MAX_GREP_REGEX_CACHE) {
+    const oldestKey = liveGrepRegexCache.keys().next().value;
+    if (oldestKey !== undefined) liveGrepRegexCache.delete(oldestKey);
+  }
+  liveGrepRegexCache.set(pattern, compiled);
+  return compiled;
+}
+
+function countCodePoints(str: string, fromUtf16: number, toUtf16: number): number {
+  let count = 0;
+  for (let i = fromUtf16; i < toUtf16; i++) {
+    const code = str.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < toUtf16) {
+      const next = str.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i++;
+      }
+    }
+    count++;
+  }
+  return count;
+}
+
 /**
  * Evaluates active Live GREP rules on a paragraph's text and returns merged TextSpans
  * non-destructively (without modifying `paragraph.text`).
@@ -1128,33 +1164,35 @@ export function evaluateLiveGrepSpansInUi(
     if (!rule.enabled || !rule.pattern.trim()) continue;
     if (rule.scope_flow_id && flowId && rule.scope_flow_id !== flowId) continue;
 
-    try {
-      const regex = new RegExp(rule.pattern, 'gu');
-      let match: RegExpExecArray | null;
-      while ((match = regex.exec(text)) !== null) {
-        if (match[0].length === 0) {
-          regex.lastIndex++;
-          continue;
-        }
-        // Convert UTF-16 code-unit index to Unicode code-point index
-        const startChar = Array.from(text.slice(0, match.index)).length;
-        const matchCharLen = Array.from(match[0]).length;
-        const endChar = startChar + matchCharLen;
-        if (endChar > startChar) {
-          const spanFmt = spanJsonToSpan({
-            start: startChar,
-            end: endChar,
-            format: rule.format
-          }).format;
-          result.push({
-            start: startChar,
-            end: endChar,
-            format: spanFmt
-          });
-        }
+    const regex = getCachedGrepRegex(rule.pattern);
+    if (!regex) continue;
+    regex.lastIndex = 0;
+
+    let prevUtf16 = 0;
+    let prevCp = 0;
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(text)) !== null) {
+      if (match[0].length === 0) {
+        regex.lastIndex++;
+        continue;
       }
-    } catch {
-      // Ignore invalid regex during live typing
+      const startChar = prevCp + countCodePoints(text, prevUtf16, match.index);
+      const matchEndUtf16 = match.index + match[0].length;
+      const endChar = startChar + countCodePoints(text, match.index, matchEndUtf16);
+      prevUtf16 = matchEndUtf16;
+      prevCp = endChar;
+      if (endChar > startChar) {
+        const spanFmt = spanJsonToSpan({
+          start: startChar,
+          end: endChar,
+          format: rule.format
+        }).format;
+        result.push({
+          start: startChar,
+          end: endChar,
+          format: spanFmt
+        });
+      }
     }
   }
 
@@ -1378,8 +1416,6 @@ const stableDocIdCache = new WeakMap<MultiFlowDocumentState, {
   paraIdMap: Map<string, string>;
 }>();
 
-const globalParaIdMap = new Map<string, string>();
-
 function ensureStableIds(state: MultiFlowDocumentState): {
   docId: string;
   sectionId: string;
@@ -1391,7 +1427,7 @@ function ensureStableIds(state: MultiFlowDocumentState): {
     const sectionId = isValidUlid(state.sectionId) ? state.sectionId! : generateCrockfordUlid();
     state.documentId = docId;
     state.sectionId = sectionId;
-    entry = { docId, sectionId, paraIdMap: globalParaIdMap };
+    entry = { docId, sectionId, paraIdMap: new Map<string, string>() };
     stableDocIdCache.set(state, entry);
   }
   return entry;

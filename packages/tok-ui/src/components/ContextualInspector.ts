@@ -471,7 +471,39 @@ export class ContextualInspector {
 
   private lastModeSig = '';
 
+  private lastNonScrubberSig = '';
+
+  private computeNonScrubberSig(): string {
+    const t = this.typographySettings;
+    const d = this.documentSettings;
+    return JSON.stringify([
+      this.selectedFrame,
+      t.fontFamily,
+      t.fontWeight,
+      t.alignment,
+      t.dropCap,
+      t.color,
+      t.letterSpacingEm,
+      t.firstLineIndentPt,
+      t.indentStartPt,
+      t.spaceBeforePt,
+      t.spaceAfterPt,
+      d.columns,
+      d.columnGapMm,
+      d.pageSize,
+      d.pageWidthMm,
+      d.pageHeightMm,
+      d.bindingRight,
+      d.drawColumnRule,
+      t.justification,
+    ]);
+  }
+
   private patchVisibleFieldValues(): boolean {
+    const nonScrubberSig = this.computeNonScrubberSig();
+    if (nonScrubberSig !== this.lastNonScrubberSig) {
+      return false;
+    }
     const body = this.element.querySelector<HTMLElement>('.tok-inspector-body');
     if (!body) return false;
     const setScrubber = (key: string, val: number, unit: string) => {
@@ -491,6 +523,7 @@ export class ContextualInspector {
 
   private render(): void {
     this.lastModeSig = '';
+    this.lastNonScrubberSig = this.computeNonScrubberSig();
     this.renderedStructureSig = JSON.stringify([
       this.panelMode,
       this.activeTab,
