@@ -27,7 +27,7 @@ export interface SettingsModalCallbacks {
   onStartTour?: () => void;
 }
 
-type SettingsTab = 'appearance' | 'fonts' | 'accessibility' | 'logs' | 'updates' | 'plugins';
+type SettingsTab = 'appearance' | 'fonts' | 'accessibility' | 'ai' | 'logs' | 'updates' | 'plugins';
 
 /**
  * Preset names are stored bilingually as "עברית (English)". Show the half that matches
@@ -153,6 +153,7 @@ export class SettingsModal {
       { id: 'appearance', label: t('settingsTabAppearance'), icon: 'appearance' },
       { id: 'fonts', label: isEn ? 'Fonts' : 'גופנים', icon: 'typography' },
       { id: 'accessibility', label: t('settingsTabAccessibility'), icon: 'accessibility' },
+      { id: 'ai', label: t('settingsTabAi'), icon: 'sparkle' },
       { id: 'plugins', label: t('settingsTabPlugins'), icon: 'plugin' },
       { id: 'updates', label: t('settingsTabUpdates'), icon: 'refresh' },
       { id: 'logs', label: t('settingsTabLogs'), icon: 'file' }
@@ -219,6 +220,7 @@ export class SettingsModal {
       case 'appearance': this.renderAppearanceTab(scroll); break;
       case 'fonts': this.renderFontsTab(scroll); break;
       case 'accessibility': this.renderAccessibilityTab(scroll); break;
+      case 'ai': this.renderAiTab(scroll); break;
       case 'logs': this.renderLogsTab(scroll); break;
       case 'updates': this.renderUpdatesTab(scroll); break;
       case 'plugins': this.renderPluginsTab(scroll); break;
@@ -1106,5 +1108,455 @@ export class SettingsModal {
       list.appendChild(card);
     }
     container.appendChild(list);
+  }
+
+  private renderAiTab(container: HTMLElement): void {
+    const host = getHostBridge();
+    const isDesktop = host.isDesktop && host.has('setSetting');
+    const persistSetting = async (key: string, value: string, secret = false): Promise<void> => {
+      if (isDesktop) {
+        await host.setSetting(key, value);
+      } else if (!secret) {
+        hostSettings.set(key, value);
+      }
+    };
+    const removeSetting = async (key: string, secret = false): Promise<void> => {
+      if (isDesktop) {
+        await host.removeSetting(key);
+      } else if (!secret) {
+        hostSettings.remove(key);
+      }
+    };
+
+    const heading = el('div', undefined, { style: 'margin-bottom:14px;' });
+    heading.appendChild(el('h3', undefined, { style: 'margin:0 0 4px;font-size:16px;' }, t('aiSettingsTitle')));
+    heading.appendChild(el('p', undefined, { style: 'margin:0;font-size:13px;color:var(--tok-text-secondary);' }, t('aiSettingsDesc')));
+    container.appendChild(heading);
+
+    const statusMount = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:14px;' });
+    statusMount.appendChild(el('div', undefined, { style: 'font-size:13px;color:var(--tok-text-muted);' }, t('aiLoadingConfig')));
+    container.appendChild(statusMount);
+
+    const buildForm = (cfg: import('../platform/hostBridge.js').AiConfigView) => {
+      if (this.activeTab !== 'ai' || !this.isVisible) return;
+      statusMount.replaceChildren();
+
+      if (cfg.saferModeActive) {
+        const saferNote = el('div', 'tok-card', {
+          style: 'display:flex;align-items:center;gap:10px;padding:10px 12px;border-color:var(--tok-status-warning,#b45309);font-size:13px;',
+        });
+        saferNote.appendChild(icon('warning', 16));
+        saferNote.appendChild(el('span', undefined, undefined, t('aiSaferSettingsNote')));
+        statusMount.appendChild(saferNote);
+      }
+
+      let curEnabled = cfg.enabled;
+      let curProvider = cfg.provider;
+      let curBaseUrl = cfg.baseUrl;
+      let curModel = cfg.model;
+
+      const enableBox = el('div');
+      enableBox.appendChild(switchRow(t('aiEnableToggle'), curEnabled, (checked) => {
+        curEnabled = checked;
+        void persistSetting('tok_ai_enabled', String(checked)).catch((err: any) => {
+          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+        });
+      }));
+      statusMount.appendChild(group(t('aiGeneralGroup'), enableBox));
+
+      const providerCard = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:12px;' });
+
+      const baseUrlInput = el('input', 'tok-input', {
+        type: 'url',
+        dir: 'ltr',
+        placeholder: curProvider === 'ollama' ? 'http://127.0.0.1:11434' : 'https://api.openai.com',
+        style: 'width:100%;',
+      }) as HTMLInputElement;
+      baseUrlInput.value = curBaseUrl;
+
+      const modelListId = 'tok-ai-models-datalist';
+      const modelsDatalist = el('datalist', undefined, { id: modelListId });
+      const modelInput = el('input', 'tok-input', {
+        type: 'text',
+        dir: 'ltr',
+        list: modelListId,
+        placeholder: curProvider === 'ollama' ? 'gemma3:4b' : 'gpt-4o-mini',
+        style: 'width:100%;',
+      }) as HTMLInputElement;
+      modelInput.value = curModel;
+
+      const keyRow = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:6px;' });
+      const keyInputWrap = el('div', undefined, { style: 'display:flex;gap:8px;align-items:center;' });
+      const apiKeyInput = el('input', 'tok-input', {
+        type: 'password',
+        dir: 'ltr',
+        autocomplete: 'off',
+        placeholder: cfg.hasApiKey && cfg.apiKeyHint ? tf('aiApiKeySavedHint', { hint: cfg.apiKeyHint }) : t('aiApiKeyPlaceholder'),
+        style: 'flex:1;min-width:0;',
+      }) as HTMLInputElement;
+      const saveKeyBtn = button(t('aiSaveApiKey'), {
+        className: 'tok-btn tok-btn-sm',
+        onClick: () => {
+          const val = apiKeyInput.value.trim();
+          if (!val) return;
+          void persistSetting('tok_ai_api_key', val, true)
+            .then(() => {
+              apiKeyInput.value = '';
+              this.callbacks.showToast(t('aiApiKeySavedToast'));
+              this.renderTabContent(container);
+            })
+            .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`));
+        },
+      });
+      const clearKeyBtn = button(t('aiClearApiKey'), {
+        className: 'tok-btn tok-btn-sm',
+        attrs: { disabled: !cfg.hasApiKey },
+        onClick: () => {
+          void removeSetting('tok_ai_api_key', true)
+            .then(() => {
+              this.callbacks.showToast(t('aiApiKeyClearedToast'));
+              this.renderTabContent(container);
+            })
+            .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`));
+        },
+      });
+      keyInputWrap.append(apiKeyInput, saveKeyBtn, clearKeyBtn);
+      keyRow.appendChild(keyInputWrap);
+      keyRow.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-muted);' }, t('aiApiKeyLocalNote')));
+
+      const updateKeyVisibility = () => {
+        keyRow.style.display = curProvider === 'openai_compatible' ? 'flex' : 'none';
+      };
+      updateKeyVisibility();
+
+      providerCard.appendChild(group(t('aiProviderLabel'), selectField(t('aiProviderLabel'), [
+        { value: 'ollama', label: t('aiProviderOllama') },
+        { value: 'openai_compatible', label: t('aiProviderOpenAi') },
+      ], curProvider, (val) => {
+        curProvider = val as 'ollama' | 'openai_compatible';
+        void persistSetting('tok_ai_provider', curProvider).catch((err: any) => {
+          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+        });
+        const nextDefault = curProvider === 'ollama' ? 'http://127.0.0.1:11434' : 'https://api.openai.com';
+        if (!baseUrlInput.value.trim()
+          || baseUrlInput.value.trim() === 'http://127.0.0.1:11434'
+          || baseUrlInput.value.trim() === 'https://api.openai.com') {
+          baseUrlInput.value = nextDefault;
+          curBaseUrl = nextDefault;
+          void persistSetting('tok_ai_base_url', nextDefault);
+        }
+        baseUrlInput.placeholder = nextDefault;
+        modelInput.placeholder = curProvider === 'ollama' ? 'gemma3:4b' : 'gpt-4o-mini';
+        updateKeyVisibility();
+      })));
+
+      baseUrlInput.addEventListener('change', () => {
+        curBaseUrl = baseUrlInput.value.trim();
+        void persistSetting('tok_ai_base_url', curBaseUrl).catch((err: any) => {
+          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+        });
+      });
+      providerCard.appendChild(group(t('aiBaseUrlLabel'), baseUrlInput));
+
+      modelInput.addEventListener('change', () => {
+        curModel = modelInput.value.trim();
+        void persistSetting('tok_ai_model', curModel).catch((err: any) => {
+          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+        });
+      });
+      const modelWrap = el('div');
+      modelWrap.append(modelInput, modelsDatalist);
+      providerCard.appendChild(group(t('aiModelLabel'), modelWrap));
+      providerCard.appendChild(keyRow);
+
+      // Connection test + model discovery
+      const testRow = el('div', undefined, { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;' });
+      const testResult = el('span', undefined, { dir: 'auto', style: 'font-size:12px;color:var(--tok-text-secondary);' });
+      const testBtn = button(t('aiTestConnection'), {
+        className: 'tok-btn tok-btn-sm',
+        icon: 'refresh',
+        onClick: async () => {
+          if (!host.has('aiTestConnection') || !host.aiTestConnection) {
+            testResult.textContent = t('aiHostUnavailable');
+            return;
+          }
+          testBtn.disabled = true;
+          testResult.style.color = 'var(--tok-text-secondary)';
+          testResult.textContent = t('aiTestingConnection');
+          try {
+            const res = await host.aiTestConnection({
+              provider: curProvider,
+              baseUrl: baseUrlInput.value.trim(),
+              apiKey: apiKeyInput.value.trim() || undefined,
+            });
+            modelsDatalist.replaceChildren();
+            for (const m of res.models) {
+              const opt = el('option', undefined, { value: m });
+              modelsDatalist.appendChild(opt);
+            }
+            if (res.ok) {
+              testResult.style.color = 'var(--tok-status-ok,#166534)';
+              testResult.textContent = tf('aiConnectionOk', { count: res.models.length });
+              if (!modelInput.value.trim() && res.models.length > 0) {
+                modelInput.value = res.models[0];
+                curModel = res.models[0];
+                void persistSetting('tok_ai_model', curModel);
+              }
+            } else {
+              testResult.style.color = 'var(--tok-status-error,#b91c1c)';
+              testResult.textContent = res.error || t('actionFailed');
+            }
+          } catch (err: any) {
+            testResult.style.color = 'var(--tok-status-error,#b91c1c)';
+            testResult.textContent = err?.message ?? String(err);
+          } finally {
+            testBtn.disabled = false;
+          }
+        },
+      }) as HTMLButtonElement;
+      testRow.append(testBtn, testResult);
+      providerCard.appendChild(testRow);
+
+      statusMount.appendChild(group(t('aiConnectionGroup'), providerCard));
+
+      // Quick provider endpoint presets
+      const presetsRow = el('div', undefined, { style: 'display:flex;flex-wrap:wrap;gap:6px;' });
+      const providerPresets: Array<{
+        label: string;
+        provider: 'ollama' | 'openai_compatible';
+        baseUrl: string;
+        modelPlaceholder: string;
+      }> = [
+        { label: 'Ollama (local)', provider: 'ollama', baseUrl: 'http://127.0.0.1:11434', modelPlaceholder: 'qwen3:8b' },
+        { label: 'LM Studio (local)', provider: 'openai_compatible', baseUrl: 'http://127.0.0.1:1234/v1', modelPlaceholder: 'local-model' },
+        { label: 'OpenAI', provider: 'openai_compatible', baseUrl: 'https://api.openai.com', modelPlaceholder: 'gpt-4o-mini' },
+        { label: 'OpenRouter', provider: 'openai_compatible', baseUrl: 'https://openrouter.ai/api/v1', modelPlaceholder: 'google/gemini-2.5-flash' },
+        { label: 'Gemini API', provider: 'openai_compatible', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', modelPlaceholder: 'gemini-2.5-flash' },
+      ];
+      for (const preset of providerPresets) {
+        const chip = button(preset.label, {
+          className: 'tok-btn tok-btn-sm',
+          onClick: () => {
+            curProvider = preset.provider;
+            curBaseUrl = preset.baseUrl;
+            baseUrlInput.value = preset.baseUrl;
+            baseUrlInput.placeholder = preset.baseUrl;
+            modelInput.placeholder = preset.modelPlaceholder;
+            updateKeyVisibility();
+            void persistSetting('tok_ai_provider', curProvider).catch(() => {});
+            void persistSetting('tok_ai_base_url', curBaseUrl).catch(() => {});
+          },
+        });
+        presetsRow.appendChild(chip);
+      }
+      providerCard.appendChild(group(t('aiPresetsGroup'), presetsRow));
+
+      // Advanced model settings
+      const advBox = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:10px;' });
+      const advGrid = el('div', undefined, { style: 'display:flex;gap:12px;flex-wrap:wrap;' });
+
+      const tempInput = el('input', 'tok-input', {
+        type: 'number',
+        min: '0',
+        max: '1.5',
+        step: '0.05',
+        dir: 'ltr',
+        style: 'width:110px;',
+      }) as HTMLInputElement;
+      tempInput.value = String(cfg.temperature ?? 0.2);
+      tempInput.addEventListener('change', () => {
+        const val = Number(tempInput.value);
+        if (!Number.isFinite(val)) return;
+        const clamped = Math.min(1.5, Math.max(0, val));
+        tempInput.value = String(clamped);
+        void persistSetting('tok_ai_temperature', String(clamped)).catch((err: any) => {
+          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+        });
+      });
+
+      const timeoutInput = el('input', 'tok-input', {
+        type: 'number',
+        min: '15',
+        max: '300',
+        step: '5',
+        dir: 'ltr',
+        style: 'width:110px;',
+      }) as HTMLInputElement;
+      timeoutInput.value = String(cfg.timeoutSecs ?? 90);
+      timeoutInput.addEventListener('change', () => {
+        const val = Math.round(Number(timeoutInput.value));
+        if (!Number.isFinite(val)) return;
+        const clamped = Math.min(300, Math.max(15, val));
+        timeoutInput.value = String(clamped);
+        void persistSetting('tok_ai_timeout_secs', String(clamped)).catch((err: any) => {
+          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+        });
+      });
+
+      advGrid.append(
+        group(t('aiTemperatureLabel'), tempInput),
+        group(t('aiTimeoutLabel'), timeoutInput)
+      );
+      advBox.appendChild(advGrid);
+
+      advBox.appendChild(switchRow(t('aiAutoRepairToggle'), cfg.autoRepair !== false, (checked) => {
+        void persistSetting('tok_ai_auto_repair', String(checked)).catch((err: any) => {
+          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+        });
+      }));
+
+      const sysPromptInput = el('textarea', 'tok-input', {
+        rows: '2',
+        dir: 'auto',
+        placeholder: t('aiSystemPromptPlaceholder'),
+        style: 'width:100%;resize:vertical;font-size:12px;line-height:1.5;',
+      }) as HTMLTextAreaElement;
+      sysPromptInput.value = cfg.systemPrompt || '';
+      sysPromptInput.addEventListener('change', () => {
+        void persistSetting('tok_ai_system_prompt', sysPromptInput.value.trim()).catch((err: any) => {
+          this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`);
+        });
+      });
+      advBox.appendChild(group(t('aiSystemPromptLabel'), sysPromptInput));
+
+      statusMount.appendChild(group(t('aiAdvancedGroup'), advBox));
+
+      // Secured Local Agent API + MCP/ACP configuration
+      if (host.has('agentApiGetStatus') && host.agentApiGetStatus) {
+        const agentBox = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:10px;' });
+        agentBox.appendChild(el('p', undefined, { style: 'margin:0;font-size:12px;color:var(--tok-text-secondary);' }, t('agentApiDesc')));
+        const agentMount = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:10px;' });
+        agentBox.appendChild(agentMount);
+        statusMount.appendChild(group(t('agentApiGroup'), agentBox));
+
+        let freshlyRotatedToken: string | null = null;
+        const renderAgent = (st: import('../platform/hostBridge.js').AgentApiStatus) => {
+          if (this.activeTab !== 'ai' || !this.isVisible) return;
+          agentMount.replaceChildren();
+
+          const stateLine = el('div', undefined, {
+            style: `font-size:12px;font-weight:600;color:${st.running ? 'var(--tok-status-ok,#166534)' : 'var(--tok-text-muted)'};`,
+          }, st.running ? tf('agentApiStatusRunning', { url: st.endpointUrl }) : t('agentApiStatusStopped'));
+          agentMount.appendChild(stateLine);
+
+          if (st.lastError) {
+            agentMount.appendChild(el('div', undefined, {
+              dir: 'auto',
+              style: 'font-size:12px;color:var(--tok-status-error,#b91c1c);',
+            }, st.lastError));
+          }
+
+          agentMount.appendChild(switchRow(t('agentApiEnable'), st.enabled, (checked) => {
+            void host.agentApiConfigure?.({ enabled: checked })
+              .then(renderAgent)
+              .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`));
+          }));
+          agentMount.appendChild(switchRow(t('agentApiAllowWrites'), st.allowWrites, (checked) => {
+            void host.agentApiConfigure?.({ allowWrites: checked })
+              .then(renderAgent)
+              .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`));
+          }));
+
+          const portInput = el('input', 'tok-input', {
+            type: 'number',
+            min: '1024',
+            max: '65535',
+            dir: 'ltr',
+            style: 'width:130px;',
+          }) as HTMLInputElement;
+          portInput.value = String(st.port);
+          portInput.addEventListener('change', () => {
+            const p = parseInt(portInput.value, 10);
+            if (!Number.isFinite(p) || p < 1024 || p > 65535) return;
+            void host.agentApiConfigure?.({ port: p })
+              .then(renderAgent)
+              .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`));
+          });
+          agentMount.appendChild(group(t('agentApiPortLabel'), portInput));
+
+          const tokRow = el('div', undefined, { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' });
+          tokRow.appendChild(button(t('agentApiRotateToken'), {
+            className: 'tok-btn tok-btn-sm',
+            icon: 'lock',
+            onClick: () => {
+              void host.agentApiRotateToken?.()
+                .then((newTok) => {
+                  freshlyRotatedToken = newTok;
+                  return host.agentApiGetStatus?.();
+                })
+                .then((nextSt) => { if (nextSt) renderAgent(nextSt); })
+                .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${err?.message ?? err}`));
+            },
+          }));
+          if (st.hasToken && st.tokenHint) {
+            tokRow.appendChild(el('code', undefined, { dir: 'ltr', style: 'font-size:11px;color:var(--tok-text-muted);' }, st.tokenHint));
+          }
+          agentMount.appendChild(tokRow);
+
+          if (freshlyRotatedToken) {
+            const onceBox = el('div', undefined, {
+              style: 'display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid var(--tok-border-strong);border-radius:6px;background:var(--tok-surface-2);',
+            });
+            onceBox.appendChild(el('span', undefined, { style: 'font-size:11px;' }, t('agentApiTokenOnceNote')));
+            const onceRow = el('div', undefined, { style: 'display:flex;gap:6px;align-items:center;' });
+            const tokField = el('input', 'tok-input', { type: 'text', readonly: true, dir: 'ltr', style: 'flex:1;font-family:monospace;font-size:11px;' }) as HTMLInputElement;
+            tokField.value = freshlyRotatedToken;
+            onceRow.append(tokField, button(t('agentApiCopyToken'), {
+              className: 'tok-btn tok-btn-sm',
+              onClick: () => {
+                navigator.clipboard?.writeText(freshlyRotatedToken || '').then(
+                  () => this.callbacks.showToast(t('agentApiTokenCopied')),
+                  () => this.callbacks.showToast(t('actionFailed'))
+                );
+              },
+            }));
+            onceBox.appendChild(onceRow);
+            agentMount.appendChild(onceBox);
+          }
+
+          const snippet = JSON.stringify({
+            mcpServers: {
+              'typesetok-stdio': {
+                command: 'tok-cli',
+                args: ['mcp'],
+              },
+              'typesetok-desktop': {
+                url: `${st.endpointUrl}/mcp`,
+                headers: { Authorization: 'Bearer <TOKEN>' },
+              },
+            },
+          }, null, 2);
+          const snippetDetails = el('details', undefined, { style: 'font-size:12px;' });
+          snippetDetails.appendChild(el('summary', undefined, { style: 'cursor:pointer;color:var(--tok-text-secondary);' }, t('agentApiMcpSnippetLabel')));
+          const pre = el('pre', undefined, { dir: 'ltr', style: 'margin:6px 0 0;padding:8px;border-radius:6px;background:var(--tok-bg-surface-1);font-size:11px;overflow:auto;' });
+          pre.textContent = snippet;
+          snippetDetails.appendChild(pre);
+          agentMount.appendChild(snippetDetails);
+        };
+
+        void host.agentApiGetStatus().then(renderAgent).catch(() => {});
+      }
+    };
+
+    if (host.has('aiGetConfig') && host.aiGetConfig) {
+      void host.aiGetConfig().then(buildForm).catch((err: any) => {
+        statusMount.replaceChildren(el('div', undefined, { style: 'font-size:13px;color:var(--tok-status-error,#b91c1c);' }, err?.message ?? String(err)));
+      });
+    } else {
+      buildForm({
+        enabled: hostSettings.get('tok_ai_enabled') === 'true',
+        provider: hostSettings.get('tok_ai_provider') === 'openai_compatible' ? 'openai_compatible' : 'ollama',
+        baseUrl: hostSettings.get('tok_ai_base_url') || 'http://127.0.0.1:11434',
+        model: hostSettings.get('tok_ai_model') || '',
+        hasApiKey: false,
+        apiKeyHint: null,
+        temperature: Number(hostSettings.get('tok_ai_temperature') || '0.2') || 0.2,
+        timeoutSecs: Number(hostSettings.get('tok_ai_timeout_secs') || '90') || 90,
+        autoRepair: hostSettings.get('tok_ai_auto_repair') !== 'false',
+        systemPrompt: hostSettings.get('tok_ai_system_prompt') || '',
+        saferModeActive: false,
+        endpointBlockedBySafer: false,
+      });
+    }
   }
 }

@@ -36,6 +36,12 @@ import { OrnamentsPickerModal } from './components/OrnamentsPickerModal';
 import { TextCleanupModal } from './components/TextCleanupModal';
 import { NakdanModal } from './components/NakdanModal';
 import { TranslateModal, TranslateParagraphUpdate } from './components/TranslateModal';
+import { AiAssistantModal } from './components/AiAssistantModal';
+import {
+  buildAiDocumentSnapshot,
+  executeAiIrActions,
+  captureActivePageScreenshotBase64
+} from './engine/aiIrExecutor';
 import { TocModal } from './components/TocModal';
 import { TorahIndexModal } from './components/TorahIndexModal';
 import { SacredPagesModal } from './components/SacredPagesModal';
@@ -223,6 +229,12 @@ export class TypesetOkApp {
   private textCleanupModalInstance?: TextCleanupModal;
   private nakdanModalInstance?: NakdanModal;
   private translateModalInstance?: TranslateModal;
+  private aiAssistantModalInstance?: AiAssistantModal;
+  private lastAiUndoSnapshot: {
+    documentState: MultiFlowDocumentState;
+    documentTitle: string;
+    activeFlowId: string;
+  } | null = null;
   private tocModalInstance?: TocModal;
   private torahIndexModalInstance?: TorahIndexModal;
   private sacredPagesModalInstance?: SacredPagesModal;
@@ -1632,6 +1644,13 @@ export class TypesetOkApp {
         return;
       }
 
+      // Ctrl+Shift+A: AI Editing Assistant
+      if (e.shiftKey && (code === 'KeyA' || key === 'a' || key === 'ש')) {
+        e.preventDefault();
+        this.openAiAssistantModal();
+        return;
+      }
+
       // Ctrl+Shift+N: Normalize Hebrew Niqqud & Cantillation
       if (e.shiftKey && (code === 'KeyN' || key === 'n' || key === 'מ')) {
         e.preventDefault();
@@ -2480,6 +2499,17 @@ export class TypesetOkApp {
     return this.translateModalInstance;
   }
 
+  private get aiAssistantModal(): AiAssistantModal {
+    if (!this.aiAssistantModalInstance) {
+      this.aiAssistantModalInstance = new AiAssistantModal({
+        onOpenSettings: () => this.settingsModal.show('ai'),
+        onToast: (msg, isError) => this.showToast(msg, isError)
+      });
+      this.root.appendChild(this.aiAssistantModalInstance.element);
+    }
+    return this.aiAssistantModalInstance;
+  }
+
   private get tocModal(): TocModal {
     if (!this.tocModalInstance) {
       this.tocModalInstance = new TocModal({
@@ -3124,6 +3154,354 @@ export class TypesetOkApp {
     this.scheduleWordCountUpdate();
     this.scheduleRepaginate();
     this.showToast(tf('translateToastSuccess', { count: updates.length }));
+  }
+
+  private buildCurrentAiSnapshot(): Record<string, unknown> {
+    const activeKey = this.activeFlowId || 'gemara';
+    const syncedFlows: typeof this.documentState.flows = { ...this.documentState.flows };
+    const freshEd = this.getActiveEditor();
+    if (freshEd && this.activeFlowId) {
+      syncedFlows[this.activeFlowId] = freshEd.getStory(true);
+    }
+    return buildAiDocumentSnapshot({
+      documentState: {
+        ...this.documentState,
+        settings: this.documentState.settings || this.inspector.getDocumentSettings(),
+        flows: syncedFlows
+      },
+      activeFlowId: activeKey,
+      activePageIndex: this.activePageIndex,
+      pageCount: this.pages.length,
+      preflightStatus: this.documentState.settings?.preflightStatus
+    });
+  }
+
+  private syncAgentApiSnapshot(): void {
+    const host = getHostBridge();
+    if (host.has('agentApiUpdateSnapshot') && host.agentApiUpdateSnapshot) {
+      void host.agentApiUpdateSnapshot(this.buildCurrentAiSnapshot()).catch(() => {});
+    }
+  }
+
+  private cloneDocumentStateForAiUndo(): MultiFlowDocumentState {
+    const freshEd = this.getActiveEditor();
+    const flowsCopy: typeof this.documentState.flows = { ...this.documentState.flows };
+    if (freshEd && this.activeFlowId) {
+      flowsCopy[this.activeFlowId] = freshEd.getStory(true);
+    }
+    const base = { ...this.documentState, flows: flowsCopy };
+    try {
+      return structuredClone(base);
+    } catch {
+      return JSON.parse(JSON.stringify(base)) as MultiFlowDocumentState;
+    }
+  }
+
+  private undoLastAiIrBatch(): boolean {
+    const snap = this.lastAiUndoSnapshot;
+    if (!snap) return false;
+    this.lastAiUndoSnapshot = null;
+    this.documentState = snap.documentState;
+    this.documentTitle = snap.documentTitle;
+    this.activeFlowId = snap.activeFlowId;
+    const flowParas = this.documentState.flows[this.activeFlowId] || [];
+    this.storyEditor?.loadStory(flowParas, false);
+    this.showDocumentTitle(this.documentTitle, true);
+    if (this.documentState.settings?.baselineGridPt) {
+      this.canvas?.setBaselineGrid(
+        this.documentState.settings.baselineGridPt,
+        this.documentState.settings.baselineOffsetPt || 0
+      );
+    }
+    if (this.documentState.settings?.pageNumbering) {
+      this.canvas?.setPageNumbering(this.documentState.settings.pageNumbering);
+    }
+    this.setDirty(true);
+    this.scheduleWordCountUpdate();
+    this.scheduleRepaginate();
+    this.syncAgentApiSnapshot();
+    return true;
+  }
+
+  private runAiIrActions(actions: Array<{ op: string; [key: string]: unknown }>): { appliedCount: number; failed: Array<{ op: string; reason: string }> } {
+    const activeKey = this.activeFlowId || 'gemara';
+    const host = getHostBridge();
+    const beforeSnapshot = this.cloneDocumentStateForAiUndo();
+    let sectionChain: Promise<void> = Promise.resolve();
+    const enqueueSectionOp = (label: string, runner: () => Promise<void>): void => {
+      sectionChain = sectionChain
+        .then(runner)
+        .catch((err: any) => this.showToast(`${label}: ${err?.message ?? String(err)}`, true));
+    };
+
+    const res = executeAiIrActions(actions, {
+      documentState: this.documentState,
+      activeFlowId: activeKey,
+      getDefaultSettings: () => this.inspector.getDocumentSettings(),
+      applySettingsPatch: (patch) => {
+        const next = {
+          ...(this.documentState.settings || this.inspector.getDocumentSettings()),
+          ...patch
+        };
+        this.documentState.settings = next;
+        if (patch.title && patch.title.trim()) {
+          this.documentTitle = patch.title.trim();
+          this.documentState.title = this.documentTitle;
+          this.showDocumentTitle(this.documentTitle, true);
+        }
+        if (patch.baselineGridPt !== undefined || patch.baselineOffsetPt !== undefined) {
+          this.canvas?.setBaselineGrid(next.baselineGridPt || 13, next.baselineOffsetPt || 0);
+        }
+        if (
+          patch.marginTopMm !== undefined ||
+          patch.marginBottomMm !== undefined ||
+          patch.marginInsideMm !== undefined ||
+          patch.marginOutsideMm !== undefined
+        ) {
+          this.canvas?.setMargins({
+            marginTopMm: next.marginTopMm,
+            marginBottomMm: next.marginBottomMm,
+            marginInsideMm: next.marginInsideMm,
+            marginOutsideMm: next.marginOutsideMm
+          });
+        }
+        if (patch.pageNumbering !== undefined) {
+          this.canvas?.setPageNumbering(next.pageNumbering);
+        }
+      },
+      applyTemplate: (templateType) => {
+        this.documentState.templateType = templateType;
+      },
+      applyFrameGeometry: (geometry) => {
+        const overrides = (this.documentState as any).frameOverrides || ((this.documentState as any).frameOverrides = {});
+        overrides[geometry.id] = { ...(overrides[geometry.id] || {}), ...geometry };
+        this.canvas?.applyFrameGeometry(geometry as any);
+      },
+      getFlowParagraphs: (flowId) => {
+        const ed = this.getActiveEditor();
+        if (flowId === this.activeFlowId && ed) {
+          return ed.getStory(true);
+        }
+        return this.documentState.flows[flowId] || [];
+      },
+      updateFlowParagraphs: (flowId, paragraphs, description) => {
+        const ed = this.getActiveEditor();
+        if (flowId === this.activeFlowId && ed) {
+          ed.executeTransaction(description, () => {
+            ed.loadStory(paragraphs, false);
+          });
+        } else {
+          this.documentState.flows[flowId] = paragraphs;
+        }
+      },
+      runCleanup: (opts) => {
+        const ed = this.getActiveEditor();
+        const paras = ed ? ed.getStory(true) : (this.documentState.flows[activeKey] || []);
+        const { paragraphs: cleaned } = cleanupParagraphs(paras, {
+          normalizeNiqqud: opts.normalizeNiqqud ?? false,
+          shieldDivineNames: opts.shieldDivineNames ?? false,
+          fixGershayim: opts.fixGershayim ?? false,
+          collapseSpaces: opts.collapseSpaces ?? false
+        } as unknown as CleanupOptions);
+        if (ed) {
+          ed.executeTransaction('AI: run_text_cleanup', () => {
+            ed.loadStory(cleaned, false);
+          });
+        } else {
+          this.documentState.flows[activeKey] = cleaned;
+        }
+      },
+      setActiveFlow: (flowId) => {
+        if (this.documentState.flows[flowId]) {
+          this.activeFlowId = flowId;
+          this.storyEditor?.loadStory(this.documentState.flows[flowId], false);
+        }
+      },
+      insertDedicationPage: (op) => {
+        if (!host.has('insertDedicationSection') || !host.insertDedicationSection) return;
+        enqueueSectionOp('insert_dedication_page', async () => {
+          const docRoot = documentStateToDocumentRoot(this.documentState);
+          const updated = await host.insertDedicationSection!(docRoot, {
+            kind: typeof op.kind === 'string' ? op.kind : 'ilui_nishmat',
+            heading: String(op.heading || ''),
+            honoree: String(op.honoree || ''),
+            parents_line: typeof op.parentsLine === 'string' ? op.parentsLine : '',
+            date_line: typeof op.dateLine === 'string' ? op.dateLine : '',
+            body_lines: Array.isArray(op.bodyLines) ? op.bodyLines.map(String) : [],
+            ornament_id: typeof op.ornamentId === 'string' ? op.ornamentId : null,
+            start_on_odd_page: typeof op.startOnOddPage === 'boolean' ? op.startOnOddPage : true
+          });
+          await this.loadDocumentRoot(updated as any, this.currentFilePath || '', this.documentTitle);
+          this.setDirty(true);
+          this.syncAgentApiSnapshot();
+        });
+      },
+      insertDividerPage: (op) => {
+        if (!host.has('insertDividerSection') || !host.insertDividerSection) return;
+        enqueueSectionOp('insert_divider_page', async () => {
+          const docRoot = documentStateToDocumentRoot(this.documentState);
+          const updated = await host.insertDividerSection!(docRoot, {
+            title: String(op.title || ''),
+            subtitle: typeof op.subtitle === 'string' ? op.subtitle : '',
+            ornament_id: typeof op.ornamentId === 'string' ? op.ornamentId : null,
+            start_on_odd_page: typeof op.startOnOddPage === 'boolean' ? op.startOnOddPage : true
+          });
+          await this.loadDocumentRoot(updated as any, this.currentFilePath || '', this.documentTitle);
+          this.setDirty(true);
+          this.syncAgentApiSnapshot();
+        });
+      },
+      insertToc: (op) => {
+        if (!host.has('insertTocSection') || !host.insertTocSection) return;
+        enqueueSectionOp('insert_toc', async () => {
+          const docRoot = documentStateToDocumentRoot(this.documentState);
+          const resp: any = await host.insertTocSection!(docRoot, {
+            title: typeof op.title === 'string' ? op.title : 'תוכן העניינים',
+            mode: 'LineByLine',
+            max_level: 3,
+            use_gematria_pages: typeof op.useGematriaPages === 'boolean' ? op.useGematriaPages : true,
+            dot_leader_char: '.',
+            inline_separator: ' • ',
+            level_indent_pt: 14,
+            font_family: typeof op.fontFamily === 'string' ? op.fontFamily : 'Frank Ruhl Libre',
+            font_size_pt: typeof op.fontSizePt === 'number' ? op.fontSizePt : 11,
+            line_height_pt: typeof op.fontSizePt === 'number' ? op.fontSizePt * 1.45 : 16
+          });
+          if (resp?.document) {
+            await this.loadDocumentRoot(resp.document, this.currentFilePath || '', this.documentTitle);
+            this.setDirty(true);
+            this.syncAgentApiSnapshot();
+          }
+        });
+      },
+      insertTorahIndex: (op) => {
+        if (!host.has('insertIndexAppendix') || !host.insertIndexAppendix) return;
+        enqueueSectionOp('insert_torah_index', async () => {
+          const docRoot = documentStateToDocumentRoot(this.documentState);
+          const resp: any = await host.insertIndexAppendix!(docRoot, {
+            appendix_title: typeof op.title === 'string' ? op.title : 'מפתחות',
+            include_sources: typeof op.includeSources === 'boolean' ? op.includeSources : true,
+            include_persons: typeof op.includePersons === 'boolean' ? op.includePersons : true,
+            include_topics: typeof op.includeTopics === 'boolean' ? op.includeTopics : true,
+            use_gematria_pages: typeof op.useGematriaPages === 'boolean' ? op.useGematriaPages : true,
+            topic_keywords: [],
+            extra_persons: []
+          });
+          if (resp?.document) {
+            await this.loadDocumentRoot(resp.document, this.currentFilePath || '', this.documentTitle);
+            this.setDirty(true);
+            this.syncAgentApiSnapshot();
+          }
+        });
+      }
+    });
+    if (res.appliedCount > 0) {
+      this.lastAiUndoSnapshot = {
+        documentState: beforeSnapshot,
+        documentTitle: this.documentTitle,
+        activeFlowId: activeKey
+      };
+      this.setDirty(true);
+      this.scheduleWordCountUpdate();
+      this.scheduleRepaginate();
+      this.syncAgentApiSnapshot();
+    }
+    return res;
+  }
+
+  public openAiAssistantModal(): void {
+    const activeKey = this.activeFlowId || 'gemara';
+    const editor = this.getActiveEditor();
+    const story = editor ? editor.getStory(true) : (this.documentState.flows[activeKey] || []);
+    const sel = editor ? editor.getStorySelection() : null;
+
+    let sourceText = '';
+    let scopeLabel = t('aiSourceScopeManual');
+    let applyMode: 'selection' | 'paragraph' | 'copy_only' = 'copy_only';
+    let targetParaId: string | null = null;
+    let rangeStart = 0;
+    let rangeEnd = 0;
+
+    if (sel) {
+      const para = story.find((p) => p.id === sel.paraId);
+      if (para) {
+        targetParaId = para.id;
+        if (!sel.isCollapsed && sel.end > sel.start && (!sel.anchorParaId || sel.anchorParaId === sel.paraId)) {
+          rangeStart = sel.start;
+          rangeEnd = sel.end;
+          sourceText = para.text.slice(rangeStart, rangeEnd);
+          scopeLabel = t('aiSourceScopeSelection');
+          applyMode = 'selection';
+        } else {
+          sourceText = para.text;
+          scopeLabel = t('aiSourceScopeParagraph');
+          applyMode = 'paragraph';
+        }
+      }
+    }
+
+    if (!sourceText && story.length > 0 && !targetParaId) {
+      targetParaId = story[0].id;
+      sourceText = story[0].text;
+      scopeLabel = t('aiSourceScopeParagraph');
+      applyMode = 'paragraph';
+    }
+
+    this.syncAgentApiSnapshot();
+
+    this.aiAssistantModal.show({
+      initialMode: 'layout_ir',
+      sourceText,
+      scopeLabel,
+      applyMode,
+      getDocumentSnapshot: () => this.buildCurrentAiSnapshot(),
+      captureScreenshot: () => {
+        const pageEl =
+          this.canvas?.element?.querySelector<HTMLElement>('.tok-page-sheet.tok-active, .tok-page-sheet') ?? null;
+        return captureActivePageScreenshotBase64(pageEl);
+      },
+      onApplyIrActions: (actions) => this.runAiIrActions(actions),
+      canUndoLastIrBatch: () => this.lastAiUndoSnapshot !== null,
+      onUndoLastIrBatch: () => this.undoLastAiIrBatch(),
+      onApply: (revisedText: string) => {
+        if (!targetParaId) return;
+        const freshEditor = this.getActiveEditor();
+        const cur = freshEditor ? freshEditor.getStory(true) : (this.documentState.flows[activeKey] || []);
+        const idx = cur.findIndex((p) => p.id === targetParaId);
+        if (idx < 0) return;
+
+        const targetPara = cur[idx];
+        const nextText = applyMode === 'selection'
+          ? `${targetPara.text.slice(0, rangeStart)}${revisedText}${targetPara.text.slice(rangeEnd)}`
+          : revisedText;
+
+        const updated = cur.map((p, i) => {
+          if (i !== idx) return p;
+          if (applyMode !== 'selection' || !p.spans || p.spans.length === 0) {
+            return { ...p, text: nextText, spans: [] };
+          }
+          // Preserve untouched spans before/after the replaced slice; drop spans overlapping the edited range.
+          const delta = revisedText.length - (rangeEnd - rangeStart);
+          const nextSpans = p.spans.flatMap((sp) => {
+            if (sp.end <= rangeStart) return [sp];
+            if (sp.start >= rangeEnd) return [{ ...sp, start: sp.start + delta, end: sp.end + delta }];
+            return [];
+          });
+          return { ...p, text: nextText, spans: nextSpans };
+        });
+
+        if (freshEditor) {
+          freshEditor.executeTransaction(t('aiModalTitle'), () => {
+            freshEditor.loadStory(updated, false);
+          });
+        } else {
+          this.documentState.flows[activeKey] = updated;
+        }
+        this.setDirty(true);
+        this.scheduleWordCountUpdate();
+        this.scheduleRepaginate();
+      }
+    });
   }
 
   private openTextStatsDialog(): void {
@@ -4276,6 +4654,15 @@ export class TypesetOkApp {
         action: () => this.openTranslateModal()
       },
       {
+        id: 'cmd-ai-assistant',
+        icon: 'sparkle',
+        category: t('cmdCatTypography'),
+        title: t('cmdAiAssistantTitle'),
+        subtitle: t('cmdAiAssistantSub'),
+        shortcut: 'Ctrl+Shift+A',
+        action: () => this.openAiAssistantModal()
+      },
+      {
         id: 'cmd-norm-niqqud',
         icon: 'sparkle',
         category: t('cmdCatTypography'),
@@ -4846,6 +5233,7 @@ export class TypesetOkApp {
       this.canvas.setPageNumbering(this.documentState?.settings?.pageNumbering);
       this.inspector?.setMultiFlowContext(this.documentState.flows, this.documentState.multiFlowAnchors || []);
       this.canvas.setPages(newPages, this.activePageIndex);
+      this.syncAgentApiSnapshot();
       this.canvas.setFrameOverrides((this.documentState as any).frameOverrides);
       if (this.splitBookActive && this.splitBookCanvas) {
         this.splitBookCanvas.setPages(newPages, this.splitBookCanvas.getActivePageIndex?.() ?? 0);
@@ -5940,6 +6328,10 @@ export class TypesetOkApp {
       case 'translate':
         this.openTranslateModal();
         break;
+      case 'open-ai-assistant':
+      case 'ai-assistant':
+        this.openAiAssistantModal();
+        break;
       case 'open-toc':
       case 'toc':
         this.tocModal.show();
@@ -6388,10 +6780,20 @@ export class TypesetOkApp {
     const host = getHostBridge();
     if (!host.has('onEvent') || !host.onEvent) return;
     host.onEvent((event) => {
-      const payload = event as { type?: string; action?: unknown } | null;
+      const payload = event as { type?: string; action?: unknown; actions?: unknown } | null;
       if (!payload) return;
       if (payload.type === 'jump-action' && typeof payload.action === 'string') {
         this.handleJumpAction(payload.action);
+        return;
+      }
+      if (payload.type === 'agent-ir-apply') {
+        const actions = payload.actions as Array<{ op: string; [key: string]: unknown }> | undefined;
+        if (!Array.isArray(actions) || actions.length === 0) {
+          this.showToast(t('agentApiBlockedToast'), true);
+          return;
+        }
+        const res = this.runAiIrActions(actions);
+        this.showToast(tf('agentApiAppliedToast', { count: res.appliedCount }));
         return;
       }
       if (payload.type !== 'close-requested') return;
