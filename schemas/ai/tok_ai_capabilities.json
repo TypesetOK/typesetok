@@ -487,13 +487,13 @@
     },
     {
       "op": "translate_paragraph",
-      "description": "Run TypesetOK's offline Hebrew/Aramaic/English dictionary translator on a specific paragraph.",
+      "description": "Translate a specific paragraph between Hebrew and English via the user-configured external translation API.",
       "params": {
         "flowId": "optional string (defaults to active flow)",
         "paraId": "non-empty string",
-        "direction": "string: 'he_to_en' | 'en_to_he' | 'ar_to_he'"
+        "direction": "string: 'he_to_en' | 'en_to_he'"
       },
-      "example": { "op": "translate_paragraph", "paraId": "g-1", "direction": "ar_to_he" }
+      "example": { "op": "translate_paragraph", "paraId": "g-1", "direction": "he_to_en" }
     },
     {
       "op": "apply_text_span_style",

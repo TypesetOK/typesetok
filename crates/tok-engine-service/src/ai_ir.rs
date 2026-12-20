@@ -1320,7 +1320,7 @@ fn validate_ir_op(op: &AiIrOp) -> Result<(), String> {
             para_id, direction, ..
         } => {
             check_non_empty("paraId", para_id)?;
-            check_enum("direction", direction, &["he_to_en", "en_to_he", "ar_to_he"])?;
+            check_enum("direction", direction, &["he_to_en", "en_to_he"])?;
         }
         AiIrOp::ApplyTextSpanStyle {
             para_id,
@@ -3492,41 +3492,19 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                 Ok(())
             }
             AiIrOp::TranslateParagraph {
-                flow_id,
-                para_id,
+                flow_id: _,
+                para_id: _,
                 direction,
             } => {
-                let (src, dst) = match direction.as_str() {
-                    "he_to_en" => (
-                        tok_core::translate::TranslationLanguage::He,
-                        tok_core::translate::TranslationLanguage::En,
+                match direction.as_str() {
+                    "he_to_en" | "en_to_he" => Err(
+                        "Direct translation requires a configured external translation API (use the Translation dialog or agent host)."
+                            .to_string(),
                     ),
-                    "en_to_he" => (
-                        tok_core::translate::TranslationLanguage::En,
-                        tok_core::translate::TranslationLanguage::He,
-                    ),
-                    "ar_to_he" => (
-                        tok_core::translate::TranslationLanguage::Arc,
-                        tok_core::translate::TranslationLanguage::He,
-                    ),
-                    _ => return Err(format!("Unsupported translation direction '{direction}'")),
-                };
-                let flow = find_flow_mut(root, flow_id.as_deref())
-                    .ok_or_else(|| "Target flow not found".to_string())?;
-                let para = flow
-                    .paragraphs
-                    .iter_mut()
-                    .find(|p| p.id.to_string() == *para_id)
-                    .ok_or_else(|| format!("Paragraph '{para_id}' not found"))?;
-                let opts = tok_core::translate::TranslateOptions {
-                    source_lang: src,
-                    target_lang: dst,
-                    ..Default::default()
-                };
-                let (translated, _) = tok_core::translate::translate_text(&para.text, &opts);
-                para.text = translated;
-                para.spans.clear();
-                Ok(())
+                    _ => Err(format!(
+                        "Unsupported translation direction '{direction}'. Supported: he_to_en, en_to_he."
+                    )),
+                }
             }
             AiIrOp::ApplyTextSpanStyle {
                 flow_id,
