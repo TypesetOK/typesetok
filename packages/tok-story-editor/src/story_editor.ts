@@ -131,45 +131,61 @@ export class StoryEditor {
       '\u2028': { label: '\u21B5', title: 'Line Break (U+2028)' }
     };
 
-    return new Plugin({
-      key: StoryEditor.invisiblesPluginKey,
-      props: {
-        decorations(state) {
-          if (!self.showInvisibles) return DecorationSet.empty;
-          const decos: Decoration[] = [];
-          state.doc.descendants((node, pos) => {
-            if (node.isText && node.text) {
-              for (let i = 0; i < node.text.length; i++) {
-                const ch = node.text[i];
-                const info = INVISIBLE_MAP[ch];
-                if (info) {
-                  decos.push(
-                    Decoration.widget(pos + i, () => {
-                      const span = document.createElement('span');
-                      span.className = 'tok-invisible-char';
-                      span.textContent = info.label;
-                      span.title = info.title;
-                      span.setAttribute('aria-hidden', 'true');
-                      span.style.cssText = 'color:#6366f1;opacity:0.7;font-size:0.75em;pointer-events:none;user-select:none;';
-                      return span;
-                    }, { side: 1 })
-                  );
-                }
-              }
-            } else if (node.type.name === 'paragraph') {
+    const buildDecos = (doc: any): DecorationSet => {
+      if (!self.showInvisibles) return DecorationSet.empty;
+      const decos: Decoration[] = [];
+      doc.descendants((node: any, pos: number) => {
+        if (node.isText && node.text) {
+          for (let i = 0; i < node.text.length; i++) {
+            const ch = node.text[i];
+            const info = INVISIBLE_MAP[ch];
+            if (info) {
               decos.push(
-                Decoration.widget(pos + node.nodeSize - 1, () => {
-                  const pilcrow = document.createElement('span');
-                  pilcrow.className = 'tok-invisible-pilcrow';
-                  pilcrow.textContent = '\u00B6';
-                  pilcrow.setAttribute('aria-hidden', 'true');
-                  pilcrow.style.cssText = 'color:#94a3b8;opacity:0.65;font-size:0.8em;pointer-events:none;user-select:none;margin-inline-start:2px;';
-                  return pilcrow;
+                Decoration.widget(pos + i, () => {
+                  const span = document.createElement('span');
+                  span.className = 'tok-invisible-char';
+                  span.textContent = info.label;
+                  span.title = info.title;
+                  span.setAttribute('aria-hidden', 'true');
+                  span.style.cssText = 'color:#6366f1;opacity:0.7;font-size:0.75em;pointer-events:none;user-select:none;';
+                  return span;
                 }, { side: 1 })
               );
             }
-          });
-          return DecorationSet.create(state.doc, decos);
+          }
+        } else if (node.type.name === 'paragraph') {
+          decos.push(
+            Decoration.widget(pos + node.nodeSize - 1, () => {
+              const pilcrow = document.createElement('span');
+              pilcrow.className = 'tok-invisible-pilcrow';
+              pilcrow.textContent = '\u00B6';
+              pilcrow.setAttribute('aria-hidden', 'true');
+              pilcrow.style.cssText = 'color:#94a3b8;opacity:0.65;font-size:0.8em;pointer-events:none;user-select:none;margin-inline-start:2px;';
+              return pilcrow;
+            }, { side: 1 })
+          );
+        }
+      });
+      return DecorationSet.create(doc, decos);
+    };
+
+    return new Plugin({
+      key: StoryEditor.invisiblesPluginKey,
+      state: {
+        init(_config, state) {
+          return { enabled: self.showInvisibles, decos: buildDecos(state.doc) };
+        },
+        apply(tr, prev, _oldState, newState) {
+          if (!tr.docChanged && prev.enabled === self.showInvisibles) {
+            return prev;
+          }
+          return { enabled: self.showInvisibles, decos: buildDecos(newState.doc) };
+        }
+      },
+      props: {
+        decorations(state) {
+          const pluginState = StoryEditor.invisiblesPluginKey.getState(state) as { enabled: boolean; decos: DecorationSet } | undefined;
+          return pluginState ? pluginState.decos : DecorationSet.empty;
         }
       }
     });

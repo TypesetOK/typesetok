@@ -306,7 +306,11 @@ export class WelcomeModal {
     this.element.appendChild(clockWrap);
 
     // ---- Footer: user guide, version, compact clock (narrow viewports), settings and about ----
+    // Per project rules, Settings and About always sit at the physical bottom-left.
     const foot = el('footer', 'tok-welcome-foot');
+    if (i18n.getLanguage() === 'en') {
+      foot.style.flexDirection = 'row-reverse';
+    }
     const guide = button(t('userGuide'), { className: 'tok-link', icon: 'help', iconSize: 15, onClick: () => this.callbacks.onOpenGuide?.() });
     foot.appendChild(guide);
     const verSpan = el('span');
