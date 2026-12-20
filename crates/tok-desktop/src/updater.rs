@@ -614,8 +614,28 @@ pub async fn download_update<R: Runtime>(
         }
     };
 
+    let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            return attempt.error("Too many redirects while downloading update");
+        }
+        let url = attempt.url();
+        if url.scheme() != "https" {
+            return attempt.error("Update redirect must use HTTPS");
+        }
+        let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+        let allowed_host = host == "github.com"
+            || host == "objects.githubusercontent.com"
+            || host == "release-assets.githubusercontent.com"
+            || host.ends_with(".github.com")
+            || host.ends_with(".githubusercontent.com");
+        if !allowed_host {
+            return attempt.error("Disallowed update redirect host");
+        }
+        attempt.follow()
+    });
     let client = match reqwest::Client::builder()
         .use_native_tls()
+        .redirect(redirect_policy)
         .timeout(Duration::from_secs(300))
         .user_agent(format!("TypesetOK/{}", env!("CARGO_PKG_VERSION")))
         .build()
@@ -835,6 +855,21 @@ pub async fn download_update<R: Runtime>(
         };
     }
 
+    let digest = hasher.finalize();
+    let sha256_hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    if sha256_hex != expected_sha256 {
+        let _ = fs::remove_file(&tmp_path);
+        return DownloadUpdateResult {
+            success: false,
+            file_path: None,
+            file_size: None,
+            sha256: Some(sha256_hex),
+            signature_verified: None,
+            checksum_verified: Some(false),
+            error: Some("אימות SHA-256 נכשל. קובץ העדכון לא יופעל".to_string()),
+        };
+    }
+
     if let Err(e) = fs::rename(&tmp_path, &final_path) {
         let _ = fs::remove_file(&tmp_path);
         return DownloadUpdateResult {
@@ -848,19 +883,72 @@ pub async fn download_update<R: Runtime>(
         };
     }
 
-    let digest = hasher.finalize();
-    let sha256_hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-    if sha256_hex != expected_sha256 {
-        let _ = fs::remove_file(&final_path);
-        return DownloadUpdateResult {
-            success: false,
-            file_path: None,
-            file_size: None,
-            sha256: Some(sha256_hex),
-            signature_verified: None,
-            checksum_verified: Some(false),
-            error: Some("אימות SHA-256 נכשל. קובץ העדכון לא יופעל".to_string()),
-        };
+    // Download detached Ed25519 signature (.sig) alongside the payload when pubkey verification is enabled.
+    let mut signature_verified: Option<bool> = None;
+    if option_env!("TOK_UPDATER_PUBKEY")
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
+    {
+        let sig_url = format!("{download_url}.sig");
+        let sig_path = PathBuf::from(format!("{}.sig", final_path.display()));
+        match client.get(&sig_url).send().await {
+            Ok(sig_resp) if sig_resp.status().is_success() => {
+                match sig_resp.bytes().await {
+                    Ok(sig_bytes) if sig_bytes.len() <= 4096 => {
+                        if let Err(e) = fs::write(&sig_path, &sig_bytes) {
+                            let _ = fs::remove_file(&final_path);
+                            return DownloadUpdateResult {
+                                success: false,
+                                file_path: None,
+                                file_size: None,
+                                sha256: Some(sha256_hex),
+                                signature_verified: Some(false),
+                                checksum_verified: Some(true),
+                                error: Some(format!("שגיאה בשמירת קובץ החתימה (.sig): {e}")),
+                            };
+                        }
+                        if let Err(e) = verify_offline_update_signature_if_configured(&final_path) {
+                            let _ = fs::remove_file(&sig_path);
+                            let _ = fs::remove_file(&final_path);
+                            return DownloadUpdateResult {
+                                success: false,
+                                file_path: None,
+                                file_size: None,
+                                sha256: Some(sha256_hex),
+                                signature_verified: Some(false),
+                                checksum_verified: Some(true),
+                                error: Some(e),
+                            };
+                        }
+                        signature_verified = Some(true);
+                    }
+                    _ => {
+                        let _ = fs::remove_file(&final_path);
+                        return DownloadUpdateResult {
+                            success: false,
+                            file_path: None,
+                            file_size: None,
+                            sha256: Some(sha256_hex),
+                            signature_verified: Some(false),
+                            checksum_verified: Some(true),
+                            error: Some("קובץ החתימה (.sig) פגום או גדול מדי".to_string()),
+                        };
+                    }
+                }
+            }
+            _ => {
+                let _ = fs::remove_file(&final_path);
+                return DownloadUpdateResult {
+                    success: false,
+                    file_path: None,
+                    file_size: None,
+                    sha256: Some(sha256_hex),
+                    signature_verified: Some(false),
+                    checksum_verified: Some(true),
+                    error: Some("קובץ החתימה (.sig) חסר בערוץ העדכון".to_string()),
+                };
+            }
+        }
     }
 
     let _ = app.emit(
@@ -879,7 +967,7 @@ pub async fn download_update<R: Runtime>(
         file_path: Some(final_path.to_string_lossy().into_owned()),
         file_size: Some(transferred),
         sha256: Some(sha256_hex),
-        signature_verified: None,
+        signature_verified,
         checksum_verified: Some(true),
         error: None,
     }
@@ -1272,8 +1360,15 @@ fn cleanup_stale_update_backups(dir: &Path) {
 }
 
 fn extract_portable_zip_to_staging(zip_path: &Path, staging_dir: &Path) -> Result<(), String> {
+    const MAX_ZIP_ENTRIES: usize = 20_000;
+    const MAX_ENTRY_BYTES: u64 = 250 * 1024 * 1024;
+    const MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
+
     let file = File::open(zip_path).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+    if archive.len() > MAX_ZIP_ENTRIES {
+        return Err("קובץ הארכיון מכיל יותר מדי קבצים".to_string());
+    }
 
     let mut top_dirs: HashSet<String> = HashSet::new();
     let mut has_root_file = false;
@@ -1317,6 +1412,7 @@ fn extract_portable_zip_to_staging(zip_path: &Path, staging_dir: &Path) -> Resul
     }
     fs::create_dir_all(staging_dir).map_err(|e| e.to_string())?;
 
+    let mut total_extracted: u64 = 0;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
         let name = entry
@@ -1347,7 +1443,18 @@ fn extract_portable_zip_to_staging(zip_path: &Path, staging_dir: &Path) -> Resul
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
             let mut out_file = File::create(&out_path).map_err(|e| e.to_string())?;
-            std::io::copy(&mut entry, &mut out_file).map_err(|e| e.to_string())?;
+            let mut limited = (&mut entry).take(MAX_ENTRY_BYTES + 1);
+            let copied = std::io::copy(&mut limited, &mut out_file).map_err(|e| e.to_string())?;
+            if copied > MAX_ENTRY_BYTES {
+                let _ = fs::remove_file(&out_path);
+                let _ = fs::remove_dir_all(staging_dir);
+                return Err("קובץ בארכיון העדכון חורג מהגודל המרבי המותר".to_string());
+            }
+            total_extracted = total_extracted.saturating_add(copied);
+            if total_extracted > MAX_TOTAL_BYTES {
+                let _ = fs::remove_dir_all(staging_dir);
+                return Err("ארכיון העדכון חורג מהגודל הכולל המרבי המותר".to_string());
+            }
         }
     }
 

@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-workbench",
   "description": "Minimal permissions for TypesetOK main window",
-  "windows": ["main"],
+  "windows": ["main", "updater"],
   "permissions": [
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",

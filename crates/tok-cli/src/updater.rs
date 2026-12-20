@@ -161,6 +161,11 @@ pub fn maybe_trigger_background_update(command: &str) {
         "self-update"
             | "update"
             | "check-update"
+            | "mcp"
+            | "worker"
+            | "render-pdf"
+            | "verify-determinism"
+            | "benchmark-typeset"
             | "help"
             | "-h"
             | "--help"
@@ -460,12 +465,29 @@ fn extract_cli_binary_from_zip(zip_path: &Path, dest_bin: &Path) -> Result<(), S
             continue;
         }
 
+        const MAX_CLI_BINARY_BYTES: u64 = 150 * 1024 * 1024;
         let mut out =
             File::create(dest_bin).map_err(|e| format!("Failed to create new binary: {e}"))?;
-        std::io::copy(&mut entry, &mut out)
+        let mut limited = (&mut entry).take(MAX_CLI_BINARY_BYTES + 1);
+        let copied = std::io::copy(&mut limited, &mut out)
             .map_err(|e| format!("Failed to extract binary: {e}"))?;
+        if copied > MAX_CLI_BINARY_BYTES {
+            let _ = fs::remove_file(dest_bin);
+            return Err("Extracted CLI binary exceeds maximum allowed size".to_string());
+        }
         out.flush()
             .map_err(|e| format!("Failed to flush new binary: {e}"))?;
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = fs::metadata(dest_bin)
+                .map_err(|e| format!("Failed to read extracted binary metadata: {e}"))?
+                .permissions();
+            perms.set_mode(0o755);
+            fs::set_permissions(dest_bin, perms)
+                .map_err(|e| format!("Failed to set executable permissions: {e}"))?;
+        }
 
         #[cfg(windows)]
         {

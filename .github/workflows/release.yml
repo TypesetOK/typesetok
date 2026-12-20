@@ -68,7 +68,7 @@ jobs:
   #    and Windows desktop installers
   # ──────────────────────────────────────────────
   build-binaries:
-    name: Build Binary (${{ matrix.os }})
+    name: Build Binary (windows-x64)
     needs: [check-release]
     if: needs.check-release.outputs.should_release == 'true'
     runs-on: windows-latest
@@ -94,7 +94,34 @@ jobs:
         run: npm ci && npm run build
 
       - name: Build tok-cli & tok-desktop (Release)
+        env:
+          TOK_UPDATER_PUBKEY: ${{ secrets.TOK_UPDATER_PUBKEY }}
         run: cargo build --release -p tok-cli -p tok-desktop
+
+      - name: Sign binaries with Authenticode (if configured)
+        shell: pwsh
+        env:
+          CODESIGN_PFX_BASE64: ${{ secrets.CODESIGN_PFX_BASE64 }}
+          CODESIGN_PFX_PASSWORD: ${{ secrets.CODESIGN_PFX_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CODESIGN_PFX_BASE64)) {
+            Write-Host "CODESIGN_PFX_BASE64 not configured; skipping Authenticode signing."
+            exit 0
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "typesetok-codesign.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:CODESIGN_PFX_BASE64))
+          $signtool = Get-Command signtool.exe -ErrorAction SilentlyContinue
+          if (-not $signtool) {
+            $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          }
+          if (-not $signtool) { throw "signtool.exe not found" }
+          foreach ($bin in @("target\release\TypesetOK.exe", "target\release\tok-cli.exe")) {
+            if (Test-Path $bin) {
+              & $signtool.FullName sign /f $pfxPath /p $env:CODESIGN_PFX_PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 $bin
+              if ($LASTEXITCODE -ne 0) { throw "SignTool failed for $bin" }
+            }
+          }
+          Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
 
       - name: Package binary (Windows)
         shell: pwsh
@@ -118,6 +145,15 @@ jobs:
           }
 
           Copy-Item $setupSrc "TypesetOK-${tag}-Setup.exe"
+
+          if (-not [string]::IsNullOrWhiteSpace($env:CODESIGN_PFX_BASE64)) {
+            $pfxPath = Join-Path $env:RUNNER_TEMP "typesetok-codesign.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:CODESIGN_PFX_BASE64))
+            $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+            & $signtool.FullName sign /f $pfxPath /p $env:CODESIGN_PFX_PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 "TypesetOK-${tag}-Setup.exe"
+            Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+            if ($LASTEXITCODE -ne 0) { throw "SignTool failed for installer" }
+          }
 
       # Upload installer
       - name: Upload Windows Installer artifact
