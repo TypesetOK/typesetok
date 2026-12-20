@@ -90,6 +90,7 @@ export interface NewBookRequest {
 export interface NewBookWizardCallbacks {
   onCreate: (request: NewBookRequest) => void;
   onCancel: () => void;
+  onOpenExisting?: () => void;
 }
 
 export interface NewBookWizardOpenOptions {
@@ -397,6 +398,17 @@ export class NewBookWizardModal {
     dialog.appendChild(body);
 
     const foot = el('div', 'tok-dialog-foot');
+    if (this.callbacks.onOpenExisting) {
+      foot.appendChild(button(t('wizOpenExisting'), {
+        className: 'tok-btn tok-btn-ghost',
+        icon: 'folder',
+        iconSize: 15,
+        onClick: () => {
+          this.hide();
+          this.callbacks.onOpenExisting?.();
+        }
+      }));
+    }
     foot.appendChild(el('span', 'tok-wiz-muted tok-grow', undefined, t('wizFootHint')));
     foot.appendChild(button(t('wizEmptyBook'), {
       className: 'tok-btn',

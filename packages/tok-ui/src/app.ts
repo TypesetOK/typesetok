@@ -1889,7 +1889,8 @@ export class TypesetOkApp {
         onCreate: (request) => this.createBookFromWizard(request),
         onCancel: () => {
           if (!this.hasOpenDocument) this.welcomeModal.show();
-        }
+        },
+        onOpenExisting: () => this.handleSystemAction('open-document')
       });
       this.root.appendChild(this.newBookWizardInstance.element);
     }
