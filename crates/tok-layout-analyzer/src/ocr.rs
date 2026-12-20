@@ -112,7 +112,45 @@ pub fn recognize_scanned_file(
         include_page_profiles: true,
         ..AnalysisOptions::default()
     };
-    let analysis = analyze_document_pages(input, &opts)?;
+    let analysis = match analyze_document_pages(input, &opts) {
+        Ok(res) => res,
+        Err(err) if ext != "pdf" => {
+            // Non-PGM rasters (PNG/JPEG/TIFF) are not decoded by the built-in PGM loader;
+            // fall through directly to local Tesseract OCR instead of failing before OCR runs.
+            if let Some(txt) = try_tesseract_ocr(path, lang.tesseract_lang_arg())
+                .or_else(|| try_tesseract_ocr(path, "heb"))
+            {
+                let engine_used = format!("tesseract-offline ({})", lang.tesseract_lang_arg());
+                let total_chars = txt.chars().count();
+                let script_mode = if matches!(lang, OcrLanguageMode::HebrewRashiScript) {
+                    ScriptMode::Rashi
+                } else {
+                    ScriptMode::Square
+                };
+                return Ok(OcrDocumentResult {
+                    pages: vec![OcrPageResult {
+                        page_index: 0,
+                        full_text: txt.clone(),
+                        regions: vec![OcrRegionResult {
+                            region_class: RegionClass::Text,
+                            bbox: NormalizedBBox::new(0.0, 0.0, 1.0, 1.0),
+                            text: txt,
+                            confidence: 0.85,
+                            script_mode,
+                        }],
+                        engine_used: engine_used.clone(),
+                        warnings: vec![format!(
+                            "בוצע OCR ישיר באמצעות Tesseract ללא פילוח אזורי דף ({err})."
+                        )],
+                    }],
+                    total_characters: total_chars,
+                    engine_used,
+                });
+            }
+            return Err(err);
+        }
+        Err(err) => return Err(err),
+    };
     let mut pages_out = Vec::new();
     let mut total_chars = 0usize;
     let mut overall_engine = "tok-layout-analyzer".to_string();

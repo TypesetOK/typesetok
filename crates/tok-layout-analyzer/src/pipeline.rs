@@ -113,10 +113,12 @@ fn analyze_pdf_bytes(
     }
 
     // Fallback when PDF has no uncompressed vector text stream.
-    let _ = ml_detector;
-    Err(AnalyzerError::PdfExtraction(
-        "PDF contains no extractable vector text layer; provide rasterized pages or enable PDF rasterizer".into(),
-    ))
+    let detail = if ml_detector.is_some() {
+        "PDF contains no extractable vector text layer; ML detector requires rasterized pages"
+    } else {
+        "PDF contains no extractable vector text layer; provide rasterized pages or enable PDF rasterizer"
+    };
+    Err(AnalyzerError::PdfExtraction(detail.into()))
 }
 
 fn analyze_raster_pages(

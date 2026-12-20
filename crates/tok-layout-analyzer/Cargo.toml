@@ -17,5 +17,4 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }
-rayon = { workspace = true }
 ort = { version = "2.0.0-rc.9", optional = true }
