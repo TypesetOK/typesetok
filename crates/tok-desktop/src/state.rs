@@ -157,26 +157,159 @@ pub fn is_valid_setting_value(val: &str) -> bool {
     val.len() <= MAX_SETTING_VAL_LEN
 }
 
+const SETTINGS_DPAPI_FORMAT: &str = "tok-settings-dpapi-v1";
+const SETTINGS_DPAPI_ENTROPY: &[u8] = b"TypesetOK.Settings.v1";
+
+#[cfg(windows)]
+fn dpapi_protect(plaintext: &[u8]) -> Result<Vec<u8>, String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{
+        CryptProtectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    };
+
+    let mut input = CRYPT_INTEGER_BLOB {
+        cbData: u32::try_from(plaintext.len()).map_err(|_| "Settings payload too large")?,
+        pbData: plaintext.as_ptr() as *mut u8,
+    };
+    let mut entropy = CRYPT_INTEGER_BLOB {
+        cbData: SETTINGS_DPAPI_ENTROPY.len() as u32,
+        pbData: SETTINGS_DPAPI_ENTROPY.as_ptr() as *mut u8,
+    };
+    let mut output = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: std::ptr::null_mut(),
+    };
+
+    let ok = unsafe {
+        CryptProtectData(
+            &mut input,
+            std::ptr::null(),
+            &mut entropy,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut output,
+        )
+    };
+    if ok == 0 || output.pbData.is_null() {
+        return Err("Windows DPAPI CryptProtectData failed".to_string());
+    }
+    let bytes =
+        unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
+    unsafe {
+        LocalFree(output.pbData as *mut _);
+    }
+    Ok(bytes)
+}
+
+#[cfg(windows)]
+fn dpapi_unprotect(ciphertext: &[u8]) -> Result<Vec<u8>, String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{
+        CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    };
+
+    let mut input = CRYPT_INTEGER_BLOB {
+        cbData: u32::try_from(ciphertext.len()).map_err(|_| "Encrypted settings too large")?,
+        pbData: ciphertext.as_ptr() as *mut u8,
+    };
+    let mut entropy = CRYPT_INTEGER_BLOB {
+        cbData: SETTINGS_DPAPI_ENTROPY.len() as u32,
+        pbData: SETTINGS_DPAPI_ENTROPY.as_ptr() as *mut u8,
+    };
+    let mut output = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: std::ptr::null_mut(),
+    };
+
+    let ok = unsafe {
+        CryptUnprotectData(
+            &mut input,
+            std::ptr::null_mut(),
+            &mut entropy,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut output,
+        )
+    };
+    if ok == 0 || output.pbData.is_null() {
+        return Err("Windows DPAPI CryptUnprotectData failed".to_string());
+    }
+    let bytes =
+        unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
+    unsafe {
+        LocalFree(output.pbData as *mut _);
+    }
+    Ok(bytes)
+}
+
 pub struct SettingsStore {
     path: PathBuf,
     map: BTreeMap<String, String>,
 }
 
 impl SettingsStore {
-    pub fn load(path: PathBuf) -> Self {
-        let mut map = BTreeMap::new();
-        if let Ok(raw) = fs::read_to_string(&path) {
-            if let Ok(serde_json::Value::Object(obj)) = serde_json::from_str(&raw) {
-                for (k, v) in obj {
-                    if let serde_json::Value::String(s) = v {
-                        if is_valid_setting_key(&k) && is_valid_setting_value(&s) {
-                            map.insert(k, s);
-                        }
-                    }
+    fn populate_from_object(map: &mut BTreeMap<String, String>, obj: serde_json::Map<String, serde_json::Value>) {
+        for (k, v) in obj {
+            if let serde_json::Value::String(s) = v {
+                if is_valid_setting_key(&k) && is_valid_setting_value(&s) {
+                    map.insert(k, s);
                 }
             }
         }
-        Self { path, map }
+    }
+
+    pub fn load(path: PathBuf) -> Self {
+        let mut map = BTreeMap::new();
+        let mut migrated_from_plaintext = false;
+        if let Ok(raw) = fs::read_to_string(&path) {
+            if let Ok(serde_json::Value::Object(obj)) = serde_json::from_str(&raw) {
+                let is_dpapi = obj.get("format").and_then(|v| v.as_str()) == Some(SETTINGS_DPAPI_FORMAT);
+                if is_dpapi {
+                    #[cfg(windows)]
+                    {
+                        use base64::Engine as _;
+                        if let Some(b64) = obj.get("data").and_then(|v| v.as_str()) {
+                            match base64::engine::general_purpose::STANDARD
+                                .decode(b64)
+                                .map_err(|e| format!("base64 decode failed: {e}"))
+                                .and_then(|enc| dpapi_unprotect(&enc))
+                                .and_then(|dec| {
+                                    serde_json::from_slice::<serde_json::Value>(&dec)
+                                        .map_err(|e| format!("JSON decode failed: {e}"))
+                                }) {
+                                Ok(serde_json::Value::Object(inner)) => {
+                                    Self::populate_from_object(&mut map, inner);
+                                }
+                                Ok(_) => {
+                                    eprintln!("[TOK-SETTINGS] Decrypted settings payload is not a JSON object");
+                                }
+                                Err(err) => {
+                                    eprintln!("[TOK-SETTINGS] Failed to decrypt DPAPI settings.json: {err}");
+                                }
+                            }
+                        }
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        eprintln!("[TOK-SETTINGS] Windows DPAPI settings.json cannot be decrypted on this platform");
+                    }
+                } else {
+                    migrated_from_plaintext = !obj.is_empty();
+                    Self::populate_from_object(&mut map, obj);
+                }
+            }
+        }
+        let store = Self { path, map };
+        #[cfg(windows)]
+        if migrated_from_plaintext {
+            if let Err(err) = store.persist() {
+                eprintln!("[TOK-SETTINGS] Failed to migrate plaintext settings.json to DPAPI: {err}");
+            }
+        }
+        let _ = migrated_from_plaintext;
+        store
     }
 
     pub fn snapshot(&self) -> BTreeMap<String, String> {
@@ -228,8 +361,22 @@ impl SettingsStore {
     }
 
     fn persist(&self) -> Result<(), String> {
-        let json = serde_json::to_string_pretty(&self.map).map_err(|e| e.to_string())?;
-        write_atomic(&self.path, json.as_bytes()).map_err(|e| e.to_string())
+        let json = serde_json::to_vec_pretty(&self.map).map_err(|e| e.to_string())?;
+        #[cfg(windows)]
+        {
+            use base64::Engine as _;
+            let protected = dpapi_protect(&json)?;
+            let envelope = serde_json::json!({
+                "format": SETTINGS_DPAPI_FORMAT,
+                "data": base64::engine::general_purpose::STANDARD.encode(protected),
+            });
+            let out = serde_json::to_vec_pretty(&envelope).map_err(|e| e.to_string())?;
+            write_atomic(&self.path, &out).map_err(|e| e.to_string())
+        }
+        #[cfg(not(windows))]
+        {
+            write_atomic(&self.path, &json).map_err(|e| e.to_string())
+        }
     }
 }
 
@@ -505,6 +652,43 @@ mod tests {
         assert!(!redacted.contains_key("tok_ai_api_key"));
         assert!(!redacted.contains_key("tok_agent_api_token"));
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn settings_store_encrypts_with_dpapi_and_migrates_plaintext() {
+        let dir = env::temp_dir().join(format!("tok_desktop_dpapi_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+
+        // Seed legacy plaintext JSON
+        fs::write(
+            &path,
+            r#"{"tok_lang":"he","tok_ai_api_key":"sk-legacy-secret"}"#,
+        )
+        .unwrap();
+
+        // Loading migrates plaintext to DPAPI envelope on disk
+        let store = SettingsStore::load(path.clone());
+        assert_eq!(store.snapshot().get("tok_lang").map(String::as_str), Some("he"));
+        assert_eq!(
+            store.snapshot().get("tok_ai_api_key").map(String::as_str),
+            Some("sk-legacy-secret")
+        );
+
+        let disk_raw = fs::read_to_string(&path).unwrap();
+        assert!(disk_raw.contains(SETTINGS_DPAPI_FORMAT));
+        assert!(!disk_raw.contains("sk-legacy-secret"));
+        assert!(!disk_raw.contains("tok_ai_api_key"));
+
+        // Reloading decrypts identically
+        let reloaded = SettingsStore::load(path);
+        assert_eq!(
+            reloaded.snapshot().get("tok_ai_api_key").map(String::as_str),
+            Some("sk-legacy-secret")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

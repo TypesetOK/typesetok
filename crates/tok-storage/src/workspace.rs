@@ -1,121 +1,107 @@
+use crate::atomic::write_atomic;
 use crate::error::StorageError;
-use redb::{Database, ReadableTable, TableDefinition};
+use std::collections::BTreeMap;
+use std::fs::{self, OpenOptions};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use tok_core::id::NodeId;
 use tok_core::model::{DocumentModel, DocumentRoot, ParagraphNode};
 use tok_core::transaction::CompoundTransaction;
 
-const TABLE_METADATA: TableDefinition<&str, &str> = TableDefinition::new("metadata");
-const TABLE_PARAGRAPHS: TableDefinition<&str, &str> = TableDefinition::new("paragraphs");
-const TABLE_TRANSACTIONS: TableDefinition<u64, &str> = TableDefinition::new("transactions");
-
-fn db_err(e: impl std::fmt::Display) -> StorageError {
-    StorageError::Database(e.to_string())
-}
-
-/// Embedded transactional workspace for active user sessions.
-/// Provides continuous ACID transaction logging and instant crash resilience.
+/// File-backed crash-resilient workspace for active user sessions.
+///
+/// Stores snapshots atomically in `doc_root.json` and `paragraphs.json`, and
+/// appends transactions to `transactions.jsonl` without requiring an embedded
+/// database dependency (`redb` removed).
 pub struct DocumentWorkspace {
-    db: Arc<Database>,
-    _db_path: PathBuf,
-    _temp_guard: Option<tempfile::TempPath>,
+    dir: PathBuf,
+    _temp_guard: Option<tempfile::TempDir>,
 }
 
 impl DocumentWorkspace {
-    /// Opens or creates an active workspace database at the given path.
+    /// Opens or creates an active workspace directory at the given path.
     pub fn open_or_create(path: impl AsRef<Path>) -> Result<Self, StorageError> {
-        let p = path.as_ref().to_path_buf();
-        if let Some(parent) = p.parent().filter(|p| !p.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent)?;
-        }
-        let db = Database::create(&p).map_err(db_err)?;
-
-        // Initialize tables
-        let write_txn = db.begin_write().map_err(db_err)?;
-        {
-            write_txn.open_table(TABLE_METADATA).map_err(db_err)?;
-            write_txn.open_table(TABLE_PARAGRAPHS).map_err(db_err)?;
-            write_txn.open_table(TABLE_TRANSACTIONS).map_err(db_err)?;
-        }
-        write_txn.commit().map_err(db_err)?;
-
+        let dir = path.as_ref().to_path_buf();
+        fs::create_dir_all(&dir)?;
         Ok(Self {
-            db: Arc::new(db),
-            _db_path: p,
+            dir,
             _temp_guard: None,
         })
     }
 
-    /// Creates a transient workspace in a temporary file.
+    /// Creates a transient workspace in a temporary directory.
     pub fn create_temporary() -> Result<Self, StorageError> {
         let tmp = tempfile::Builder::new()
             .prefix("tok_workspace_")
-            .suffix(".db")
-            .tempfile()?;
-        let path = tmp.into_temp_path();
-        let path_buf = path.to_path_buf();
-        let mut ws = Self::open_or_create(path_buf)?;
-        ws._temp_guard = Some(path);
-        Ok(ws)
+            .tempdir()?;
+        let dir = tmp.path().to_path_buf();
+        Ok(Self {
+            dir,
+            _temp_guard: Some(tmp),
+        })
+    }
+
+    fn root_path(&self) -> PathBuf {
+        self.dir.join("doc_root.json")
+    }
+
+    fn paragraphs_path(&self) -> PathBuf {
+        self.dir.join("paragraphs.json")
+    }
+
+    fn tx_log_path(&self) -> PathBuf {
+        self.dir.join("transactions.jsonl")
     }
 
     /// Saves a complete snapshot of the DocumentModel atomically.
     pub fn save_snapshot(&self, doc: &DocumentModel) -> Result<(), StorageError> {
         let root = doc.root();
-        let root_json = serde_json::to_string(root)?;
+        let root_json = serde_json::to_vec(root)?;
+        write_atomic(&self.root_path(), |mut f| {
+            f.write_all(&root_json)?;
+            Ok(f)
+        })?;
 
-        let write_txn = self.db.begin_write().map_err(db_err)?;
+        let mut paragraphs: BTreeMap<String, &ParagraphNode> = BTreeMap::new();
+        for para in root
+            .sections
+            .iter()
+            .flat_map(|s| &s.flows)
+            .flat_map(|f| &f.paragraphs)
         {
-            let mut meta_table = write_txn.open_table(TABLE_METADATA).map_err(db_err)?;
-            meta_table
-                .insert("doc_root", root_json.as_str())
-                .map_err(db_err)?;
-
-            // The paragraph index mirrors exactly this snapshot: drop rows of
-            // paragraphs that no longer exist before re-inserting.
-            write_txn.delete_table(TABLE_PARAGRAPHS).map_err(db_err)?;
-            let mut para_table = write_txn.open_table(TABLE_PARAGRAPHS).map_err(db_err)?;
-            for para in root
-                .sections
-                .iter()
-                .flat_map(|s| &s.flows)
-                .flat_map(|f| &f.paragraphs)
-            {
-                let para_id_str = para.id.to_string();
-                let para_json = serde_json::to_string(para)?;
-                para_table
-                    .insert(para_id_str.as_str(), para_json.as_str())
-                    .map_err(db_err)?;
-            }
+            paragraphs.insert(para.id.to_string(), para);
         }
-        write_txn.commit().map_err(db_err)?;
+        let paras_json = serde_json::to_vec(&paragraphs)?;
+        write_atomic(&self.paragraphs_path(), |mut f| {
+            f.write_all(&paras_json)?;
+            Ok(f)
+        })?;
         Ok(())
     }
 
     /// Loads the latest document snapshot from the workspace.
     pub fn load_document(&self) -> Result<DocumentModel, StorageError> {
-        let read_txn = self.db.begin_read().map_err(db_err)?;
-        let meta_table = read_txn.open_table(TABLE_METADATA).map_err(db_err)?;
-
-        let root_val = meta_table.get("doc_root").map_err(db_err)?.ok_or_else(|| {
-            StorageError::DocumentModel("Document root not found in workspace".into())
-        })?;
-
-        let root: DocumentRoot = serde_json::from_str(root_val.value())?;
+        let path = self.root_path();
+        if !path.exists() {
+            return Err(StorageError::DocumentModel(
+                "Document root not found in workspace".into(),
+            ));
+        }
+        let bytes = fs::read(&path)?;
+        let root: DocumentRoot = serde_json::from_slice(&bytes)?;
         Ok(DocumentModel::new(root))
     }
 
     /// Loads a single paragraph of the latest snapshot without parsing the
-    /// whole document.
+    /// whole document root.
     pub fn load_paragraph(&self, id: NodeId) -> Result<Option<ParagraphNode>, StorageError> {
-        let read_txn = self.db.begin_read().map_err(db_err)?;
-        let table = read_txn.open_table(TABLE_PARAGRAPHS).map_err(db_err)?;
-        let key = id.to_string();
-        match table.get(key.as_str()).map_err(db_err)? {
-            Some(json) => Ok(Some(serde_json::from_str(json.value())?)),
-            None => Ok(None),
+        let path = self.paragraphs_path();
+        if !path.exists() {
+            return Ok(None);
         }
+        let bytes = fs::read(&path)?;
+        let mut map: BTreeMap<String, ParagraphNode> = serde_json::from_slice(&bytes)?;
+        Ok(map.remove(&id.to_string()))
     }
 
     /// Appends a transactional edit to the persistent WAL log.
@@ -124,30 +110,35 @@ impl DocumentWorkspace {
         tx: &CompoundTransaction,
         tx_index: u64,
     ) -> Result<(), StorageError> {
-        let tx_json = serde_json::to_string(tx)?;
-        let write_txn = self.db.begin_write().map_err(db_err)?;
-        {
-            let mut tx_table = write_txn.open_table(TABLE_TRANSACTIONS).map_err(db_err)?;
-            tx_table
-                .insert(tx_index, tx_json.as_str())
-                .map_err(db_err)?;
-        }
-        write_txn.commit().map_err(db_err)?;
+        let line = serde_json::to_string(&(tx_index, tx))?;
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.tx_log_path())?;
+        writeln!(file, "{line}")?;
+        file.sync_all()?;
         Ok(())
     }
 
     /// Loads the recorded transaction history from the workspace, in index order.
     pub fn load_transactions(&self) -> Result<Vec<CompoundTransaction>, StorageError> {
-        let read_txn = self.db.begin_read().map_err(db_err)?;
-        let tx_table = read_txn.open_table(TABLE_TRANSACTIONS).map_err(db_err)?;
-
-        let mut txs = Vec::new();
-        for item in tx_table.iter().map_err(db_err)? {
-            let (_, val) = item.map_err(db_err)?;
-            let tx: CompoundTransaction = serde_json::from_str(val.value())?;
-            txs.push(tx);
+        let path = self.tx_log_path();
+        if !path.exists() {
+            return Ok(Vec::new());
         }
-        Ok(txs)
+        let file = fs::File::open(path)?;
+        let reader = BufReader::new(file);
+        let mut ordered: BTreeMap<u64, CompoundTransaction> = BTreeMap::new();
+        for line in reader.lines() {
+            let line = line?;
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let (idx, tx): (u64, CompoundTransaction) = serde_json::from_str(trimmed)?;
+            ordered.insert(idx, tx);
+        }
+        Ok(ordered.into_values().collect())
     }
 }
 
@@ -156,7 +147,6 @@ mod tests {
     use super::*;
     use tok_core::id::FractionalIndex;
 
-    /// Regression: deleted paragraphs stayed in the paragraph table forever.
     #[test]
     fn snapshot_drops_deleted_paragraphs() {
         let ws = DocumentWorkspace::create_temporary().unwrap();

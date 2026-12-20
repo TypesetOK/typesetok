@@ -1,7 +1,7 @@
 //! `tok-storage` - Professional Storage Engine for TypesetOK (TOK).
 //!
 //! Provides:
-//! - `DocumentWorkspace`: ACID transactional workspace with redb and continuous transaction logging.
+//! - `DocumentWorkspace`: Crash-resilient file-backed workspace with atomic snapshots and WAL logging.
 //! - `TokPackage`: Official `.tok` ZIP archive container with atomic safe-save.
 //! - `TokBook`: Multi-document coordinator for complex multi-volume holy books.
 //! - `MigrationPipeline`: Forward/backward schema compatibility.

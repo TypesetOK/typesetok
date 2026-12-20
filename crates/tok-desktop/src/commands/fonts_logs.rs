@@ -1,0 +1,89 @@
+#![allow(unused_imports)]
+use super::*;
+use crate::fonts;
+use crate::plugins::{LoadedPlugin, PluginSystemStatus};
+use crate::state::{trace_milestone, AppState};
+use crate::updater::{
+    self, ApplyUpdateResult, DownloadUpdateResult, OfflineUpdateCandidate, UpdateCheckResult,
+};
+use base64::Engine;
+use flate2::read::DeflateDecoder;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+use tok_engine_service::{write_atomic, PdfRenderRequest, PreflightRequest, WorkspaceSession};
+use zip::ZipArchive;
+
+#[tauri::command]
+pub async fn tok_inspect_font(
+    state: State<'_, AppState>,
+    font_path: String,
+) -> Result<Value, String> {
+    let resolved = authorize_read_path(&state, &font_path)?;
+    tauri::async_runtime::spawn_blocking(move || fonts::inspect_font(&resolved))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn tok_install_font(
+    state: State<'_, AppState>,
+    font_path: String,
+) -> Result<Value, String> {
+    let resolved = authorize_read_path(&state, &font_path)?;
+    let fonts_dir = state.fonts_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || fonts::install_font(&resolved, &fonts_dir))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn tok_list_user_fonts(
+    state: State<'_, AppState>,
+) -> Result<Vec<fonts::UserFontEntry>, String> {
+    let fonts_dir = state.fonts_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || fonts::list_user_fonts(&fonts_dir))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn tok_list_system_fonts() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(fonts::list_system_fonts)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn tok_get_recent_logs(state: State<'_, AppState>) -> Vec<String> {
+    state.logger.get_recent_logs(100)
+}
+
+#[tauri::command]
+pub fn tok_open_logs_folder(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+    let dir = state.logger.logs_dir();
+    let _ = fs::create_dir_all(dir);
+    app.opener()
+        .open_path(dir.to_string_lossy().into_owned(), None::<&str>)
+        .map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn tok_clean_old_logs(state: State<'_, AppState>, days: Option<u64>) -> usize {
+    state.logger.clean_old_logs(days)
+}
+
+#[tauri::command]
+pub fn tok_set_log_retention(state: State<'_, AppState>, days: u64) {
+    state.logger.set_retention_days(days);
+}
+
