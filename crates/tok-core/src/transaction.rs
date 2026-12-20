@@ -84,6 +84,14 @@ pub enum AtomicOperation {
         style: crate::styles::CharacterStyle,
         previous_style: Option<crate::styles::CharacterStyle>,
     },
+    RemoveParagraphStyleDefinition {
+        style_id: String,
+        previous_style: Option<crate::styles::ParagraphStyle>,
+    },
+    RemoveCharacterStyleDefinition {
+        style_id: String,
+        previous_style: Option<crate::styles::CharacterStyle>,
+    },
     UpsertInlineNote {
         node_id: NodeId,
         note: crate::notes::InlineNote,
@@ -279,9 +287,9 @@ impl AtomicOperation {
                     style: prev.clone(),
                     previous_style: Some(style.clone()),
                 },
-                None => AtomicOperation::SetParagraphStyleDefinition {
-                    style: style.clone(),
-                    previous_style: None,
+                None => AtomicOperation::RemoveParagraphStyleDefinition {
+                    style_id: style.id.clone(),
+                    previous_style: Some(style.clone()),
                 },
             },
             AtomicOperation::SetCharacterStyleDefinition {
@@ -292,8 +300,34 @@ impl AtomicOperation {
                     style: prev.clone(),
                     previous_style: Some(style.clone()),
                 },
-                None => AtomicOperation::SetCharacterStyleDefinition {
-                    style: style.clone(),
+                None => AtomicOperation::RemoveCharacterStyleDefinition {
+                    style_id: style.id.clone(),
+                    previous_style: Some(style.clone()),
+                },
+            },
+            AtomicOperation::RemoveParagraphStyleDefinition {
+                style_id,
+                previous_style,
+            } => match previous_style {
+                Some(prev) => AtomicOperation::SetParagraphStyleDefinition {
+                    style: prev.clone(),
+                    previous_style: None,
+                },
+                None => AtomicOperation::RemoveParagraphStyleDefinition {
+                    style_id: style_id.clone(),
+                    previous_style: None,
+                },
+            },
+            AtomicOperation::RemoveCharacterStyleDefinition {
+                style_id,
+                previous_style,
+            } => match previous_style {
+                Some(prev) => AtomicOperation::SetCharacterStyleDefinition {
+                    style: prev.clone(),
+                    previous_style: None,
+                },
+                None => AtomicOperation::RemoveCharacterStyleDefinition {
+                    style_id: style_id.clone(),
                     previous_style: None,
                 },
             },
@@ -766,6 +800,34 @@ impl AtomicOperation {
                     })
                 }
             }
+            AtomicOperation::RemoveParagraphStyleDefinition { style_id, .. } => {
+                if let Some(pos) = doc.paragraph_styles.iter().position(|s| s.id == *style_id) {
+                    let removed = doc.paragraph_styles.remove(pos);
+                    Ok(AtomicOperation::RemoveParagraphStyleDefinition {
+                        style_id: style_id.clone(),
+                        previous_style: Some(removed),
+                    })
+                } else {
+                    Ok(AtomicOperation::RemoveParagraphStyleDefinition {
+                        style_id: style_id.clone(),
+                        previous_style: None,
+                    })
+                }
+            }
+            AtomicOperation::RemoveCharacterStyleDefinition { style_id, .. } => {
+                if let Some(pos) = doc.character_styles.iter().position(|s| s.id == *style_id) {
+                    let removed = doc.character_styles.remove(pos);
+                    Ok(AtomicOperation::RemoveCharacterStyleDefinition {
+                        style_id: style_id.clone(),
+                        previous_style: Some(removed),
+                    })
+                } else {
+                    Ok(AtomicOperation::RemoveCharacterStyleDefinition {
+                        style_id: style_id.clone(),
+                        previous_style: None,
+                    })
+                }
+            }
             AtomicOperation::UpsertInlineNote { node_id, note, .. } => {
                 let p = doc
                     .find_paragraph_mut(*node_id)
@@ -907,7 +969,9 @@ impl AtomicOperation {
             | AtomicOperation::DeleteParagraph { paragraph, .. } => Some(paragraph.id),
             AtomicOperation::MergeParagraphs { first_node_id, .. } => Some(*first_node_id),
             AtomicOperation::SetParagraphStyleDefinition { .. }
-            | AtomicOperation::SetCharacterStyleDefinition { .. } => None,
+            | AtomicOperation::SetCharacterStyleDefinition { .. }
+            | AtomicOperation::RemoveParagraphStyleDefinition { .. }
+            | AtomicOperation::RemoveCharacterStyleDefinition { .. } => None,
         }
     }
 }

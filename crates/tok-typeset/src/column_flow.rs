@@ -877,11 +877,11 @@ impl ColumnBalanceSolver {
                             0.0
                         },
                         paragraph_id: item.line.paragraph_id,
-                        wrap_mode: tok_core::model::ImageWrapMode::default(),
-                        standoff_pt: 0.0,
-                        rotation_deg: 0.0,
-                        crop: None,
-                        border: None,
+                        wrap_mode: img.wrap_mode,
+                        standoff_pt: img.standoff_pt,
+                        rotation_deg: img.rotation_deg,
+                        crop: img.crop,
+                        border: img.border.clone(),
                     });
                 }
                 if let Some(orn) = &item.ornament {

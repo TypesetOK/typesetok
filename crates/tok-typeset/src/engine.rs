@@ -2147,6 +2147,10 @@ impl TypesettingEngine {
                     });
                 }
             }
+            let font_is_bold: Vec<bool> = fonts
+                .iter()
+                .map(|f| f.as_bytes().windows(4).any(|w| w.eq_ignore_ascii_case(b"bold")))
+                .collect();
             let glyph_boxes: Vec<GlyphBox> = justified
                 .glyphs
                 .into_iter()
@@ -2158,9 +2162,7 @@ impl TypesettingEngine {
                     let underline = glyph_underlines[gi];
                     let italic = glyph_italics[gi];
                     let fake_bold = glyph_weights[gi] >= tok_core::styles::FONT_WEIGHT_BOLD - 100
-                        && fonts
-                            .get(usize::from(font_index))
-                            .is_some_and(|f| !f.to_ascii_lowercase().contains("bold"));
+                        && !font_is_bold.get(usize::from(font_index)).copied().unwrap_or(false);
                     let b = GlyphBox {
                         glyph_id: g.glyph_id,
                         cluster: g.cluster,
@@ -2278,35 +2280,19 @@ impl TypesettingEngine {
         } else {
             side
         };
-        let page_config = PageGeometryConfig::new(
-            self.config.page_width_pt,
-            self.config.page_height_pt,
-            self.config.margin_inner_pt,
-            self.config.margin_outer_pt,
+        let (margin_left, margin_right) = match effective_side {
+            SpreadSide::Recto => (self.config.margin_inner_pt, self.config.margin_outer_pt),
+            SpreadSide::Verso => (self.config.margin_outer_pt, self.config.margin_inner_pt),
+        };
+        PhysicalRect::new(
+            margin_left,
             self.config.margin_top_pt,
-            self.config.margin_bottom_pt,
-            effective_side,
-        );
-        let mut solver = GeometricConstraintSolver::new();
-        let page_model = PageConstraintModel::new();
-        if page_model.apply(&mut solver, &page_config).is_ok() {
-            let r = page_model.get_content_rect(&solver);
-            PhysicalRect::new(r.x, r.y, r.width, r.height)
-        } else {
-            let (margin_left, margin_right) = match effective_side {
-                SpreadSide::Recto => (self.config.margin_inner_pt, self.config.margin_outer_pt),
-                SpreadSide::Verso => (self.config.margin_outer_pt, self.config.margin_inner_pt),
-            };
-            PhysicalRect::new(
-                margin_left,
-                self.config.margin_top_pt,
-                (self.config.page_width_pt - margin_left - margin_right).max(0.0),
-                (self.config.page_height_pt
-                    - self.config.margin_top_pt
-                    - self.config.margin_bottom_pt)
-                    .max(0.0),
-            )
-        }
+            (self.config.page_width_pt - margin_left - margin_right).max(0.0),
+            (self.config.page_height_pt
+                - self.config.margin_top_pt
+                - self.config.margin_bottom_pt)
+                .max(0.0),
+        )
     }
 
     fn new_page(

@@ -325,7 +325,7 @@ mod tests {
 
     #[test]
     fn clusters_are_utf8_byte_offsets() {
-        let text = "aבּ😀ג";
+        let text = "aבּ\u{10348}ג";
         let run = TextShaper::shape_fallback(text, 12.0, true);
         for ((offset, ch), glyph) in text.char_indices().zip(&run.glyphs) {
             assert_eq!(glyph.cluster, offset as u32);

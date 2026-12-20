@@ -101,6 +101,7 @@ impl IncrementalPageBreaker {
         let mut converged_at_page = None;
         let mut reused_trailing_count = 0;
         let mut recomputed_count = 0;
+        let mut consecutive_blanks = 0usize;
 
         while start_idx < new_lines.len() {
             // Check if start_idx in new_lines matches a break token at the start of any previous page
@@ -112,14 +113,16 @@ impl IncrementalPageBreaker {
                 paragraph_id: new_lines[start_idx].paragraph_id,
             };
 
-            // Check for convergence with previous slices only after repaginating the affected page
+            // Check for convergence with previous slices only after repaginating the affected page,
+            // ensuring recto/verso page parity also matches.
             if recomputed_count > 0 {
+                let current_page_parity = result_pages.len() % 2;
                 let matching_prev_page_idx = previous_slices
                     .iter()
                     .enumerate()
                     .skip(first_affected_page + 1)
                     .position(|(idx, _)| {
-                        if idx == 0 {
+                        if idx == 0 || idx % 2 != current_page_parity {
                             false
                         } else if let Some(prev_token) = &previous_slices[idx - 1].break_token {
                             prev_token == &current_token
@@ -149,10 +152,16 @@ impl IncrementalPageBreaker {
                 break;
             };
             if first_slice.is_blank {
+                consecutive_blanks += 1;
+                if consecutive_blanks >= 2 {
+                    // Prevent infinite blank-page loop on conflicting odd+even break constraints.
+                    break;
+                }
                 recomputed_count += 1;
                 result_pages.push(first_slice);
                 continue;
             }
+            consecutive_blanks = 0;
             let lines_consumed = first_slice.lines.len();
 
             if lines_consumed == 0 {
