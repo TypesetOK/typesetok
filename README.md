@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <strong>Current Version: v0.72.1</strong> •
   <a href="https://github.com/TypesetOK/typesetok/releases">Download</a> •
   <a href="#features">Features</a> •
   <a href="#installation">Installation</a> •
@@ -26,7 +27,7 @@
 
 ---
 
-**TypesetOK (TOK)** is a desktop publishing (DTP) application for Windows designed for Hebrew typography, bilingual/bidirectional texts, and complex multi-stream book layouts. Whether you are typesetting a novel, an academic edition, a *Shu"t* (Responsa), *Mikraot Gedolot*, or a Talmudic *Tzurat HaDaf*, TypesetOK gives you precise page control and print-ready PDF output without relying on cloud services.
+**TypesetOK (TOK)** is a desktop publishing (DTP) application for Windows designed for Hebrew typography, bilingual/bidirectional texts, and complex multi-stream book layouts. Whether you are typesetting a novel, an academic edition, a *Shu"t* (Responsa), *Mikraot Gedolot*, or a Talmudic *Tzurat HaDaf*, TypesetOK gives you precise page control and print-ready PDF output locally without requiring cloud services (with optional AI assistant and external translation API integrations).
 
 ---
 
@@ -44,13 +45,16 @@
 - **Sacred Book Design Wizard:** Guided setup for traditional book layouts, dedication and memorial pages, and a local ornaments library (SVG, PNG, JPEG).
 - **Layout Template Detection:** Import an existing PDF or scanned page to automatically detect its structure and match it to a TypesetOK template.
 
-### Writing & Editing Workspace
+### Writing, AI Assistant & Editing Workspace
+- **Welcome Shelf & Studio Shell:** Bound leather-style book covers with real cover previews on the welcome screen, unified window controls, a reorganized 36px status bar with a print-check pill, and full Hebrew/English localization across all dialogs and the built-in user guide.
 - **Focused Workspace Modes:** Switch between **Writing** and **Typesetting** views with an optional split-view toggle, persistent structure sidebar, and non-blocking docked drawers alongside the live page canvas.
-- **Interactive Canvas & Story Editor:** Edit long chapters smoothly in the ProseMirror-based Story Editor, double-click a page frame for inline adjustments, or drag interactive canvas handles to resize margins and frames with live mm/pt readouts.
-- **Self-Contained Project Files (`.tok`):** Documents, fonts, and embedded assets are saved atomically in a single portable `.tok` package.
+- **Interactive Canvas & Story Editor:** Edit long chapters smoothly in the ProseMirror-based Story Editor with an upgraded toolbar (popovers, free font sizing, contrast handling, and preserved alignment modes), double-click a page frame for inline adjustments, or drag interactive canvas handles to resize margins and frames with live mm/pt readouts.
+- **AI Assistant & External Agents (Opt-In):** Docked AI side panel powered by the shared `AI Action IR v3.0.0` schema (48 ops) with streaming responses, support for local (Ollama, LM Studio) and cloud providers (OpenAI-compatible, Anthropic, Gemini), smart text chunking, sacred-name protection, a secured local Agent API (`MCP`/`ACP`), and a `tok-cli mcp` stdio server. See [`docs/AI_ASSISTANT.md`](./docs/AI_ASSISTANT.md).
+- **External Translation & Otzaria Integration:** Hebrew/English translation via user-configured external APIs (with Windows DPAPI-encrypted key storage), alongside Otzaria citation detection, deep links, and batch reference verification. See [`docs/OTZARIA_INTEGRATION.md`](./docs/OTZARIA_INTEGRATION.md).
+- **Self-Contained Project Files (`.tok`) & Diagnostics:** Documents, fonts, and embedded assets are saved atomically in a single portable `.tok` package, backed by plain-language error messages, unclean-exit recovery prompts, and a Problem Report dialog with copyable diagnostic logs.
 
 ### Print-Ready Export & Proofreading
-- **Print-Standard PDF Export:** Direct export to `PDF/X-1a:2001` and `PDF/X-4` with CMYK color support, spot colors, embedded or external ICC profiles, ICC rendering intent, CMYK soft-proof preview, 2-up booklet imposition, bleed/trim boxes, crop and registration marks, embedded font subsets, and PDF `/Outlines` + `/Link` annotations for TOC and cross-references.
+- **Print-Standard PDF Export:** Direct export to `PDF/X-1a:2001` and `PDF/X-4` with CMYK color support, spot colors, per-profile embedded or external ICC profiles and LUT tables (`FOGRA39`, `FOGRA51`, `GRACoL2013`, `ISO Coated v2`, `SWOP2006`), ICC rendering intent, CMYK soft-proof preview, 2-up booklet imposition, bleed/trim boxes, crop and registration marks, embedded font subsets (including table fonts/colors), and PDF `/Outlines` + `/Link` annotations for TOC and cross-references.
 - **Preflight, Prepress Plugins & Automatic Updates:** Built-in pre-press checks (`Preflight`, `DivineNameShield`, `HebrewGrepAcronym`) to catch missing fonts, layout overflows, and Divine Names (*Shemot*) before print, plus automatic background updates from GitHub Releases.
 
 ---

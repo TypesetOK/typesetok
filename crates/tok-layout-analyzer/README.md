@@ -7,7 +7,8 @@ Page Layout & Form Recognition Engine for **TypesetOK**.
 Implements a two-stage cascaded hybrid pipeline:
 
 1. **Vector Fast-Path (`pdf_vector`)**: Extracts text boxes, font names, font sizes, and horizontal rules directly from PDF text streams.
-2. **Raster Scan Path (`preprocess` + `xycut` + `rules`)**:
+2. **Raster Scan Path (`image_decode` + `preprocess` + `xycut` + `rules` + `ocr`)**:
+   - Built-in raster decoder (`image_decode`) for PNG/JPEG/TIFF inputs, with Tesseract OCR fallback (`ocr`) for non-PGM images.
    - Automatic two-page spread splitting (`spread_split`) for open-book scans (`W > H`).
    - Gutter shadow normalization, projection-variance deskewing (`±10°`), and Sauvola adaptive binarization.
    - Recursive XY-Cut segmentation, connected-component line-height estimation, L-shape detection (`lshape`), and Hebrew Square-vs-Rashi script heuristics (`script_classifier`).
