@@ -13,13 +13,13 @@ use crate::state::SettingsStore;
 use reqwest::Url;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 use tok_core::hebrew::{vocalize_text, NikudOptions};
 use tok_core::translate::{translate_text, TranslateOptions, TranslationLanguage};
@@ -42,6 +42,81 @@ const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 const MAX_HEADER_BYTES: usize = 16 * 1024;
 const MAX_CONCURRENT_CONNS: usize = 16;
 const IO_TIMEOUT_SECS: u64 = 5;
+const WRITE_APPROVAL_TIMEOUT_SECS: u64 = 60;
+
+#[derive(Default)]
+pub struct WriteApprovalBroker {
+    next_id: AtomicU64,
+    pending: Mutex<HashMap<String, mpsc::SyncSender<bool>>>,
+}
+
+impl WriteApprovalBroker {
+    pub fn register(&self) -> (String, mpsc::Receiver<bool>) {
+        let seq = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let id = format!("agent-write-{seq}-{ts}");
+        let (tx, rx) = mpsc::sync_channel(1);
+        if let Ok(mut map) = self.pending.lock() {
+            map.insert(id.clone(), tx);
+        }
+        (id, rx)
+    }
+
+    pub fn resolve(&self, request_id: &str, approved: bool) -> bool {
+        let sender = self
+            .pending
+            .lock()
+            .ok()
+            .and_then(|mut map| map.remove(request_id));
+        if let Some(tx) = sender {
+            tx.send(approved).is_ok()
+        } else {
+            false
+        }
+    }
+
+    pub fn cancel(&self, request_id: &str) {
+        if let Ok(mut map) = self.pending.lock() {
+            map.remove(request_id);
+        }
+    }
+
+    pub fn request_approval(
+        &self,
+        app: &AppHandle,
+        source: &str,
+        summary: &str,
+        actions: &[AiIrOp],
+        timeout: Duration,
+    ) -> Result<(), String> {
+        let (request_id, rx) = self.register();
+        if let Err(err) = app.emit(
+            "tok:event",
+            json!({
+                "type": "agent-ir-approval-request",
+                "requestId": request_id,
+                "source": source,
+                "summary": summary,
+                "actionsCount": actions.len(),
+                "actions": actions
+            }),
+        ) {
+            self.cancel(&request_id);
+            return Err(format!("Failed to emit write approval prompt: {err}"));
+        }
+        match rx.recv_timeout(timeout) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err("Write request denied by user".to_string()),
+            Err(_) => {
+                self.cancel(&request_id);
+                Err("Write approval timed out or UI did not respond".to_string())
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,6 +137,7 @@ pub struct AgentApiServer {
     running_port: Mutex<Option<u16>>,
     last_error: Mutex<Option<String>>,
     latest_snapshot: Arc<Mutex<Option<Value>>>,
+    approvals: Arc<WriteApprovalBroker>,
 }
 
 impl Default for AgentApiServer {
@@ -71,6 +147,7 @@ impl Default for AgentApiServer {
             running_port: Mutex::new(None),
             last_error: Mutex::new(None),
             latest_snapshot: Arc::new(Mutex::new(None)),
+            approvals: Arc::new(WriteApprovalBroker::default()),
         }
     }
 }
@@ -200,6 +277,10 @@ impl AgentApiServer {
         }
     }
 
+    pub fn resolve_write_approval(&self, request_id: &str, approved: bool) -> bool {
+        self.approvals.resolve(request_id, approved)
+    }
+
     pub fn status(&self, settings: &BTreeMap<String, String>) -> AgentApiStatus {
         let enabled = parse_bool_setting(settings, SETTING_AGENT_ENABLED);
         let port = parse_port_setting(settings);
@@ -323,6 +404,7 @@ impl AgentApiServer {
         let store_clone = Arc::clone(settings_store);
         let session_clone = Arc::clone(session);
         let snap_clone = Arc::clone(&self.latest_snapshot);
+        let approvals_clone = Arc::clone(&self.approvals);
         let active_conns = Arc::new(AtomicUsize::new(0));
 
         thread::Builder::new()
@@ -355,6 +437,7 @@ impl AgentApiServer {
                     let st = Arc::clone(&store_clone);
                     let sess = Arc::clone(&session_clone);
                     let snap = Arc::clone(&snap_clone);
+                    let approvals = Arc::clone(&approvals_clone);
                     let app_clone = app.clone();
                     thread::Builder::new()
                         .name("tok-agent-conn".to_string())
@@ -365,7 +448,14 @@ impl AgentApiServer {
                             let _ = stream
                                 .set_write_timeout(Some(Duration::from_secs(IO_TIMEOUT_SECS)));
                             let settings = st.lock().map(|s| s.snapshot()).unwrap_or_default();
-                            let _ = handle_connection(stream, &settings, &snap, &sess, &app_clone);
+                            let _ = handle_connection(
+                                stream,
+                                &settings,
+                                &snap,
+                                &sess,
+                                &approvals,
+                                &app_clone,
+                            );
                         })
                         .ok();
                 }
@@ -533,6 +623,7 @@ fn handle_connection(
     settings: &BTreeMap<String, String>,
     latest_snapshot: &Arc<Mutex<Option<Value>>>,
     session: &Arc<Mutex<WorkspaceSession>>,
+    approvals: &Arc<WriteApprovalBroker>,
     app: &AppHandle,
 ) -> Result<(), ()> {
     let req = match read_http_request(&mut stream) {
@@ -663,6 +754,21 @@ fn handle_connection(
             let snap = latest_snapshot.lock().ok().and_then(|g| g.clone());
             match validate_ir_plan_with_snapshot(&raw, snap.as_ref()) {
                 Ok(res) => {
+                    if let Err(reason) = approvals.request_approval(
+                        app,
+                        "HTTP /api/v1/ir/apply",
+                        &res.summary,
+                        &res.accepted_actions,
+                        Duration::from_secs(WRITE_APPROVAL_TIMEOUT_SECS),
+                    ) {
+                        write_json_response(
+                            &mut stream,
+                            403,
+                            "Forbidden",
+                            &json!({ "error": reason }),
+                        );
+                        return Ok(());
+                    }
                     emit_ir_apply_event(app, &res.summary, &res.accepted_actions);
                     write_json_response(
                         &mut stream,
@@ -697,7 +803,7 @@ fn handle_connection(
                     return Ok(());
                 }
             };
-            match dispatch_mcp_jsonrpc(&rpc, allow_writes, latest_snapshot, session, app) {
+            match dispatch_mcp_jsonrpc(&rpc, allow_writes, latest_snapshot, session, approvals, app) {
                 Some(response) => write_json_response(&mut stream, 200, "OK", &response),
                 None => write_empty_response(&mut stream, 204, "No Content"),
             }
@@ -729,7 +835,12 @@ fn desktop_mcp_tools() -> Value {
     json!([
         {
             "name": "tok_get_capabilities",
-            "description": "Return the complete TypesetOK AI Action IR capability manifest JSON (32 ops).",
+            "description": "Return the complete TypesetOK AI Action IR capability manifest JSON (48 ops).",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "tok_typeset_document",
+            "description": "Return current page count and page summaries from the active document session.",
             "inputSchema": { "type": "object", "properties": {} }
         },
         {
@@ -804,6 +915,7 @@ fn dispatch_mcp_jsonrpc(
     allow_writes: bool,
     latest_snapshot: &Arc<Mutex<Option<Value>>>,
     session: &Arc<Mutex<WorkspaceSession>>,
+    approvals: &Arc<WriteApprovalBroker>,
     app: &AppHandle,
 ) -> Option<Value> {
     let has_id = req.get("id").is_some();
@@ -830,24 +942,76 @@ fn dispatch_mcp_jsonrpc(
         "notifications/initialized" | "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": desktop_mcp_tools() })),
         "resources/list" => Ok(json!({
-            "resources": [{
-                "uri": "tok://capabilities/ir",
-                "name": "TypesetOK AI Action IR Capabilities",
-                "mimeType": "application/json"
-            }]
+            "resources": [
+                {
+                    "uri": "tok://capabilities/ir",
+                    "name": "TypesetOK AI Action IR Capabilities (v3.0.0)",
+                    "mimeType": "application/json"
+                },
+                {
+                    "uri": "tok://document/snapshot",
+                    "name": "Active Document Snapshot",
+                    "mimeType": "application/json"
+                },
+                {
+                    "uri": "tok://document/preflight",
+                    "name": "Active Document Preflight Report",
+                    "mimeType": "application/json"
+                }
+            ]
         })),
         "resources/read" => {
             let uri = params.get("uri").and_then(|v| v.as_str()).unwrap_or("");
-            if uri == "tok://capabilities/ir" {
-                Ok(json!({
+            match uri {
+                "tok://capabilities/ir" => Ok(json!({
                     "contents": [{
                         "uri": uri,
                         "mimeType": "application/json",
                         "text": AI_CAPABILITIES_JSON
                     }]
-                }))
-            } else {
-                Err((-32602, format!("Unknown resource URI: {uri}")))
+                })),
+                "tok://document/snapshot" => {
+                    let snap = latest_snapshot
+                        .lock()
+                        .ok()
+                        .and_then(|g| g.clone())
+                        .unwrap_or_else(|| json!({ "error": "No active snapshot available" }));
+                    Ok(json!({
+                        "contents": [{
+                            "uri": uri,
+                            "mimeType": "application/json",
+                            "text": serde_json::to_string_pretty(&snap).unwrap_or_default()
+                        }]
+                    }))
+                }
+                "tok://document/preflight" => {
+                    let text = match session.lock() {
+                        Ok(res) => match res.document() {
+                            Some(doc) => {
+                                let pages: Vec<_> =
+                                    res.last_pages().iter().map(|p| (**p).clone()).collect();
+                                let report = evaluate_preflight(
+                                    doc.root(),
+                                    &pages,
+                                    res.font_manager(),
+                                    res.assets_package(),
+                                    &PreflightRequest::default(),
+                                );
+                                serde_json::to_string_pretty(&report).unwrap_or_default()
+                            }
+                            None => json!({ "error": "No active document" }).to_string(),
+                        },
+                        Err(_) => json!({ "error": "Session lock poisoned" }).to_string(),
+                    };
+                    Ok(json!({
+                        "contents": [{
+                            "uri": uri,
+                            "mimeType": "application/json",
+                            "text": text
+                        }]
+                    }))
+                }
+                _ => Err((-32602, format!("Unknown resource URI: {uri}"))),
             }
         }
         "tools/call" => {
@@ -894,17 +1058,30 @@ fn dispatch_mcp_jsonrpc(
                         let snap = latest_snapshot.lock().ok().and_then(|g| g.clone());
                         match validate_ir_plan_with_snapshot(plan_json, snap.as_ref()) {
                             Ok(res) => {
-                                emit_ir_apply_event(app, &res.summary, &res.accepted_actions);
-                                Ok(json!({
-                                    "content": [{
-                                        "type": "text",
-                                        "text": serde_json::to_string_pretty(&json!({
-                                            "dispatched": res.accepted_actions.len(),
-                                            "rejected": res.rejected_actions,
-                                            "warnings": res.warnings
-                                        })).unwrap_or_default()
-                                    }]
-                                }))
+                                if let Err(reason) = approvals.request_approval(
+                                    app,
+                                    "MCP tok_apply_ir",
+                                    &res.summary,
+                                    &res.accepted_actions,
+                                    Duration::from_secs(WRITE_APPROVAL_TIMEOUT_SECS),
+                                ) {
+                                    Ok(json!({
+                                        "isError": true,
+                                        "content": [{ "type": "text", "text": reason }]
+                                    }))
+                                } else {
+                                    emit_ir_apply_event(app, &res.summary, &res.accepted_actions);
+                                    Ok(json!({
+                                        "content": [{
+                                            "type": "text",
+                                            "text": serde_json::to_string_pretty(&json!({
+                                                "dispatched": res.accepted_actions.len(),
+                                                "rejected": res.rejected_actions,
+                                                "warnings": res.warnings
+                                            })).unwrap_or_default()
+                                        }]
+                                    }))
+                                }
                             }
                             Err(e) => Ok(json!({
                                 "isError": true,
@@ -913,6 +1090,31 @@ fn dispatch_mcp_jsonrpc(
                         }
                     }
                 }
+                "tok_typeset_document" => match session.lock() {
+                    Ok(res) => {
+                        let pages = res.last_pages();
+                        let summaries: Vec<Value> = pages
+                            .iter()
+                            .enumerate()
+                            .map(|(i, p)| {
+                                json!({
+                                    "pageIndex": i,
+                                    "gematria": p.page_number_gematria,
+                                    "widthPt": p.dimensions.width,
+                                    "heightPt": p.dimensions.height,
+                                    "frameCount": p.frames.len()
+                                })
+                            })
+                            .collect();
+                        Ok(json!({
+                            "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({
+                                "pageCount": pages.len(),
+                                "pages": summaries
+                            })).unwrap_or_default() }]
+                        }))
+                    }
+                    Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
+                },
                 "tok_proofread_sacred" => match session.lock() {
                     Ok(res) => match res.document() {
                         Some(doc) => {
@@ -1018,32 +1220,35 @@ fn dispatch_mcp_jsonrpc(
                             "content": [{ "type": "text", "text": "Missing required string argument 'text'" }]
                         }))
                     } else {
-                        let (src, dst) = match dir {
-                            "he_to_en" => (TranslationLanguage::He, TranslationLanguage::En),
-                            "en_to_he" => (TranslationLanguage::En, TranslationLanguage::He),
-                            "ar_to_he" => (TranslationLanguage::Arc, TranslationLanguage::He),
-                            other => {
-                                return Ok(json!({
-                                    "isError": true,
-                                    "content": [{ "type": "text", "text": format!("Unsupported translation direction '{other}'. Supported: he_to_en, en_to_he, ar_to_he.") }]
-                                }));
+                        let lang_pair = match dir {
+                            "he_to_en" => Ok((TranslationLanguage::He, TranslationLanguage::En)),
+                            "en_to_he" => Ok((TranslationLanguage::En, TranslationLanguage::He)),
+                            "ar_to_he" => Ok((TranslationLanguage::Arc, TranslationLanguage::He)),
+                            other => Err(format!("Unsupported translation direction '{other}'. Supported: he_to_en, en_to_he, ar_to_he.")),
+                        };
+                        match lang_pair {
+                            Ok((src, dst)) => {
+                                let opts = TranslateOptions {
+                                    source_lang: src,
+                                    target_lang: dst,
+                                    ..Default::default()
+                                };
+                                let (translated, words_translated) = translate_text(text, &opts);
+                                Ok(json!({
+                                    "content": [{
+                                        "type": "text",
+                                        "text": serde_json::to_string_pretty(&json!({
+                                            "text": translated,
+                                            "wordsTranslated": words_translated
+                                        })).unwrap_or_default()
+                                    }]
+                                }))
                             }
-                        };
-                        let opts = TranslateOptions {
-                            source_lang: src,
-                            target_lang: dst,
-                            ..Default::default()
-                        };
-                        let (translated, words_translated) = translate_text(text, &opts);
-                        Ok(json!({
-                            "content": [{
-                                "type": "text",
-                                "text": serde_json::to_string_pretty(&json!({
-                                    "text": translated,
-                                    "wordsTranslated": words_translated
-                                })).unwrap_or_default()
-                            }]
-                        }))
+                            Err(msg) => Ok(json!({
+                                "isError": true,
+                                "content": [{ "type": "text", "text": msg }]
+                            })),
+                        }
                     }
                 }
                 _ => Err((-32601, format!("Unknown tool: {tool}"))),
@@ -1101,10 +1306,10 @@ mod tests {
     }
 
     #[test]
-    fn desktop_mcp_exposes_10_tools() {
+    fn desktop_mcp_exposes_11_tools() {
         let tools = desktop_mcp_tools();
         let arr = tools.as_array().unwrap();
-        assert_eq!(arr.len(), 10);
+        assert_eq!(arr.len(), 11);
         let names: Vec<&str> = arr.iter().filter_map(|t| t["name"].as_str()).collect();
         assert!(names.contains(&"tok_proofread_sacred"));
         assert!(names.contains(&"tok_preflight"));
@@ -1112,5 +1317,25 @@ mod tests {
         assert!(names.contains(&"tok_translate_text"));
         assert!(names.contains(&"tok_generate_toc"));
         assert!(names.contains(&"tok_generate_indexes"));
+    }
+
+    #[test]
+    fn write_approval_broker_approves_denies_and_expires() {
+        let broker = WriteApprovalBroker::default();
+        assert!(!broker.resolve("nonexistent", true));
+
+        let (id_ok, rx_ok) = broker.register();
+        assert!(broker.resolve(&id_ok, true));
+        assert_eq!(rx_ok.recv_timeout(Duration::from_millis(200)).unwrap(), true);
+        assert!(!broker.resolve(&id_ok, false));
+
+        let (id_deny, rx_deny) = broker.register();
+        assert!(broker.resolve(&id_deny, false));
+        assert_eq!(rx_deny.recv_timeout(Duration::from_millis(200)).unwrap(), false);
+
+        let (id_timeout, rx_timeout) = broker.register();
+        assert!(rx_timeout.recv_timeout(Duration::from_millis(30)).is_err());
+        broker.cancel(&id_timeout);
+        assert!(!broker.resolve(&id_timeout, true));
     }
 }

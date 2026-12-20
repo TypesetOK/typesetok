@@ -27,7 +27,7 @@ fn tools_schema() -> Value {
     json!([
         {
             "name": "tok_get_capabilities",
-            "description": "Return the full TypesetOK AI Action IR capability manifest JSON (32 typed operations).",
+            "description": "Return the full TypesetOK AI Action IR capability manifest JSON (48 typed operations).",
             "inputSchema": { "type": "object", "properties": {} }
         },
         {
@@ -401,11 +401,18 @@ pub fn dispatch_jsonrpc(req: &Value) -> Option<Value> {
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools_schema() })),
         "resources/list" => Ok(json!({
-            "resources": [{
-                "uri": "tok://capabilities/ir",
-                "name": "TypesetOK AI Action IR Capabilities",
-                "mimeType": "application/json"
-            }]
+            "resources": [
+                {
+                    "uri": "tok://capabilities/ir",
+                    "name": "TypesetOK AI Action IR Capabilities (v3.0.0)",
+                    "mimeType": "application/json"
+                },
+                {
+                    "uri": "tok://capabilities/compact",
+                    "name": "TypesetOK AI Action IR Capabilities (Compact)",
+                    "mimeType": "application/json"
+                }
+            ]
         })),
         "resources/read" => {
             let uri = params.get("uri").and_then(|v| v.as_str()).unwrap_or("");
@@ -415,6 +422,14 @@ pub fn dispatch_jsonrpc(req: &Value) -> Option<Value> {
                         "uri": uri,
                         "mimeType": "application/json",
                         "text": AI_CAPABILITIES_JSON
+                    }]
+                }))
+            } else if uri == "tok://capabilities/compact" {
+                Ok(json!({
+                    "contents": [{
+                        "uri": uri,
+                        "mimeType": "application/json",
+                        "text": tok_engine_service::ai_ir::build_compact_capabilities_json()
                     }]
                 }))
             } else {
