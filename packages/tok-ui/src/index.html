@@ -1394,18 +1394,37 @@
     [aria-checked="true"] > .tok-radio-dot, [aria-checked="true"] .tok-radio-dot { border: 5px solid var(--tok-accent-primary); }
 
     /* Settings */
-    .tok-settings-card { width: min(880px, calc(100vw - 32px)); height: min(690px, calc(100vh - 32px)); }
-    .tok-settings-nav { width: clamp(150px, 23%, 200px); flex: none; display: flex; flex-direction: column; gap: 2px; padding: 14px 12px; background: var(--tok-bg-app); border-inline-end: 1px solid var(--tok-border-subtle); }
+    .tok-settings-card { width: min(920px, calc(100vw - 32px)); height: min(720px, calc(100vh - 32px)); }
+    .tok-settings-nav { width: clamp(160px, 22%, 210px); flex: none; display: flex; flex-direction: column; gap: 3px; padding: 14px 12px; background: var(--tok-bg-app); border-inline-end: 1px solid var(--tok-border-subtle); }
     .tok-settings-nav-btn {
       height: 36px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: none; border-radius: 8px;
       background: transparent; color: var(--tok-text-secondary); font-size: 13px; font-weight: 500; text-align: start;
+      transition: background 0.12s ease, color 0.12s ease;
     }
     .tok-settings-nav-btn:hover { background: var(--tok-bg-surface-hover); color: var(--tok-text-primary); }
     .tok-settings-nav-btn[aria-selected="true"] { background: var(--tok-accent-soft); color: var(--tok-accent-text); font-weight: 600; }
-    .tok-settings-version { margin-top: auto; padding: 0 12px; font-size: 12px; color: var(--tok-text-muted); }
+    .tok-settings-version { margin-top: auto; padding: 8px 12px 0; font-size: 11.5px; color: var(--tok-text-muted); border-top: 1px solid var(--tok-border-subtle); }
     .tok-settings-content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-    .tok-settings-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: clamp(16px, 2.5vw, 22px) clamp(16px, 3vw, 28px); display: flex; flex-direction: column; gap: 24px; }
-    .tok-settings-scroll > h2 { font-size: 15px; font-weight: 600; margin-bottom: -10px; }
+    .tok-settings-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px 28px; display: flex; flex-direction: column; gap: 16px; }
+    .tok-settings-scroll > h2 { font-size: 16px; font-weight: 600; margin: 0; }
+    .tok-settings-tab-head { display: flex; flex-direction: column; gap: 4px; padding-bottom: 10px; border-bottom: 1px solid var(--tok-border-subtle); }
+    .tok-settings-tab-head h2 { margin: 0; font-size: 17px; font-weight: 700; color: var(--tok-text-primary); letter-spacing: -0.01em; }
+    .tok-settings-tab-head p { margin: 0; font-size: 12.5px; color: var(--tok-text-secondary); line-height: 1.45; }
+    .tok-settings-section { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; background: var(--tok-bg-surface-1); border: 1px solid var(--tok-border-subtle); border-radius: 10px; }
+    .tok-settings-section-title { font-size: 13px; font-weight: 600; color: var(--tok-text-primary); margin: 0; }
+    .tok-settings-section-desc { font-size: 12px; color: var(--tok-text-secondary); margin: -6px 0 0; line-height: 1.45; }
+    .tok-settings-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px 18px; align-items: start; }
+    .tok-settings-grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+    .tok-settings-divider { height: 1px; background: var(--tok-border-subtle); margin: 2px 0; }
+    .tok-settings-details { border: 1px solid var(--tok-border-subtle); border-radius: 10px; background: var(--tok-bg-surface-1); overflow: hidden; }
+    .tok-settings-details > summary { padding: 12px 16px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--tok-text-primary); user-select: none; list-style-position: inside; }
+    .tok-settings-details > summary:hover { background: var(--tok-bg-surface-hover); }
+    .tok-settings-details-body { padding: 4px 16px 16px; display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--tok-border-subtle); }
+    .tok-settings-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tok-settings-preset-chip { font-size: 12px; padding: 4px 10px; height: 28px; border-radius: 6px; border: 1px solid var(--tok-border-subtle); background: var(--tok-bg-surface-2); color: var(--tok-text-primary); cursor: pointer; }
+    .tok-settings-preset-chip:hover { border-color: var(--tok-accent-primary); background: var(--tok-accent-soft); color: var(--tok-accent-text); }
+    .tok-settings-preset-chip.is-active { border-color: var(--tok-accent-primary); background: var(--tok-accent-soft); color: var(--tok-accent-text); font-weight: 600; }
+    .tok-settings-actions-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .tok-theme-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
     .tok-theme-card { flex-direction: column; padding: 10px; gap: 10px; }
     .tok-theme-card-label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; }

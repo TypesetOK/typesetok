@@ -667,15 +667,15 @@ export class ContextualInspector {
     progBox.appendChild(barTrack);
     wrap.appendChild(progBox);
 
-    const steps: { num: number; title: string; tip?: string }[] = [
-      { num: 1, title: '1. עיצוב', tip: 'בחירת תבנית עימוד כללית לספר. העברת עכבר מציגה תצוגה מקדימה על הבמה.' },
-      { num: 2, title: '2. עמוד', tip: 'קביעת גודל הדף והשוליים הפנימיים (לצד הכריכה) והחיצוניים.' },
-      { num: 3, title: '3. כותרת עליונה', tip: 'כותרת רצה בראש כל עמוד עם שם הספר או שם הפרק.' },
-      { num: 4, title: '4. פסקאות', tip: 'גופן, גודל אות, מרווח שורות וכניסת שורה ראשונה בגוף הטקסט.' },
-      { num: 5, title: '5. סגנונות', tip: 'עיצוב כותרות פרקים, סעיפים וציטוטים.' },
-      { num: 6, title: '6. הערות', tip: 'הגדרת הערות שוליים, קו מפריד ומספור.' },
-      { num: 7, title: '7. שער', tip: 'שם הספר, מחבר ופרטי עמוד השער.' },
-      { num: 8, title: '8. תוכן', tip: 'מספור עמודים (תלמודי, אותיות עבריות או ספרות) ותוכן עניינים.' }
+    const steps: { num: number; title: string }[] = [
+      { num: 1, title: '1. עיצוב' },
+      { num: 2, title: '2. עמוד' },
+      { num: 3, title: '3. כותרת עליונה' },
+      { num: 4, title: '4. פסקאות' },
+      { num: 5, title: '5. סגנונות' },
+      { num: 6, title: '6. הערות' },
+      { num: 7, title: '7. שער' },
+      { num: 8, title: '8. תוכן' }
     ];
 
     for (const st of steps) {
@@ -687,7 +687,6 @@ export class ContextualInspector {
       const headLeft = el('span', 'tok-wiz-step-title-wrap');
       headLeft.appendChild(el('span', 'tok-wiz-step-check', undefined, isDone ? '✓' : ''));
       headLeft.appendChild(el('span', undefined, undefined, st.title));
-      if (st.tip) headLeft.appendChild(this.createTipQ(st.tip));
       head.appendChild(headLeft);
       head.appendChild(icon(isOpen ? 'chevronUp' : 'chevronDown', 12));
       head.addEventListener('click', () => {

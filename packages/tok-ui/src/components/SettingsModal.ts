@@ -245,32 +245,58 @@ export class SettingsModal {
     return b;
   }
 
+  private tabHeader(title: string, desc: string): HTMLElement {
+    const head = el('div', 'tok-settings-tab-head');
+    head.appendChild(el('h2', undefined, undefined, title));
+    if (desc) head.appendChild(el('p', undefined, undefined, desc));
+    return head;
+  }
+
+  private sectionCard(title: string, content: HTMLElement | HTMLElement[], desc?: string): HTMLElement {
+    const card = el('section', 'tok-settings-section');
+    if (title) card.appendChild(el('h3', 'tok-settings-section-title', undefined, title));
+    if (desc) card.appendChild(el('p', 'tok-settings-section-desc', undefined, desc));
+    if (Array.isArray(content)) {
+      for (const c of content) card.appendChild(c);
+    } else {
+      card.appendChild(content);
+    }
+    return card;
+  }
+
   // --- Appearance ---
   private renderAppearanceTab(container: HTMLElement): void {
     const settings = themeManager.getSettings();
     const light = THEME_PALETTES.find((p) => p.id === 'light')!;
     const dark = THEME_PALETTES.find((p) => p.id === 'dark')!;
-
     const lang = i18n.getLanguage();
-    // Main themes: light / dark / follow the system
+
+    container.appendChild(this.tabHeader(t('settingsTabAppearance'), t('appearanceSettingsDesc')));
+
+    // 1. Themes card (primary + collapsible extra themes)
     const themes = el('div', 'tok-theme-grid', { role: 'radiogroup', 'aria-label': t('appearanceTheme') });
     themes.appendChild(this.themeCard('light', getThemeLabel(light, lang), appMiniature(light, 150), settings.paletteId === 'light'));
     themes.appendChild(this.themeCard('dark', getThemeLabel(dark, lang), appMiniature(dark, 150), settings.paletteId === 'dark'));
     const auto = el('span', undefined, { style: 'display:flex' });
     auto.append(appMiniature(light, 75), appMiniature(dark, 75));
     themes.appendChild(this.themeCard(SYSTEM_THEME, t('themeSystem'), auto, settings.paletteId === SYSTEM_THEME));
-    container.appendChild(group(t('appearanceTheme'), themes));
 
-    // The additional color themes
-    const more = el('div', 'tok-theme-grid', { role: 'radiogroup', 'aria-label': t('appearanceMoreThemes'), style: 'grid-template-columns:repeat(auto-fit,minmax(130px,1fr))' });
+    const moreDetails = el('details', 'tok-settings-details');
+    const isExtraTheme = settings.paletteId !== 'light' && settings.paletteId !== 'dark' && settings.paletteId !== SYSTEM_THEME;
+    if (isExtraTheme) moreDetails.setAttribute('open', '');
+    moreDetails.appendChild(el('summary', undefined, undefined, t('appearanceMoreThemes')));
+    const moreBody = el('div', 'tok-settings-details-body');
+    const more = el('div', 'tok-theme-grid', { role: 'radiogroup', 'aria-label': t('appearanceMoreThemes'), style: 'grid-template-columns:repeat(auto-fit,minmax(130px,1fr));padding-top:8px;' });
     for (const p of THEME_PALETTES.filter((x) => x.id !== 'light' && x.id !== 'dark')) {
       const cardEl = this.themeCard(p.id, getThemeLabel(p, lang), appMiniature(p, 120), settings.paletteId === p.id);
       cardEl.title = getThemePaletteDesc(p, lang);
       more.appendChild(cardEl);
     }
-    container.appendChild(group(t('appearanceMoreThemes'), more));
+    moreBody.appendChild(more);
+    moreDetails.appendChild(moreBody);
+    container.appendChild(this.sectionCard(t('appearanceTheme'), [themes, moreDetails]));
 
-    // Accent color
+    // 2. Colors & density card
     const current = ACCENT_PRESETS.find((a) => a.value.toLowerCase() === settings.accentColor.toLowerCase());
     const swRow = el('div', 'tok-swatches');
     const swatches = el('div', 'tok-swatches', { role: 'radiogroup', 'aria-label': t('appearanceAccentColor') });
@@ -288,10 +314,8 @@ export class SettingsModal {
     }
     swRow.appendChild(swatches);
     swRow.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary)' }, current ? getThemeLabel(current, lang) : settings.accentColor));
-    container.appendChild(group(t('appearanceAccentColor'), swRow, t('appearanceAccentHint')));
 
-    // Desk color & density
-    const two = el('div', undefined, { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:24px' });
+    const two = el('div', 'tok-settings-grid-2');
     const toneSelect = selectField(
       t('appearanceCanvasTone'),
       CANVAS_TONE_PRESETS.map((p) => ({ value: p.value, label: getThemeLabel(p, lang) })),
@@ -313,10 +337,10 @@ export class SettingsModal {
       themeManager.setDensity(id);
       this.callbacks.showToast(`${t('appearanceDensity')}: ${densities.find((d) => d.id === id)?.label}`);
     }, { fill: true, focusPrefix: 'density' })));
-    container.appendChild(two);
+    container.appendChild(this.sectionCard(t('appearanceAccentColor'), [swRow, el('div', 'tok-settings-divider'), two], t('appearanceAccentHint')));
 
-    // Page view & guides
-    const pageViewSection = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:12px;max-width:420px' });
+    // 3. Page view & guides card
+    const pageViewChildren: HTMLElement[] = [];
     if (this.callbacks.getZoom && this.callbacks.setZoom) {
       const curZoom = this.callbacks.getZoom();
       const zoomSelect = selectField(
@@ -332,28 +356,29 @@ export class SettingsModal {
         },
         { 'data-focus-key': 'appearance-zoom' }
       );
-      pageViewSection.appendChild(group(t('appearanceZoom'), zoomSelect));
+      zoomSelect.style.maxWidth = '200px';
+      pageViewChildren.push(group(t('appearanceZoom'), zoomSelect));
     }
     if (this.callbacks.getGuides && this.callbacks.setGuide) {
       const g = this.callbacks.getGuides();
-      const guideRows = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px' });
-      guideRows.appendChild(switchRow(t('appearanceShowMargins'), g.margins, (v) => this.callbacks.setGuide!('margins', v), { focusKey: 'guide-margins' }));
-      guideRows.appendChild(switchRow(t('appearanceShowBaseline'), g.baseline, (v) => this.callbacks.setGuide!('baseline', v), { focusKey: 'guide-baseline' }));
-      pageViewSection.appendChild(guideRows);
+      pageViewChildren.push(switchRow(t('appearanceShowMargins'), g.margins, (v) => this.callbacks.setGuide!('margins', v), { focusKey: 'guide-margins' }));
+      pageViewChildren.push(switchRow(t('appearanceShowBaseline'), g.baseline, (v) => this.callbacks.setGuide!('baseline', v), { focusKey: 'guide-baseline' }));
     }
-    if (pageViewSection.children.length > 0) {
-      container.appendChild(group(t('appearancePageView'), pageViewSection));
+    if (pageViewChildren.length > 0) {
+      container.appendChild(this.sectionCard(t('appearancePageView'), pageViewChildren));
     }
 
-    const autosaveBox = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px' });
+    // 4. Autosave card
     const isAutosave = hostSettings.get('tok_autosave_enabled') !== 'false';
-    autosaveBox.appendChild(switchRow(t('settingsDocAutosaveEnable'), isAutosave, (val) => {
-      hostSettings.set('tok_autosave_enabled', String(val));
-      this.callbacks.showToast(`${t('settingsDocAutosave')}: ${onOff(val)}`);
-    }, { description: t('settingsDocAutosaveHelp'), focusKey: 'doc-autosave' }));
-    container.appendChild(group(t('settingsDocAutosave'), autosaveBox));
+    container.appendChild(this.sectionCard(
+      t('settingsDocAutosave'),
+      switchRow(t('settingsDocAutosaveEnable'), isAutosave, (val) => {
+        hostSettings.set('tok_autosave_enabled', String(val));
+        this.callbacks.showToast(`${t('settingsDocAutosave')}: ${onOff(val)}`);
+      }, { description: t('settingsDocAutosaveHelp'), focusKey: 'doc-autosave' })
+    ));
 
-    // Otzaria Integration section
+    // 5. Otzaria Integration card
     const otzariaBox = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:10px' });
     const otzariaStatusLine = el('div', 'tok-muted', { style: 'font-size:12.5px;' }, '...');
     const renderOtzariaStatusLine = () => {
@@ -376,22 +401,23 @@ export class SettingsModal {
       otzariaStatusLine.textContent = parts.join(' | ');
     };
     renderOtzariaStatusLine();
-    otzariaBox.appendChild(otzariaStatusLine);
 
+    const otzariaGrid = el('div', 'tok-settings-grid-2');
+    const portableCol = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:6px;' });
     const portableRow = el('div', undefined, { style: 'display:flex;gap:8px;align-items:center;' });
     const portableInput = el('input', 'tok-input', {
       type: 'text',
       dir: 'ltr',
       value: hostSettings.get('otzaria_portable_path') || '',
       placeholder: 'C:\\Otzaria\\otzaria.exe',
-      style: 'flex:1;font-size:12px;'
+      style: 'flex:1;min-width:0;font-size:12px;'
     }) as HTMLInputElement;
     portableInput.addEventListener('change', () => {
       hostSettings.set('otzaria_portable_path', portableInput.value.trim());
       void otzariaService.refreshStatus(true).then(renderOtzariaStatusLine);
     });
     const browsePortableBtn = button(t('otzariaPortablePathBrowse'), {
-      className: 'tok-btn tok-btn-secondary',
+      className: 'tok-btn tok-btn-secondary tok-btn-sm',
       onClick: async () => {
         const picked = await getHostBridge().otzariaBrowsePortable?.();
         if (picked) {
@@ -403,9 +429,10 @@ export class SettingsModal {
       }
     });
     portableRow.append(portableInput, browsePortableBtn);
-    otzariaBox.appendChild(el('label', 'tok-muted', { style: 'font-size:12px;' }, t('otzariaPortablePathLabel')));
-    otzariaBox.appendChild(portableRow);
+    portableCol.appendChild(el('label', 'tok-muted', { style: 'font-size:12px;' }, t('otzariaPortablePathLabel')));
+    portableCol.appendChild(portableRow);
 
+    const bridgeCol = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:6px;' });
     const bridgeInput = el('input', 'tok-input', {
       type: 'text',
       dir: 'ltr',
@@ -417,34 +444,36 @@ export class SettingsModal {
       hostSettings.set('otzaria_bridge_url', bridgeInput.value.trim());
       void otzariaService.refreshStatus(true).then(renderOtzariaStatusLine);
     });
-    otzariaBox.appendChild(el('label', 'tok-muted', { style: 'font-size:12px;' }, t('otzariaBridgeUrlLabel')));
-    otzariaBox.appendChild(bridgeInput);
+    bridgeCol.appendChild(el('label', 'tok-muted', { style: 'font-size:12px;' }, t('otzariaBridgeUrlLabel')));
+    bridgeCol.appendChild(bridgeInput);
 
-    const refreshBtn = button(t('otzariaRefreshStatus'), {
-      className: 'tok-btn tok-btn-ghost',
+    otzariaGrid.append(portableCol, bridgeCol);
+    const refreshRow = el('div', 'tok-settings-actions-row');
+    refreshRow.appendChild(button(t('otzariaRefreshStatus'), {
+      className: 'tok-btn tok-btn-ghost tok-btn-sm',
+      icon: 'refresh',
       onClick: async () => {
         await otzariaService.refreshStatus(true);
         renderOtzariaStatusLine();
       }
-    });
-    otzariaBox.appendChild(refreshBtn);
-    container.appendChild(group(t('otzariaIntegrationTitle'), otzariaBox));
+    }));
+    otzariaBox.append(otzariaStatusLine, otzariaGrid, refreshRow);
+    container.appendChild(this.sectionCard(t('otzariaIntegrationTitle'), otzariaBox));
 
+    // 6. Guided tour card
     if (this.callbacks.onStartTour) {
-      const tourBox = el('div', 'tok-card', { style: 'display:flex;align-items:center;justify-content:space-between;gap:12px;' });
-      const tourDesc = el('span', undefined, { style: 'font-size:13px;color:var(--tok-text-secondary);' }, t('tourStatusTooltip'));
-      const tourBtn = button(t('tourStatusBtn'), {
-        className: 'tok-btn',
+      const tourBox = el('div', undefined, { style: 'display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;' });
+      tourBox.appendChild(el('span', undefined, { style: 'font-size:13px;color:var(--tok-text-secondary);' }, t('tourStatusTooltip')));
+      tourBox.appendChild(button(t('tourStatusBtn'), {
+        className: 'tok-btn tok-btn-sm',
         icon: 'help',
         iconSize: 15,
         onClick: () => {
           this.hide();
           this.callbacks.onStartTour?.();
         }
-      });
-      tourBox.appendChild(tourDesc);
-      tourBox.appendChild(tourBtn);
-      container.appendChild(group(t('tourStatusBtn'), tourBox));
+      }));
+      container.appendChild(this.sectionCard(t('tourStatusBtn'), tourBox));
     }
   }
 
@@ -453,7 +482,7 @@ export class SettingsModal {
 
   private renderFontsTab(container: HTMLElement): void {
     const isEn = i18n.getLanguage() === 'en';
-    container.appendChild(el('h2', undefined, undefined, isEn ? 'Fonts Management' : 'ניהול והתקנת גופנים'));
+    container.appendChild(this.tabHeader(isEn ? 'Fonts Management' : 'ניהול והתקנת גופנים', t('fontsSettingsDesc')));
 
     const installCard = el('div', 'tok-card', { style: 'display:flex;flex-direction:column;gap:12px;' });
     installCard.appendChild(el('div', undefined, { style: 'font-size:13px;color:var(--tok-text-secondary);line-height:1.5;' },
@@ -577,7 +606,7 @@ export class SettingsModal {
   // --- Accessibility ---
   private renderAccessibilityTab(container: HTMLElement): void {
     const settings = themeManager.getSettings();
-    container.appendChild(el('h2', undefined, undefined, t('settingsTabAccessibility')));
+    container.appendChild(this.tabHeader(t('settingsTabAccessibility'), t('accessibilitySettingsDesc')));
 
     const toggles = el('div', 'tok-card', { style: 'display:flex;flex-direction:column;gap:14px' });
     toggles.appendChild(switchRow(t('accessHighContrast'), settings.highContrast, (val) => {
@@ -612,7 +641,7 @@ export class SettingsModal {
 
   // --- Logs & maintenance ---
   private renderLogsTab(container: HTMLElement): void {
-    container.appendChild(el('h2', undefined, undefined, t('settingsTabLogs')));
+    container.appendChild(this.tabHeader(t('settingsTabLogs'), t('logsSettingsDesc')));
 
     const options = [3, 7, 14, 30, 60];
     // Keep a stored value that is not one of the presets visible.
@@ -718,7 +747,7 @@ export class SettingsModal {
 
   // --- Software updates ---
   private renderUpdatesTab(container: HTMLElement): void {
-    container.appendChild(el('h2', undefined, undefined, t('settingsTabUpdates')));
+    container.appendChild(this.tabHeader(t('settingsTabUpdates'), t('updatesSettingsDesc')));
 
     const current = el('div', 'tok-card tok-card-row');
     const info = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:2px' });
@@ -947,59 +976,10 @@ export class SettingsModal {
 
   // --- Plugins ---
   private renderPluginsTab(container: HTMLElement): void {
-    container.appendChild(el('h2', undefined, undefined, t('pluginsInstalled')));
+    container.appendChild(this.tabHeader(t('pluginsInstalled'), t('pluginsSettingsDesc')));
 
-    // 1. Safer Environment Banner (if running on a Safer-managed workstation)
-    if (this.callbacks.pluginEngine.getIsSaferActive()) {
-      const saferBanner = el('div', 'tok-card', {
-        style: 'background:rgba(37,99,235,0.12);border-color:rgba(59,130,246,0.35);padding:14px 18px;margin-bottom:14px;display:flex;gap:12px;align-items:flex-start;'
-      });
-      const iconWrap = el('div', undefined, { style: 'color:var(--tok-accent-primary);margin-top:2px;' });
-      iconWrap.appendChild(icon('lock', 20));
-      saferBanner.appendChild(iconWrap);
-      const textWrap = el('div');
-      textWrap.appendChild(el('strong', undefined, { style: 'font-size:13px;color:var(--tok-text-primary);display:block;margin-bottom:4px;' }, t('pluginsSaferActive')));
-      textWrap.appendChild(el('p', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);line-height:1.45;' }, t('pluginsSaferActiveDesc')));
-      saferBanner.appendChild(textWrap);
-      container.appendChild(saferBanner);
-    }
-
-    // 2. Safe Mode (מצב סייפר / בטוח) Toggle Card
-    const isSafe = this.callbacks.pluginEngine.getIsSafeMode();
-    const safeModeCard = el('div', 'tok-card', {
-      style: 'padding:14px 18px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;background:var(--tok-bg-surface-1);'
-    });
-    const safeInfo = el('div');
-    safeInfo.appendChild(el('strong', undefined, { style: 'font-size:13px;display:block;margin-bottom:4px;' }, t('pluginsSafeMode')));
-    safeInfo.appendChild(el('p', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);' }, t('pluginsSafeModeDesc')));
-    safeModeCard.appendChild(safeInfo);
-
-    const safeSwitch = el('button', 'tok-switch', {
-      type: 'button',
-      role: 'switch',
-      'aria-checked': String(isSafe),
-      'aria-label': t('pluginsSafeMode'),
-      'data-focus-key': 'plugins-safe-mode'
-    });
-    safeSwitch.addEventListener('click', async () => {
-      const nextState = safeSwitch.getAttribute('aria-checked') !== 'true';
-      safeSwitch.disabled = true;
-      try {
-        await this.callbacks.pluginEngine.setSafeMode(nextState);
-        safeSwitch.setAttribute('aria-checked', String(nextState));
-        this.callbacks.showToast(`${t('pluginsSafeMode')}: ${onOff(nextState)}`);
-        if (this.isVisible && this.activeTab === 'plugins') this.render();
-      } catch (err: any) {
-        this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
-      } finally {
-        safeSwitch.disabled = false;
-      }
-    });
-    safeModeCard.appendChild(safeSwitch);
-    container.appendChild(safeModeCard);
-
-    // 3. Action Toolbar (Open Folder, Reload, Emergency Disable)
-    const actions = el('div', undefined, { style: 'display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;' });
+    // Action Toolbar (Open Folder, Reload, Disable All)
+    const actions = el('div', 'tok-settings-actions-row');
     actions.appendChild(button(t('pluginsOpenFolder'), {
       icon: 'folder',
       attrs: { 'data-focus-key': 'plugins-folder' },
@@ -1023,7 +1003,6 @@ export class SettingsModal {
     });
     actions.appendChild(reload);
 
-    // Emergency Disable All button
     const disableAll = button(t('pluginsDisableAll'), {
       className: 'tok-btn tok-btn-ghost tok-btn-sm',
       onClick: async () => {
@@ -1042,15 +1021,15 @@ export class SettingsModal {
 
     const plugins = this.callbacks.pluginEngine.getPlugins();
     if (plugins.length === 0) {
-      const emptyCard = el('div', 'tok-card', {
-        style: 'text-align:center;padding:36px 20px;display:flex;flex-direction:column;align-items:center;gap:12px;color:var(--tok-text-secondary)'
+      const emptyCard = el('div', 'tok-settings-section', {
+        style: 'text-align:center;padding:36px 20px;align-items:center;color:var(--tok-text-secondary)'
       });
       const iconWrap = el('div', undefined, { style: 'color:var(--tok-text-muted);opacity:0.7' });
       iconWrap.appendChild(icon('plugin', 32));
       emptyCard.appendChild(iconWrap);
       emptyCard.appendChild(el('strong', undefined, { style: 'font-size:14px;color:var(--tok-text-primary)' }, t('pluginsNoPlugins')));
-      emptyCard.appendChild(el('p', undefined, { style: 'font-size:12px;max-width:420px;line-height:1.5;color:var(--tok-text-muted)' },
-        'מערכת התוספים של TypesetOK תומכת בהרחבות מותאמות אישית ב-TypeScript (.ts) ו-JavaScript (.js) עם API רשמי עשיר, ארגז חול מאובטח ותמיכה מלאה בסביבות סייפר (Offline).'
+      emptyCard.appendChild(el('p', undefined, { style: 'font-size:12px;max-width:420px;line-height:1.5;color:var(--tok-text-muted);margin:0;' },
+        'מערכת התוספים של TypesetOK תומכת בהרחבות מותאמות אישית ב-TypeScript (.ts) ו-JavaScript (.js) עם API מלא לעריכת מסמך, עברית, ממשק, קנבס, אירועים, אחסון וייצוא.'
       ));
       emptyCard.appendChild(button(t('pluginsOpenFolder'), {
         className: 'tok-btn tok-btn-primary tok-btn-sm',
@@ -1074,14 +1053,9 @@ export class SettingsModal {
       name.appendChild(el('span', 'tok-tag', undefined, plugin.sourceType.toUpperCase()));
       name.appendChild(el('span', undefined, { style: 'font-size:12px;font-weight:400;color:var(--tok-text-muted)', dir: 'ltr' }, `v${plugin.version}`));
 
-      if (plugin.safeModeBlocked) {
-        name.appendChild(el('span', 'tok-tag tok-tag-warning', { style: 'background:rgba(239,68,68,0.15);color:var(--tok-status-error);' }, t('pluginsBlockedBySafeMode')));
-      }
-
       main.appendChild(name);
       main.appendChild(el('div', 'tok-plugin-desc', undefined, plugin.description));
 
-      // Display declared permissions as tags
       if (plugin.permissions && plugin.permissions.length > 0) {
         const permsWrap = el('div', undefined, { style: 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;' });
         for (const perm of plugin.permissions) {
@@ -1104,7 +1078,7 @@ export class SettingsModal {
       }
       card.appendChild(main);
 
-      const isCurrentEnabled = plugin.enabled && !plugin.safeModeBlocked;
+      const isCurrentEnabled = plugin.enabled;
       const state = el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary)' }, isCurrentEnabled ? t('pluginsEnabled') : t('pluginsDisabled'));
       card.appendChild(state);
 
@@ -1113,7 +1087,7 @@ export class SettingsModal {
         role: 'switch',
         'aria-checked': String(isCurrentEnabled),
         'aria-label': plugin.name,
-        disabled: !!plugin.error || plugin.safeModeBlocked,
+        disabled: !!plugin.error,
         'data-focus-key': `plugin-${plugin.id}`
       });
       sw.addEventListener('click', async () => {
@@ -1154,12 +1128,9 @@ export class SettingsModal {
       }
     };
 
-    const heading = el('div', undefined, { style: 'margin-bottom:14px;' });
-    heading.appendChild(el('h3', undefined, { style: 'margin:0 0 4px;font-size:16px;' }, t('aiSettingsTitle')));
-    heading.appendChild(el('p', undefined, { style: 'margin:0;font-size:13px;color:var(--tok-text-secondary);' }, t('aiSettingsDesc')));
-    container.appendChild(heading);
+    container.appendChild(this.tabHeader(t('aiSettingsTitle'), t('aiSettingsDesc')));
 
-    const statusMount = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:14px;' });
+    const statusMount = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:16px;' });
     statusMount.appendChild(el('div', undefined, { style: 'font-size:13px;color:var(--tok-text-muted);' }, t('aiLoadingConfig')));
     container.appendChild(statusMount);
 
@@ -1167,20 +1138,55 @@ export class SettingsModal {
       if (this.activeTab !== 'ai' || !this.isVisible) return;
       statusMount.replaceChildren();
 
-      if (cfg.saferModeActive) {
-        const saferNote = el('div', 'tok-card', {
-          style: 'display:flex;align-items:center;gap:10px;padding:10px 12px;border-color:var(--tok-status-warning,#b45309);font-size:13px;',
-        });
-        saferNote.appendChild(icon('warning', 16));
-        saferNote.appendChild(el('span', undefined, undefined, t('aiSaferSettingsNote')));
-        statusMount.appendChild(saferNote);
-      }
-
       let curEnabled = cfg.enabled;
-      let curProvider = cfg.provider;
+      let curProvider: import('../platform/hostBridge.js').AiProvider = cfg.provider;
       let curBaseUrl = cfg.baseUrl;
       let curModel = cfg.model;
 
+      const defaultUrlFor = (p: string): string => {
+        switch (p) {
+          case 'lm_studio': return 'http://127.0.0.1:1234/v1';
+          case 'openai': return 'https://api.openai.com';
+          case 'openai_compatible': return 'https://openrouter.ai/api/v1';
+          case 'anthropic': return 'https://api.anthropic.com';
+          case 'gemini': return 'https://generativelanguage.googleapis.com';
+          default: return 'http://127.0.0.1:11434';
+        }
+      };
+
+      const defaultModelPlaceholderFor = (p: string): string => {
+        switch (p) {
+          case 'lm_studio': return 'local-model';
+          case 'openai': return 'gpt-6.2-sol';
+          case 'openai_compatible': return 'google/gemini-4-neon';
+          case 'anthropic': return 'claude-sonnet-5-5';
+          case 'gemini': return 'gemini-helium';
+          default: return 'qwen3.5:9b';
+        }
+      };
+
+      const suggestedModelsFor = (p: string): string[] => {
+        switch (p) {
+          case 'ollama': return ['qwen3.5:9b', 'qwen3.8:27b', 'gemma4:12b', 'gemma4:e4b'];
+          case 'lm_studio': return [];
+          case 'openai': return ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6.1-terra', 'gpt-6-luna'];
+          case 'openai_compatible': return ['google/gemini-4-neon', 'anthropic/claude-sonnet-5-5', 'openai/gpt-6.2-sol'];
+          case 'anthropic': return ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2', 'claude-haiku-5-5'];
+          case 'gemini': return ['gemini-helium', 'gemini-4-neon', 'gemini-4-carbon', 'gemini-3.5-flash-lite'];
+          default: return [];
+        }
+      };
+
+      const knownDefaults = new Set([
+        'http://127.0.0.1:11434',
+        'http://127.0.0.1:1234/v1',
+        'https://api.openai.com',
+        'https://openrouter.ai/api/v1',
+        'https://api.anthropic.com',
+        'https://generativelanguage.googleapis.com',
+      ]);
+
+      // 1. Activation Card
       const enableBox = el('div');
       enableBox.appendChild(switchRow(t('aiEnableToggle'), curEnabled, (checked) => {
         curEnabled = checked;
@@ -1188,25 +1194,35 @@ export class SettingsModal {
           this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
         });
       }));
-      statusMount.appendChild(group(t('aiGeneralGroup'), enableBox));
+      statusMount.appendChild(this.sectionCard(t('aiGeneralGroup'), enableBox));
 
-      const providerCard = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:12px;' });
+      // 2. Provider & Connection Card
+      const providerCard = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:14px;' });
 
       const baseUrlInput = el('input', 'tok-input', {
         type: 'url',
         dir: 'ltr',
-        placeholder: curProvider === 'ollama' ? 'http://127.0.0.1:11434' : 'https://api.openai.com',
+        placeholder: defaultUrlFor(curProvider),
         style: 'width:100%;',
       }) as HTMLInputElement;
       baseUrlInput.value = curBaseUrl;
 
       const modelListId = 'tok-ai-models-datalist';
       const modelsDatalist = el('datalist', undefined, { id: modelListId });
+      const populateSuggestedModels = (p: string, discovered: string[] = []) => {
+        modelsDatalist.replaceChildren();
+        const merged = Array.from(new Set([...discovered, ...suggestedModelsFor(p)]));
+        for (const m of merged) {
+          modelsDatalist.appendChild(el('option', undefined, { value: m }));
+        }
+      };
+      populateSuggestedModels(curProvider);
+
       const modelInput = el('input', 'tok-input', {
         type: 'text',
         dir: 'ltr',
         list: modelListId,
-        placeholder: curProvider === 'ollama' ? 'gemma3:4b' : 'gpt-4o-mini',
+        placeholder: defaultModelPlaceholderFor(curProvider),
         style: 'width:100%;',
       }) as HTMLInputElement;
       modelInput.value = curModel;
@@ -1248,64 +1264,93 @@ export class SettingsModal {
       });
       keyInputWrap.append(apiKeyInput, saveKeyBtn, clearKeyBtn);
       keyRow.appendChild(keyInputWrap);
-      keyRow.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-muted);' }, t('aiApiKeyLocalNote')));
+      keyRow.appendChild(el('span', undefined, { style: 'font-size:11.5px;color:var(--tok-text-muted);' }, t('aiApiKeyLocalNote')));
 
       const updateKeyVisibility = () => {
-        // Show API key input for all providers (optional for local Ollama, required for cloud endpoints).
-        keyRow.style.display = 'flex';
-      };
-      updateKeyVisibility();
-
-      const defaultUrlFor = (p: string): string => {
-        switch (p) {
-          case 'openai_compatible': return 'https://api.openai.com';
-          case 'anthropic': return 'https://api.anthropic.com';
-          case 'gemini': return 'https://generativelanguage.googleapis.com';
-          default: return 'http://127.0.0.1:11434';
-        }
-      };
-      const defaultModelPlaceholderFor = (p: string): string => {
-        switch (p) {
-          case 'openai_compatible': return 'gpt-4o-mini';
-          case 'anthropic': return 'claude-sonnet-4-20250514';
-          case 'gemini': return 'gemini-2.5-flash';
-          default: return 'qwen3:8b';
-        }
+        const isLocal = curProvider === 'ollama' || curProvider === 'lm_studio';
+        keyRow.style.display = isLocal ? 'none' : 'flex';
       };
 
-      providerCard.appendChild(group(t('aiProviderLabel'), selectField(t('aiProviderLabel'), [
+      const providerSelect = selectField(t('aiProviderLabel'), [
         { value: 'ollama', label: t('aiProviderOllama') },
-        { value: 'openai_compatible', label: t('aiProviderOpenAi') },
-        { value: 'anthropic', label: 'Anthropic (Claude)' },
-        { value: 'gemini', label: 'Google Gemini' },
+        { value: 'lm_studio', label: t('aiProviderLmStudio') },
+        { value: 'openai', label: t('aiProviderOpenAi') },
+        { value: 'anthropic', label: t('aiProviderAnthropic') },
+        { value: 'gemini', label: t('aiProviderGemini') },
+        { value: 'openai_compatible', label: t('aiProviderOpenAiCompatible') },
       ], curProvider, (val) => {
-        curProvider = val as 'ollama' | 'openai_compatible' | 'anthropic' | 'gemini';
+        curProvider = val as import('../platform/hostBridge.js').AiProvider;
         void persistSetting('tok_ai_provider', curProvider).catch((err: any) => {
           this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
         });
         const nextDefault = defaultUrlFor(curProvider);
         const curVal = baseUrlInput.value.trim();
-        if (!curVal
-          || curVal === 'http://127.0.0.1:11434'
-          || curVal === 'https://api.openai.com'
-          || curVal === 'https://api.anthropic.com'
-          || curVal === 'https://generativelanguage.googleapis.com') {
+        if (!curVal || knownDefaults.has(curVal)) {
           baseUrlInput.value = nextDefault;
           curBaseUrl = nextDefault;
           void persistSetting('tok_ai_base_url', nextDefault);
         }
         baseUrlInput.placeholder = nextDefault;
         modelInput.placeholder = defaultModelPlaceholderFor(curProvider);
+        populateSuggestedModels(curProvider);
         updateKeyVisibility();
-      })));
+        refreshPresetActive();
+      }) as HTMLSelectElement;
+
+      const presetsRow = el('div', 'tok-settings-presets');
+      const presetChips: Array<{ btn: HTMLButtonElement; provider: string; baseUrl: string }> = [];
+      const providerPresets: Array<{
+        label: string;
+        provider: import('../platform/hostBridge.js').AiProvider;
+        baseUrl: string;
+        modelPlaceholder: string;
+      }> = [
+        { label: 'Ollama', provider: 'ollama', baseUrl: 'http://127.0.0.1:11434', modelPlaceholder: 'qwen3.5:9b' },
+        { label: 'LM Studio', provider: 'lm_studio', baseUrl: 'http://127.0.0.1:1234/v1', modelPlaceholder: 'local-model' },
+        { label: 'OpenAI', provider: 'openai', baseUrl: 'https://api.openai.com', modelPlaceholder: 'gpt-6.2-sol' },
+        { label: 'Anthropic', provider: 'anthropic', baseUrl: 'https://api.anthropic.com', modelPlaceholder: 'claude-sonnet-5-5' },
+        { label: 'Gemini', provider: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', modelPlaceholder: 'gemini-helium' },
+        { label: 'OpenRouter', provider: 'openai_compatible', baseUrl: 'https://openrouter.ai/api/v1', modelPlaceholder: 'google/gemini-4-neon' },
+      ];
+      const refreshPresetActive = () => {
+        for (const item of presetChips) {
+          const active = curProvider === item.provider && baseUrlInput.value.trim() === item.baseUrl;
+          item.btn.classList.toggle('is-active', active);
+        }
+      };
+      for (const preset of providerPresets) {
+        const chip = button(preset.label, {
+          className: 'tok-settings-preset-chip',
+          onClick: () => {
+            curProvider = preset.provider;
+            curBaseUrl = preset.baseUrl;
+            providerSelect.value = preset.provider;
+            baseUrlInput.value = preset.baseUrl;
+            baseUrlInput.placeholder = preset.baseUrl;
+            modelInput.placeholder = preset.modelPlaceholder;
+            populateSuggestedModels(curProvider);
+            updateKeyVisibility();
+            refreshPresetActive();
+            void persistSetting('tok_ai_provider', curProvider).catch(() => {});
+            void persistSetting('tok_ai_base_url', curBaseUrl).catch(() => {});
+          },
+        }) as HTMLButtonElement;
+        presetChips.push({ btn: chip, provider: preset.provider, baseUrl: preset.baseUrl });
+        presetsRow.appendChild(chip);
+      }
+
+      const connGrid = el('div', 'tok-settings-grid-2');
+      connGrid.appendChild(group(t('aiProviderLabel'), providerSelect));
+      connGrid.appendChild(group(t('aiPresetsGroup'), presetsRow));
+      providerCard.appendChild(connGrid);
 
       baseUrlInput.addEventListener('change', () => {
         curBaseUrl = baseUrlInput.value.trim();
+        refreshPresetActive();
         void persistSetting('tok_ai_base_url', curBaseUrl).catch((err: any) => {
           this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
         });
       });
-      providerCard.appendChild(group(t('aiBaseUrlLabel'), baseUrlInput));
 
       modelInput.addEventListener('change', () => {
         curModel = modelInput.value.trim();
@@ -1313,16 +1358,23 @@ export class SettingsModal {
           this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`);
         });
       });
-      const modelWrap = el('div');
-      modelWrap.append(modelInput, modelsDatalist);
-      providerCard.appendChild(group(t('aiModelLabel'), modelWrap));
-      providerCard.appendChild(keyRow);
 
-      // Connection test + model discovery
-      const testRow = el('div', undefined, { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;' });
+      const urlModelGrid = el('div', 'tok-settings-grid-2');
+      urlModelGrid.appendChild(group(t('aiBaseUrlLabel'), baseUrlInput));
+      const modelWrap = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px;' });
+      modelWrap.append(modelInput, modelsDatalist, el('span', undefined, { style: 'font-size:11px;color:var(--tok-text-muted);' }, t('aiModelHint')));
+      urlModelGrid.appendChild(group(t('aiModelLabel'), modelWrap));
+      providerCard.appendChild(urlModelGrid);
+
+      providerCard.appendChild(keyRow);
+      updateKeyVisibility();
+      refreshPresetActive();
+
+      // Connection test + live model discovery
+      const testRow = el('div', 'tok-settings-actions-row');
       const testResult = el('span', undefined, { dir: 'auto', style: 'font-size:12px;color:var(--tok-text-secondary);' });
       const testBtn = button(t('aiTestConnection'), {
-        className: 'tok-btn tok-btn-sm',
+        className: 'tok-btn tok-btn-primary tok-btn-sm',
         icon: 'refresh',
         onClick: async () => {
           if (!host.has('aiTestConnection') || !host.aiTestConnection) {
@@ -1338,11 +1390,7 @@ export class SettingsModal {
               baseUrl: baseUrlInput.value.trim(),
               apiKey: apiKeyInput.value.trim() || undefined,
             });
-            modelsDatalist.replaceChildren();
-            for (const m of res.models) {
-              const opt = el('option', undefined, { value: m });
-              modelsDatalist.appendChild(opt);
-            }
+            populateSuggestedModels(curProvider, res.models);
             if (res.ok) {
               testResult.style.color = 'var(--tok-status-ok,#166534)';
               testResult.textContent = tf('aiConnectionOk', { count: res.models.length });
@@ -1366,52 +1414,16 @@ export class SettingsModal {
       testRow.append(testBtn, testResult);
       providerCard.appendChild(testRow);
 
-      statusMount.appendChild(group(t('aiConnectionGroup'), providerCard));
+      statusMount.appendChild(this.sectionCard(t('aiConnectionGroup'), providerCard));
 
-      // Quick provider endpoint presets
-      const presetsRow = el('div', undefined, { style: 'display:flex;flex-wrap:wrap;gap:6px;' });
-      const providerPresets: Array<{
-        label: string;
-        provider: 'ollama' | 'openai_compatible' | 'anthropic' | 'gemini';
-        baseUrl: string;
-        modelPlaceholder: string;
-      }> = [
-        { label: 'Ollama (local)', provider: 'ollama', baseUrl: 'http://127.0.0.1:11434', modelPlaceholder: 'qwen3:8b' },
-        { label: 'LM Studio (local)', provider: 'openai_compatible', baseUrl: 'http://127.0.0.1:1234/v1', modelPlaceholder: 'local-model' },
-        { label: 'OpenAI', provider: 'openai_compatible', baseUrl: 'https://api.openai.com', modelPlaceholder: 'gpt-4o-mini' },
-        { label: 'Anthropic', provider: 'anthropic', baseUrl: 'https://api.anthropic.com', modelPlaceholder: 'claude-sonnet-4-20250514' },
-        { label: 'Gemini', provider: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', modelPlaceholder: 'gemini-2.5-flash' },
-        { label: 'OpenRouter', provider: 'openai_compatible', baseUrl: 'https://openrouter.ai/api/v1', modelPlaceholder: 'google/gemini-2.5-flash' },
-      ];
-      for (const preset of providerPresets) {
-        const chip = button(preset.label, {
-          className: 'tok-btn tok-btn-sm',
-          onClick: () => {
-            curProvider = preset.provider;
-            curBaseUrl = preset.baseUrl;
-            baseUrlInput.value = preset.baseUrl;
-            baseUrlInput.placeholder = preset.baseUrl;
-            modelInput.placeholder = preset.modelPlaceholder;
-            updateKeyVisibility();
-            void persistSetting('tok_ai_provider', curProvider).catch(() => {});
-            void persistSetting('tok_ai_base_url', curBaseUrl).catch(() => {});
-          },
-        });
-        presetsRow.appendChild(chip);
-      }
-      providerCard.appendChild(group(t('aiPresetsGroup'), presetsRow));
-
-      // Advanced model settings
-      const advBox = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:10px;' });
-      const advGrid = el('div', undefined, { style: 'display:flex;gap:12px;flex-wrap:wrap;' });
+      // 3. Collapsible Advanced Model Settings Card
+      const advDetails = el('details', 'tok-settings-details');
+      advDetails.appendChild(el('summary', undefined, undefined, t('aiAdvancedGroup')));
+      const advBox = el('div', 'tok-settings-details-body');
+      const advGrid = el('div', 'tok-settings-grid-4');
 
       const tempInput = el('input', 'tok-input', {
-        type: 'number',
-        min: '0',
-        max: '1.5',
-        step: '0.05',
-        dir: 'ltr',
-        style: 'width:110px;',
+        type: 'number', min: '0', max: '1.5', step: '0.05', dir: 'ltr', style: 'width:100%;',
       }) as HTMLInputElement;
       tempInput.value = String(cfg.temperature ?? 0.2);
       tempInput.addEventListener('change', () => {
@@ -1425,12 +1437,7 @@ export class SettingsModal {
       });
 
       const timeoutInput = el('input', 'tok-input', {
-        type: 'number',
-        min: '15',
-        max: '300',
-        step: '5',
-        dir: 'ltr',
-        style: 'width:110px;',
+        type: 'number', min: '15', max: '300', step: '5', dir: 'ltr', style: 'width:100%;',
       }) as HTMLInputElement;
       timeoutInput.value = String(cfg.timeoutSecs ?? 90);
       timeoutInput.addEventListener('change', () => {
@@ -1444,12 +1451,7 @@ export class SettingsModal {
       });
 
       const numCtxInput = el('input', 'tok-input', {
-        type: 'number',
-        min: '4096',
-        max: '131072',
-        step: '2048',
-        dir: 'ltr',
-        style: 'width:120px;',
+        type: 'number', min: '4096', max: '131072', step: '2048', dir: 'ltr', style: 'width:100%;',
       }) as HTMLInputElement;
       numCtxInput.value = String(cfg.numCtx ?? 16384);
       numCtxInput.addEventListener('change', () => {
@@ -1463,12 +1465,7 @@ export class SettingsModal {
       });
 
       const maxTokensInput = el('input', 'tok-input', {
-        type: 'number',
-        min: '256',
-        max: '32768',
-        step: '256',
-        dir: 'ltr',
-        style: 'width:120px;',
+        type: 'number', min: '256', max: '32768', step: '256', dir: 'ltr', style: 'width:100%;',
       }) as HTMLInputElement;
       maxTokensInput.value = String(cfg.maxTokens ?? 4096);
       maxTokensInput.addEventListener('change', () => {
@@ -1488,6 +1485,7 @@ export class SettingsModal {
         group(t('aiMaxTokensLabel'), maxTokensInput)
       );
       advBox.appendChild(advGrid);
+      advBox.appendChild(el('div', 'tok-settings-divider'));
 
       advBox.appendChild(switchRow(t('aiCompactManifestToggle'), Boolean(cfg.compactManifest), (checked) => {
         void persistSetting('tok_ai_compact_manifest', String(checked)).catch((err: any) => {
@@ -1502,9 +1500,7 @@ export class SettingsModal {
       }));
 
       const sysPromptInput = el('textarea', 'tok-input', {
-        rows: '2',
-        dir: 'auto',
-        placeholder: t('aiSystemPromptPlaceholder'),
+        rows: '2', dir: 'auto', placeholder: t('aiSystemPromptPlaceholder'),
         style: 'width:100%;resize:vertical;font-size:12px;line-height:1.5;',
       }) as HTMLTextAreaElement;
       sysPromptInput.value = cfg.systemPrompt || '';
@@ -1514,16 +1510,13 @@ export class SettingsModal {
         });
       });
       advBox.appendChild(group(t('aiSystemPromptLabel'), sysPromptInput));
+      advDetails.appendChild(advBox);
+      statusMount.appendChild(advDetails);
 
-      statusMount.appendChild(group(t('aiAdvancedGroup'), advBox));
-
-      // Secured Local Agent API + MCP/ACP configuration
+      // 4. Secured Local Agent API + MCP/ACP Card
       if (host.has('agentApiGetStatus') && host.agentApiGetStatus) {
-        const agentBox = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:10px;' });
-        agentBox.appendChild(el('p', undefined, { style: 'margin:0;font-size:12px;color:var(--tok-text-secondary);' }, t('agentApiDesc')));
-        const agentMount = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:10px;' });
-        agentBox.appendChild(agentMount);
-        statusMount.appendChild(group(t('agentApiGroup'), agentBox));
+        const agentMount = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:12px;' });
+        statusMount.appendChild(this.sectionCard(t('agentApiGroup'), agentMount, t('agentApiDesc')));
 
         let freshlyRotatedToken: string | null = null;
         const renderAgent = (st: import('../platform/hostBridge.js').AgentApiStatus) => {
@@ -1547,8 +1540,13 @@ export class SettingsModal {
               .then(renderAgent)
               .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`));
           }));
-          agentMount.appendChild(switchRow(t('agentApiAllowWrites'), st.allowWrites, (checked) => {
+          agentMount.appendChild(switchRow(t('agentApiAllowWrites'), st.allowWrites !== false, (checked) => {
             void host.agentApiConfigure?.({ allowWrites: checked })
+              .then(renderAgent)
+              .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`));
+          }));
+          agentMount.appendChild(switchRow(t('agentApiAutoApprove'), st.autoApprove !== false, (checked) => {
+            void host.agentApiConfigure?.({ autoApprove: checked })
               .then(renderAgent)
               .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`));
           }));
