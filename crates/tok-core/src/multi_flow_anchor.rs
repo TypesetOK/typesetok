@@ -305,6 +305,11 @@ impl MultiFlowAnchorMap {
                 .collect()
         }
 
+        fn text_has_explicit_dh_tag(text: &str) -> bool {
+            (text.contains("<b>") && text.contains("</b>"))
+                || (text.contains("<strong>") && text.contains("</strong>"))
+        }
+
         fn extract_cue(text: &str) -> Option<String> {
             // Check for <b>...</b> or <strong>...</strong>
             if let Some(start) = text.find("<b>") {
@@ -361,14 +366,21 @@ impl MultiFlowAnchorMap {
                     let cue_words: Vec<&str> = cue.split_whitespace().collect();
                     for (p_id, p_words) in &primary_cleaned {
                         let p_strs: Vec<&str> = p_words.iter().map(|s| s.as_str()).collect();
-                        let is_match = p_strs
-                            .windows(cue_words.len())
-                            .any(|w| w == cue_words.as_slice())
-                            || (cue_words.len() > 1
-                                && p_strs
-                                    .windows(cue_words.len() - 1)
-                                    .any(|w| w == &cue_words[..cue_words.len() - 1]))
-                            || (!cue_words.is_empty() && p_strs.iter().any(|w| *w == cue_words[0]));
+                        let is_match = if cue_words.len() >= 2 {
+                            p_strs
+                                .windows(cue_words.len())
+                                .any(|w| w == cue_words.as_slice())
+                                || (cue_words.len() >= 3
+                                    && p_strs
+                                        .windows(cue_words.len() - 1)
+                                        .any(|w| w == &cue_words[..cue_words.len() - 1]))
+                        } else if cue_words.len() == 1 {
+                            cue_words[0].chars().count() >= 4
+                                && (text_has_explicit_dh_tag(&c_para.text))
+                                && p_strs.iter().any(|w| *w == cue_words[0])
+                        } else {
+                            false
+                        };
 
                         if is_match {
                             matched_primary_id = Some(*p_id);

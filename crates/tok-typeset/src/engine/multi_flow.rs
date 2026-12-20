@@ -159,8 +159,20 @@ impl TypesettingEngine {
                         style.font_size_pt,
                         style.line_height_pt,
                     );
-                    if doc.paragraph_styles.iter().any(|s| s.id == p.style_id)
-                        || !p.style_patches.is_empty()
+                    let has_explicit_style =
+                        doc.paragraph_styles.iter().any(|s| s.id == p.style_id)
+                            || !p.style_patches.is_empty();
+                    let is_commentary_flow_name = {
+                        let low = flow.id.0.to_ascii_lowercase();
+                        low.contains("rashi") || low.contains("tosaf") || low.contains("comment")
+                    };
+                    let style_is_generic_default = p.style_patches.is_empty()
+                        && (style.font_family.is_empty()
+                            || style.font_family == "Frank Ruhl Libre")
+                        && (p.style_id == "body"
+                            || p.style_id == "default"
+                            || p.style_id.is_empty());
+                    if has_explicit_style && !(is_commentary_flow_name && style_is_generic_default)
                     {
                         (font, sz, lh)
                     } else {
@@ -293,7 +305,12 @@ impl TypesettingEngine {
                 anchor_map.link_commentary(link.clone());
             }
         }
-        if anchor_map.anchors.is_empty() {
+        let has_manual_anchors = !anchor_map.anchors.is_empty();
+        let sync_mode = doc
+            .commentary_sync_mode
+            .as_deref()
+            .unwrap_or("continuous");
+        if anchor_map.anchors.is_empty() && sync_mode == "dibur_hamatchil" {
             if let Some(pf) = first_sec.flows.iter().find(|f| f.id == primary_flow_id) {
                 let comms: Vec<&Flow> = first_sec
                     .flows
@@ -738,8 +755,12 @@ impl TypesettingEngine {
                         }
 
                         // Intra-page vertical spring alignment: advance commentary paragraph start toward its anchored
-                        // primary paragraph's top Y on the same page within available column slack.
-                        if !is_primary_flow && !is_expansion && is_para_start {
+                        // primary paragraph's top Y on the same page, capped in non-manual modes to prevent large holes.
+                        if !is_primary_flow
+                            && !is_expansion
+                            && is_para_start
+                            && sync_mode != "continuous"
+                        {
                             if let Some(cid) = l.paragraph_id {
                                 if let Some(anchor_def) = anchor_map.get_anchor_for_commentary(cid)
                                 {
@@ -766,7 +787,13 @@ impl TypesettingEngine {
                                                 - current_h
                                                 - rem_eligible_h)
                                                 .max(0.0);
-                                            let shift = (primary_top_y - current_h).min(slack);
+                                            let raw_shift = (primary_top_y - current_h).min(slack);
+                                            let shift = if has_manual_anchors && sync_mode == "manual" {
+                                                raw_shift
+                                            } else {
+                                                let max_auto_shift = (l.height * 2.0).min(32.0);
+                                                raw_shift.min(max_auto_shift)
+                                            };
                                             current_h += shift;
                                         }
                                     }

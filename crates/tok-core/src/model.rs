@@ -949,6 +949,10 @@ pub struct DocumentRoot {
     pub dependency_tracker: Option<crate::dependency::DocumentDependencyTracker>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub multi_flow_anchors: Option<crate::multi_flow_anchor::MultiFlowAnchorMap>,
+    /// Commentary synchronization mode for multi-flow layouts:
+    /// `"continuous"` (default, dense flow), `"dibur_hamatchil"`, or `"manual"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commentary_sync_mode: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub master_pages: Vec<crate::master_page::MasterPage>,
     #[serde(default)]
@@ -976,6 +980,7 @@ impl DocumentRoot {
             grep_rules: Vec::new(),
             dependency_tracker: None,
             multi_flow_anchors: None,
+            commentary_sync_mode: None,
             master_pages: crate::master_page::default_master_pages(),
             track_changes_enabled: false,
             track_changes_view: crate::revisions::TrackChangesViewMode::Final,

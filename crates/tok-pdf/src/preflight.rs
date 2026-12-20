@@ -1490,6 +1490,160 @@ impl PreflightEngine {
             details: page_details,
         });
 
+        // 7. Layout Quality Checks (spring gaps, header/folio overlap, commentary font mismatch)
+        let mut lq_status = PreflightStatus::Pass;
+        let mut lq_details = Vec::new();
+        for (p_idx, page) in pages.iter().enumerate() {
+            let page_num = p_idx + 1;
+            // Check excessive vertical spring gaps between consecutive lines in a frame
+            for frame in &page.frames {
+                let mut prev_line: Option<&tok_typeset::geometry::LineBox> = None;
+                for line in &frame.lines {
+                    if line.is_drop_cap {
+                        continue;
+                    }
+                    if let Some(prev) = prev_line {
+                        let gap = line.baseline_y - prev.baseline_y;
+                        let lh = line.height.max(prev.height).max(10.0);
+                        if gap > lh * 3.0 && gap > 40.0 {
+                            if lq_status == PreflightStatus::Pass {
+                                lq_status = PreflightStatus::Warning;
+                            }
+                            let msg = format!(
+                                "Page {} frame '{}' has a large vertical gap of {:.1}pt between lines {} and {}",
+                                page_num,
+                                frame.frame_id,
+                                gap,
+                                prev.line_index + 1,
+                                line.line_index + 1
+                            );
+                            lq_details.push(msg.clone());
+                            issues.push(PreflightIssue {
+                                code: "SPRING_GAP_EXCESSIVE".to_string(),
+                                check_id: "layout_quality".to_string(),
+                                severity: PreflightStatus::Warning,
+                                page_number: Some(page_num),
+                                location: Some(frame.frame_id.clone()),
+                                message: msg,
+                                message_he: format!(
+                                    "עמוד {}: פער אנכי חריג של {:.1} נק' במסגרת '{}' בין שורות {} ו-{}",
+                                    page_num,
+                                    gap,
+                                    frame.frame_id,
+                                    prev.line_index + 1,
+                                    line.line_index + 1
+                                ),
+                                suggestion: Some(
+                                    "Switch commentary sync mode to 'continuous' or adjust anchors.".to_string(),
+                                ),
+                                suggestion_he: Some(
+                                    "העבירו את מצב סנכרון הפירושים ל-continuous או התאימו את העוגנים.".to_string(),
+                                ),
+                            });
+                        }
+                    }
+                    prev_line = Some(line);
+                }
+            }
+
+            // Check running header vs folio ornament overlap
+            if let (Some(hdr), Some(pn)) = (&page.running_header, &page.page_number_style) {
+                if !hdr.suppressed && !hdr.text.trim().is_empty() {
+                    if let Some(orn_rect) = pn.ornament_rect {
+                        let hdr_top = hdr.baseline_y - hdr.font_size_pt.max(hdr.height_pt);
+                        let hdr_bot = hdr.baseline_y + 2.0;
+                        let orn_bot = orn_rect.y + orn_rect.height;
+                        let vert_overlap = hdr_top < orn_bot && hdr_bot > orn_rect.y;
+                        let horiz_overlap =
+                            hdr.left_x < orn_rect.x + orn_rect.width && hdr.right_x > orn_rect.x;
+                        if vert_overlap && horiz_overlap {
+                            if lq_status == PreflightStatus::Pass {
+                                lq_status = PreflightStatus::Warning;
+                            }
+                            let msg = format!(
+                                "Page {}: running header overlaps page-number ornament '{}'",
+                                page_num,
+                                pn.ornament_id.as_deref().unwrap_or("folio")
+                            );
+                            lq_details.push(msg.clone());
+                            issues.push(PreflightIssue {
+                                code: "HEADER_FOLIO_OVERLAP".to_string(),
+                                check_id: "layout_quality".to_string(),
+                                severity: PreflightStatus::Warning,
+                                page_number: Some(page_num),
+                                location: Some("running_header".to_string()),
+                                message: msg,
+                                message_he: format!(
+                                    "עמוד {}: הכותרת הרצה חופפת לעיטור מספור העמודים",
+                                    page_num
+                                ),
+                                suggestion: Some(
+                                    "Enable ornamentEmbedNumber or adjust header margins.".to_string(),
+                                ),
+                                suggestion_he: Some(
+                                    "הפעילו הטמעת מספר בתוך העיטור (ornamentEmbedNumber) או התאימו את שולי הכותרת.".to_string(),
+                                ),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        // Check commentary flow font mismatch in multi-flow documents
+        for sec in &doc.sections {
+            for flow in &sec.flows {
+                let low = flow.id.0.to_ascii_lowercase();
+                if low.contains("rashi") || low.contains("tosaf") {
+                    let wrong_font_style = doc.paragraph_styles.iter().find(|s| {
+                        s.id == flow.id.0
+                            && s.font_family.eq_ignore_ascii_case("Frank Ruhl Libre")
+                    });
+                    if wrong_font_style.is_some() {
+                        if lq_status == PreflightStatus::Pass {
+                            lq_status = PreflightStatus::Warning;
+                        }
+                        let msg = format!(
+                            "Commentary flow '{}' uses 'Frank Ruhl Libre' instead of 'Noto Rashi Hebrew'",
+                            flow.id.0
+                        );
+                        lq_details.push(msg.clone());
+                        issues.push(PreflightIssue {
+                            code: "COMMENTARY_FONT_MISMATCH".to_string(),
+                            check_id: "layout_quality".to_string(),
+                            severity: PreflightStatus::Warning,
+                            page_number: None,
+                            location: Some(flow.id.0.clone()),
+                            message: msg,
+                            message_he: format!(
+                                "טור הפירוש '{}' מוגדר עם Frank Ruhl Libre במקום Noto Rashi Hebrew",
+                                flow.id.0
+                            ),
+                            suggestion: Some(
+                                "Set the commentary style fontFamily to 'Noto Rashi Hebrew'.".to_string(),
+                            ),
+                            suggestion_he: Some(
+                                "הגדירו את גופן טור הפירוש ל-'Noto Rashi Hebrew'.".to_string(),
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+        let lq_summary = if lq_status == PreflightStatus::Pass {
+            "No spring gaps, header overlaps, or commentary font mismatches detected".to_string()
+        } else {
+            format!("{} layout quality warning(s) detected", lq_details.len())
+        };
+        checks.push(PreflightCheckItem {
+            id: "layout_quality".to_string(),
+            category: "Layout".to_string(),
+            title: "Multi-Flow Spacing & Header Clearance".to_string(),
+            status: lq_status,
+            summary: lq_summary,
+            details: lq_details,
+        });
+
         let overall_status = checks
             .iter()
             .map(|c| c.status)
