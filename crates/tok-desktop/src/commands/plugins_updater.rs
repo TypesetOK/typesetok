@@ -174,7 +174,7 @@ pub struct UpdaterWindowTask {
 }
 
 #[tauri::command]
-pub fn tok_start_updater_window(
+pub async fn tok_start_updater_window(
     app: AppHandle,
     state: State<'_, AppState>,
     task: UpdaterWindowTask,
@@ -187,7 +187,9 @@ pub fn tok_start_updater_window(
             "כתובת הורדה לא תקינה".to_string()
         });
     }
-    if app.get_webview_window("updater").is_none() {
+    if let Some(existing) = app.get_webview_window("updater") {
+        let _ = existing.set_focus();
+    } else {
         let task_json = serde_json::to_string(&task).unwrap_or_else(|_| "{}".to_string());
         let init_script = format!("window.__TOK_UPDATE_TASK__ = {task_json};");
         let webview_data_dir = state.user_data_dir.join("EBWebView");
@@ -198,7 +200,12 @@ pub fn tok_start_updater_window(
         } else {
             "TypesetOK - עדכון תוכנה"
         };
-        tauri::WebviewWindowBuilder::new(
+        let bg_color = if task.theme.as_deref() == Some("dark") {
+            tauri::window::Color(0x18, 0x1C, 0x23, 255)
+        } else {
+            tauri::window::Color(0xFF, 0xFF, 0xFF, 255)
+        };
+        let updater_win = tauri::WebviewWindowBuilder::new(
             &app,
             "updater",
             tauri::WebviewUrl::App("updater.html".into()),
@@ -212,13 +219,21 @@ pub fn tok_start_updater_window(
         .shadow(true)
         .center()
         .visible(true)
+        .background_color(bg_color)
         .data_directory(webview_data_dir)
         .initialization_script(&init_script)
         .build()
         .map_err(|e| e.to_string())?;
+        let _ = updater_win.set_focus();
     }
-    if let Some(main_win) = app.get_webview_window("main") {
-        let _ = main_win.destroy();
+    if app.get_webview_window("main").is_some() {
+        let app_handle = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            if let Some(main_win) = app_handle.get_webview_window("main") {
+                let _ = main_win.destroy();
+            }
+        });
     }
     Ok(())
 }
