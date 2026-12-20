@@ -204,6 +204,13 @@ impl ParagraphLayoutCache {
             }
             (tbl.rules as u8).hash(&mut hasher);
             tbl.repeat_header.hash(&mut hasher);
+            tbl.allow_row_split.hash(&mut hasher);
+            for m in &tbl.merges {
+                m.row.hash(&mut hasher);
+                m.col.hash(&mut hasher);
+                m.row_span.hash(&mut hasher);
+                m.col_span.hash(&mut hasher);
+            }
         }
         if let Some(ref img) = p.image {
             img.asset_path.hash(&mut hasher);
@@ -213,6 +220,26 @@ impl ParagraphLayoutCache {
             img.intrinsic_height_px.hash(&mut hasher);
             (img.alignment as u8).hash(&mut hasher);
             img.caption.hash(&mut hasher);
+            (img.wrap_mode as u8).hash(&mut hasher);
+            img.standoff_pt.to_bits().hash(&mut hasher);
+            img.rotation_deg.to_bits().hash(&mut hasher);
+            if let Some(ref crop) = img.crop {
+                crop.top.to_bits().hash(&mut hasher);
+                crop.right.to_bits().hash(&mut hasher);
+                crop.bottom.to_bits().hash(&mut hasher);
+                crop.left.to_bits().hash(&mut hasher);
+            }
+            if let Some(ref border) = img.border {
+                border.width_pt.to_bits().hash(&mut hasher);
+                border.color.hash(&mut hasher);
+                border.radius_pt.to_bits().hash(&mut hasher);
+            }
+        }
+        for note in &p.inline_notes {
+            note.id.hash(&mut hasher);
+            note.char_offset.hash(&mut hasher);
+            note.text.hash(&mut hasher);
+            note.prefix.hash(&mut hasher);
         }
         if let Some(ref orn) = p.ornament {
             orn.ornament_id.hash(&mut hasher);
@@ -334,8 +361,17 @@ impl ParagraphLayoutCache {
         None
     }
 
-    /// Inserts or updates the cached layout for a paragraph.
+    /// Inserts or updates the cached layout for a paragraph, enforcing an upper bound.
     pub fn insert(&mut self, key: ParagraphCacheKey, lines: Vec<LineBox>) {
+        const MAX_CACHE_ENTRIES: usize = 4096;
+        if self.entries.len() >= MAX_CACHE_ENTRIES && !self.entries.contains_key(&key.node_id) {
+            let evict_count = MAX_CACHE_ENTRIES / 4;
+            let to_remove: Vec<NodeId> = self.entries.keys().take(evict_count).copied().collect();
+            for id in to_remove {
+                self.entries.remove(&id);
+            }
+            self.metrics.evictions.fetch_add(evict_count, Ordering::Relaxed);
+        }
         let line_count = lines.len();
         let total_height = lines.iter().map(|l| l.height).sum::<f32>();
         let layout = CachedParagraphLayout {

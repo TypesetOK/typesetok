@@ -627,18 +627,29 @@ pub struct FontManager {
 
 impl Default for FontManager {
     fn default() -> Self {
+        static EMBEDDED_FONTS_CACHE: std::sync::OnceLock<Vec<(String, Arc<FontData>)>> =
+            std::sync::OnceLock::new();
+        let embedded = EMBEDDED_FONTS_CACHE.get_or_init(|| {
+            [
+                ("Frank Ruhl Libre", EMBEDDED_FRANK_RUHL_LIBRE),
+                ("Frank Ruhl Libre Bold", EMBEDDED_FRANK_RUHL_LIBRE_BOLD),
+                ("Noto Rashi Hebrew", EMBEDDED_NOTO_RASHI_HEBREW),
+                ("Noto Rashi Hebrew Bold", EMBEDDED_NOTO_RASHI_HEBREW_BOLD),
+                ("Noto Serif Hebrew", EMBEDDED_NOTO_SERIF_HEBREW),
+                ("David Libre", EMBEDDED_DAVID_LIBRE),
+            ]
+            .into_iter()
+            .map(|(family, bytes)| {
+                let font = FontData::from_bytes(family, bytes.to_vec())
+                    .unwrap_or_else(|e| panic!("embedded {family} must be a valid font: {e}"));
+                (family.to_string(), Arc::new(font))
+            })
+            .collect()
+        });
+
         let mut mgr = Self::new();
-        for (family, bytes) in [
-            ("Frank Ruhl Libre", EMBEDDED_FRANK_RUHL_LIBRE),
-            ("Frank Ruhl Libre Bold", EMBEDDED_FRANK_RUHL_LIBRE_BOLD),
-            ("Noto Rashi Hebrew", EMBEDDED_NOTO_RASHI_HEBREW),
-            ("Noto Rashi Hebrew Bold", EMBEDDED_NOTO_RASHI_HEBREW_BOLD),
-            ("Noto Serif Hebrew", EMBEDDED_NOTO_SERIF_HEBREW),
-            ("David Libre", EMBEDDED_DAVID_LIBRE),
-        ] {
-            let font = FontData::from_bytes(family, bytes.to_vec())
-                .unwrap_or_else(|e| panic!("embedded {family} must be a valid font: {e}"));
-            mgr.register_font(font);
+        for (family, font_arc) in embedded {
+            mgr.fonts.insert(family.clone(), Arc::clone(font_arc));
         }
         for family in ["Frank Ruhl Libre", "Noto Rashi Hebrew"] {
             mgr.register_weight(family, 400, family);
@@ -804,9 +815,15 @@ impl FontManager {
                 all_paths.extend(paths);
             }
 
+            const MAX_SYSTEM_FONT_BYTES: u64 = 16 * 1024 * 1024;
             all_paths
                 .par_iter()
                 .flat_map(|path| {
+                    let meta = match std::fs::metadata(path) {
+                        Ok(m) if m.len() > 0 && m.len() <= MAX_SYSTEM_FONT_BYTES => m,
+                        _ => return Vec::new(),
+                    };
+                    let _ = meta;
                     let Ok(bytes) = std::fs::read(path) else {
                         return Vec::new();
                     };
