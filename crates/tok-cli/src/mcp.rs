@@ -9,7 +9,6 @@ use serde_json::{json, Value};
 use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 use tok_core::hebrew::{vocalize_text, NikudOptions};
-use tok_core::translate::{translate_text, TranslateOptions, TranslationLanguage};
 use tok_engine_service::ai_ir::{
     apply_ir_to_document_root, snapshot_document_root, validate_ir_plan, AI_CAPABILITIES_JSON,
 };
@@ -112,13 +111,13 @@ fn tools_schema() -> Value {
         },
         {
             "name": "tok_translate_text",
-            "description": "Translate text offline between Hebrew, Aramaic, and English.",
+            "description": "Translate text between Hebrew and English using TypesetOK's external translation API (configured in the desktop app).",
             "inputSchema": {
                 "type": "object",
                 "required": ["text", "direction"],
                 "properties": {
                     "text": { "type": "string" },
-                    "direction": { "type": "string", "enum": ["he_to_en", "en_to_he", "ar_to_he"] }
+                    "direction": { "type": "string", "enum": ["he_to_en", "en_to_he"] }
                 }
             }
         },
@@ -329,28 +328,14 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
             serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
         })(),
         "tok_translate_text" => (|| {
-            let text = req_str(args, "text")?;
-            let (src, dst) = match req_str(args, "direction")? {
-                "he_to_en" => (TranslationLanguage::He, TranslationLanguage::En),
-                "en_to_he" => (TranslationLanguage::En, TranslationLanguage::He),
-                "ar_to_he" => (TranslationLanguage::Arc, TranslationLanguage::He),
-                other => {
-                    return Err(format!(
-                        "Unsupported translation direction '{other}'. Supported: he_to_en, en_to_he, ar_to_he."
-                    ));
-                }
-            };
-            let opts = TranslateOptions {
-                source_lang: src,
-                target_lang: dst,
-                ..Default::default()
-            };
-            let (translated, words_translated) = translate_text(text, &opts);
-            serde_json::to_string_pretty(&json!({
-                "text": translated,
-                "wordsTranslated": words_translated
-            }))
-            .map_err(|e| e.to_string())
+            let _text = req_str(args, "text")?;
+            let dir = req_str(args, "direction")?;
+            if dir != "he_to_en" && dir != "en_to_he" {
+                return Err(format!(
+                    "Unsupported translation direction '{dir}'. Supported: he_to_en, en_to_he."
+                ));
+            }
+            Err("External translation API is not configured in standalone tok-cli; run translation through the TypesetOK desktop app or agent HTTP API.".to_string())
         })(),
         "tok_generate_toc" => (|| {
             let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
@@ -584,6 +569,18 @@ mod tests {
             }
         }))
         .unwrap();
-        assert!(tr_resp["result"].get("isError").is_none());
+        assert_eq!(tr_resp["result"]["isError"], true);
+
+        let tr_ar = dispatch_jsonrpc(&json!({
+            "jsonrpc": "2.0",
+            "id": 6,
+            "method": "tools/call",
+            "params": {
+                "name": "tok_translate_text",
+                "arguments": { "text": "שלום", "direction": "ar_to_he" }
+            }
+        }))
+        .unwrap();
+        assert_eq!(tr_ar["result"]["isError"], true);
     }
 }
