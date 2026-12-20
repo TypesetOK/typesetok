@@ -13,12 +13,39 @@ use tok_engine_service::{
     run_builtin_plugins, save_package, sync_heading_numbers, write_atomic, DocxImportOptions,
     PdfRenderRequest, PreflightRequest, WorkspaceSession,
 };
-use tok_ipc::protocol::{WorkerRequest, WorkerResponse};
 use tok_pdf::color::IccProfileId;
 use tok_pdf::html_projection::HtmlProjectionCompiler;
 use tok_pdf::pdf_engine::{PdfExportOptions, PdfPrePressEngine, PdfXStandard};
 use tok_storage::package::TokPackage;
 use tok_typeset::engine::{TypesettingEngine, TypesettingEngineConfig};
+
+/// NDJSON request sent to the persistent `tok-cli worker` process over stdin.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct WorkerRequest {
+    id: u64,
+    command: String,
+    #[serde(default)]
+    document_json: Option<String>,
+    #[serde(default)]
+    input_path: Option<String>,
+    #[serde(default)]
+    fonts_dir: Option<String>,
+    #[serde(default)]
+    assets_from: Option<String>,
+    #[serde(default)]
+    with_preflight: bool,
+}
+
+/// NDJSON response emitted by `tok-cli worker` over stdout.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct WorkerResponse {
+    id: u64,
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    payload: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
 
 fn print_usage() {
     println!(

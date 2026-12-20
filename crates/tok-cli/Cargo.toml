@@ -16,7 +16,6 @@ tok-typeset = { workspace = true, features = ["fixtures"] }
 tok-layout-analyzer = { workspace = true }
 tok-pdf = { workspace = true }
 tok-storage = { workspace = true }
-tok-ipc = { workspace = true }
 sha2 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

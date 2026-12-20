@@ -3241,15 +3241,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "redb"
-version = "2.6.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8eca1e9d98d5a7e9002d0013e18d5a9b000aee942eb134883a82f06ebffb6c01"
-dependencies = [
- "libc",
-]
-
-[[package]]
 name = "redox_syscall"
 version = "0.5.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4557,7 +4548,6 @@ dependencies = [
  "tauri-winres",
  "tok-core",
  "tok-engine-service",
- "tok-ipc",
  "tok-layout-analyzer",
  "tok-pdf",
  "tok-storage",
@@ -4633,21 +4623,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "tok-ipc"
-version = "0.61.1"
-dependencies = [
- "serde",
- "serde_json",
- "tok-core",
-]
-
-[[package]]
 name = "tok-layout-analyzer"
 version = "0.61.1"
 dependencies = [
+ "flate2",
  "log",
  "ort",
- "rayon",
+ "png",
  "serde",
  "serde_json",
  "thiserror 1.0.69",
@@ -4685,7 +4667,6 @@ name = "tok-storage"
 version = "0.61.1"
 dependencies = [
  "log",
- "redb",
  "serde",
  "serde_json",
  "tempfile",

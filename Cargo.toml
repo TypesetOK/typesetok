@@ -5,7 +5,6 @@ members = [
     "crates/tok-typeset",
     "crates/tok-pdf",
     "crates/tok-storage",
-    "crates/tok-ipc",
     "crates/tok-plugin-host",
     "crates/tok-engine-service",
     "crates/tok-cli",
@@ -49,7 +48,6 @@ tok-core = { path = "crates/tok-core" }
 tok-typeset = { path = "crates/tok-typeset" }
 tok-pdf = { path = "crates/tok-pdf" }
 tok-storage = { path = "crates/tok-storage" }
-tok-ipc = { path = "crates/tok-ipc" }
 tok-plugin-host = { path = "crates/tok-plugin-host" }
 tok-engine-service = { path = "crates/tok-engine-service" }
 tok-layout-analyzer = { path = "crates/tok-layout-analyzer" }
