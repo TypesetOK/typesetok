@@ -774,10 +774,19 @@ export class PluginEngine {
       throw new Error("[TOK-SECURITY] Network access blocked in plugin worker.");
     };
     try { Object.defineProperty(self, 'fetch', { value: blockedNet, configurable: false }); } catch (_) {}
+    try {
+      if (typeof WorkerGlobalScope !== 'undefined' && WorkerGlobalScope.prototype) {
+        Object.defineProperty(WorkerGlobalScope.prototype, 'fetch', { value: blockedNet, configurable: false });
+      }
+    } catch (_) {}
     try { Object.defineProperty(self, 'XMLHttpRequest', { value: undefined, configurable: false }); } catch (_) {}
     try { Object.defineProperty(self, 'WebSocket', { value: undefined, configurable: false }); } catch (_) {}
+    try { Object.defineProperty(self, 'EventSource', { value: undefined, configurable: false }); } catch (_) {}
   }
   try { Object.defineProperty(self, 'importScripts', { value: undefined, configurable: false }); } catch (_) {}
+  try { Object.defineProperty(self, 'indexedDB', { value: undefined, configurable: false }); } catch (_) {}
+  try { Object.defineProperty(self, 'caches', { value: undefined, configurable: false }); } catch (_) {}
+  try { Object.defineProperty(self, 'BroadcastChannel', { value: undefined, configurable: false }); } catch (_) {}
 
   let _snap = ${initialSnapshot};
   const _perms = new Set(${permsJson});
@@ -961,6 +970,8 @@ export class PluginEngine {
 
   private activatePluginInWorker(p: PluginItem, ctx: TokPluginContext): boolean {
     const allowNetwork = this.hasPermission(p, 'network:fetch') && !this.isSaferActive;
+    const ownedCommandIds = new Set<string>();
+    const ownedModalIds = new Set<string>();
     const script = this.buildWorkerBootstrap(p, ctx, allowNetwork);
     const blob = new Blob([script], { type: 'application/javascript' });
     const blobUrl = URL.createObjectURL(blob);
@@ -971,6 +982,7 @@ export class PluginEngine {
       const payload = msg.payload || {};
       switch (msg.type) {
         case 'registerCommand':
+          if (payload.id) ownedCommandIds.add(String(payload.id));
           ctx.ui.registerCommand({
             id: payload.id,
             title: payload.title,
@@ -994,9 +1006,14 @@ export class PluginEngine {
             },
           });
           break;
-        case 'unregisterCommand':
-          this.onCommandUnregistered?.(payload.id);
+        case 'unregisterCommand': {
+          const cmdId = String(payload.id || '');
+          if (cmdId && ownedCommandIds.has(cmdId)) {
+            ownedCommandIds.delete(cmdId);
+            this.onCommandUnregistered?.(cmdId);
+          }
           break;
+        }
         case 'showToast':
           ctx.ui.showToast(payload.msg, payload.isError);
           break;
@@ -1030,14 +1047,20 @@ export class PluginEngine {
             }
           });
           if (payload.modalId) {
-            this.activeModals.set(String(payload.modalId), d);
+            const mid = String(payload.modalId);
+            ownedModalIds.add(mid);
+            this.activeModals.set(mid, d);
           }
           break;
         }
         case 'closeModal': {
-          const d = payload.modalId ? this.activeModals.get(String(payload.modalId)) : undefined;
-          d?.dispose();
-          if (payload.modalId) this.activeModals.delete(String(payload.modalId));
+          const mid = payload.modalId ? String(payload.modalId) : '';
+          if (mid && ownedModalIds.has(mid)) {
+            const d = this.activeModals.get(mid);
+            d?.dispose();
+            this.activeModals.delete(mid);
+            ownedModalIds.delete(mid);
+          }
           break;
         }
         case 'subscribeEvent': {

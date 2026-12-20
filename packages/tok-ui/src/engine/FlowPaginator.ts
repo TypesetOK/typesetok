@@ -429,6 +429,31 @@ function getDocDimensionsPt(doc?: MultiFlowDocumentState): { widthPt: number; he
   return { widthPt: 480, heightPt: 678 };
 }
 
+function escHtml(raw: string): string {
+  return String(raw)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function sanitizeFontName(raw: string): string {
+  return String(raw).replace(/['"\\;{}()<>]/g, '').trim();
+}
+
+function sanitizeCssColorToken(raw: string): string | null {
+  const v = String(raw).trim();
+  if (/^#[0-9a-fA-F]{3,8}$/.test(v) || /^(rgb|rgba|hsl|hsla)\([0-9.,%\s/]+\)$/.test(v) || /^[a-zA-Z]{3,24}$/.test(v)) {
+    return v;
+  }
+  return null;
+}
+
+function sanitizeClassToken(raw: string): string {
+  return String(raw).replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
 function renderParagraphHtml(
   p: StoryParagraph,
   defaultStyle: { fontSize?: string; lineHeight?: string; fontFamily?: string; textAlign?: string; grepRules?: GrepRuleData[]; flowId?: string } = {}
@@ -443,88 +468,106 @@ function renderParagraphHtml(
         ? 'center'
         : patch.alignment.toLowerCase()
     : (defaultStyle.textAlign || 'justify');
-  styles.push(`text-align: ${align}`);
+  const safeAlign = ['left', 'right', 'center', 'justify', 'start', 'end'].includes(align) ? align : 'justify';
+  styles.push(`text-align: ${safeAlign}`);
 
   if (patch.fontFamily) {
-    styles.push(`font-family: '${patch.fontFamily}', serif`);
+    const sf = sanitizeFontName(patch.fontFamily);
+    if (sf) styles.push(`font-family: '${sf}', serif`);
   } else if (defaultStyle.fontFamily) {
-    styles.push(`font-family: ${defaultStyle.fontFamily}`);
+    styles.push(`font-family: ${defaultStyle.fontFamily.replace(/[;{}<>]/g, '')}`);
   }
 
-  if (patch.fontSizePt !== undefined) {
+  if (patch.fontSizePt !== undefined && Number.isFinite(patch.fontSizePt)) {
     styles.push(`font-size: ${patch.fontSizePt}pt`);
   } else if (defaultStyle.fontSize) {
-    styles.push(`font-size: ${defaultStyle.fontSize}`);
+    styles.push(`font-size: ${defaultStyle.fontSize.replace(/[;{}<>]/g, '')}`);
   }
 
-  if (patch.lineHeightPt !== undefined) {
+  if (patch.lineHeightPt !== undefined && Number.isFinite(patch.lineHeightPt)) {
     styles.push(`line-height: ${patch.lineHeightPt}pt`);
   } else if (defaultStyle.lineHeight) {
-    styles.push(`line-height: ${defaultStyle.lineHeight}`);
+    styles.push(`line-height: ${defaultStyle.lineHeight.replace(/[;{}<>]/g, '')}`);
   }
 
-  if (patch.fontWeight !== undefined) {
+  if (patch.fontWeight !== undefined && Number.isFinite(patch.fontWeight)) {
     styles.push(`font-weight: ${patch.fontWeight}`);
   }
 
-  if (patch.firstLineIndentPt !== undefined) {
+  if (patch.firstLineIndentPt !== undefined && Number.isFinite(patch.firstLineIndentPt)) {
     styles.push(`text-indent: ${patch.firstLineIndentPt}pt`);
   }
-  if (patch.indentStartPt !== undefined) {
+  if (patch.indentStartPt !== undefined && Number.isFinite(patch.indentStartPt)) {
     styles.push(`padding-inline-start: ${patch.indentStartPt}pt`);
   }
 
-  if (patch.spaceBeforePt !== undefined) {
+  if (patch.spaceBeforePt !== undefined && Number.isFinite(patch.spaceBeforePt)) {
     styles.push(`margin-top: ${patch.spaceBeforePt}pt`);
   }
-  if (patch.spaceAfterPt !== undefined) {
+  if (patch.spaceAfterPt !== undefined && Number.isFinite(patch.spaceAfterPt)) {
     styles.push(`margin-bottom: ${patch.spaceAfterPt}pt`);
   }
 
   if (patch.color) {
-    styles.push(`color: ${patch.color}`);
+    const sc = sanitizeCssColorToken(patch.color);
+    if (sc) styles.push(`color: ${sc}`);
   }
 
-  let text = p.text || '&nbsp;';
+  const rawText = p.text || '';
+  let text = rawText ? escHtml(rawText) : '&nbsp;';
   const effectiveSpans = evaluateLiveGrepSpansInUi(
-    text === '&nbsp;' ? '' : text,
+    rawText,
     p.spans,
     defaultStyle.grepRules,
     defaultStyle.flowId
   );
-  if (effectiveSpans.length > 0 && text !== '&nbsp;') {
-    const chars = Array.from(text);
+  if (effectiveSpans.length > 0 && rawText) {
+    const chars = Array.from(rawText);
     const parts: string[] = [];
     let lastIndex = 0;
     const sortedSpans = [...effectiveSpans].sort((a, b) => a.start - b.start);
     for (const span of sortedSpans) {
       if (span.start < lastIndex) continue;
       if (span.start > lastIndex) {
-        parts.push(chars.slice(lastIndex, span.start).join(''));
+        parts.push(escHtml(chars.slice(lastIndex, span.start).join('')));
       }
-      const spanChars = chars.slice(span.start, span.end).join('');
+      const spanChars = escHtml(chars.slice(span.start, span.end).join(''));
       let spanStyle = '';
       if (span.format.fontWeight && span.format.fontWeight >= 600) spanStyle += 'font-weight: bold;';
       if (span.format.italic) spanStyle += 'font-style: italic;';
       if (span.format.underline) spanStyle += 'text-decoration: underline;';
-      if (span.format.fontFamily) spanStyle += `font-family: '${span.format.fontFamily}', serif;`;
-      if (span.format.fontSizePt) spanStyle += `font-size: ${span.format.fontSizePt}pt;`;
-      else if (span.format.fontScale) spanStyle += `font-size: ${Math.round(span.format.fontScale * 100)}%;`;
-      if (span.format.color) spanStyle += `color: ${span.format.color};`;
+      if (span.format.fontFamily) {
+        const sf = sanitizeFontName(span.format.fontFamily);
+        if (sf) spanStyle += `font-family: '${sf}', serif;`;
+      }
+      if (span.format.fontSizePt && Number.isFinite(span.format.fontSizePt)) {
+        spanStyle += `font-size: ${span.format.fontSizePt}pt;`;
+      } else if (span.format.fontScale && Number.isFinite(span.format.fontScale)) {
+        spanStyle += `font-size: ${Math.round(span.format.fontScale * 100)}%;`;
+      }
+      if (span.format.color) {
+        const sc = sanitizeCssColorToken(span.format.color);
+        if (sc) spanStyle += `color: ${sc};`;
+      }
       if (span.format.linkUrl) spanStyle += 'cursor: pointer;';
-      const styleIdClass = span.format.characterStyleId ? ` class="tok-char-${span.format.characterStyleId}"` : '';
-      const hrefAttr = span.format.linkUrl ? ` data-href="${span.format.linkUrl.replace(/"/g, '&quot;')}"` : '';
+      const safeCharStyle = span.format.characterStyleId ? sanitizeClassToken(span.format.characterStyleId) : '';
+      const styleIdClass = safeCharStyle ? ` class="tok-char-${safeCharStyle}"` : '';
+      const safeHref = span.format.linkUrl && /^(https?:|mailto:|otzaria:|#|\/)/i.test(span.format.linkUrl.trim())
+        ? escHtml(span.format.linkUrl.trim())
+        : '';
+      const hrefAttr = safeHref ? ` data-href="${safeHref}"` : '';
       parts.push(`<span${styleIdClass}${hrefAttr} style="${spanStyle}">${spanChars}</span>`);
       lastIndex = Math.max(lastIndex, span.end);
     }
     if (lastIndex < chars.length) {
-      parts.push(chars.slice(lastIndex).join(''));
+      parts.push(escHtml(chars.slice(lastIndex).join('')));
     }
     text = parts.join('');
   }
 
-  const classAttr = p.styleId ? ` class="tok-style-${p.styleId}"` : '';
-  return `<p data-para-id="${p.id}"${classAttr} style="${styles.join('; ')}">${text}</p>`;
+  const safeStyleId = p.styleId ? sanitizeClassToken(p.styleId) : '';
+  const classAttr = safeStyleId ? ` class="tok-style-${safeStyleId}"` : '';
+  return `<p data-para-id="${escHtml(p.id)}"${classAttr} style="${styles.join('; ')}">${text}</p>`;
 }
 
 export class FlowPaginator {
@@ -563,7 +606,7 @@ export class FlowPaginator {
     }
 
     if (isExplicitFallback) {
-      const banner = `<div class="tok-fallback-warning-badge" data-fallback="true" style="background: rgba(239, 68, 68, 0.08); border: 1px dashed var(--tok-status-warning, #d97706); color: var(--tok-status-warning, #d97706); padding: 4px 8px; font-size: 11px; font-weight: 500; text-align: center; margin-bottom: 8px; border-radius: 4px;">⚠️ תצוגה משוערת בלבד — מנוע העימוד Rust אינו זמין</div>`;
+      const banner = `<div class="tok-fallback-warning-badge" data-fallback="true" style="background: rgba(239, 68, 68, 0.08); border: 1px dashed var(--tok-status-warning, #d97706); color: var(--tok-status-warning, #d97706); padding: 4px 8px; font-size: 11px; font-weight: 500; text-align: center; margin-bottom: 8px; border-radius: 4px;">${'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-inline-end:4px;" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'}תצוגה משוערת בלבד — מנוע העימוד Rust אינו זמין</div>`;
       for (const p of pages) {
         (p as any).isSimulatedFallback = true;
         p.htmlContent = `${banner}\n${p.htmlContent}`;

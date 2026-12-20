@@ -556,7 +556,10 @@ export const marks: Record<string, MarkSpec> = {
         tag: 'a[href]',
         getAttrs(dom) {
           const el = dom as HTMLElement;
-          const href = el.getAttribute('href');
+          const rawHref = el.getAttribute('href')?.trim() || '';
+          const safeHref = rawHref && rawHref !== '#' && /^(https?:|mailto:|otzaria:|#|\/)/i.test(rawHref)
+            ? rawHref
+            : null;
           let linkMeta: ReferenceLinkMeta | null = null;
           if (el.dataset?.linkMeta) {
             try {
@@ -566,7 +569,7 @@ export const marks: Record<string, MarkSpec> = {
             }
           }
           return {
-            linkUrl: href && href !== '#' ? href : null,
+            linkUrl: safeHref,
             linkMeta
           };
         }
@@ -592,14 +595,16 @@ export const marks: Record<string, MarkSpec> = {
     ],
     toDOM(mark): DOMOutputSpec {
       const attrs: Record<string, string> = {};
-      if (mark.attrs.linkUrl) {
-        attrs.href = String(mark.attrs.linkUrl);
+      const rawUrl = mark.attrs.linkUrl ? String(mark.attrs.linkUrl).trim() : '';
+      const safeUrl = rawUrl && /^(https?:|mailto:|otzaria:|#|\/)/i.test(rawUrl) ? rawUrl : '';
+      if (safeUrl) {
+        attrs.href = safeUrl;
       }
       if (mark.attrs.linkMeta) {
         attrs['data-link-meta'] = JSON.stringify(mark.attrs.linkMeta);
         attrs.class = 'tok-ref-link';
       }
-      return [mark.attrs.linkUrl ? 'a' : 'span', attrs, 0];
+      return [safeUrl ? 'a' : 'span', attrs, 0];
     }
   }
 };

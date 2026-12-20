@@ -242,7 +242,18 @@ export function formatEngineFont(family?: string, isPrimary = true): { fontFamil
   }
 
   const isBold = family.endsWith(' Bold') || family.includes('Bold');
-  const baseFamily = family.replace(/\s+Bold$/i, '').trim();
+  const baseFamily = family
+    .replace(/\s+Bold$/i, '')
+    .replace(/['"\\;{}()<>]/g, '')
+    .trim();
+
+  if (!baseFamily) {
+    return {
+      fontFamily: isPrimary
+        ? `'Frank Ruhl Libre', ${ENGINE_FONT_STACK}`
+        : `'Noto Rashi Hebrew', ${ENGINE_FONT_STACK}`
+    };
+  }
 
   return {
     fontFamily: `'${baseFamily}', ${ENGINE_FONT_STACK}`,
@@ -271,19 +282,21 @@ function renderVisualRunsHtml(runs: VisualLineRun[], isPrimary: boolean): string
   }).join('');
 }
 
+const ALLOWED_INLINE_TAGS = new Set(['b', 'strong', 'em', 'i', 'span', 'mark']);
+
 export function renderLineText(text: string, isDropCap = false): string {
-  if (/<(b|strong|em|i|span)\b[^>]*>/i.test(text)) {
-    return text.replace(/<(\/?)(\w+)([^>]*)>/g, (match, close, tag, attrs) => {
+  // Escape everything first, then re-enable strictly allowlisted bare formatting tags
+  // (no arbitrary attributes, no event handlers, no nested tag smuggling).
+  let escaped = escapeHtml(text);
+  if (/&lt;\/?(b|strong|em|i|span|mark)(?:\s[^&]*)?&gt;/i.test(escaped)) {
+    escaped = escaped.replace(/&lt;(\/?)(b|strong|em|i|span|mark)(?:\s[^&]*)?&gt;/gi, (_m, close: string, tag: string) => {
       const lower = tag.toLowerCase();
-      if (['b', 'strong', 'em', 'i', 'span', 'mark'].includes(lower)) {
-        const safeAttrs = attrs.replace(/on\w+="[^"]*"/gi, '');
-        return `<${close}${lower}${safeAttrs}>`;
-      }
-      return '';
+      if (!ALLOWED_INLINE_TAGS.has(lower)) return '';
+      return `<${close}${lower}>`;
     });
+    return escaped;
   }
 
-  let escaped = escapeHtml(text);
   if (isDropCap) {
     escaped = escaped.replace(/^([^\s]+)/, '<strong class="tok-opening-word" style="font-weight: 800; font-size: 1.12em;">$1</strong>');
   }
@@ -295,9 +308,9 @@ export function renderLineText(text: string, isDropCap = false): string {
  * Uses exact text positions, line heights, baselines, paragraph IDs,
  * and page dimensions calculated by the Rust typesetting engine.
  */
-function renderPlacedImageInner(assetPath: string, dpi: number): string {
+function renderPlacedImageInner(assetPath: string, _dpi: number): string {
   const safePath = escapeHtml(assetPath);
-  return `<img src="${safePath}" alt="${safePath}" style="width: 100%; height: 100%; object-fit: contain; display: block;" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';" /><span style="display: none; font-size: 7pt; color: #475569; direction: ltr; text-align: center; padding: 2pt; width: 100%; height: 100%; align-items: center; justify-content: center; border: 0.5pt dashed rgba(100,116,139,0.55); background: rgba(148,163,184,0.08); box-sizing: border-box;">${safePath} (${dpi} DPI)</span>`;
+  return `<img src="${safePath}" alt="${safePath}" style="width: 100%; height: 100%; object-fit: contain; display: block;" />`;
 }
 
 export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineRunLookup): PageDescriptor[] {

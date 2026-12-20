@@ -114,25 +114,30 @@ pub fn strip_typescript_types(ts_source: &str) -> String {
         .get_or_init(|| Regex::new(r"(?m)^\s*export\s+(async\s+)?function\s+").unwrap());
     out = re_export_fn.replace_all(&out, "${1}function ").into_owned();
 
-    // Strip parameter & return type annotations on function signatures and arrow functions:
-    // `(a: string, b?: number): void` -> `(a, b)`
+    // Strip parameter type annotations strictly inside `function ...(...)` signatures
+    // so normal JS object literals (`{ a: b, c: d }`) are never corrupted.
     let re_param_type = RE_PARAM_TYPE.get_or_init(|| {
-        Regex::new(r"([A-Za-z_$][\w$]*)\s*\??:\s*[A-Za-z_$][\w$.<>|\[\]\s]*(?:[,)])").unwrap()
+        Regex::new(r"((?:async\s+)?function(?:\s+[A-Za-z_$][\w$]*)?\s*\()([^)]*)\)").unwrap()
     });
-    for _ in 0..4 {
-        let next = re_param_type
-            .replace_all(&out, |caps: &regex::Captures<'_>| {
-                let full = caps.get(0).map(|m| m.as_str()).unwrap_or("");
-                let name = caps.get(1).map(|m| m.as_str()).unwrap_or("");
-                let tail = full.chars().last().unwrap_or(')');
-                format!("{name}{tail}")
-            })
-            .into_owned();
-        if next == out {
-            break;
-        }
-        out = next;
-    }
+    let re_single_param = Regex::new(r"([A-Za-z_$][\w$]*)\s*\??:\s*[A-Za-z_$][\w$.<>|\[\]\s]*(?:,|$)").unwrap();
+    out = re_param_type
+        .replace_all(&out, |caps: &regex::Captures<'_>| {
+            let prefix = caps.get(1).map(|m| m.as_str()).unwrap_or("");
+            let params = caps.get(2).map(|m| m.as_str()).unwrap_or("");
+            let cleaned = re_single_param
+                .replace_all(params, |pc: &regex::Captures<'_>| {
+                    let full = pc.get(0).map(|m| m.as_str()).unwrap_or("");
+                    let name = pc.get(1).map(|m| m.as_str()).unwrap_or("");
+                    if full.ends_with(',') {
+                        format!("{name},")
+                    } else {
+                        name.to_string()
+                    }
+                })
+                .into_owned();
+            format!("{prefix}{cleaned})")
+        })
+        .into_owned();
 
     // Strip return types before `{` or `=>`
     let re_return_type = RE_RETURN_TYPE
@@ -261,7 +266,7 @@ impl PluginSystem {
                 .get(&manifest.id)
                 .copied()
                 .or(manifest.enabled)
-                .unwrap_or(true);
+                .unwrap_or(false);
 
             let is_ts = manifest.main.to_ascii_lowercase().ends_with(".ts");
             let source_type = if is_ts { "ts" } else { "js" };
