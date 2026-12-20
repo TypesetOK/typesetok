@@ -227,6 +227,13 @@ export interface AgentApiConfigureRequest {
   allowWrites?: boolean;
 }
 
+export interface StartupHealthReport {
+  hadUnexpectedExit: boolean;
+  kind: 'panic' | 'unexpected_exit' | string;
+  summary: string;
+  timestamp: string;
+}
+
 export interface TokHostMethods {
   sendCommand: (cmd: unknown) => Promise<unknown>;
   onEvent: (callback: (event: unknown) => void) => () => void;
@@ -243,11 +250,15 @@ export interface TokHostMethods {
     input: { inputPath?: string; document?: unknown; options?: unknown; assetsFrom?: string }
   ) => Promise<string>;
 
-  // Logger
+  // Logger & Crash / Problem Reporting
   getRecentLogs: () => Promise<string[]>;
   openLogsFolder: () => Promise<boolean>;
   cleanOldLogs: (days?: number) => Promise<number>;
   setLogRetention: (days: number) => Promise<void>;
+  getStartupHealth?: () => Promise<StartupHealthReport | null>;
+  acknowledgeStartupHealth?: () => Promise<void>;
+  logClientError?: (level: 'info' | 'warn' | 'error', message: string) => Promise<void>;
+  getDiagnosticLogText?: (limit?: number) => Promise<string>;
 
   // Updater
   checkForUpdates: () => Promise<any>;
@@ -839,6 +850,18 @@ export class WebPreviewAdapter implements TokHostBridge {
   }
   public setLogRetention(): Promise<void> {
     return Promise.resolve();
+  }
+  public getStartupHealth(): Promise<StartupHealthReport | null> {
+    return Promise.resolve(null);
+  }
+  public acknowledgeStartupHealth(): Promise<void> {
+    return Promise.resolve();
+  }
+  public logClientError(): Promise<void> {
+    return Promise.resolve();
+  }
+  public getDiagnosticLogText(): Promise<string> {
+    return Promise.resolve('');
   }
   public checkForUpdates(): Promise<any> {
     return this.unavailable('checkForUpdates');

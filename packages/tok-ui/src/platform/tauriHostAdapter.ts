@@ -45,6 +45,10 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'openLogsFolder',
   'cleanOldLogs',
   'setLogRetention',
+  'getStartupHealth',
+  'acknowledgeStartupHealth',
+  'logClientError',
+  'getDiagnosticLogText',
   'checkForUpdates',
   'openReleaseUrl',
   'downloadUpdate',
@@ -272,6 +276,18 @@ export class TauriHostAdapter implements TokHostBridge {
   }
   public setLogRetention(days: number): Promise<void> {
     return this.invokeCmd('tok_set_log_retention', { days });
+  }
+  public getStartupHealth(): Promise<import('./hostBridge.js').StartupHealthReport | null> {
+    return this.invokeCmd('tok_get_startup_health');
+  }
+  public acknowledgeStartupHealth(): Promise<void> {
+    return this.invokeCmd('tok_acknowledge_startup_health');
+  }
+  public logClientError(level: 'info' | 'warn' | 'error', message: string): Promise<void> {
+    return this.invokeCmd('tok_log_client_error', { level, message });
+  }
+  public getDiagnosticLogText(limit?: number): Promise<string> {
+    return this.invokeCmd('tok_get_diagnostic_log_text', { limit });
   }
 
   // Updater
