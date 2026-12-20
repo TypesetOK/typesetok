@@ -3425,7 +3425,7 @@ export class TypesetOkApp {
         }
       },
       applyTemplate: (templateType) => {
-        this.documentState.templateType = templateType;
+        this.changeDocumentTemplate(templateType, { silent: true, skipRepaginate: true });
       },
       applyFrameGeometry: (geometry) => {
         const overrides = (this.documentState as any).frameOverrides || ((this.documentState as any).frameOverrides = {});
@@ -6073,7 +6073,10 @@ export class TypesetOkApp {
   /**
    * Applies a new template layout to the active document while preserving all existing texts.
    */
-  public changeDocumentTemplate(newTemplate: TemplateType): void {
+  public changeDocumentTemplate(
+    newTemplate: TemplateType,
+    options?: { silent?: boolean; skipRepaginate?: boolean }
+  ): void {
     if (!this.documentState) return;
     this.documentState.templateType = newTemplate;
     // Ensure all standard flows for the new template exist in documentState
@@ -6081,6 +6084,30 @@ export class TypesetOkApp {
     for (const f of templateFlows) {
       if (!this.documentState.flows[f.id]) {
         this.documentState.flows[f.id] = [];
+      }
+    }
+    // Apply default commentary fonts when switching to Gemara/Mikraot if missing or inherited from plain prose
+    if (newTemplate === 'gemara' || newTemplate === 'mikraot') {
+      const styles = this.documentState.styles ?? (this.documentState.styles = {});
+      const ensureCommStyle = (id: string, name: string, fontSizePt: number, lineHeightPt: number) => {
+        const cur = styles[id];
+        if (!cur || !cur.fontFamily || cur.fontFamily === 'Frank Ruhl Libre') {
+          styles[id] = {
+            ...(cur || { id, name }),
+            id,
+            name: cur?.name || name,
+            fontFamily: 'Noto Rashi Hebrew',
+            fontSizePt: cur?.fontSizePt ?? fontSizePt,
+            lineHeightPt: cur?.lineHeightPt ?? lineHeightPt
+          };
+        }
+      };
+      if (newTemplate === 'gemara') {
+        ensureCommStyle('rashi', 'רש״י', 10.5, 14.5);
+        ensureCommStyle('tosafot', 'תוספות', 10.0, 14.0);
+      } else {
+        ensureCommStyle('rashi', 'רש״י', 10.0, 13.5);
+        ensureCommStyle('ramban', 'רמב״ן', 10.0, 13.5);
       }
     }
     // Update structure bar and ensure active flow is valid
@@ -6101,18 +6128,22 @@ export class TypesetOkApp {
     }
 
     this.setDirty(true);
-    this.repaginateAndSync(true);
+    if (!options?.skipRepaginate) {
+      this.repaginateAndSync(true);
+    }
 
-    const templateNames: Record<string, string> = {
-      gemara: t('templateGemara'),
-      prose: t('templateProse'),
-      notes: t('templateNotes'),
-      mikraot: t('templateMikraot'),
-      bulletin: t('templateBulletin'),
-      blank: t('templateBlank')
-    };
-    const name = templateNames[newTemplate] || newTemplate;
-    this.showToast(tf('toastTemplateSwitched', { name }));
+    if (!options?.silent) {
+      const templateNames: Record<string, string> = {
+        gemara: t('templateGemara'),
+        prose: t('templateProse'),
+        notes: t('templateNotes'),
+        mikraot: t('templateMikraot'),
+        bulletin: t('templateBulletin'),
+        blank: t('templateBlank')
+      };
+      const name = templateNames[newTemplate] || newTemplate;
+      this.showToast(tf('toastTemplateSwitched', { name }));
+    }
   }
 
   private currentWorkspaceMode: WorkspaceMode = 'typesetting';
@@ -6894,6 +6925,8 @@ export class TypesetOkApp {
           this.showToast(t('agentApiBlockedToast'), true);
           return;
         }
+        // Keep page 1 clear of stale floating edit toolbar during automated IR updates
+        this.actionHud.hide();
         const res = this.runAiIrActions(actions);
         this.showToast(tf('agentApiAppliedToast', { count: res.appliedCount }));
         return;

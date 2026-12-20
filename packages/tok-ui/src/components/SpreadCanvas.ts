@@ -1514,14 +1514,32 @@ export class SpreadCanvas {
           star_tailpiece: `<svg viewBox="0 0 60 60" width="100%" height="100%" aria-hidden="true"><polygon points="30,6 51,42 9,42" fill="none" stroke="currentColor" stroke-width="1.6"/><polygon points="30,54 9,18 51,18" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`
         };
 
+        let reservedFolioInsetPt = 0;
+        let reservedFolioSide: 'left' | 'right' | null = null;
         if (ornId !== 'none' && ORNAMENT_SVGS[ornId]) {
           const w = pn.ornamentWidthPt || 72;
           const h = pn.ornamentHeightPt || 22;
+          const autoEmbedOrns = new Set([
+            'folio_brackets',
+            'folio_cartouche',
+            'folio_scroll',
+            'folio_crown',
+            'folio_laurel',
+            'folio_circle',
+            'folio_ring',
+            'folio_diamond',
+            'folio_octagon',
+            'folio_shield',
+            'folio_star'
+          ]);
+          const embedNumber = typeof pn.ornamentEmbedNumber === 'boolean'
+            ? pn.ornamentEmbedNumber
+            : autoEmbedOrns.has(ornId);
           const badge = el('div', 'tok-folio-ornament-wrap', {
             style: `position: relative; width: ${w}pt; height: ${h}pt; display: inline-flex; align-items: center; justify-content: center;`
           });
           badge.innerHTML = ORNAMENT_SVGS[ornId];
-          if (pn.ornamentEmbedNumber) {
+          if (embedNumber) {
             const numSpan = el('span', 'tok-folio-ornament-num', {
               style: 'position: relative; z-index: 1; line-height: 1; font-weight: 600;'
             }, formattedNo);
@@ -1544,9 +1562,21 @@ export class SpreadCanvas {
             folioWrap.appendChild(badge);
             sheet.appendChild(folioWrap);
           }
+          if (isTop && isOuter) {
+            reservedFolioInsetPt = 22 + w + (embedNumber ? 0 : 28) + 8;
+            reservedFolioSide = isRightPage ? 'right' : 'left';
+          }
         } else {
           folioWrap.appendChild(el('span', undefined, undefined, formattedNo));
           sheet.appendChild(folioWrap);
+          if (isTop && isOuter) {
+            reservedFolioInsetPt = 48;
+            reservedFolioSide = isRightPage ? 'right' : 'left';
+          }
+        }
+        if (reservedFolioSide && reservedFolioInsetPt > 0) {
+          sheet.dataset.folioSide = reservedFolioSide;
+          sheet.dataset.folioInsetPt = String(reservedFolioInsetPt);
         }
       }
     }
@@ -1575,6 +1605,21 @@ export class SpreadCanvas {
       });
       content.innerHTML = page.htmlContent;
       sheet.appendChild(content);
+      // Reserve horizontal clearance for outer top folio ornaments so running headers never overlap them.
+      if (sheet.dataset.folioSide && sheet.dataset.folioInsetPt) {
+        const side = sheet.dataset.folioSide;
+        const inset = Number(sheet.dataset.folioInsetPt);
+        if (Number.isFinite(inset) && inset > 0) {
+          content.querySelectorAll<HTMLElement>('.tok-running-header').forEach((rhEl) => {
+            if (side === 'right') {
+              rhEl.style.paddingRight = `${inset}pt`;
+            } else {
+              rhEl.style.paddingLeft = `${inset}pt`;
+            }
+            rhEl.style.boxSizing = 'border-box';
+          });
+        }
+      }
       if (isEngineLayout) {
         // Measuring needs the page in the document, and the final font metrics.
         requestAnimationFrame(() => fitJustifiedLines(content));
