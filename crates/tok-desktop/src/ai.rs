@@ -245,6 +245,51 @@ pub fn is_loopback_url(url: &Url) -> bool {
     }
 }
 
+const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+
+fn is_disallowed_private_ip(host: &str) -> bool {
+    let trimmed = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = trimmed.parse::<std::net::IpAddr>() {
+        match ip {
+            std::net::IpAddr::V4(v4) => {
+                v4.is_private()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_broadcast()
+                    || v4.is_multicast()
+            }
+            std::net::IpAddr::V6(v6) => {
+                v6.is_unspecified()
+                    || v6.is_multicast()
+                    || (v6.segments()[0] & 0xfe00) == 0xfc00
+                    || (v6.segments()[0] & 0xffc0) == 0xfe80
+            }
+        }
+    } else {
+        false
+    }
+}
+
+async fn read_response_text_limited(mut resp: reqwest::Response) -> Result<String, String> {
+    if let Some(len) = resp.content_length() {
+        if len as usize > MAX_RESPONSE_BYTES {
+            return Err("AI server response exceeded maximum allowed size (4 MB).".to_string());
+        }
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("Failed reading AI response body: {e}"))?
+    {
+        if buf.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+            return Err("AI server response exceeded maximum allowed size (4 MB).".to_string());
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    String::from_utf8(buf).map_err(|e| format!("AI server returned invalid UTF-8: {e}"))
+}
+
 /// Validates the AI endpoint URL against scheme, credentials, TLS, and Safer-mode rules.
 pub fn validate_ai_endpoint(raw_url: &str, safer_mode: bool) -> Result<Url, String> {
     let trimmed = raw_url.trim();
@@ -261,11 +306,17 @@ pub fn validate_ai_endpoint(raw_url: &str, safer_mode: bool) -> Result<Url, Stri
     if !url.username().is_empty() || url.password().is_some() {
         return Err("AI endpoint URL must not include embedded credentials.".to_string());
     }
-    if url.host_str().is_none() {
-        return Err("AI endpoint URL is missing a host.".to_string());
-    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| "AI endpoint URL is missing a host.".to_string())?;
 
     let loopback = is_loopback_url(&url);
+    if !loopback && is_disallowed_private_ip(host) {
+        return Err(
+            "AI endpoint cannot target private, link-local, or unspecified IP addresses."
+                .to_string(),
+        );
+    }
     if safer_mode && !loopback {
         return Err(
             "Safer mode is active: external AI endpoints are blocked. Use a local loopback server (for example http://127.0.0.1:11434)."
@@ -283,7 +334,10 @@ pub fn validate_ai_endpoint(raw_url: &str, safer_mode: bool) -> Result<Url, Stri
 }
 
 pub fn build_endpoint_url(base: &Url, provider: AiProvider, route: &str) -> String {
-    let base_str = base.as_str().trim_end_matches('/');
+    let mut sanitized = base.clone();
+    sanitized.set_fragment(None);
+    sanitized.set_query(None);
+    let base_str = sanitized.as_str().trim_end_matches('/');
     match (provider, route) {
         (AiProvider::Ollama, "models") => format!("{base_str}/api/tags"),
         (AiProvider::Ollama, "chat") => format!("{base_str}/api/chat"),
@@ -485,21 +539,14 @@ pub async fn test_connection(
 ) -> AiConnectionStatus {
     let saved = resolve_config_from_map(settings_map);
     let provider = req.provider.unwrap_or(saved.provider);
-    let base_url_raw = req
+    let supplied_base = req
         .base_url
         .as_deref()
         .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty());
+    let base_url_raw = supplied_base
         .unwrap_or(saved.base_url.as_str())
         .to_string();
-    let api_key = req
-        .api_key
-        .as_deref()
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
-        .or(saved.api_key);
-
     let parsed_url = match validate_ai_endpoint(&base_url_raw, is_safer_environment()) {
         Ok(u) => u,
         Err(err) => {
@@ -512,6 +559,20 @@ pub async fn test_connection(
             };
         }
     };
+    let same_origin_as_saved = Url::parse(&saved.base_url)
+        .map(|saved_url| {
+            saved_url.scheme() == parsed_url.scheme()
+                && saved_url.host_str() == parsed_url.host_str()
+                && saved_url.port_or_known_default() == parsed_url.port_or_known_default()
+        })
+        .unwrap_or(false);
+    let api_key = req
+        .api_key
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .or_else(|| if same_origin_as_saved { saved.api_key } else { None });
 
     let endpoint = build_endpoint_url(&parsed_url, provider, "models");
     let client = match build_http_client(CONNECT_TEST_TIMEOUT_SECS, is_safer_environment()) {
@@ -549,7 +610,7 @@ pub async fn test_connection(
 
     if !resp.status().is_success() {
         let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
+        let body = read_response_text_limited(resp).await.unwrap_or_default();
         let snippet: String = body.chars().take(240).collect();
         return AiConnectionStatus {
             ok: false,
@@ -564,7 +625,19 @@ pub async fn test_connection(
         };
     }
 
-    let json_val: Value = match resp.json().await {
+    let raw_json = match read_response_text_limited(resp).await {
+        Ok(s) => s,
+        Err(e) => {
+            return AiConnectionStatus {
+                ok: false,
+                provider,
+                base_url: base_url_raw,
+                models: Vec::new(),
+                error: Some(e),
+            };
+        }
+    };
+    let json_val: Value = match serde_json::from_str(&raw_json) {
         Ok(v) => v,
         Err(e) => {
             return AiConnectionStatus {
@@ -658,7 +731,7 @@ pub async fn run_task(
 
     if !resp.status().is_success() {
         let status = resp.status();
-        let err_body = resp.text().await.unwrap_or_default();
+        let err_body = read_response_text_limited(resp).await.unwrap_or_default();
         let snippet: String = err_body.chars().take(320).collect();
         return Err(if snippet.trim().is_empty() {
             format!("AI server returned HTTP {status}")
@@ -667,9 +740,8 @@ pub async fn run_task(
         });
     }
 
-    let json_val: Value = resp
-        .json()
-        .await
+    let raw_body = read_response_text_limited(resp).await?;
+    let json_val: Value = serde_json::from_str(&raw_body)
         .map_err(|e| format!("Invalid AI response JSON: {e}"))?;
 
     let result_text = match cfg.provider {
@@ -766,7 +838,7 @@ async fn send_ir_chat(
         .await
         .map_err(|e| format!("AI command plan request failed: {e}"))?;
     let status = resp.status().as_u16();
-    let text = resp.text().await.unwrap_or_default();
+    let text = read_response_text_limited(resp).await.unwrap_or_default();
     Ok((status, text))
 }
 

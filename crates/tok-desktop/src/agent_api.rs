@@ -19,7 +19,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use tok_core::hebrew::{vocalize_text, NikudOptions};
 use tok_core::translate::{translate_text, TranslateOptions, TranslationLanguage};
@@ -333,13 +333,19 @@ impl AgentApiServer {
                     let prev = active_conns.fetch_add(1, Ordering::SeqCst);
                     if prev >= MAX_CONCURRENT_CONNS {
                         active_conns.fetch_sub(1, Ordering::SeqCst);
-                        let mut s = stream;
-                        write_json_response(
-                            &mut s,
-                            503,
-                            "Service Unavailable",
-                            &json!({ "error": "Too many concurrent requests" }),
-                        );
+                        let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
+                        thread::Builder::new()
+                            .name("tok-agent-503".to_string())
+                            .spawn(move || {
+                                let mut s = stream;
+                                write_json_response(
+                                    &mut s,
+                                    503,
+                                    "Service Unavailable",
+                                    &json!({ "error": "Too many concurrent requests" }),
+                                );
+                            })
+                            .ok();
                         continue;
                     }
                     let guard = ActiveConnGuard(Arc::clone(&active_conns));
@@ -374,11 +380,17 @@ struct ParsedRequest {
 }
 
 fn read_http_request(stream: &mut TcpStream) -> Result<ParsedRequest, (u16, String)> {
+    let deadline = Instant::now() + Duration::from_secs(IO_TIMEOUT_SECS * 2);
     let mut buf = Vec::with_capacity(4096);
     let mut temp = [0u8; 4096];
     let header_end;
 
     loop {
+        if Instant::now() >= deadline {
+            return Err((408, "Request read deadline exceeded".to_string()));
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let _ = stream.set_read_timeout(Some(remaining.min(Duration::from_secs(IO_TIMEOUT_SECS))));
         let n = stream
             .read(&mut temp)
             .map_err(|_| (408, "Request read timeout".to_string()))?;
@@ -421,7 +433,17 @@ fn read_http_request(stream: &mut TcpStream) -> Result<ParsedRequest, (u16, Stri
             break;
         }
         if let Some((k, v)) = line.split_once(':') {
-            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim().to_string();
+            if headers.contains_key(&key)
+                && matches!(
+                    key.as_str(),
+                    "transfer-encoding" | "content-length" | "host" | "authorization"
+                )
+            {
+                return Err((400, format!("Duplicate {key} header is not allowed")));
+            }
+            headers.insert(key, val);
         }
     }
 
@@ -432,16 +454,23 @@ fn read_http_request(stream: &mut TcpStream) -> Result<ParsedRequest, (u16, Stri
         return Err((501, "Chunked Transfer-Encoding is not supported".to_string()));
     }
 
-    let content_len: usize = headers
-        .get("content-length")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
+    let content_len: usize = match headers.get("content-length") {
+        Some(raw) => raw
+            .parse::<usize>()
+            .map_err(|_| (400, "Invalid Content-Length header".to_string()))?,
+        None => 0,
+    };
     if content_len > MAX_REQUEST_BYTES {
         return Err((413, "Request body exceeds 1 MB limit".to_string()));
     }
 
     let mut body = buf[header_end..].to_vec();
     while body.len() < content_len {
+        if Instant::now() >= deadline {
+            return Err((408, "Body read deadline exceeded".to_string()));
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let _ = stream.set_read_timeout(Some(remaining.min(Duration::from_secs(IO_TIMEOUT_SECS))));
         let to_read = (content_len - body.len()).min(temp.len());
         let n = stream
             .read(&mut temp[..to_read])
@@ -715,7 +744,7 @@ fn desktop_mcp_tools() -> Value {
                 "required": ["text", "direction"],
                 "properties": {
                     "text": { "type": "string" },
-                    "direction": { "type": "string", "enum": ["he_to_en", "en_to_he", "ar_to_he", "he_to_ar"] }
+                    "direction": { "type": "string", "enum": ["he_to_en", "en_to_he", "ar_to_he"] }
                 }
             }
         }
@@ -926,10 +955,15 @@ fn dispatch_mcp_jsonrpc(
                         }))
                     } else {
                         let (src, dst) = match dir {
+                            "he_to_en" => (TranslationLanguage::He, TranslationLanguage::En),
                             "en_to_he" => (TranslationLanguage::En, TranslationLanguage::He),
                             "ar_to_he" => (TranslationLanguage::Arc, TranslationLanguage::He),
-                            "he_to_ar" => (TranslationLanguage::He, TranslationLanguage::Arc),
-                            _ => (TranslationLanguage::He, TranslationLanguage::En),
+                            other => {
+                                return Ok(json!({
+                                    "isError": true,
+                                    "content": [{ "type": "text", "text": format!("Unsupported translation direction '{other}'. Supported: he_to_en, en_to_he, ar_to_he.") }]
+                                }));
+                            }
                         };
                         let opts = TranslateOptions {
                             source_lang: src,

@@ -1030,11 +1030,14 @@ export class AiAssistantModal {
           disabled: selectedActions.length === 0 || !this.context?.onApplyIrActions,
         },
         onClick: () => {
-          if (!this.context?.onApplyIrActions || selectedActions.length === 0) {
+          const liveSelected = this.irPlan
+            ? this.irPlan.acceptedActions.filter((_, idx) => this.selectedIrIndices.has(idx))
+            : [];
+          if (!this.context?.onApplyIrActions || liveSelected.length === 0) {
             this.callbacks.onToast(t('aiIrNoActionsSelected'), true);
             return;
           }
-          const res = this.context.onApplyIrActions(selectedActions);
+          const res = this.context.onApplyIrActions(liveSelected);
           if (res.appliedCount > 0) {
             for (let k = this.chatTurns.length - 1; k >= 0; k--) {
               if (this.chatTurns[k].role === 'assistant') {

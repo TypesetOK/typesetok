@@ -506,8 +506,14 @@ export function executeAiIrActions(
         }
         case 'update_style': {
           const styleId = String(action.styleId);
+          if (styleId === '__proto__' || styleId === 'constructor' || styleId === 'prototype') {
+            failed.push({ op: action.op, reason: `Disallowed styleId '${styleId}'` });
+            continue;
+          }
           const styles = ctx.documentState.styles ?? (ctx.documentState.styles = {});
-          const prev = (styles[styleId] && typeof styles[styleId] === 'object') ? styles[styleId] : { id: styleId };
+          const prev = (Object.prototype.hasOwnProperty.call(styles, styleId) && styles[styleId] && typeof styles[styleId] === 'object')
+            ? styles[styleId]
+            : { id: styleId };
           styles[styleId] = {
             ...prev,
             id: styleId,
@@ -773,13 +779,18 @@ export function executeAiIrActions(
         }
         case 'add_flow': {
           const flowId = String(action.flowId);
-          if (!ctx.documentState.flows[flowId]) {
+          if (flowId === '__proto__' || flowId === 'constructor' || flowId === 'prototype') {
+            failed.push({ op: action.op, reason: `Disallowed flowId '${flowId}'` });
+            continue;
+          }
+          if (!Object.prototype.hasOwnProperty.call(ctx.documentState.flows, flowId)) {
             ctx.documentState.flows[flowId] = [];
           }
           const meta = ctx.documentState.customFlowMetadata ?? (ctx.documentState.customFlowMetadata = {});
+          const existingMeta = Object.prototype.hasOwnProperty.call(meta, flowId) ? meta[flowId] : undefined;
           meta[flowId] = {
             name: String(action.name),
-            color: meta[flowId]?.color || '#8a5a2b',
+            color: existingMeta?.color || '#8a5a2b',
             role: typeof action.role === 'string' ? action.role : 'commentary',
             placement: (typeof action.placement === 'string' ? action.placement : 'bottom') as any,
           };

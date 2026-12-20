@@ -1749,8 +1749,74 @@ fn find_flow_mut<'a>(root: &'a mut DocumentRoot, flow_id: Option<&str>) -> Optio
                 return Some(&mut root.sections[si].flows[fi]);
             }
         }
+        return None;
     }
     root.sections.first_mut().and_then(|s| s.main_flow_mut())
+}
+
+fn collapse_redundant_spaces(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut prev_space = false;
+    for ch in input.chars() {
+        if ch == ' ' || ch == '\t' {
+            if !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            out.push(ch);
+            prev_space = false;
+        }
+    }
+    out.trim().to_string()
+}
+
+fn fix_hebrew_gershayim(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len());
+    for i in 0..chars.len() {
+        let ch = chars[i];
+        let is_heb = |c: char| ('\u{0590}'..='\u{05FF}').contains(&c);
+        if ch == '"' && i > 0 && i + 1 < chars.len() && is_heb(chars[i - 1]) && is_heb(chars[i + 1])
+        {
+            out.push('\u{05F4}');
+        } else if ch == '\''
+            && i > 0
+            && is_heb(chars[i - 1])
+            && (i + 1 == chars.len() || !is_heb(chars[i + 1]))
+        {
+            out.push('\u{05F3}');
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn shield_divine_names_in_text(input: &str) -> String {
+    const NAMES: &[&str] = &[
+        "\u{05D9}\u{05D4}\u{05D5}\u{05D4}",
+        "\u{05D0}\u{05DC}\u{05D4}\u{05D9}\u{05DD}",
+        "\u{05D0}\u{05DC}\u{05D5}\u{05D4}\u{05D9}\u{05DD}",
+        "\u{05D0}\u{05D3}\u{05E0}\u{05D9}",
+        "\u{05E9}\u{05D3}\u{05D9}",
+        "\u{05E6}\u{05D1}\u{05D0}\u{05D5}\u{05EA}",
+    ];
+    let mut out = input.to_string();
+    for name in NAMES {
+        let mut shielded = String::new();
+        let mut chars = name.chars().peekable();
+        while let Some(c) = chars.next() {
+            shielded.push(c);
+            if chars.peek().is_some() {
+                shielded.push('\u{2060}');
+            }
+        }
+        if out.contains(name) {
+            out = out.replace(name, &shielded);
+        }
+    }
+    out
 }
 
 fn reindex_flow(flow: &mut Flow) {
@@ -1771,6 +1837,7 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
             continue;
         }
 
+        let snapshot = root.clone();
         let res: Result<(), String> = (|| match op {
             AiIrOp::SetPageSize {
                 preset,
@@ -2423,6 +2490,7 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                     .ok_or_else(|| format!("Paragraph '{para_id}' not found"))?;
                 p.text = text.clone();
                 p.spans.clear();
+                p.inline_notes.clear();
                 Ok(())
             }
             AiIrOp::InsertParagraph {
@@ -2497,8 +2565,9 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
             }
             AiIrOp::AddFlow {
                 flow_id,
+                name,
                 role,
-                ..
+                placement,
             } => {
                 let sec = root
                     .sections
@@ -2510,19 +2579,65 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                         Some("main") => FlowType::Main,
                         _ => FlowType::CommentA,
                     };
-                    sec.flows.push(Flow::new(FlowId::new(flow_id.clone()), ft));
+                    let mut flow = Flow::new(FlowId::new(flow_id.clone()), ft);
+                    flow.placement_role = placement.clone();
+                    sec.flows.push(flow);
                 }
+                let obj = ensure_doc_settings_obj(root);
+                let meta = obj
+                    .entry("customFlowMetadata")
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .ok_or_else(|| "customFlowMetadata is not an object".to_string())?;
+                meta.insert(
+                    flow_id.clone(),
+                    json!({
+                        "name": name,
+                        "role": role.clone().unwrap_or_else(|| "commentary".to_string()),
+                        "placement": placement.clone().unwrap_or_else(|| "bottom".to_string()),
+                    }),
+                );
                 Ok(())
             }
-            AiIrOp::SetActiveFlow { .. } => Ok(()),
+            AiIrOp::SetActiveFlow { flow_id } => {
+                let exists = root
+                    .sections
+                    .iter()
+                    .any(|sec| sec.flows.iter().any(|f| f.id.0 == *flow_id));
+                if !exists {
+                    return Err(format!("Flow '{flow_id}' not found"));
+                }
+                ensure_doc_settings_obj(root).insert("activeFlowId".into(), json!(flow_id));
+                Ok(())
+            }
             AiIrOp::RunTextCleanup {
-                normalize_niqqud, ..
+                normalize_niqqud,
+                shield_divine_names,
+                fix_gershayim,
+                collapse_spaces,
             } => {
-                if normalize_niqqud.unwrap_or(true) {
-                    for sec in &mut root.sections {
-                        for flow in &mut sec.flows {
-                            for p in &mut flow.paragraphs {
-                                p.text = HebrewNormalizer::normalize(&p.text);
+                let do_norm = normalize_niqqud.unwrap_or(true);
+                let do_shield = shield_divine_names.unwrap_or(false);
+                let do_gershayim = fix_gershayim.unwrap_or(false);
+                let do_spaces = collapse_spaces.unwrap_or(false);
+                for sec in &mut root.sections {
+                    for flow in &mut sec.flows {
+                        for p in &mut flow.paragraphs {
+                            let mut next = p.text.clone();
+                            if do_norm {
+                                next = HebrewNormalizer::normalize(&next);
+                            }
+                            if do_spaces {
+                                next = collapse_redundant_spaces(&next);
+                            }
+                            if do_gershayim {
+                                next = fix_hebrew_gershayim(&next);
+                            }
+                            if do_shield {
+                                next = shield_divine_names_in_text(&next);
+                            }
+                            if next != p.text {
+                                p.text = next;
                             }
                         }
                     }
@@ -2648,7 +2763,10 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
 
         match res {
             Ok(()) => applied_count += 1,
-            Err(reason) => failed.push(IrApplyFailure { index, reason }),
+            Err(reason) => {
+                *root = snapshot;
+                failed.push(IrApplyFailure { index, reason });
+            }
         }
     }
 
