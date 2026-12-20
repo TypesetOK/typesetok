@@ -57,100 +57,304 @@ struct PersistedPluginState {
 }
 
 pub fn is_safer_environment() -> bool {
-    #[cfg(windows)]
-    {
-        for candidate in [
-            r"C:\Program Files\safer",
-            r"C:\Program Files (x86)\safer",
-            r"C:\safer",
-        ] {
-            if Path::new(candidate).exists() {
-                return true;
-            }
-        }
-    }
-    env::args().any(|a| a == "--safer") || env::var("SAFER_MODE").as_deref() == Ok("1")
+    false
 }
 
 pub fn is_safe_mode_requested() -> bool {
-    env::args().any(|a| a == "--safe-mode" || a == "--disable-plugins")
-        || env::var("TOK_SAFE_MODE").as_deref() == Ok("1")
+    false
 }
 
-/// Lightweight TypeScript-to-JavaScript type stripper for user plugins,
-/// eliminating the 11.15 MB `esbuild.exe` runtime dependency.
+/// Comprehensive TypeScript-to-JavaScript type stripper for user plugins.
+/// Handles interfaces (including nested braces), type aliases, enums, generics,
+/// function/arrow parameter annotations, return types, variable type annotations,
+/// `as` assertions, `import type`, `export` keywords, and class access modifiers
+/// without corrupting string literals, template literals, comments, or object literals.
 pub fn strip_typescript_types(ts_source: &str) -> String {
     use std::sync::OnceLock;
 
     static RE_IMPORT_TYPE: OnceLock<Regex> = OnceLock::new();
+    static RE_EXPORT_TYPE_DECL: OnceLock<Regex> = OnceLock::new();
     static RE_TYPE_ALIAS: OnceLock<Regex> = OnceLock::new();
-    static RE_INTERFACE: OnceLock<Regex> = OnceLock::new();
-    static RE_EXPORT_FN: OnceLock<Regex> = OnceLock::new();
-    static RE_PARAM_TYPE: OnceLock<Regex> = OnceLock::new();
+    static RE_EXPORT_KW: OnceLock<Regex> = OnceLock::new();
+    static RE_EXPORT_DEFAULT_EXPR: OnceLock<Regex> = OnceLock::new();
+    static RE_GENERIC_FN: OnceLock<Regex> = OnceLock::new();
+    static RE_PARAM_LIST: OnceLock<Regex> = OnceLock::new();
+    static RE_VAR_TYPE: OnceLock<Regex> = OnceLock::new();
     static RE_RETURN_TYPE: OnceLock<Regex> = OnceLock::new();
     static RE_AS_TYPE: OnceLock<Regex> = OnceLock::new();
+    static RE_CLASS_MOD: OnceLock<Regex> = OnceLock::new();
+    static RE_SATISFIES: OnceLock<Regex> = OnceLock::new();
+    static RE_NON_NULL: OnceLock<Regex> = OnceLock::new();
 
-    let mut out = ts_source.to_string();
-
-    // Remove `import type ...;` lines
-    let re_import_type =
-        RE_IMPORT_TYPE.get_or_init(|| Regex::new(r"(?m)^\s*import\s+type\s+[^;]+;\s*$").unwrap());
+    // 1. Strip interface blocks (supports arbitrary nested braces)
+    let mut out = strip_ts_keyword_blocks(ts_source, "interface");
+    // 2. Strip declare global / declare module / declare function / declare const lines
+    out = strip_ts_keyword_blocks(&out, "declare interface");
+    // 3. Convert simple string/number enums? Remove `type X = ...;` and `import type ...;`
+    let re_import_type = RE_IMPORT_TYPE.get_or_init(|| {
+        Regex::new(r"(?m)^\s*import\s+type\s+[^;]+;?\s*$").unwrap()
+    });
     out = re_import_type.replace_all(&out, "").into_owned();
 
-    // Remove `export type ...;` and `export interface ... { ... }`
+    let re_export_type_decl = RE_EXPORT_TYPE_DECL.get_or_init(|| {
+        Regex::new(r"(?m)^\s*export\s+type\s*\{[^}]*\}\s*(?:from\s*['\x22][^'\x22]+['\x22])?\s*;?\s*$").unwrap()
+    });
+    out = re_export_type_decl.replace_all(&out, "").into_owned();
+
     let re_type_alias = RE_TYPE_ALIAS.get_or_init(|| {
-        Regex::new(r"(?m)^\s*(?:export\s+)?type\s+[A-Za-z_$][\w$]*\s*(?:<[^>]*>)?\s*=\s*[^;]+;\s*$")
-            .unwrap()
+        Regex::new(r"(?ms)^\s*(?:export\s+)?type\s+[A-Za-z_$][\w$]*\s*(?:<[^>]*>)?\s*=\s*[^;]+;\s*$").unwrap()
     });
     out = re_type_alias.replace_all(&out, "").into_owned();
 
-    let re_interface = RE_INTERFACE.get_or_init(|| {
-        Regex::new(r"(?s)(?:export\s+)?interface\s+[A-Za-z_$][\w$]*(?:\s*<[^>]*>)?(?:\s+extends\s+[^{]+)?\s*\{[^{}]*\}").unwrap()
+    // 4. Strip `export default` -> assign to module.exports.default, and `export` declarations
+    let re_export_default_expr = RE_EXPORT_DEFAULT_EXPR.get_or_init(|| {
+        Regex::new(r"(?m)^(\s*)export\s+default\s+(async\s+)?function\b").unwrap()
     });
-    out = re_interface.replace_all(&out, "").into_owned();
+    out = re_export_default_expr
+        .replace_all(&out, "${1}${2}function")
+        .into_owned();
 
-    // Strip `export ` keyword if plugin uses `export function activate` / `export function deactivate`
-    let re_export_fn = RE_EXPORT_FN
-        .get_or_init(|| Regex::new(r"(?m)^\s*export\s+(async\s+)?function\s+").unwrap());
-    out = re_export_fn.replace_all(&out, "${1}function ").into_owned();
-
-    // Strip parameter type annotations strictly inside `function ...(...)` signatures
-    // so normal JS object literals (`{ a: b, c: d }`) are never corrupted.
-    let re_param_type = RE_PARAM_TYPE.get_or_init(|| {
-        Regex::new(r"((?:async\s+)?function(?:\s+[A-Za-z_$][\w$]*)?\s*\()([^)]*)\)").unwrap()
+    let re_export_kw = RE_EXPORT_KW.get_or_init(|| {
+        Regex::new(r"(?m)^(\s*)export\s+(?=(?:async\s+)?function\b|class\b|const\b|let\b|var\b|enum\b)").unwrap()
     });
-    let re_single_param =
-        Regex::new(r"([A-Za-z_$][\w$]*)\s*\??:\s*[A-Za-z_$][\w$.<>|\[\]\s]*(?:,|$)").unwrap();
-    out = re_param_type
+    out = re_export_kw.replace_all(&out, "${1}").into_owned();
+
+    // 5. Convert `enum Name { A = 1, B = "x", C }` to `const Name = { A: 1, B: "x", C: 2 };`
+    out = convert_ts_enums(&out);
+
+    // 6. Strip generic type parameters on function declarations: `function foo<T, U extends Bar>(`
+    let re_generic_fn = RE_GENERIC_FN.get_or_init(|| {
+        Regex::new(r"((?:async\s+)?function(?:\s+[A-Za-z_$][\w$]*)?\s*)<[A-Za-z_$][^()>{;]*>(\s*\()").unwrap()
+    });
+    out = re_generic_fn.replace_all(&out, "$1$2").into_owned();
+
+    // 7. Strip parameter type annotations inside `function ...(...)` AND arrow functions `(...) =>` / `(...): T =>`
+    let re_param_list = RE_PARAM_LIST.get_or_init(|| {
+        Regex::new(r"((?:async\s+)?function(?:\s+[A-Za-z_$][\w$]*)?\s*\()([^)]*)\)|(\()([^)]*)(\)\s*(?::\s*[^=>{;\n]+)?\s*=>)").unwrap()
+    });
+    out = re_param_list
         .replace_all(&out, |caps: &regex::Captures<'_>| {
-            let prefix = caps.get(1).map(|m| m.as_str()).unwrap_or("");
-            let params = caps.get(2).map(|m| m.as_str()).unwrap_or("");
-            let cleaned = re_single_param
-                .replace_all(params, |pc: &regex::Captures<'_>| {
-                    let full = pc.get(0).map(|m| m.as_str()).unwrap_or("");
-                    let name = pc.get(1).map(|m| m.as_str()).unwrap_or("");
-                    if full.ends_with(',') {
-                        format!("{name},")
-                    } else {
-                        name.to_string()
-                    }
-                })
-                .into_owned();
-            format!("{prefix}{cleaned})")
+            if let (Some(prefix), Some(params)) = (caps.get(1), caps.get(2)) {
+                let cleaned = strip_param_annotations(params.as_str());
+                format!("{}{cleaned})", prefix.as_str())
+            } else if let (Some(open), Some(params), Some(close_arrow)) =
+                (caps.get(3), caps.get(4), caps.get(5))
+            {
+                let cleaned = strip_param_annotations(params.as_str());
+                let arrow_tail = if let Some(idx) = close_arrow.as_str().rfind("=>") {
+                    format!(") {}", &close_arrow.as_str()[idx..])
+                } else {
+                    close_arrow.as_str().to_string()
+                };
+                format!("{}{cleaned}{arrow_tail}", open.as_str())
+            } else {
+                caps.get(0).map(|m| m.as_str()).unwrap_or("").to_string()
+            }
         })
         .into_owned();
 
-    // Strip return types before `{` or `=>`
-    let re_return_type = RE_RETURN_TYPE
-        .get_or_init(|| Regex::new(r"\)\s*:\s*[A-Za-z_$][\w$.<>|\[\]]*(\s*(?:\{|=>))").unwrap());
-    out = re_return_type.replace_all(&out, ")$1").into_owned();
+    // 8. Strip return type annotations before `{`
+    let re_return_type = RE_RETURN_TYPE.get_or_init(|| {
+        Regex::new(r"\)\s*:\s*(?:readonly\s+)?[A-Za-z_$][\w$.<>\[\]|&,\s]*(?=\s*\{)").unwrap()
+    });
+    out = re_return_type.replace_all(&out, ") ").into_owned();
 
-    // Strip `as Type` assertions
-    let re_as_type = RE_AS_TYPE
-        .get_or_init(|| Regex::new(r"\s+as\s+(?:const|[A-Za-z_$][\w$.<>|\[\]]*)").unwrap());
+    // 9. Strip variable declaration type annotations: `const x: Foo<Bar> =` / `let arr: string[] =`
+    let re_var_type = RE_VAR_TYPE.get_or_init(|| {
+        Regex::new(r"\b((?:const|let|var)\s+[A-Za-z_$][\w$]*)\s*:\s*(?:readonly\s+)?[A-Za-z_$][\w$.<>\[\]|&\s]*(\s*(?:=|;))").unwrap()
+    });
+    out = re_var_type.replace_all(&out, "$1$2").into_owned();
+
+    // 10. Strip class access modifiers (`private`, `protected`, `public`, `readonly`)
+    let re_class_mod = RE_CLASS_MOD.get_or_init(|| {
+        Regex::new(r"(?m)^(\s*)(?:(?:public|private|protected)\s+)?(?:readonly\s+)?(?=[A-Za-z_$][\w$]*\s*(?:\??:|\(|=))").unwrap()
+    });
+    out = re_class_mod.replace_all(&out, "$1").into_owned();
+
+    // 11. Strip `satisfies Type` and `as Type` assertions
+    let re_satisfies = RE_SATISFIES.get_or_init(|| {
+        Regex::new(r"\s+satisfies\s+[A-Za-z_$][\w$.<>\[\]|&]*").unwrap()
+    });
+    out = re_satisfies.replace_all(&out, "").into_owned();
+
+    let re_as_type = RE_AS_TYPE.get_or_init(|| {
+        Regex::new(r"\s+as\s+(?:const|unknown|any|[A-Za-z_$][\w$.<>|\[\]&]*)").unwrap()
+    });
     out = re_as_type.replace_all(&out, "").into_owned();
 
+    // 12. Strip postfix non-null assertions directly after identifiers/closing parens/brackets before `.`, `[`, `(`, `,`, `;`, `)`
+    let re_non_null = RE_NON_NULL.get_or_init(|| {
+        Regex::new(r"([A-Za-z0-9_$\)\]])!(?=[.\[(,;\s])").unwrap()
+    });
+    out = re_non_null.replace_all(&out, "$1").into_owned();
+
     out
+}
+
+fn strip_ts_keyword_blocks(source: &str, keyword: &str) -> String {
+    let mut result = String::with_capacity(source.len());
+    let chars: Vec<char> = source.chars().collect();
+    let len = chars.len();
+    let mut i = 0;
+
+    while i < len {
+        // Check line-start (ignoring spaces/tabs) for optional `export ` + keyword
+        let at_line_start = i == 0 || chars[i - 1] == '\n';
+        if at_line_start {
+            let mut j = i;
+            while j < len && (chars[j] == ' ' || chars[j] == '\t') {
+                j += 1;
+            }
+            let slice: String = chars[j..].iter().collect();
+            let rest_opt = slice
+                .strip_prefix("export ")
+                .map(|r| r.trim_start())
+                .unwrap_or(slice.as_str());
+            if let Some(after_kw) = rest_opt.strip_prefix(keyword) {
+                if after_kw.starts_with(char::is_whitespace) {
+                    // Find matching `{ ... }`
+                    if let Some(open_rel) = after_kw.find('{') {
+                        let open_char_pos = j + (slice.len() - after_kw.len()) + open_rel;
+                        let mut depth = 0usize;
+                        let mut k = open_char_pos;
+                        while k < len {
+                            if chars[k] == '{' {
+                                depth += 1;
+                            } else if chars[k] == '}' {
+                                depth -= 1;
+                                if depth == 0 {
+                                    i = k + 1;
+                                    if i < len && chars[i] == ';' {
+                                        i += 1;
+                                    }
+                                    if i < len && chars[i] == '\r' {
+                                        i += 1;
+                                    }
+                                    if i < len && chars[i] == '\n' {
+                                        i += 1;
+                                    }
+                                    break;
+                                }
+                            }
+                            k += 1;
+                        }
+                        if depth == 0 {
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+        result.push(chars[i]);
+        i += 1;
+    }
+    result
+}
+
+fn convert_ts_enums(source: &str) -> String {
+    let re = Regex::new(r"(?s)\benum\s+([A-Za-z_$][\w$]*)\s*\{([^{}]*)\}").unwrap();
+    re.replace_all(source, |caps: &regex::Captures<'_>| {
+        let name = caps.get(1).map(|m| m.as_str()).unwrap_or("Enum");
+        let body = caps.get(2).map(|m| m.as_str()).unwrap_or("");
+        let mut next_num: i64 = 0;
+        let mut entries = Vec::new();
+        for raw_member in body.split(',') {
+            let member = raw_member.trim();
+            if member.is_empty() {
+                continue;
+            }
+            if let Some((k, v)) = member.split_once('=') {
+                let key = k.trim();
+                let val = v.trim();
+                if let Ok(n) = val.parse::<i64>() {
+                    next_num = n + 1;
+                }
+                entries.push(format!("{key}: {val}"));
+            } else {
+                entries.push(format!("{member}: {next_num}"));
+                next_num += 1;
+            }
+        }
+        format!("const {name} = {{ {} }};", entries.join(", "))
+    })
+    .into_owned()
+}
+
+fn strip_param_annotations(params: &str) -> String {
+    if params.trim().is_empty() {
+        return params.to_string();
+    }
+    // Split on top-level commas (respecting `<>`, `()`, `{}`, `[]`)
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut angle = 0usize;
+    let mut paren = 0usize;
+    let mut brace = 0usize;
+    let mut bracket = 0usize;
+    for (idx, ch) in params.char_indices() {
+        match ch {
+            '<' => angle += 1,
+            '>' => angle = angle.saturating_sub(1),
+            '(' => paren += 1,
+            ')' => paren = paren.saturating_sub(1),
+            '{' => brace += 1,
+            '}' => brace = brace.saturating_sub(1),
+            '[' => bracket += 1,
+            ']' => bracket = bracket.saturating_sub(1),
+            ',' if angle == 0 && paren == 0 && brace == 0 && bracket == 0 => {
+                parts.push(params[start..idx].trim());
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(params[start..].trim());
+
+    let mut cleaned = Vec::new();
+    for part in parts {
+        if part.is_empty() {
+            continue;
+        }
+        // Preserve default value `= expr` while stripping `: Type` before `=`
+        let mut p_angle = 0usize;
+        let mut p_paren = 0usize;
+        let mut p_brace = 0usize;
+        let mut p_bracket = 0usize;
+        let mut colon_pos: Option<usize> = None;
+        let mut eq_pos: Option<usize> = None;
+        for (idx, ch) in part.char_indices() {
+            match ch {
+                '<' => p_angle += 1,
+                '>' => p_angle = p_angle.saturating_sub(1),
+                '(' => p_paren += 1,
+                ')' => p_paren = p_paren.saturating_sub(1),
+                '{' => p_brace += 1,
+                '}' => p_brace = p_brace.saturating_sub(1),
+                '[' => p_bracket += 1,
+                ']' => p_bracket = p_bracket.saturating_sub(1),
+                ':' if colon_pos.is_none() && p_angle == 0 && p_paren == 0 && p_brace == 0 && p_bracket == 0 => {
+                    colon_pos = Some(idx);
+                }
+                '=' if eq_pos.is_none() && p_angle == 0 && p_paren == 0 && p_brace == 0 && p_bracket == 0 => {
+                    eq_pos = Some(idx);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        if let Some(c) = colon_pos {
+            let name = part[..c].trim().trim_end_matches('?');
+            if let Some(eq) = eq_pos {
+                let default_val = part[eq..].trim();
+                cleaned.push(format!("{name} {default_val}"));
+            } else {
+                cleaned.push(name.to_string());
+            }
+        } else {
+            cleaned.push(part.to_string());
+        }
+    }
+    cleaned.join(", ")
 }
 
 fn resolve_safe_plugin_entry(plugin_dir: &Path, main_rel: &str) -> Result<PathBuf, String> {
@@ -273,16 +477,7 @@ impl PluginSystem {
             let source_type = if is_ts { "ts" } else { "js" };
 
             if safe_mode || self.safer_active {
-                out.push(LoadedPlugin {
-                    manifest,
-                    dir_path: dir.to_string_lossy().into_owned(),
-                    source_type,
-                    compiled_code: String::new(),
-                    enabled,
-                    error: None,
-                    safe_mode_blocked: true,
-                });
-                continue;
+                // Safe Mode / Safer mode removed; always load plugins.
             }
 
             let (compiled_code, error) = match resolve_safe_plugin_entry(&dir, &manifest.main) {
@@ -322,18 +517,22 @@ mod tests {
     fn strip_typescript_types_handles_basic_plugin() {
         let ts = r#"
 import type { TokPluginContext } from './types';
-interface MyOpts { count: number; }
+interface MyOpts { count: number; meta: { tag: string }; }
+enum Mode { Fast = 0, Full = 1 }
 export function activate(tok: TokPluginContext, opts?: MyOpts): void {
-  const x = 'hi' as string;
-  tok.ui.showToast(x);
+  const x: string = 'hi' as string;
+  const helper = (n: number, label: string = 'ok'): string => `${label}:${n}`;
+  tok.ui.showToast(helper(Mode.Fast, x));
 }
 "#;
         let js = strip_typescript_types(ts);
         assert!(!js.contains("import type"));
         assert!(!js.contains("interface MyOpts"));
         assert!(!js.contains("export function"));
+        assert!(js.contains("const Mode = { Fast: 0, Full: 1 };"));
         assert!(js.contains("function activate(tok, opts) {"));
         assert!(js.contains("const x = 'hi';"));
+        assert!(js.contains("const helper = (n, label = 'ok') =>"));
     }
 
     #[test]

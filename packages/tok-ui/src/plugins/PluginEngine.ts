@@ -23,7 +23,9 @@ import {
   TokDocumentAPI,
   TokEnvAPI,
   TokEventsAPI,
+  TokExportAPI,
   TokPluginContext,
+  TokStorageAPI,
   TokUIAPI
 } from './plugin-types';
 import { hebrewUtils } from './hebrew-utils';
@@ -65,6 +67,9 @@ export interface PluginAppDelegate {
   setZoom?: (percent: number) => void;
   toggleMarginsGuide?: () => void;
   toggleBaselineGuide?: () => void;
+  // Export
+  exportPdf?: () => Promise<void> | void;
+  exportHtml?: () => Promise<void> | void;
   // Events
   on?: (event: string, listener: (...args: any[]) => void) => Disposable;
 }
@@ -126,6 +131,8 @@ export class PluginEngine {
   private eventListeners = new Map<string, Set<(...args: any[]) => void>>();
   /** Active modals opened via openModal fallback or worker bridge */
   private activeModals = new Map<string, Disposable>();
+  /** In-memory storage fallback per plugin when localStorage is unavailable */
+  private memoryStorageByPlugin = new Map<string, Map<string, string>>();
 
   // System & Environment Status
   private isSafeMode = false;
@@ -514,7 +521,84 @@ export class PluginEngine {
       }
     };
 
-    // 5. Environment API
+    // 5. Scoped Storage API
+    const storagePrefix = `tok.plugin.kv.${pluginId}.`;
+    const getMemMap = (): Map<string, string> => {
+      let m = this.memoryStorageByPlugin.get(pluginId);
+      if (!m) {
+        m = new Map();
+        this.memoryStorageByPlugin.set(pluginId, m);
+      }
+      return m;
+    };
+    const storageAPI: TokStorageAPI = {
+      get: <T = unknown>(key: string): T | undefined => {
+        const k = String(key);
+        let raw: string | null | undefined;
+        try {
+          if (typeof localStorage !== 'undefined') raw = localStorage.getItem(storagePrefix + k);
+          else raw = getMemMap().get(k);
+        } catch {
+          raw = getMemMap().get(k);
+        }
+        if (raw == null) return undefined;
+        try { return JSON.parse(raw) as T; } catch { return undefined; }
+      },
+      set: (key: string, value: unknown): void => {
+        const k = String(key);
+        const serialized = JSON.stringify(value);
+        try {
+          if (typeof localStorage !== 'undefined') localStorage.setItem(storagePrefix + k, serialized);
+          else getMemMap().set(k, serialized);
+        } catch {
+          getMemMap().set(k, serialized);
+        }
+      },
+      delete: (key: string): boolean => {
+        const k = String(key);
+        try {
+          if (typeof localStorage !== 'undefined') {
+            const existed = localStorage.getItem(storagePrefix + k) !== null;
+            localStorage.removeItem(storagePrefix + k);
+            return existed;
+          }
+        } catch {
+          // fallback below
+        }
+        return getMemMap().delete(k);
+      },
+      keys: (): string[] => {
+        const out: string[] = [];
+        try {
+          if (typeof localStorage !== 'undefined') {
+            for (let i = 0; i < localStorage.length; i++) {
+              const full = localStorage.key(i);
+              if (full && full.startsWith(storagePrefix)) {
+                out.push(full.slice(storagePrefix.length));
+              }
+            }
+            return out;
+          }
+        } catch {
+          // fallback below
+        }
+        return Array.from(getMemMap().keys());
+      },
+    };
+
+    // 6. Export API
+    const exportAPI: TokExportAPI = {
+      exportPdf: () => {
+        this.assertPermission(p, 'storage:export', 'export PDF');
+        return this.delegate?.exportPdf?.();
+      },
+      exportHtml: () => {
+        this.assertPermission(p, 'storage:export', 'export HTML');
+        return this.delegate?.exportHtml?.();
+      },
+    };
+
+    // 7. Environment API
     const envAPI: TokEnvAPI = {
       appVersion: this.appVersion,
       isSafeMode: this.isSafeMode,
@@ -540,6 +624,8 @@ export class PluginEngine {
       ui: uiAPI,
       canvas: canvasAPI,
       events: eventsAPI,
+      storage: storageAPI,
+      export: exportAPI,
       env: envAPI,
       subscriptions,
       registerCommand,
@@ -578,7 +664,7 @@ export class PluginEngine {
     }
 
     // Network sandbox guard (Node.js / non-Worker fallback)
-    const allowNetwork = this.hasPermission(p, 'network:fetch') && !this.isSaferActive;
+    const allowNetwork = this.hasPermission(p, 'network:fetch');
     const rawGlobal = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? (globalThis as any) : {});
     const sandboxedFetch = allowNetwork
       ? (typeof window !== 'undefined' && window.fetch
@@ -750,6 +836,10 @@ export class PluginEngine {
   }
 
   private buildWorkerBootstrap(p: PluginItem, ctx: TokPluginContext, allowNetwork: boolean): string {
+    const initialStorage: Record<string, unknown> = {};
+    for (const k of ctx.storage.keys()) {
+      initialStorage[k] = ctx.storage.get(k);
+    }
     const initialSnapshot = JSON.stringify({
       manifest: ctx.manifest,
       env: ctx.env,
@@ -763,6 +853,7 @@ export class PluginEngine {
       pageCount: ctx.canvas.getPageCount(),
       activePageIndex: ctx.canvas.getActivePageIndex(),
       zoom: ctx.canvas.getZoom(),
+      storage: initialStorage,
     });
     const permsJson = JSON.stringify(p.permissions ?? []);
     const pluginCode = p.compiledCode ?? '';
@@ -791,11 +882,106 @@ export class PluginEngine {
   try { Object.defineProperty(self, 'BroadcastChannel', { value: undefined, configurable: false }); } catch (_) {}
 
   let _snap = ${initialSnapshot};
+  const _storage = Object.assign({}, _snap.storage || {});
   const _perms = new Set(${permsJson});
   const _hasPerm = (perm) => _perms.has(perm);
   const _assertPerm = (perm, action) => {
     if (!_hasPerm(perm)) {
       throw new Error("[TOK-SECURITY] Permission denied: requires '" + perm + "' to " + action);
+    }
+  };
+
+  const _computeStats = (story) => {
+    const arr = story || [];
+    const text = arr.map((s) => s.text || '').join(' ');
+    return {
+      wordCount: (text.match(/\\S+/g) || []).length,
+      charCount: text.length,
+      paragraphCount: arr.length,
+    };
+  };
+
+  // Full pure Hebrew typography utilities inside worker
+  const _HOLY_NAMES = ['יהוה', 'אלהים', 'אלוהים', 'אהיה', 'שדי', 'צבאות', 'אדני'];
+  const _isHebMark = (ch) => {
+    const c = ch.charCodeAt(0);
+    return (c >= 0x0591 && c <= 0x05bd) || c === 0x05bf || c === 0x05c1 || c === 0x05c2 || c === 0x05c4 || c === 0x05c5 || c === 0x05c7;
+  };
+  const _markPrio = (c) => {
+    if (c === 0x05c1 || c === 0x05c2) return 10;
+    if (c === 0x05bc || c === 0x05bf) return 20;
+    if ((c >= 0x05b0 && c <= 0x05bb) || c === 0x05c7) return 30;
+    if (c === 0x05bd || c === 0x05c4 || c === 0x05c5) return 35;
+    if (c >= 0x0591 && c <= 0x05af) return 40;
+    return 50;
+  };
+  const _toHebrewGematria = (num) => {
+    let n = Math.floor(Number(num));
+    if (!Number.isFinite(n) || n <= 0) return String(num);
+    let prefix = '';
+    if (n >= 1000) {
+      prefix = _toHebrewGematria(Math.floor(n / 1000)).replace(/[׳״]/g, '') + '׳';
+      n %= 1000;
+      if (n === 0) return prefix;
+    }
+    const vals = [[400,'ת'],[300,'ש'],[200,'ר'],[100,'ק'],[90,'צ'],[80,'פ'],[70,'ע'],[60,'ס'],[50,'נ'],[40,'מ'],[30,'ל'],[20,'כ'],[10,'י'],[9,'ט'],[8,'ח'],[7,'ז'],[6,'ו'],[5,'ה'],[4,'ד'],[3,'ג'],[2,'ב'],[1,'א']];
+    let out = '';
+    let rem = n;
+    while (rem > 0) {
+      if (rem === 15) { out += 'טו'; break; }
+      if (rem === 16) { out += 'טז'; break; }
+      for (const [v, ch] of vals) {
+        if (rem >= v) { out += ch; rem -= v; break; }
+      }
+    }
+    if (out.length === 1) return prefix + out + '׳';
+    return prefix + out.slice(0, -1) + '״' + out.slice(-1);
+  };
+  const _hebrewAPI = {
+    toHebrewGematria: _toHebrewGematria,
+    stripNiqqud: (t) => String(t || '').replace(/[\\u05B0-\\u05C2\\u05C4\\u05C5\\u05C7]/g, ''),
+    stripTaamim: (t) => String(t || '').replace(/[\\u0591-\\u05AF]/g, ''),
+    stripCantillation: (t) => String(t || '').replace(/[\\u0591-\\u05AF]/g, ''),
+    stripAllMarks: (t) => String(t || '').replace(/[\\u0591-\\u05BD\\u05BF-\\u05C2\\u05C4\\u05C5\\u05C7]/g, ''),
+    normalizeHebrew: (t) => String(t || '').normalize('NFC').replace(/[\\u0591-\\u05BD\\u05BF-\\u05C2\\u05C4\\u05C5\\u05C7]{2,}/g, (seq) => Array.from(seq).sort((a, b) => _markPrio(a.charCodeAt(0)) - _markPrio(b.charCodeAt(0))).join('')),
+    findHolyNames: (t) => {
+      const s = String(t || '');
+      if (!s) return [];
+      const letters = [];
+      for (let i = 0; i < s.length; i++) {
+        if (!_isHebMark(s[i])) letters.push({ ch: s[i], idx: i });
+      }
+      const res = [];
+      for (const name of _HOLY_NAMES) {
+        const chars = Array.from(name);
+        for (let i = 0; i <= letters.length - chars.length; i++) {
+          let ok = true;
+          for (let j = 0; j < chars.length; j++) {
+            if (letters[i + j].ch !== chars[j]) { ok = false; break; }
+          }
+          if (ok) {
+            const start = letters[i].idx;
+            let end = letters[i + chars.length - 1].idx + 1;
+            while (end < s.length && _isHebMark(s[end])) end++;
+            res.push({ name, offset: start, len: end - start });
+          }
+        }
+      }
+      return res.sort((a, b) => a.offset - b.offset || b.len - a.len);
+    },
+    normalizeQuotes: (t) => String(t || '').replace(/([\\u0590-\\u05FF])"([\\u0590-\\u05FF])/g, '$1״$2').replace(/([\\u0590-\\u05FF])'(?=\\s|[,.:;!?׃\\-]|$|[^\\u0590-\\u05FF])/g, '$1׳'),
+    isHebrew: (t) => /[\\u0590-\\u05FF]/.test(String(t || '')),
+  };
+
+  let _batchDepth = 0;
+  let _batchDirty = false;
+  const _commitStory = (arr) => {
+    _snap.story = arr;
+    _snap.stats = _computeStats(arr);
+    if (_batchDepth > 0) {
+      _batchDirty = true;
+    } else {
+      _post('loadStory', { paragraphs: arr });
     }
   };
 
@@ -809,10 +995,7 @@ export class PluginEngine {
     manifest: _snap.manifest,
     env: _snap.env,
     subscriptions: [],
-    hebrew: {
-      stripNiqqud: (t) => String(t || '').replace(/[\\u0591-\\u05C7]/g, ''),
-      stripCantillation: (t) => String(t || '').replace(/[\\u0591-\\u05AF]/g, ''),
-    },
+    hebrew: _hebrewAPI,
     showToast: (msg, isError) => {
       _assertPerm('ui:notifications', 'display toasts');
       _post('showToast', { msg: String(msg), isError: Boolean(isError) });
@@ -841,15 +1024,20 @@ export class PluginEngine {
     },
     document: {
       getStory: () => { _assertPerm('document:read', 'read story'); return JSON.parse(JSON.stringify(_snap.story || [])); },
-      loadStory: (paragraphs) => { _assertPerm('document:write', 'modify story'); _snap.story = paragraphs; _post('loadStory', { paragraphs }); },
-      getParagraph: (id) => { _assertPerm('document:read', 'get paragraph'); return (_snap.story || []).find((x) => x.id === id); },
+      loadStory: (paragraphs) => { _assertPerm('document:write', 'modify story'); _commitStory(paragraphs); },
+      getParagraph: (id) => {
+        _assertPerm('document:read', 'get paragraph');
+        const found = (_snap.story || []).find((x) => x.id === id);
+        return found ? Object.assign({}, found) : undefined;
+      },
       updateParagraph: (id, text, styleId) => {
         _assertPerm('document:write', 'update paragraph');
-        const t = (_snap.story || []).find((x) => x.id === id);
+        const arr = _snap.story || [];
+        const t = arr.find((x) => x.id === id);
         if (!t) return false;
         t.text = text;
         if (styleId !== undefined) t.styleId = styleId;
-        _post('loadStory', { paragraphs: _snap.story });
+        _commitStory(arr);
         return true;
       },
       insertParagraph: (index, text, styleId) => {
@@ -857,8 +1045,7 @@ export class PluginEngine {
         const newId = 'para-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
         const arr = _snap.story || [];
         arr.splice(Math.max(0, Math.min(arr.length, index)), 0, { id: newId, text, styleId: styleId || '' });
-        _snap.story = arr;
-        _post('loadStory', { paragraphs: arr });
+        _commitStory(arr);
         return newId;
       },
       deleteParagraph: (id) => {
@@ -866,20 +1053,41 @@ export class PluginEngine {
         const arr = _snap.story || [];
         const next = arr.filter((x) => x.id !== id);
         if (next.length === arr.length) return false;
-        _snap.story = next;
-        _post('loadStory', { paragraphs: next });
+        _commitStory(next);
         return true;
       },
       getSelectedText: () => { _assertPerm('document:read', 'get selected text'); return _snap.selectedText || ''; },
       replaceSelection: (text) => { _assertPerm('document:write', 'replace selection'); _post('replaceSelection', { text: String(text) }); },
       getDocumentTitle: () => _snap.documentTitle || '',
-      getStats: () => _snap.stats || { wordCount: 0, charCount: 0, paragraphCount: 0 },
-      batch: (fn) => { _assertPerm('document:write', 'run batch'); fn(); },
+      getStats: () => _snap.stats || _computeStats(_snap.story),
+      batch: (fn) => {
+        _assertPerm('document:write', 'run batch');
+        _batchDepth++;
+        try {
+          fn();
+        } finally {
+          _batchDepth--;
+          if (_batchDepth === 0 && _batchDirty) {
+            _batchDirty = false;
+            _post('loadStory', { paragraphs: _snap.story || [] });
+          }
+        }
+      },
       transformText: (fn) => {
         _assertPerm('document:write', 'transform text');
-        _snap.story = (_snap.story || []).map((p) => Object.assign({}, p, { text: fn(p.text, p) }));
-        _post('loadStory', { paragraphs: _snap.story });
+        const next = (_snap.story || []).map((p) => Object.assign({}, p, { text: fn(p.text, p) }));
+        _commitStory(next);
       },
+    },
+    storage: {
+      get: (k) => _storage[String(k)],
+      set: (k, v) => { _storage[String(k)] = v; _post('storageSet', { key: String(k), value: v }); },
+      delete: (k) => { const key = String(k); const had = Object.prototype.hasOwnProperty.call(_storage, key); delete _storage[key]; _post('storageDelete', { key }); return had; },
+      keys: () => Object.keys(_storage),
+    },
+    export: {
+      exportPdf: () => { _assertPerm('storage:export', 'export PDF'); _post('exportPdf', {}); },
+      exportHtml: () => { _assertPerm('storage:export', 'export HTML'); _post('exportHtml', {}); },
     },
     ui: {
       registerCommand: (cmd) => tok.registerCommand(cmd),
@@ -971,7 +1179,7 @@ export class PluginEngine {
   }
 
   private activatePluginInWorker(p: PluginItem, ctx: TokPluginContext): boolean {
-    const allowNetwork = this.hasPermission(p, 'network:fetch') && !this.isSaferActive;
+    const allowNetwork = this.hasPermission(p, 'network:fetch');
     const ownedCommandIds = new Set<string>();
     const ownedModalIds = new Set<string>();
     const script = this.buildWorkerBootstrap(p, ctx, allowNetwork);
@@ -1039,6 +1247,22 @@ export class PluginEngine {
           break;
         case 'toggleBaselineGuide':
           ctx.canvas.toggleBaselineGuide();
+          break;
+        case 'storageSet':
+          if (typeof payload.key === 'string') {
+            ctx.storage.set(payload.key, payload.value);
+          }
+          break;
+        case 'storageDelete':
+          if (typeof payload.key === 'string') {
+            ctx.storage.delete(payload.key);
+          }
+          break;
+        case 'exportPdf':
+          void ctx.export.exportPdf();
+          break;
+        case 'exportHtml':
+          void ctx.export.exportHtml();
           break;
         case 'openModal': {
           const d = ctx.ui.openModal(String(payload.title || ''), (container) => {

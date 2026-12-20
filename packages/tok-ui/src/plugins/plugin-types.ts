@@ -262,6 +262,24 @@ export interface TokEnvAPI {
 }
 
 /**
+ * Scoped persistent key-value storage API isolated per plugin ID.
+ */
+export interface TokStorageAPI {
+  get<T = unknown>(key: string): T | undefined;
+  set(key: string, value: unknown): void;
+  delete(key: string): boolean;
+  keys(): string[];
+}
+
+/**
+ * Document Export API. Requires 'storage:export' permission.
+ */
+export interface TokExportAPI {
+  exportPdf(): Promise<void> | void;
+  exportHtml(): Promise<void> | void;
+}
+
+/**
  * The official context object passed to a plugin's `activate(tok)` entry point.
  */
 export interface TokPluginContext {
@@ -282,6 +300,12 @@ export interface TokPluginContext {
 
   /** Application lifecycle events */
   readonly events: TokEventsAPI;
+
+  /** Per-plugin scoped persistent key-value storage */
+  readonly storage: TokStorageAPI;
+
+  /** Document export helpers (requires 'storage:export') */
+  readonly export: TokExportAPI;
 
   /** Environment & security status */
   readonly env: TokEnvAPI;
