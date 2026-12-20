@@ -1,0 +1,412 @@
+{
+  "schemaVersion": "2.0.0",
+  "engine": "TypesetOK AI Action IR",
+  "maxActionsPerPlan": 48,
+  "responseFormat": {
+    "type": "object",
+    "required": ["summary", "actions"],
+    "properties": {
+      "summary": "Short human-readable summary in the user's language explaining what the plan changes.",
+      "actions": "Ordered array of typed IR action objects matching the ops defined below."
+    }
+  },
+  "ops": [
+    {
+      "op": "set_page_size",
+      "description": "Set document page dimensions in millimeters (and optional named preset).",
+      "params": {
+        "preset": "optional string: '17x24' | 'A4' | 'B5' | 'Crown' | '15x21' | '12x17' | 'A5' | 'Custom'",
+        "widthMm": "number (50..600)",
+        "heightMm": "number (50..600)"
+      },
+      "example": { "op": "set_page_size", "preset": "17x24", "widthMm": 170, "heightMm": 240 }
+    },
+    {
+      "op": "set_margins",
+      "description": "Set page margins in millimeters. In RTL books insideMm is the spine margin and outsideMm is the outer edge.",
+      "params": {
+        "topMm": "optional number (0..120)",
+        "bottomMm": "optional number (0..120)",
+        "insideMm": "optional number (0..120)",
+        "outsideMm": "optional number (0..120)"
+      },
+      "example": { "op": "set_margins", "topMm": 20, "bottomMm": 22, "insideMm": 24, "outsideMm": 18 }
+    },
+    {
+      "op": "set_columns",
+      "description": "Configure multi-column page layout.",
+      "params": {
+        "count": "integer (1..6)",
+        "gapMm": "optional number (0..40)",
+        "distribution": "optional string: 'balanced' | 'sequential'",
+        "drawRule": "optional boolean"
+      },
+      "example": { "op": "set_columns", "count": 2, "gapMm": 6, "distribution": "balanced", "drawRule": true }
+    },
+    {
+      "op": "set_binding_right",
+      "description": "Enable or disable Hebrew/RTL right-edge binding (swaps odd/even inner/outer margins).",
+      "params": { "enabled": "boolean" },
+      "example": { "op": "set_binding_right", "enabled": true }
+    },
+    {
+      "op": "set_baseline_grid",
+      "description": "Configure the vertical baseline grid in points.",
+      "params": {
+        "gridPt": "number (6..72)",
+        "offsetPt": "optional number (0..72)"
+      },
+      "example": { "op": "set_baseline_grid", "gridPt": 15, "offsetPt": 0 }
+    },
+    {
+      "op": "set_frame_geometry",
+      "description": "Adjust layout geometry or column count of a specific text frame.",
+      "params": {
+        "frameId": "non-empty string",
+        "columns": "optional integer (1..6)",
+        "xPt": "optional number (0..2000)",
+        "yPt": "optional number (0..2000)",
+        "widthPt": "optional number (20..2000)",
+        "heightPt": "optional number (20..2000)"
+      },
+      "example": { "op": "set_frame_geometry", "frameId": "frame-main", "columns": 2 }
+    },
+    {
+      "op": "set_template",
+      "description": "Switch the active book layout template.",
+      "params": {
+        "templateType": "string: 'gemara' | 'mikraot' | 'prose' | 'notes' | 'bulletin' | 'blank'"
+      },
+      "example": { "op": "set_template", "templateType": "notes" }
+    },
+    {
+      "op": "set_typography_policy",
+      "description": "Configure document-wide typography, hyphenation, masoretic, and sacred proofreading policies.",
+      "params": {
+        "opticalMarginEnabled": "optional boolean",
+        "masoreticTypography": "optional boolean",
+        "normalizeNiqqud": "optional boolean",
+        "hyphenationPolicy": "optional string: 'off' | 'maqaf' | 'morphological'",
+        "sacredProofEnabled": "optional boolean"
+      },
+      "example": { "op": "set_typography_policy", "opticalMarginEnabled": true, "hyphenationPolicy": "maqaf", "normalizeNiqqud": true }
+    },
+    {
+      "op": "set_justification",
+      "description": "Tune the three-tier Hebrew justification engine (word spacing, stretched letters, micro-tracking).",
+      "params": {
+        "tier1WordSpacing": "optional boolean",
+        "tier2MaxStretchPercent": "optional number (0..40)",
+        "tier3MicroTrackingMax": "optional number (0..10)",
+        "tier2Letters": "optional array of single Hebrew letters (e.g. ['א','ה','ל','ת','ר','ם'])"
+      },
+      "example": { "op": "set_justification", "tier1WordSpacing": true, "tier2MaxStretchPercent": 15, "tier3MicroTrackingMax": 2 }
+    },
+    {
+      "op": "set_masoretic_options",
+      "description": "Configure detailed Masoretic typography flags (Tanakh cantillation, poetic accents, inverted nun).",
+      "params": {
+        "contextualAlternates": "optional boolean",
+        "rareCantillation": "optional boolean",
+        "poeticAccentsEmet": "optional boolean",
+        "invertedNun": "optional boolean"
+      },
+      "example": { "op": "set_masoretic_options", "contextualAlternates": true, "rareCantillation": true, "poeticAccentsEmet": false, "invertedNun": true }
+    },
+    {
+      "op": "set_page_numbering",
+      "description": "Configure folio/page numbering method, placement, typography, color, and vector ornament.",
+      "params": {
+        "enabled": "boolean",
+        "method": "optional string: 'none' | 'hebrew-gematria' | 'hebrew-plain' | 'arabic' | 'gemara-daf-amud' | 'roman-upper' | 'roman-lower'",
+        "placement": "optional string: 'bottom-center' | 'bottom-outer' | 'top-center' | 'top-outer'",
+        "startNumber": "optional integer (1..10000)",
+        "fontFamily": "optional string",
+        "fontSizePt": "optional number (6..48)",
+        "color": "optional hex color '#RGB' or '#RRGGBB'",
+        "ornamentId": "optional string: 'none' | 'folio_cartouche' | 'folio_scroll' | 'folio_circle' | 'folio_ring' | 'folio_diamond' | 'folio_octagon' | 'folio_shield' | 'folio_brackets' | 'folio_crown' | 'folio_star' | 'folio_laurel'"
+      },
+      "example": { "op": "set_page_numbering", "enabled": true, "method": "hebrew-gematria", "placement": "top-outer", "ornamentId": "folio_brackets" }
+    },
+    {
+      "op": "set_running_header",
+      "description": "Configure recto/verso running headers and folio position.",
+      "params": {
+        "enabled": "boolean",
+        "rectoRule": "optional string: 'Static' | 'DocumentTitle' | 'CurrentSectionTitle' | 'FirstMarkerOnPage' | 'LastMarkerOnPage' | 'FirstAndLastMarkerRange'",
+        "versoRule": "optional string: 'Static' | 'DocumentTitle' | 'CurrentSectionTitle' | 'FirstMarkerOnPage' | 'LastMarkerOnPage' | 'FirstAndLastMarkerRange'",
+        "rectoStatic": "optional string",
+        "versoStatic": "optional string",
+        "rectoFolio": "optional string: 'OuterMargin' | 'InnerSpine' | 'Centered' | 'Omit'",
+        "versoFolio": "optional string: 'OuterMargin' | 'InnerSpine' | 'Centered' | 'Omit'",
+        "suppressFirstPage": "optional boolean",
+        "separator": "optional string"
+      },
+      "example": { "op": "set_running_header", "enabled": true, "rectoRule": "CurrentSectionTitle", "versoRule": "DocumentTitle", "suppressFirstPage": true }
+    },
+    {
+      "op": "set_footnotes",
+      "description": "Configure footnote spacing and separator line.",
+      "params": {
+        "gapPt": "optional number (0..100)",
+        "paraGapPt": "optional number (0..48)",
+        "separatorPct": "optional number (5..100)",
+        "separatorOrnament": "optional string"
+      },
+      "example": { "op": "set_footnotes", "gapPt": 14, "paraGapPt": 4, "separatorPct": 35 }
+    },
+    {
+      "op": "configure_footnote_apparatus",
+      "description": "Create or update a named footnote/endnote apparatus band (columns, font, placement, separator).",
+      "params": {
+        "id": "non-empty string",
+        "title": "optional string",
+        "columns": "optional integer (1..4)",
+        "columnGapPt": "optional number (0..48)",
+        "maxBandHeightRatio": "optional number (0.1..0.85)",
+        "separatorLengthRatio": "optional number (0.05..1.0)",
+        "fontFamily": "optional string",
+        "fontSizePt": "optional number (5..24)",
+        "lineHeightPt": "optional number (6..36)",
+        "placement": "optional string: 'FootOfPage' | 'EndOfSection' | 'EndOfBook'"
+      },
+      "example": { "op": "configure_footnote_apparatus", "id": "footnotes-main", "title": "הערות", "columns": 2, "columnGapPt": 10, "fontSizePt": 9.0, "placement": "FootOfPage" }
+    },
+    {
+      "op": "update_style",
+      "description": "Update an existing named paragraph style token (or create a custom style for styleId).",
+      "params": {
+        "styleId": "non-empty string",
+        "name": "optional string",
+        "fontFamily": "optional string",
+        "fontSizePt": "optional number (5..144)",
+        "fontWeight": "optional integer (100..900)",
+        "lineHeightPt": "optional number (5..200)",
+        "spaceBeforePt": "optional number (0..120)",
+        "spaceAfterPt": "optional number (0..120)",
+        "firstLineIndentPt": "optional number (-72..144)",
+        "alignment": "optional string: 'Justified' | 'JustifiedAll' | 'InvertedGoblet' | 'Right' | 'Center' | 'Left'",
+        "direction": "optional string: 'Rtl' | 'Ltr'",
+        "color": "optional hex color '#RGB' or '#RRGGBB'",
+        "keepWithNext": "optional boolean"
+      },
+      "example": { "op": "update_style", "styleId": "default-body", "fontFamily": "Frank Ruhl Libre", "fontSizePt": 11.5, "lineHeightPt": 16, "alignment": "Justified" }
+    },
+    {
+      "op": "apply_paragraph_style",
+      "description": "Apply a direct paragraph-level style patch to a specific paragraph ID.",
+      "params": {
+        "flowId": "optional string (defaults to active flow)",
+        "paraId": "non-empty string from document snapshot",
+        "fontFamily": "optional string",
+        "fontSizePt": "optional number (5..144)",
+        "fontWeight": "optional integer (100..900)",
+        "lineHeightPt": "optional number (5..200)",
+        "spaceBeforePt": "optional number (0..120)",
+        "spaceAfterPt": "optional number (0..120)",
+        "firstLineIndentPt": "optional number (-72..144)",
+        "alignment": "optional string: 'Justified' | 'JustifiedAll' | 'InvertedGoblet' | 'Right' | 'Center' | 'Left'",
+        "direction": "optional string: 'Rtl' | 'Ltr'",
+        "color": "optional hex color '#RGB' or '#RRGGBB'",
+        "centerLastLine": "optional boolean",
+        "hangFirstWordLines": "optional integer (0..10)",
+        "trackingEm": "optional number (-0.2..0.5)",
+        "columnSpan": "optional string: 'SingleColumn' | 'SpanAllColumns'",
+        "breakBefore": "optional string: 'Auto' | 'Page' | 'OddPage' | 'EvenPage'"
+      },
+      "example": { "op": "apply_paragraph_style", "paraId": "g-1", "alignment": "Center", "spaceAfterPt": 12 }
+    },
+    {
+      "op": "set_drop_cap",
+      "description": "Configure an opening word / drop cap window ('חלון') on a specific paragraph.",
+      "params": {
+        "flowId": "optional string",
+        "paraId": "non-empty string",
+        "enabled": "boolean",
+        "lines": "optional integer (1..6)",
+        "charactersCount": "optional integer (1..12)",
+        "wholeWord": "optional boolean",
+        "fontFamily": "optional string",
+        "fontWeight": "optional integer (100..900)",
+        "marginPt": "optional number (0..48)"
+      },
+      "example": { "op": "set_drop_cap", "paraId": "g-1", "enabled": true, "lines": 2, "wholeWord": true, "fontWeight": 700, "marginPt": 6 }
+    },
+    {
+      "op": "set_paragraph_break",
+      "description": "Set manual page break before a paragraph or mark it as a blank separator page.",
+      "params": {
+        "flowId": "optional string",
+        "paraId": "non-empty string",
+        "pageBreakBefore": "optional boolean",
+        "isBlankPage": "optional boolean"
+      },
+      "example": { "op": "set_paragraph_break", "paraId": "g-1", "pageBreakBefore": true }
+    },
+    {
+      "op": "set_grep_rule",
+      "description": "Create or update a non-destructive Live GREP automatic styling rule.",
+      "params": {
+        "id": "non-empty string",
+        "name": "non-empty string",
+        "pattern": "non-empty regex pattern",
+        "enabled": "optional boolean",
+        "targetStyleId": "optional string",
+        "scopeFlowId": "optional string",
+        "fontFamily": "optional string",
+        "fontSizePt": "optional number (5..72)",
+        "fontWeight": "optional integer (100..900)",
+        "italic": "optional boolean",
+        "underline": "optional boolean",
+        "trackingEm": "optional number (-0.2..0.5)",
+        "color": "optional hex color '#RGB' or '#RRGGBB'"
+      },
+      "example": { "op": "set_grep_rule", "id": "cite-parens", "name": "ציטוטים בסוגריים", "pattern": "\\([^)]+\\)", "enabled": true, "fontSizePt": 9.5 }
+    },
+    {
+      "op": "set_document_title",
+      "description": "Update document title, author, cover subtitle, or Torah shelf binding preset.",
+      "params": {
+        "title": "optional non-empty string",
+        "author": "optional string",
+        "coverSubtitle": "optional string",
+        "coverBinding": "optional string: 'auto' | 'burgundy' | 'navy' | 'mahogany' | 'obsidian' | 'olive'"
+      },
+      "example": { "op": "set_document_title", "title": "ספר דוגמה", "author": "שם המחבר", "coverBinding": "burgundy" }
+    },
+    {
+      "op": "replace_paragraph_text",
+      "description": "Replace text of a specific paragraph by paraId (preserves Undo/Redo).",
+      "params": {
+        "flowId": "optional string (defaults to active flow)",
+        "paraId": "non-empty string from document snapshot",
+        "text": "non-empty string"
+      },
+      "example": { "op": "replace_paragraph_text", "paraId": "g-1", "text": "טקסט מעודכן." }
+    },
+    {
+      "op": "insert_paragraph",
+      "description": "Insert a new paragraph into a flow (optionally right after afterParaId).",
+      "params": {
+        "flowId": "optional string (defaults to active flow)",
+        "styleId": "optional string",
+        "afterParaId": "optional string",
+        "text": "non-empty string"
+      },
+      "example": { "op": "insert_paragraph", "styleId": "default-body", "text": "פסקה חדשה." }
+    },
+    {
+      "op": "delete_paragraph",
+      "description": "Remove a paragraph by paraId from a flow.",
+      "params": {
+        "flowId": "optional string",
+        "paraId": "non-empty string"
+      },
+      "example": { "op": "delete_paragraph", "paraId": "g-5" }
+    },
+    {
+      "op": "move_paragraph",
+      "description": "Reorder a paragraph inside its flow right after afterParaId (or to top if omitted).",
+      "params": {
+        "flowId": "optional string",
+        "paraId": "non-empty string",
+        "afterParaId": "optional string"
+      },
+      "example": { "op": "move_paragraph", "paraId": "g-3", "afterParaId": "g-1" }
+    },
+    {
+      "op": "add_flow",
+      "description": "Create a new parallel text flow (for commentary, footnotes, or multi-flow layouts).",
+      "params": {
+        "flowId": "non-empty string",
+        "name": "non-empty string",
+        "role": "optional string: 'commentary' | 'footnote' | 'main'",
+        "placement": "optional string: 'split-edges' | 'bottom' | 'margin-outer' | 'free'"
+      },
+      "example": { "op": "add_flow", "flowId": "biur", "name": "ביאור", "role": "commentary", "placement": "bottom" }
+    },
+    {
+      "op": "set_active_flow",
+      "description": "Switch the active text flow in the UI editor.",
+      "params": { "flowId": "non-empty string" },
+      "example": { "op": "set_active_flow", "flowId": "gemara" }
+    },
+    {
+      "op": "run_text_cleanup",
+      "description": "Run built-in deterministic Hebrew text cleanup across the active flow.",
+      "params": {
+        "normalizeNiqqud": "optional boolean",
+        "shieldDivineNames": "optional boolean",
+        "fixGershayim": "optional boolean",
+        "collapseSpaces": "optional boolean"
+      },
+      "example": { "op": "run_text_cleanup", "normalizeNiqqud": true, "fixGershayim": true, "collapseSpaces": true }
+    },
+    {
+      "op": "insert_dedication_page",
+      "description": "Insert a formatted dedication/memorial front page section.",
+      "params": {
+        "kind": "optional string: 'ilui_nishmat' | 'refuah_shleima' | 'hatzlacha' | 'general_dedication'",
+        "heading": "non-empty string",
+        "honoree": "non-empty string",
+        "parentsLine": "optional string",
+        "dateLine": "optional string",
+        "bodyLines": "optional array of strings",
+        "ornamentId": "optional string",
+        "startOnOddPage": "optional boolean"
+      },
+      "example": { "op": "insert_dedication_page", "kind": "ilui_nishmat", "heading": "לעילוי נשמת", "honoree": "פלוני בן פלוני", "startOnOddPage": true }
+    },
+    {
+      "op": "insert_divider_page",
+      "description": "Insert a chapter/gate divider page section.",
+      "params": {
+        "title": "non-empty string",
+        "subtitle": "optional string",
+        "ornamentId": "optional string",
+        "startOnOddPage": "optional boolean"
+      },
+      "example": { "op": "insert_divider_page", "title": "שער ראשון", "subtitle": "הלכות ברכות", "startOnOddPage": true }
+    },
+    {
+      "op": "insert_toc",
+      "description": "Generate and insert an automatic Table of Contents section from document headings.",
+      "params": {
+        "title": "optional string",
+        "useGematriaPages": "optional boolean",
+        "fontFamily": "optional string",
+        "fontSizePt": "optional number (8..24)"
+      },
+      "example": { "op": "insert_toc", "title": "תוכן העניינים", "useGematriaPages": true }
+    },
+    {
+      "op": "insert_torah_index",
+      "description": "Generate and append an automatic Torah index appendix (sources, persons, topics).",
+      "params": {
+        "title": "optional string",
+        "includeSources": "optional boolean",
+        "includePersons": "optional boolean",
+        "includeTopics": "optional boolean",
+        "useGematriaPages": "optional boolean"
+      },
+      "example": { "op": "insert_torah_index", "title": "מפתחות", "includeSources": true, "includePersons": true, "includeTopics": true }
+    },
+    {
+      "op": "set_master_page",
+      "description": "Create or update a Master Page ('עמוד אב') definition with optional inheritance.",
+      "params": {
+        "id": "non-empty string",
+        "name": "non-empty string",
+        "basedOn": "optional string",
+        "marginTopMm": "optional number (0..120)",
+        "marginBottomMm": "optional number (0..120)",
+        "marginInnerMm": "optional number (0..120)",
+        "marginOutsideMm": "optional number (0..120)",
+        "columns": "optional integer (1..6)",
+        "suppressRunningHeader": "optional boolean",
+        "suppressPageNumber": "optional boolean"
+      },
+      "example": { "op": "set_master_page", "id": "chapter-first", "name": "פתיחת פרק", "basedOn": "default", "marginTopMm": 32, "suppressRunningHeader": true }
+    }
+  ]
+}
