@@ -13,11 +13,11 @@ use crate::state::SettingsStore;
 use reqwest::Url;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, RwLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
@@ -37,22 +37,118 @@ pub const SETTING_AGENT_PORT: &str = "tok_agent_api_port";
 pub const SETTING_AGENT_TOKEN: &str = "tok_agent_api_token";
 pub const SETTING_AGENT_ALLOW_WRITES: &str = "tok_agent_api_allow_writes";
 pub const SETTING_AGENT_AUTO_APPROVE: &str = "tok_agent_api_auto_approve";
+pub const SETTING_AGENT_TOKEN_APPROVED: &str = "tok_agent_api_token_approved";
 pub const DEFAULT_AGENT_PORT: u16 = 18495;
 
-const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
 const MAX_HEADER_BYTES: usize = 16 * 1024;
-const MAX_CONCURRENT_CONNS: usize = 16;
-const IO_TIMEOUT_SECS: u64 = 5;
+const MAX_CONCURRENT_CONNS: usize = 32;
+const IO_TIMEOUT_SECS: u64 = 15;
 const WRITE_APPROVAL_TIMEOUT_SECS: u64 = 60;
+const MAX_AUDIT_LOG_ENTRIES: usize = 200;
+
+/// User consent decision returned from the one-time Agent API approval dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteApprovalDecision {
+    Once,
+    Session,
+    Token,
+    Deny,
+}
+
+impl WriteApprovalDecision {
+    pub fn from_wire(decision: Option<&str>, approved: bool) -> Self {
+        match decision.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+            Some("session") => Self::Session,
+            Some("token") | Some("permanent") | Some("always") => Self::Token,
+            Some("once") | Some("approve") => Self::Once,
+            Some("deny") | Some("reject") | Some("read_only") => Self::Deny,
+            _ => {
+                if approved {
+                    Self::Once
+                } else {
+                    Self::Deny
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAuditEntry {
+    pub id: u64,
+    pub timestamp_ms: u64,
+    pub source: String,
+    pub action: String,
+    pub summary: String,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub applied_count: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Default)]
+pub struct AgentAuditLog {
+    next_id: AtomicU64,
+    entries: Mutex<VecDeque<AgentAuditEntry>>,
+}
+
+impl AgentAuditLog {
+    pub fn record(
+        &self,
+        source: &str,
+        action: &str,
+        summary: &str,
+        status: &str,
+        applied_count: Option<usize>,
+        error: Option<String>,
+    ) {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
+        let timestamp_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        if let Ok(mut list) = self.entries.lock() {
+            list.push_back(AgentAuditEntry {
+                id,
+                timestamp_ms,
+                source: source.to_string(),
+                action: action.to_string(),
+                summary: summary.to_string(),
+                status: status.to_string(),
+                applied_count,
+                error,
+            });
+            while list.len() > MAX_AUDIT_LOG_ENTRIES {
+                list.pop_front();
+            }
+        }
+    }
+
+    pub fn snapshot(&self) -> Vec<AgentAuditEntry> {
+        self.entries
+            .lock()
+            .map(|l| l.iter().rev().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.lock().map(|l| l.len()).unwrap_or(0)
+    }
+}
 
 #[derive(Default)]
 pub struct WriteApprovalBroker {
     next_id: AtomicU64,
-    pending: Mutex<HashMap<String, mpsc::SyncSender<bool>>>,
+    pending: Mutex<HashMap<String, mpsc::SyncSender<WriteApprovalDecision>>>,
+    /// Session-scoped grant state: `Some(true)` = approved for session, `Some(false)` = denied/read-only.
+    session_grant: Mutex<Option<bool>>,
 }
 
 impl WriteApprovalBroker {
-    pub fn register(&self) -> (String, mpsc::Receiver<bool>) {
+    pub fn register(&self) -> (String, mpsc::Receiver<WriteApprovalDecision>) {
         let seq = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -67,15 +163,47 @@ impl WriteApprovalBroker {
     }
 
     pub fn resolve(&self, request_id: &str, approved: bool) -> bool {
+        let decision = if approved {
+            WriteApprovalDecision::Once
+        } else {
+            WriteApprovalDecision::Deny
+        };
+        self.resolve_decision(request_id, decision)
+    }
+
+    pub fn resolve_decision(&self, request_id: &str, decision: WriteApprovalDecision) -> bool {
         let sender = self
             .pending
             .lock()
             .ok()
             .and_then(|mut map| map.remove(request_id));
         if let Some(tx) = sender {
-            tx.send(approved).is_ok()
+            match decision {
+                WriteApprovalDecision::Session | WriteApprovalDecision::Token => {
+                    if let Ok(mut g) = self.session_grant.lock() {
+                        *g = Some(true);
+                    }
+                }
+                WriteApprovalDecision::Deny => {
+                    if let Ok(mut g) = self.session_grant.lock() {
+                        *g = Some(false);
+                    }
+                }
+                WriteApprovalDecision::Once => {}
+            }
+            tx.send(decision).is_ok()
         } else {
             false
+        }
+    }
+
+    pub fn session_grant(&self) -> Option<bool> {
+        self.session_grant.lock().ok().and_then(|g| *g)
+    }
+
+    pub fn revoke_session_grant(&self) {
+        if let Ok(mut g) = self.session_grant.lock() {
+            *g = None;
         }
     }
 
@@ -85,6 +213,18 @@ impl WriteApprovalBroker {
         }
     }
 
+    pub fn cancel_with_event(&self, app: &AppHandle, request_id: &str, reason: &str) {
+        self.cancel(request_id);
+        let _ = app.emit(
+            "tok:event",
+            json!({
+                "type": "agent-ir-approval-cancelled",
+                "requestId": request_id,
+                "reason": reason
+            }),
+        );
+    }
+
     pub fn request_approval(
         &self,
         app: &AppHandle,
@@ -92,7 +232,15 @@ impl WriteApprovalBroker {
         summary: &str,
         actions: &[AiIrOp],
         timeout: Duration,
-    ) -> Result<(), String> {
+    ) -> Result<WriteApprovalDecision, String> {
+        match self.session_grant() {
+            Some(true) => return Ok(WriteApprovalDecision::Session),
+            Some(false) => {
+                return Err("Agent write access was denied for this session (read-only mode). Revoke in Settings > AI Assistant to prompt again.".to_string())
+            }
+            None => {}
+        }
+
         let (request_id, rx) = self.register();
         if let Err(err) = app.emit(
             "tok:event",
@@ -102,17 +250,19 @@ impl WriteApprovalBroker {
                 "source": source,
                 "summary": summary,
                 "actionsCount": actions.len(),
-                "actions": actions
+                "actions": actions,
+                "timeoutSecs": timeout.as_secs(),
+                "permissions": ["read_document", "edit_layout_and_text", "save_and_export"]
             }),
         ) {
             self.cancel(&request_id);
             return Err(format!("Failed to emit write approval prompt: {err}"));
         }
         match rx.recv_timeout(timeout) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err("Write request denied by user".to_string()),
+            Ok(WriteApprovalDecision::Deny) => Err("Write request denied by user".to_string()),
+            Ok(decision) => Ok(decision),
             Err(_) => {
-                self.cancel(&request_id);
+                self.cancel_with_event(app, &request_id, "timeout");
                 Err("Write approval timed out or UI did not respond".to_string())
             }
         }
@@ -130,6 +280,9 @@ pub struct AgentApiStatus {
     pub auto_approve: bool,
     pub has_token: bool,
     pub token_hint: Option<String>,
+    pub approval_scope: String,
+    pub token_approved: bool,
+    pub audit_log_count: usize,
     pub safer_mode_active: bool,
     pub last_error: Option<String>,
 }
@@ -138,8 +291,10 @@ pub struct AgentApiServer {
     stop_flag: Mutex<Option<Arc<AtomicBool>>>,
     running_port: Mutex<Option<u16>>,
     last_error: Mutex<Option<String>>,
-    latest_snapshot: Arc<Mutex<Option<Value>>>,
+    latest_snapshot: Arc<RwLock<Option<Value>>>,
     approvals: Arc<WriteApprovalBroker>,
+    audit_log: Arc<AgentAuditLog>,
+    active_doc_path: Arc<Mutex<Option<String>>>,
 }
 
 impl Default for AgentApiServer {
@@ -148,8 +303,10 @@ impl Default for AgentApiServer {
             stop_flag: Mutex::new(None),
             running_port: Mutex::new(None),
             last_error: Mutex::new(None),
-            latest_snapshot: Arc::new(Mutex::new(None)),
+            latest_snapshot: Arc::new(RwLock::new(None)),
             approvals: Arc::new(WriteApprovalBroker::default()),
+            audit_log: Arc::new(AgentAuditLog::default()),
+            active_doc_path: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -280,13 +437,67 @@ impl Drop for ActiveConnGuard {
 
 impl AgentApiServer {
     pub fn update_document_snapshot(&self, snapshot: Value) {
-        if let Ok(mut guard) = self.latest_snapshot.lock() {
+        if let Ok(mut guard) = self.latest_snapshot.write() {
             *guard = Some(snapshot);
         }
     }
 
-    pub fn resolve_write_approval(&self, request_id: &str, approved: bool) -> bool {
-        self.approvals.resolve(request_id, approved)
+    pub fn resolve_write_approval(
+        &self,
+        request_id: &str,
+        approved: bool,
+        decision: Option<&str>,
+        settings_store: &Arc<Mutex<SettingsStore>>,
+    ) -> bool {
+        let parsed = WriteApprovalDecision::from_wire(decision, approved);
+        let ok = self.approvals.resolve_decision(request_id, parsed);
+        if ok && parsed == WriteApprovalDecision::Token {
+            if let Ok(mut store) = settings_store.lock() {
+                let _ = store.set(SETTING_AGENT_TOKEN_APPROVED.to_string(), "true".to_string());
+            }
+        }
+        if ok {
+            let status_str = match parsed {
+                WriteApprovalDecision::Deny => "denied",
+                WriteApprovalDecision::Session => "approved_session",
+                WriteApprovalDecision::Token => "approved_token",
+                WriteApprovalDecision::Once => "approved_once",
+            };
+            self.audit_log.record(
+                "user",
+                "write_approval",
+                request_id,
+                status_str,
+                None,
+                None,
+            );
+        }
+        ok
+    }
+
+    pub fn revoke_approval(&self, settings_store: &Arc<Mutex<SettingsStore>>) {
+        self.approvals.revoke_session_grant();
+        if let Ok(mut store) = settings_store.lock() {
+            let _ = store.set(SETTING_AGENT_TOKEN_APPROVED.to_string(), "false".to_string());
+        }
+        self.audit_log.record(
+            "user",
+            "revoke_approval",
+            "Revoked agent session/token write grant",
+            "revoked",
+            None,
+            None,
+        );
+    }
+
+    pub fn get_audit_log(&self) -> Vec<AgentAuditEntry> {
+        self.audit_log.snapshot()
+    }
+
+    pub fn set_active_doc_path(&self, path: Option<String>) {
+        if let Ok(mut g) = self.active_doc_path.lock() {
+            *g = path;
+        }
     }
 
     pub fn status(&self, settings: &BTreeMap<String, String>) -> AgentApiStatus {
@@ -294,6 +505,23 @@ impl AgentApiServer {
         let port = parse_port_setting(settings);
         let allow_writes = parse_bool_setting_default_true(settings, SETTING_AGENT_ALLOW_WRITES);
         let auto_approve = parse_bool_setting_default_true(settings, SETTING_AGENT_AUTO_APPROVE);
+        let token_approved = parse_bool_setting(settings, SETTING_AGENT_TOKEN_APPROVED);
+        let approval_scope = if token_approved {
+            "token"
+        } else {
+            match self.approvals.session_grant() {
+                Some(true) => "session",
+                Some(false) => "read_only",
+                None => {
+                    if auto_approve {
+                        "auto"
+                    } else {
+                        "ask"
+                    }
+                }
+            }
+        }
+        .to_string();
         let token = settings
             .get(SETTING_AGENT_TOKEN)
             .map(|s| s.trim())
@@ -311,6 +539,9 @@ impl AgentApiServer {
             auto_approve,
             has_token: token.is_some(),
             token_hint: token.and_then(mask_token_hint),
+            approval_scope,
+            token_approved,
+            audit_log_count: self.audit_log.len(),
             safer_mode_active: false,
             last_error,
         }
@@ -415,6 +646,7 @@ impl AgentApiServer {
         let session_clone = Arc::clone(session);
         let snap_clone = Arc::clone(&self.latest_snapshot);
         let approvals_clone = Arc::clone(&self.approvals);
+        let audit_clone = Arc::clone(&self.audit_log);
         let active_conns = Arc::new(AtomicUsize::new(0));
 
         thread::Builder::new()
@@ -425,6 +657,7 @@ impl AgentApiServer {
                         break;
                     }
                     let Ok(stream) = stream else { continue };
+                    let _ = stream.set_nodelay(true);
                     let prev = active_conns.fetch_add(1, Ordering::SeqCst);
                     if prev >= MAX_CONCURRENT_CONNS {
                         active_conns.fetch_sub(1, Ordering::SeqCst);
@@ -448,6 +681,7 @@ impl AgentApiServer {
                     let sess = Arc::clone(&session_clone);
                     let snap = Arc::clone(&snap_clone);
                     let approvals = Arc::clone(&approvals_clone);
+                    let audit = Arc::clone(&audit_clone);
                     let app_clone = app.clone();
                     thread::Builder::new()
                         .name("tok-agent-conn".to_string())
@@ -459,7 +693,7 @@ impl AgentApiServer {
                                 .set_write_timeout(Some(Duration::from_secs(IO_TIMEOUT_SECS)));
                             let settings = st.lock().map(|s| s.snapshot()).unwrap_or_default();
                             let _ = handle_connection(
-                                stream, &settings, &snap, &sess, &approvals, &app_clone,
+                                stream, &settings, &snap, &sess, &approvals, &audit, &app_clone,
                             );
                         })
                         .ok();
@@ -626,9 +860,10 @@ fn write_empty_response(stream: &mut TcpStream, status: u16, reason: &str) {
 fn handle_connection(
     mut stream: TcpStream,
     settings: &BTreeMap<String, String>,
-    latest_snapshot: &Arc<Mutex<Option<Value>>>,
+    latest_snapshot: &Arc<RwLock<Option<Value>>>,
     session: &Arc<Mutex<WorkspaceSession>>,
     approvals: &Arc<WriteApprovalBroker>,
+    audit_log: &Arc<AgentAuditLog>,
     app: &AppHandle,
 ) -> Result<(), ()> {
     let req = match read_http_request(&mut stream) {
@@ -721,7 +956,9 @@ fn handle_connection(
     }
 
     let allow_writes = parse_bool_setting_default_true(settings, SETTING_AGENT_ALLOW_WRITES);
-    let auto_approve = parse_bool_setting_default_true(settings, SETTING_AGENT_AUTO_APPROVE);
+    let token_approved = parse_bool_setting(settings, SETTING_AGENT_TOKEN_APPROVED);
+    let auto_approve =
+        token_approved || parse_bool_setting_default_true(settings, SETTING_AGENT_AUTO_APPROVE);
 
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/api/v1/capabilities") => match get_capabilities_manifest() {
@@ -730,7 +967,7 @@ fn handle_connection(
         },
         ("GET", "/api/v1/document/snapshot") => {
             let snap = latest_snapshot
-                .lock()
+                .read()
                 .ok()
                 .and_then(|g| g.clone())
                 .unwrap_or_else(|| json!({ "available": false }));
@@ -738,7 +975,7 @@ fn handle_connection(
         }
         ("POST", "/api/v1/ir/validate") => {
             let raw = String::from_utf8_lossy(&req.body);
-            let snap = latest_snapshot.lock().ok().and_then(|g| g.clone());
+            let snap = latest_snapshot.read().ok().and_then(|g| g.clone());
             match validate_ir_plan_with_snapshot(&raw, snap.as_ref()) {
                 Ok(res) => write_json_response(&mut stream, 200, "OK", &json!(res)),
                 Err(e) => {
@@ -748,6 +985,7 @@ fn handle_connection(
         }
         ("POST", "/api/v1/ir/apply") => {
             if !allow_writes {
+                audit_log.record("http", "ir_apply", "Read-only mode", "denied", None, Some("read-only".to_string()));
                 write_json_response(
                     &mut stream,
                     403,
@@ -757,7 +995,7 @@ fn handle_connection(
                 return Ok(());
             }
             let raw = String::from_utf8_lossy(&req.body);
-            let snap = latest_snapshot.lock().ok().and_then(|g| g.clone());
+            let snap = latest_snapshot.read().ok().and_then(|g| g.clone());
             match validate_ir_plan_with_snapshot(&raw, snap.as_ref()) {
                 Ok(res) => {
                     if !auto_approve {
@@ -768,6 +1006,7 @@ fn handle_connection(
                             &res.accepted_actions,
                             Duration::from_secs(WRITE_APPROVAL_TIMEOUT_SECS),
                         ) {
+                            audit_log.record("http", "ir_apply", &res.summary, "denied", None, Some(reason.clone()));
                             write_json_response(
                                 &mut stream,
                                 403,
@@ -778,6 +1017,7 @@ fn handle_connection(
                         }
                     }
                     emit_ir_apply_event(app, &res.summary, &res.accepted_actions);
+                    audit_log.record("http", "ir_apply", &res.summary, "dispatched", Some(res.accepted_actions.len()), None);
                     write_json_response(
                         &mut stream,
                         202,
@@ -818,6 +1058,7 @@ fn handle_connection(
                 latest_snapshot,
                 session,
                 approvals,
+                audit_log,
                 app,
             ) {
                 Some(response) => write_json_response(&mut stream, 200, "OK", &response),
@@ -930,9 +1171,10 @@ fn dispatch_mcp_jsonrpc(
     req: &Value,
     allow_writes: bool,
     auto_approve: bool,
-    latest_snapshot: &Arc<Mutex<Option<Value>>>,
+    latest_snapshot: &Arc<RwLock<Option<Value>>>,
     session: &Arc<Mutex<WorkspaceSession>>,
     approvals: &Arc<WriteApprovalBroker>,
+    audit_log: &Arc<AgentAuditLog>,
     app: &AppHandle,
 ) -> Option<Value> {
     let has_id = req.get("id").is_some();
@@ -989,7 +1231,7 @@ fn dispatch_mcp_jsonrpc(
                 })),
                 "tok://document/snapshot" => {
                     let snap = latest_snapshot
-                        .lock()
+                        .read()
                         .ok()
                         .and_then(|g| g.clone())
                         .unwrap_or_else(|| json!({ "error": "No active snapshot available" }));
@@ -1043,7 +1285,7 @@ fn dispatch_mcp_jsonrpc(
                 })),
                 "tok_get_document_snapshot" => {
                     let snap = latest_snapshot
-                        .lock()
+                        .read()
                         .ok()
                         .and_then(|g| g.clone())
                         .unwrap_or_else(|| json!({ "available": false }));
@@ -1053,7 +1295,7 @@ fn dispatch_mcp_jsonrpc(
                 }
                 "tok_validate_ir" => {
                     let plan_json = args.get("planJson").and_then(|v| v.as_str()).unwrap_or("");
-                    let snap = latest_snapshot.lock().ok().and_then(|g| g.clone());
+                    let snap = latest_snapshot.read().ok().and_then(|g| g.clone());
                     match validate_ir_plan_with_snapshot(plan_json, snap.as_ref()) {
                         Ok(res) => Ok(json!({
                             "content": [{ "type": "text", "text": serde_json::to_string_pretty(&res).unwrap_or_default() }]
@@ -1066,17 +1308,18 @@ fn dispatch_mcp_jsonrpc(
                 }
                 "tok_apply_ir" => {
                     if !allow_writes {
+                        audit_log.record("mcp", "tok_apply_ir", "Read-only mode", "denied", None, Some("read-only".to_string()));
                         Ok(json!({
                             "isError": true,
                             "content": [{ "type": "text", "text": "Agent API is read-only. Enable writes in Settings > AI Assistant." }]
                         }))
                     } else {
                         let plan_json = args.get("planJson").and_then(|v| v.as_str()).unwrap_or("");
-                        let snap = latest_snapshot.lock().ok().and_then(|g| g.clone());
+                        let snap = latest_snapshot.read().ok().and_then(|g| g.clone());
                         match validate_ir_plan_with_snapshot(plan_json, snap.as_ref()) {
                             Ok(res) => {
                                 let approval_result = if auto_approve {
-                                    Ok(())
+                                    Ok(WriteApprovalDecision::Token)
                                 } else {
                                     approvals.request_approval(
                                         app,
@@ -1087,12 +1330,14 @@ fn dispatch_mcp_jsonrpc(
                                     )
                                 };
                                 if let Err(reason) = approval_result {
+                                    audit_log.record("mcp", "tok_apply_ir", &res.summary, "denied", None, Some(reason.clone()));
                                     Ok(json!({
                                         "isError": true,
                                         "content": [{ "type": "text", "text": reason }]
                                     }))
                                 } else {
                                     emit_ir_apply_event(app, &res.summary, &res.accepted_actions);
+                                    audit_log.record("mcp", "tok_apply_ir", &res.summary, "dispatched", Some(res.accepted_actions.len()), None);
                                     Ok(json!({
                                         "content": [{
                                             "type": "text",

@@ -1551,6 +1551,76 @@ export class SettingsModal {
               .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`));
           }));
 
+          const isEn = i18n.getLanguage() === 'en';
+          const scopeLabels: Record<string, string> = isEn
+            ? {
+                auto: 'Auto-approve enabled',
+                ask: 'Ask on first write',
+                session: 'Approved for current session',
+                token: 'Permanently approved for token',
+                read_only: 'Denied (read-only for session)',
+              }
+            : {
+                auto: 'אישור אוטומטי פעיל',
+                ask: 'שאל בפעולת כתיבה ראשונה',
+                session: 'אושר לסשן הנוכחי',
+                token: 'אושר קבוע לטוקן',
+                read_only: 'נדחה (קריאה בלבד לסשן)',
+              };
+          const scopeRow = el('div', undefined, {
+            style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 10px;border-radius:6px;background:var(--tok-surface-2);border:1px solid var(--tok-border);font-size:12px;',
+          });
+          scopeRow.appendChild(el('span', undefined, undefined,
+            `${isEn ? 'Permission state' : 'מצב הרשאה'}: ${scopeLabels[st.approvalScope || 'ask'] || st.approvalScope || ''}`
+          ));
+          if (host.agentApiRevokeApproval && (st.approvalScope === 'session' || st.approvalScope === 'token' || st.approvalScope === 'read_only')) {
+            scopeRow.appendChild(button(isEn ? 'Revoke' : 'בטל הרשאה', {
+              className: 'tok-btn tok-btn-sm',
+              onClick: () => {
+                void host.agentApiRevokeApproval?.()
+                  .then(renderAgent)
+                  .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`));
+              },
+            }));
+          }
+          agentMount.appendChild(scopeRow);
+
+          if (host.agentApiGetAuditLog) {
+            const auditRow = el('div', undefined, { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' });
+            const auditCount = st.auditLogCount ?? 0;
+            const auditListBox = el('div', undefined, {
+              style: 'display:none;max-height:160px;overflow:auto;padding:6px 8px;border:1px solid var(--tok-border);border-radius:6px;background:var(--tok-surface-2);font-size:11px;line-height:1.45;',
+            });
+            auditRow.appendChild(button(
+              isEn ? `Audit log (${auditCount})` : `יומן פעולות אייג׳נט (${auditCount})`,
+              {
+                className: 'tok-btn tok-btn-sm',
+                onClick: () => {
+                  const showing = auditListBox.style.display !== 'none';
+                  if (showing) {
+                    auditListBox.style.display = 'none';
+                    return;
+                  }
+                  void host.agentApiGetAuditLog?.().then((entries) => {
+                    auditListBox.replaceChildren();
+                    if (!entries.length) {
+                      auditListBox.appendChild(el('div', undefined, { style: 'color:var(--tok-text-muted);' }, isEn ? 'No agent operations recorded yet.' : 'לא נרשמו פעולות עדיין.'));
+                    } else {
+                      for (const e of entries.slice(0, 40)) {
+                        const dt = new Date(e.timestampMs).toLocaleTimeString();
+                        const line = `[${dt}] ${e.source} · ${e.action} · ${e.status}${e.appliedCount !== undefined ? ` (${e.appliedCount})` : ''}${e.summary ? ` — ${e.summary}` : ''}`;
+                        auditListBox.appendChild(el('div', undefined, { dir: 'auto', style: 'padding:2px 0;border-bottom:1px solid var(--tok-border-subtle,rgba(0,0,0,0.06));' }, line));
+                      }
+                    }
+                    auditListBox.style.display = 'block';
+                  }).catch(() => {});
+                },
+              }
+            ));
+            agentMount.appendChild(auditRow);
+            agentMount.appendChild(auditListBox);
+          }
+
           const portInput = el('input', 'tok-input', {
             type: 'number',
             min: '1024',

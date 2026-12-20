@@ -869,11 +869,24 @@ export class TauriHostAdapter implements TokHostBridge {
     return this.invokeCmd<void>('tok_agent_api_update_snapshot', { snapshot });
   }
 
-  public agentApiRespondWriteApproval(requestId: string, approved: boolean) {
+  public agentApiRespondWriteApproval(
+    requestId: string,
+    approved: boolean,
+    decision?: 'once' | 'session' | 'token' | 'deny'
+  ) {
     return this.invokeCmd<boolean>('tok_agent_api_respond_write_approval', {
       requestId,
       approved,
+      decision: decision ?? null,
     });
+  }
+
+  public agentApiRevokeApproval() {
+    return this.invokeCmd<import('./hostBridge.js').AgentApiStatus>('tok_agent_api_revoke_approval');
+  }
+
+  public agentApiGetAuditLog() {
+    return this.invokeCmd<import('./hostBridge.js').AgentAuditEntry[]>('tok_agent_api_get_audit_log');
   }
 
   public generateToc(

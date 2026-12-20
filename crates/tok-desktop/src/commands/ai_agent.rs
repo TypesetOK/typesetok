@@ -275,6 +275,7 @@ pub fn tok_agent_api_rotate_token(state: State<'_, AppState>) -> Result<String, 
             crate::agent_api::SETTING_AGENT_TOKEN.to_string(),
             token.clone(),
         )?;
+    state.agent_api.revoke_approval(&state.settings);
     Ok(token)
 }
 
@@ -288,8 +289,32 @@ pub fn tok_agent_api_respond_write_approval(
     state: State<'_, AppState>,
     request_id: String,
     approved: bool,
+    decision: Option<String>,
 ) -> bool {
-    state
-        .agent_api
-        .resolve_write_approval(&request_id, approved)
+    state.agent_api.resolve_write_approval(
+        &request_id,
+        approved,
+        decision.as_deref(),
+        &state.settings,
+    )
+}
+
+#[tauri::command]
+pub fn tok_agent_api_revoke_approval(
+    state: State<'_, AppState>,
+) -> Result<crate::agent_api::AgentApiStatus, String> {
+    state.agent_api.revoke_approval(&state.settings);
+    let snapshot = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings lock poisoned".to_string())?
+        .snapshot();
+    Ok(state.agent_api.status(&snapshot))
+}
+
+#[tauri::command]
+pub fn tok_agent_api_get_audit_log(
+    state: State<'_, AppState>,
+) -> Vec<crate::agent_api::AgentAuditEntry> {
+    state.agent_api.get_audit_log()
 }

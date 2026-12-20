@@ -6864,6 +6864,116 @@ export class TypesetOkApp {
     }
   }
 
+  private activeAgentApprovalDialogs: Map<string, { close: () => void }> = new Map();
+
+  private async showAgentConsentDialog(
+    requestId: string,
+    source: string,
+    count: number,
+    detailSummary: string,
+    timeoutSecs: number
+  ): Promise<void> {
+    const host = getHostBridge();
+    const isEn = i18n.getLanguage() === 'en';
+    const overlay = document.createElement('div');
+    overlay.className = 'tok-modal-backdrop';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:16px;';
+
+    const box = document.createElement('div');
+    box.dir = isEn ? 'ltr' : 'rtl';
+    box.style.cssText = 'width:min(520px,95vw);background:var(--tok-surface-1,#fff);color:var(--tok-ink,#1c1b18);border:1px solid var(--tok-border-strong,#ccc);border-radius:10px;padding:18px 20px;box-shadow:0 16px 40px rgba(0,0,0,0.28);display:flex;flex-direction:column;gap:12px;';
+
+    const title = document.createElement('div');
+    title.style.cssText = 'font-size:15px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:8px;';
+    title.textContent = t('agentApiApprovalTitle');
+
+    let remaining = Math.max(1, Math.floor(timeoutSecs));
+    const timerBadge = document.createElement('span');
+    timerBadge.style.cssText = 'font-size:12px;font-weight:600;color:var(--tok-text-muted,#666);font-variant-numeric:tabular-nums;';
+    timerBadge.textContent = `${remaining}s`;
+    title.appendChild(timerBadge);
+
+    const perms = document.createElement('div');
+    perms.style.cssText = 'font-size:12px;line-height:1.5;padding:8px 10px;border-radius:6px;background:var(--tok-surface-2,#f5f3ee);border:1px solid var(--tok-border,#e0ddd5);';
+    perms.textContent = isEn
+      ? `Source: ${source} (${count} op(s)). Permissions requested: read document, edit text and layout, save and export.`
+      : `מקור: ${source} (${count} פעולות). הרשאות מבוקשות: קריאת מסמך, עריכת טקסט ועימוד, שמירה וייצוא.`;
+
+    const body = document.createElement('pre');
+    body.dir = 'auto';
+    body.style.cssText = 'margin:0;max-height:180px;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.45;padding:8px 10px;border-radius:6px;background:var(--tok-surface-2,#f8f7f4);border:1px solid var(--tok-border,#e5e2da);font-family:inherit;';
+    body.textContent = detailSummary;
+
+    const btnRow = document.createElement('div');
+    btnRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:4px;';
+
+    let settled = false;
+    let intervalId: number | undefined;
+    const cleanup = () => {
+      if (intervalId !== undefined) window.clearInterval(intervalId);
+      overlay.remove();
+      this.activeAgentApprovalDialogs.delete(requestId);
+    };
+
+    const respond = (decision: 'session' | 'token' | 'deny') => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      const approved = decision !== 'deny';
+      void host.agentApiRespondWriteApproval?.(requestId, approved, decision).catch((err) => {
+        console.warn('[TOK] Failed to send Agent API approval response:', err);
+      });
+      if (!approved) {
+        this.showToast(t('agentApiDeniedToast'));
+      } else if (decision === 'session') {
+        this.showToast(isEn ? 'Agent approved for this session.' : 'האייג׳נט אושר לסשן הנוכחי.');
+      } else if (decision === 'token') {
+        this.showToast(isEn ? 'Agent permanently approved for this token.' : 'האייג׳נט אושר קבוע עבור הטוקן.');
+      }
+    };
+
+    const makeBtn = (label: string, primary: boolean, onClick: () => void) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = primary ? 'tok-btn tok-btn-primary tok-btn-sm' : 'tok-btn tok-btn-sm';
+      b.textContent = label;
+      b.addEventListener('click', onClick);
+      return b;
+    };
+
+    btnRow.append(
+      makeBtn(isEn ? 'Deny (Read-Only)' : 'דחה (קריאה בלבד)', false, () => respond('deny')),
+      makeBtn(isEn ? 'Always for Token' : 'אישור קבוע לטוקן', false, () => respond('token')),
+      makeBtn(isEn ? 'Approve for Session' : 'אישור לסשן הנוכחי', true, () => respond('session'))
+    );
+
+    box.append(title, perms, body, btnRow);
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+
+    intervalId = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        timerBadge.textContent = '0s';
+        if (!settled) {
+          settled = true;
+          cleanup();
+        }
+        return;
+      }
+      timerBadge.textContent = `${remaining}s`;
+    }, 1000);
+
+    this.activeAgentApprovalDialogs.set(requestId, {
+      close: () => {
+        if (!settled) {
+          settled = true;
+          cleanup();
+        }
+      }
+    });
+  }
+
   /** Handles native host events such as close confirmation and Windows taskbar jump-list tasks. */
   private listenForNativeCloseRequest(): void {
     const host = getHostBridge();
@@ -6883,10 +6993,25 @@ export class TypesetOkApp {
         this.handleJumpAction(payload.action);
         return;
       }
+      if (payload.type === 'agent-ir-approval-cancelled' && typeof payload.requestId === 'string') {
+        const active = this.activeAgentApprovalDialogs?.get(payload.requestId);
+        if (active) {
+          this.activeAgentApprovalDialogs?.delete(payload.requestId);
+          active.close();
+        }
+        this.showToast(
+          i18n.getLanguage() === 'en'
+            ? 'Agent approval request expired before response.'
+            : 'בקשת האישור של האייג׳נט פגה לפני שניתנה תגובה.',
+          true
+        );
+        return;
+      }
       if (payload.type === 'agent-ir-approval-request' && typeof payload.requestId === 'string') {
         const requestId = payload.requestId;
         const source = typeof payload.source === 'string' ? payload.source : 'Agent API';
         const summary = typeof payload.summary === 'string' ? payload.summary : '';
+        const timeoutSecs = typeof (payload as any).timeoutSecs === 'number' ? (payload as any).timeoutSecs : 60;
         const actionList = Array.isArray(payload.actions) ? (payload.actions as Array<{ op: string; [key: string]: unknown }>) : [];
         const count = typeof payload.actionsCount === 'number'
           ? payload.actionsCount
@@ -6901,22 +7026,7 @@ export class TypesetOkApp {
         const detailSummary = previewLines.length > 0
           ? `${summary}\n\n${previewLines.join('\n')}`
           : summary;
-        void (async () => {
-          const approved = await confirmDialog({
-            title: t('agentApiApprovalTitle'),
-            message: tf('agentApiApprovalMessage', { source, count, summary: detailSummary }),
-            confirmLabel: t('agentApiApprovalApprove'),
-            cancelLabel: t('agentApiApprovalDeny'),
-          });
-          try {
-            await host.agentApiRespondWriteApproval?.(requestId, approved);
-          } catch (err) {
-            console.warn('[TOK] Failed to send Agent API approval response:', err);
-          }
-          if (!approved) {
-            this.showToast(t('agentApiDeniedToast'));
-          }
-        })();
+        void this.showAgentConsentDialog(requestId, source, count, detailSummary, timeoutSecs);
         return;
       }
       if (payload.type === 'agent-ir-apply') {

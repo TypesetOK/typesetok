@@ -610,6 +610,8 @@ pub const SUPPORTED_CAPABILITIES: &[&str] = &[
     "agentApiRotateToken",
     "agentApiUpdateSnapshot",
     "agentApiRespondWriteApproval",
+    "agentApiRevokeApproval",
+    "agentApiGetAuditLog",
 ];
 
 pub struct AppState {

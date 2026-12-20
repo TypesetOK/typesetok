@@ -481,6 +481,8 @@ fn main() {
             commands::tok_agent_api_rotate_token,
             commands::tok_agent_api_update_snapshot,
             commands::tok_agent_api_respond_write_approval,
+            commands::tok_agent_api_revoke_approval,
+            commands::tok_agent_api_get_audit_log,
             commands::tok_visual_diff_documents,
             commands::tok_export_epub3,
             commands::tok_run_offline_ocr,

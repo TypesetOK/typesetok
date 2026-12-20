@@ -209,6 +209,17 @@ export interface AiCommandPlanResponse extends AiIrValidationResult {
   toolsUsed?: string[];
 }
 
+export interface AgentAuditEntry {
+  id: number;
+  timestampMs: number;
+  source: string;
+  action: string;
+  summary: string;
+  status: string;
+  appliedCount?: number;
+  error?: string;
+}
+
 export interface AgentApiStatus {
   enabled: boolean;
   running: boolean;
@@ -218,6 +229,9 @@ export interface AgentApiStatus {
   autoApprove?: boolean;
   hasToken: boolean;
   tokenHint?: string | null;
+  approvalScope?: 'auto' | 'ask' | 'session' | 'token' | 'read_only' | string;
+  tokenApproved?: boolean;
+  auditLogCount?: number;
   saferModeActive: boolean;
   lastError?: string | null;
 }
@@ -589,7 +603,13 @@ export interface TokHostMethods {
   agentApiConfigure?: (req: AgentApiConfigureRequest) => Promise<AgentApiStatus>;
   agentApiRotateToken?: () => Promise<string>;
   agentApiUpdateSnapshot?: (snapshot: Record<string, unknown>) => Promise<void>;
-  agentApiRespondWriteApproval?: (requestId: string, approved: boolean) => Promise<boolean>;
+  agentApiRespondWriteApproval?: (
+    requestId: string,
+    approved: boolean,
+    decision?: 'once' | 'session' | 'token' | 'deny'
+  ) => Promise<boolean>;
+  agentApiRevokeApproval?: () => Promise<AgentApiStatus>;
+  agentApiGetAuditLog?: () => Promise<AgentAuditEntry[]>;
 
   // Automatic Table of Contents
   generateToc?: (
