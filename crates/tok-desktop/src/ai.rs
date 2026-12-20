@@ -247,7 +247,7 @@ pub(crate) struct ResolvedAiConfig {
     pub compact_manifest: bool,
 }
 
-fn mask_api_key_hint(key: &str) -> Option<String> {
+pub(crate) fn mask_api_key_hint(key: &str) -> Option<String> {
     let trimmed = key.trim();
     if trimmed.is_empty() {
         return None;
@@ -417,7 +417,7 @@ fn is_disallowed_private_ip(host: &str) -> bool {
     }
 }
 
-async fn read_response_text_limited(mut resp: reqwest::Response) -> Result<String, String> {
+pub(crate) async fn read_response_text_limited(mut resp: reqwest::Response) -> Result<String, String> {
     if let Some(len) = resp.content_length() {
         if len as usize > MAX_RESPONSE_BYTES {
             return Err("AI server response exceeded maximum allowed size (4 MB).".to_string());
@@ -586,7 +586,7 @@ pub fn build_gemini_chat_url(base: &Url, model: &str, stream: bool) -> String {
     }
 }
 
-fn get_cached_http_client(timeout_secs: u64, safer_mode: bool) -> Result<Client, String> {
+pub(crate) fn get_cached_http_client(timeout_secs: u64, safer_mode: bool) -> Result<Client, String> {
     static CACHE: OnceLock<Mutex<HashMap<(u64, bool), Client>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(map) = cache.lock() {
@@ -1140,7 +1140,7 @@ pub async fn test_connection(
     }
 }
 
-fn build_provider_chat_request(
+pub(crate) fn build_provider_chat_request(
     parsed_url: &Url,
     cfg: &ResolvedAiConfig,
     system_prompt: &str,
@@ -1586,7 +1586,7 @@ async fn consume_streaming_response(
     Ok((accumulated_text, usage_acc))
 }
 
-fn extract_chat_content(
+pub(crate) fn extract_chat_content(
     provider: AiProvider,
     status: u16,
     raw_body: &str,

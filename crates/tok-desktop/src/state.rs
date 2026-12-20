@@ -15,7 +15,11 @@ const MAX_SETTING_KEY_LEN: usize = 128;
 const MAX_SETTING_VAL_LEN: usize = 2 * 1024 * 1024;
 const FORBIDDEN_SETTING_KEYS: &[&str] = &["__proto__", "constructor", "prototype"];
 /// Keys holding credentials or bearer tokens; never exposed to the WebView via bootstrap or read_settings.
-pub const SECRET_SETTING_KEYS: &[&str] = &["tok_ai_api_key", "tok_agent_api_token"];
+pub const SECRET_SETTING_KEYS: &[&str] = &[
+    "tok_ai_api_key",
+    "tok_agent_api_token",
+    "tok_translate_api_key",
+];
 
 pub fn is_secret_setting_key(key: &str) -> bool {
     SECRET_SETTING_KEYS.contains(&key)
