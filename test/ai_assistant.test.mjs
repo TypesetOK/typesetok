@@ -59,7 +59,7 @@ describe('AI Action IR Engine (manifest, snapshot, executor)', () => {
       path.join(rootDir, 'packages/tok-ui/src/engine/aiIrExecutor.ts'),
       'utf8'
     );
-    assert.equal(manifest.ops.length, 32);
+    assert.equal(manifest.ops.length, 48);
     for (const opDef of manifest.ops) {
       assert.ok(
         executorSrc.includes(`case '${opDef.op}':`),
@@ -383,5 +383,106 @@ describe('AI Assistant modal DOM & security contracts', () => {
     const stats = computeDiffStats(diff);
     assert.equal(stats.removedWords, 1);
     assert.equal(stats.addedWords, 2);
+  });
+
+  test('configure_footnote_apparatus persists placement and IR v3 ops execute cleanly', async () => {
+    const { executeAiIrActions, computeIrDiffPreview } = await loadTsModule(
+      'packages/tok-ui/src/engine/aiIrExecutor.ts'
+    );
+    const docState = {
+      title: 'בדיקת IR v3',
+      templateType: 'prose',
+      flows: {
+        gemara: [
+          { id: 'p-1', styleId: 'default-body', text: 'אמר רבא אדמו"ר שליט"א בשם הגמרא.' },
+          { id: 'p-2', styleId: 'heading-1', text: 'פרק ראשון' },
+        ],
+      },
+      styles: {
+        'default-body': { id: 'default-body', fontSizePt: 11, fontFamily: 'Frank Ruhl Libre' },
+        'heading-1': { id: 'heading-1', fontSizePt: 16, fontFamily: 'Frank Ruhl Libre' },
+      },
+      settings: {
+        title: 'בדיקת IR v3',
+        pageSize: '17x24',
+        pageWidthMm: 170,
+        pageHeightMm: 240,
+        marginTopMm: 20,
+        marginBottomMm: 20,
+        marginInsideMm: 22,
+        marginOutsideMm: 18,
+        columns: 1,
+        columnGapMm: 5,
+        baselineGridPt: 14,
+        baselineOffsetPt: 0,
+        gematriaFormat: 'with-geresh',
+        preflightStatus: 'clean',
+      },
+      grepRules: [{ id: 'r1', name: 'parens', pattern: '\\([^)]+\\)', enabled: true, format: {} }],
+    };
+
+    const actions = [
+      { op: 'configure_footnote_apparatus', id: 'fn-1', title: 'הערות', columns: 2, placement: 'EndOfSection' },
+      { op: 'duplicate_style', sourceStyleId: 'default-body', targetStyleId: 'quote', name: 'ציטוט', fontSizePt: 10 },
+      { op: 'set_paragraph_style_id', paraId: 'p-1', styleId: 'quote' },
+      { op: 'find_and_replace', find: 'אדמו"ר', replace: 'אדמו״ר', isRegex: false },
+      { op: 'toggle_grep_rule', id: 'r1', enabled: false },
+      { op: 'add_preflight_waiver', code: 'LOW_DPI', reason: 'approved' },
+      { op: 'set_gematria_format', format: 'talmudic' },
+      { op: 'set_sidenote_margin_side', side: 'outer' },
+      { op: 'apply_text_span_style', paraId: 'p-1', matchText: 'אמר רבא', fontWeight: 700 },
+    ];
+
+    const preview = computeIrDiffPreview(actions, docState, 'he');
+    assert.equal(preview.length, actions.length);
+    assert.ok(preview[3].before.includes('1'));
+
+    const res = executeAiIrActions(actions, {
+      documentState: docState,
+      activeFlowId: 'gemara',
+      getDefaultSettings: () => docState.settings,
+      applySettingsPatch: (patch) => Object.assign(docState.settings, patch),
+      applyTemplate: (tpl) => { docState.templateType = tpl; },
+      applyFrameGeometry: () => {},
+      getFlowParagraphs: (fid) => docState.flows[fid] || [],
+      updateFlowParagraphs: (fid, paras) => { docState.flows[fid] = paras; },
+      runCleanup: () => {},
+    });
+
+    assert.equal(res.appliedCount, actions.length);
+    assert.equal(res.failed.length, 0);
+    assert.equal(docState.footnoteApparatuses[0].placement, 'EndOfSection');
+    assert.equal(docState.styles.quote.fontSizePt, 10);
+    assert.equal(docState.flows.gemara[0].styleId, 'quote');
+    assert.ok(docState.flows.gemara[0].text.includes('אדמו״ר'));
+    assert.equal(docState.grepRules[0].enabled, false);
+    assert.equal(docState.settings.preflightWaivers[0].code, 'LOW_DPI');
+    assert.equal(docState.settings.gematriaFormat, 'talmudic');
+    assert.equal(docState.settings.sidenoteMarginSide, 'outer');
+    assert.equal(docState.flows.gemara[0].spans.length, 1);
+  });
+
+  test('sacredTextGuard detects Divine Name mutation, nikud drop, and length drift', async () => {
+    const { verifySacredTextPreservation } = await loadTsModule(
+      'packages/tok-ui/src/engine/sacredTextGuard.ts'
+    );
+    const clean = verifySacredTextPreservation('בְּרֵאשִׁית בָּרָא אֱלֹהִים', 'בְּרֵאשִׁית בָּרָא אֱלֹהִים.');
+    assert.equal(clean.safe, true);
+
+    const dropped = verifySacredTextPreservation('בְּרֵאשִׁית בָּרָא אֱלֹהִים', 'בראשית ברא אדם');
+    assert.equal(dropped.safe, false);
+    assert.ok(dropped.issues.some((i) => i.code === 'sacred_name_changed'));
+    assert.ok(dropped.issues.some((i) => i.code === 'nikud_dropped'));
+  });
+
+  test('textChunker splits and rejoins long Hebrew text losslessly', async () => {
+    const { splitTextIntoChunks, joinChunks } = await loadTsModule(
+      'packages/tok-ui/src/engine/textChunker.ts'
+    );
+    const para = 'זוהי פסקה עברית לדוגמה לבדיקת פיצול טקסטים ארוכים. ';
+    const longText = Array.from({ length: 12 }, (_, i) => `פרק ${i + 1}: ${para.repeat(4)}`).join('\n\n');
+    const chunks = splitTextIntoChunks(longText, 700);
+    assert.ok(chunks.length > 1);
+    assert.equal(joinChunks(chunks), longText);
   });
 });

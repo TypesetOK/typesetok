@@ -63,7 +63,8 @@ function findTokCli() {
 
 describe('Phase 3.1 End-to-End: Lifecycle, Import & Geometric Fidelity', async () => {
   const mainRs = fs.readFileSync(path.join(rootDir, 'crates/tok-desktop/src/main.rs'), 'utf-8');
-  const commandsRs = fs.readFileSync(path.join(rootDir, 'crates/tok-desktop/src/commands.rs'), 'utf-8');
+  const commandsDir = path.join(rootDir, 'crates/tok-desktop/src/commands');
+  const commandsRs = fs.readdirSync(commandsDir).filter((f) => f.endsWith('.rs')).map((f) => fs.readFileSync(path.join(commandsDir, f), 'utf-8')).join('\n');
   const adapterTs = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/platform/tauriHostAdapter.ts'), 'utf-8');
   const appSrc = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/app.ts'), 'utf-8');
   const welcomeSrc = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/components/WelcomeModal.ts'), 'utf-8');

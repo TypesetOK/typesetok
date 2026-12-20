@@ -17,7 +17,7 @@ import {
   PERSISTED_SETTING_KEYS,
 } from '../packages/tok-ui/dist/platform/hostSettings.js';
 import { buildTauriFrontendDist } from '../scripts/bundle-ui.mjs';
-import { parseMeasureArgs, parseTraceLine } from '../scripts/measure-startup.mjs';
+import { parseMeasureArgs, parseTraceLine, summarizeWebView2Rss } from '../scripts/measure-startup.mjs';
 import { loadTs } from './e2e/cli_helper.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -277,7 +277,8 @@ describe('Phase 0 Host Bridge & Persistent Settings', () => {
   });
 
   test('7. Tauri desktop commands and adapter expose host settings and bootstrap contracts', () => {
-    const commandsRs = fs.readFileSync(path.join(rootDir, 'crates/tok-desktop/src/commands.rs'), 'utf8');
+    const commandsDir = path.join(rootDir, 'crates/tok-desktop/src/commands');
+    const commandsRs = fs.readdirSync(commandsDir).filter((f) => f.endsWith('.rs')).map((f) => fs.readFileSync(path.join(commandsDir, f), 'utf8')).join('\n');
     const mainRs = fs.readFileSync(path.join(rootDir, 'crates/tok-desktop/src/main.rs'), 'utf8');
     const adapterTs = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/platform/tauriHostAdapter.ts'), 'utf8');
 
@@ -488,5 +489,18 @@ describe('Phase 0 Host Bridge & Persistent Settings', () => {
       value: 73400320,
     });
     assert.equal(parseTraceLine('unrelated stdout log line', 0), null);
+
+    const wvStats = summarizeWebView2Rss(
+      [
+        { ProcessId: 100, ParentProcessId: 1, Name: 'tok-desktop.exe', WorkingSetSize: 30_000_000 },
+        { ProcessId: 200, ParentProcessId: 100, Name: 'msedgewebview2.exe', WorkingSetSize: 50_000_000 },
+        { ProcessId: 201, ParentProcessId: 200, Name: 'MSEDGEWEBVIEW2.EXE', WorkingSetSize: 80_000_000 },
+        { ProcessId: 202, ParentProcessId: 200, Name: 'msedgewebview2.exe', WorkingSetSize: 20_000_000 },
+        { ProcessId: 999, ParentProcessId: 50, Name: 'msedgewebview2.exe', WorkingSetSize: 999_000_000 }, // unrelated app
+      ],
+      100
+    );
+    assert.deepEqual(wvStats, { totalBytes: 150_000_000, maxBytes: 80_000_000, count: 3 });
+    assert.equal(summarizeWebView2Rss([{ ProcessId: 999, ParentProcessId: 50, Name: 'msedgewebview2.exe', WorkingSetSize: 100 }], 100), null);
   });
 });

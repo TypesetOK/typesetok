@@ -1982,7 +1982,8 @@ describe('Torah Heading Auto-Numbering Engine & IPC Integration', () => {
     assert.ok(adapter.includes('deleteHeading'), 'adapter must define deleteHeading');
     assert.ok(adapter.includes('recalculateHeadingNumbers'), 'adapter must define recalculateHeadingNumbers');
 
-    const commandsRs = fs.readFileSync(path.join(rootDir, 'crates/tok-desktop/src/commands.rs'), 'utf-8');
+    const commandsDir = path.join(rootDir, 'crates/tok-desktop/src/commands');
+    const commandsRs = fs.readdirSync(commandsDir).filter((f) => f.endsWith('.rs')).map((f) => fs.readFileSync(path.join(commandsDir, f), 'utf-8')).join('\n');
     assert.ok(commandsRs.includes('tok_configure_heading_numbering'), 'commands.rs must handle tok_configure_heading_numbering');
     assert.ok(commandsRs.includes('tok_reorder_heading'), 'commands.rs must handle tok_reorder_heading');
     assert.ok(commandsRs.includes('tok_insert_heading'), 'commands.rs must handle tok_insert_heading');

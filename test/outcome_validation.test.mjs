@@ -305,7 +305,8 @@ describe('Phase 3 Outcome-Based Validation: Production Capabilities & Real Gaps'
     assert.ok(welcomeSrc.includes('onExitApp'), 'RESOLVED: WelcomeModal must provide onExitApp callback');
 
     // Audit Tauri Desktop Window closing & IPC commands
-    const commandsSrc = fs.readFileSync(path.join(rootDir, 'crates/tok-desktop/src/commands.rs'), 'utf-8');
+    const commandsDir = path.join(rootDir, 'crates/tok-desktop/src/commands');
+    const commandsSrc = fs.readdirSync(commandsDir).filter((f) => f.endsWith('.rs')).map((f) => fs.readFileSync(path.join(commandsDir, f), 'utf-8')).join('\n');
     const hasCloseAppIpc = commandsSrc.includes('tok_close_window') && commandsSrc.includes('tok_quit_app');
     assert.equal(hasCloseAppIpc, true, 'RESOLVED: tok-desktop commands.rs provides IPC handlers for closing window and quitting app');
   });

@@ -91,6 +91,95 @@ export function parseTraceLine(line, t0) {
   return null;
 }
 
+export function summarizeWebView2Rss(processes, rootPid) {
+  if (!Array.isArray(processes) || !rootPid) return null;
+  const childrenByParent = new Map();
+  const byPid = new Map();
+  for (const proc of processes) {
+    const pid = Number(proc?.ProcessId);
+    const ppid = Number(proc?.ParentProcessId);
+    if (!Number.isFinite(pid) || pid <= 0) continue;
+    byPid.set(pid, proc);
+    if (!Number.isFinite(ppid)) continue;
+    let list = childrenByParent.get(ppid);
+    if (!list) {
+      list = [];
+      childrenByParent.set(ppid, list);
+    }
+    list.push(pid);
+  }
+
+  const visited = new Set([Number(rootPid)]);
+  const queue = [Number(rootPid)];
+  let totalBytes = 0;
+  let maxBytes = 0;
+  let count = 0;
+
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    const children = childrenByParent.get(cur);
+    if (!children) continue;
+    for (const childPid of children) {
+      if (visited.has(childPid)) continue;
+      visited.add(childPid);
+      queue.push(childPid);
+      const info = byPid.get(childPid);
+      const name = String(info?.Name || '').toLowerCase();
+      if (name === 'msedgewebview2.exe') {
+        const ws = Number(info?.WorkingSetSize);
+        if (Number.isFinite(ws) && ws >= 0) {
+          totalBytes += ws;
+          if (ws > maxBytes) maxBytes = ws;
+          count += 1;
+        }
+      }
+    }
+  }
+
+  if (count === 0) return null;
+  return { totalBytes, maxBytes, count };
+}
+
+function sampleWebView2Rss(rootPid) {
+  if (process.platform !== 'win32' || !rootPid) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const script =
+      'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,WorkingSetSize | ConvertTo-Json -Compress';
+    const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+    });
+    let out = '';
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(t);
+      resolve(val);
+    };
+    const t = setTimeout(() => {
+      try {
+        ps.kill();
+      } catch {}
+      finish(null);
+    }, 3000);
+    ps.stdout.on('data', (d) => {
+      out += d.toString();
+    });
+    ps.on('error', () => finish(null));
+    ps.on('exit', (code) => {
+      if (code !== 0 || !out.trim()) return finish(null);
+      try {
+        const parsed = JSON.parse(out.trim());
+        const rows = Array.isArray(parsed) ? parsed : [parsed];
+        finish(summarizeWebView2Rss(rows, rootPid));
+      } catch {
+        finish(null);
+      }
+    });
+  });
+}
+
 function killTree(pid) {
   if (!pid) return;
   if (process.platform === 'win32') spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
@@ -111,8 +200,33 @@ function runOnce(target, userDataDir) {
     });
     const marks = {};
     const mem = {};
+    let webview2ProcCount = 0;
+    let rssSamplePromise = null;
     let buf = '';
     let stderrTail = '';
+    const ensureRssSample = () => {
+      if (!rssSamplePromise) {
+        rssSamplePromise = sampleWebView2Rss(child.pid).then((stats) => {
+          if (stats) {
+            webview2ProcCount = stats.count;
+            mem['webview2-rss-total'] = stats.totalBytes;
+            mem['webview2-rss-max'] = stats.maxBytes;
+          }
+          return stats;
+        });
+      }
+      return rssSamplePromise;
+    };
+    const finalize = async () => {
+      if (rssSamplePromise) await rssSamplePromise;
+      const hostBytes = Object.entries(mem).find(
+        ([k, v]) => !k.startsWith('webview2-') && k !== 'total-rss' && typeof v === 'number'
+      )?.[1];
+      if (typeof hostBytes === 'number' && typeof mem['webview2-rss-total'] === 'number') {
+        mem['total-rss'] = hostBytes + mem['webview2-rss-total'];
+      }
+      return { marks, mem, webview2ProcCount };
+    };
     child.stderr.on('data', (d) => {
       stderrTail = (stderrTail + d.toString()).slice(-1000);
     });
@@ -123,13 +237,18 @@ function runOnce(target, userDataDir) {
         const parsed = parseTraceLine(buf.slice(0, nl), t0);
         buf = buf.slice(nl + 1);
         if (!parsed) continue;
-        if (parsed.kind === 'trace' && !(parsed.label in marks)) marks[parsed.label] = parsed.value;
+        if (parsed.kind === 'trace' && !(parsed.label in marks)) {
+          marks[parsed.label] = parsed.value;
+          if (parsed.label === 'main-shown' || parsed.label === 'main-ready-to-show') {
+            ensureRssSample();
+          }
+        }
         if (parsed.kind === 'mem' && !(parsed.label in mem)) mem[parsed.label] = parsed.value;
       }
     });
     const timer = setTimeout(() => {
       killTree(child.pid);
-      if ('main-shown' in marks) return resolve({ marks, mem }); // shown, but renderer timings never arrived
+      if ('main-shown' in marks) return finalize().then(resolve); // shown, but renderer timings never arrived
       reject(new Error(`timeout waiting for startup trace of ${target.label} (got: ${Object.keys(marks).join(', ') || 'nothing'}${stderrTail ? `; stderr: ${stderrTail.trim()}` : ''})`));
     }, 25000);
     child.on('exit', (code) => {
@@ -137,7 +256,7 @@ function runOnce(target, userDataDir) {
       if (!('main-shown' in marks)) {
         reject(new Error(`run of ${target.label} ended (code=${code}) without main-shown mark${stderrTail ? `; stderr: ${stderrTail.trim()}` : ''}`));
       } else {
-        resolve({ marks, mem });
+        finalize().then(resolve);
       }
     });
   });
@@ -165,7 +284,10 @@ async function main() {
       const r = await tryRun(targets[j]);
       if (!r) continue;
       results[j].push(r);
-      console.log(`[${j}] run ${i + 1}: shown=${r.marks['main-shown']}ms ready-to-show=${r.marks['main-ready-to-show']}ms`);
+      const wv = typeof r.mem['webview2-rss-total'] === 'number'
+        ? ` webview2=${(r.mem['webview2-rss-total'] / (1024 * 1024)).toFixed(1)}MB(${r.webview2ProcCount})`
+        : '';
+      console.log(`[${j}] run ${i + 1}: shown=${r.marks['main-shown']}ms ready-to-show=${r.marks['main-ready-to-show']}ms${wv}`);
     }
   }
   for (let j = 0; j < targets.length; j++) {

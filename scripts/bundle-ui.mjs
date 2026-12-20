@@ -82,6 +82,16 @@ export function buildTauriFrontendDist(
   fs.mkdirSync(tauriDistDir, { recursive: true });
 
   fs.copyFileSync(rendererSrc, path.join(tauriDistDir, 'renderer.js'));
+  const chunksSrc = path.join(distDir, 'chunks');
+  if (fs.existsSync(chunksSrc)) {
+    const chunksDest = path.join(tauriDistDir, 'chunks');
+    fs.mkdirSync(chunksDest, { recursive: true });
+    for (const file of fs.readdirSync(chunksSrc)) {
+      if (file.endsWith('.js') || file.endsWith('.map')) {
+        fs.copyFileSync(path.join(chunksSrc, file), path.join(chunksDest, file));
+      }
+    }
+  }
   const updaterJsSrc = path.join(distDir, 'updater.js');
   if (fs.existsSync(updaterJsSrc)) {
     fs.copyFileSync(updaterJsSrc, path.join(tauriDistDir, 'updater.js'));
@@ -114,9 +124,15 @@ export async function runBundleUi({
 } = {}) {
   const uiDir = path.join(rootDir, 'packages/tok-ui');
   syncChangelog();
+  const distChunksDir = path.join(uiDir, 'dist/chunks');
+  fs.rmSync(distChunksDir, { recursive: true, force: true });
   await esbuild.build({
     entryPoints: [path.join(uiDir, 'src/renderer.ts')],
-    outfile: path.join(uiDir, 'dist/renderer.js'),
+    outdir: path.join(uiDir, 'dist'),
+    entryNames: '[name]',
+    chunkNames: 'chunks/[name]-[hash]',
+    format: 'esm',
+    splitting: true,
     bundle: true,
     platform: 'browser',
     target: 'es2022',
