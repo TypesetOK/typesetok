@@ -71,7 +71,7 @@ jobs:
               - 'assets/**'
               - 'schemas/**'
               - 'crates/tok-cli/**'
-              - 'crates/tok-engine/**'
+              - 'crates/tok-engine-service/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'package.json'
@@ -182,7 +182,7 @@ jobs:
         with:
           node-version: 24
       - name: Install dependencies
-        run: npm install
+        run: npm ci
       - name: Build TypeScript packages & UI bundle
         run: npm run build
       - name: Run frontend unit tests
