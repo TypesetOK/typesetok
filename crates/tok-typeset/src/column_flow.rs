@@ -887,11 +887,16 @@ impl ColumnBalanceSolver {
                 if let Some(orn) = &item.ornament {
                     let w = orn.width_pt.min(frame.rect.width).max(1.0);
                     let h = orn.height_pt.max(1.0);
+                    let orn_align = match item.alignment {
+                        TextAlignment::Left => TextAlignment::Left,
+                        TextAlignment::Right => TextAlignment::Right,
+                        _ => TextAlignment::Center,
+                    };
                     let x = align_box_x(
                         frame.rect.x,
                         frame.rect.width,
                         w,
-                        TextAlignment::Center,
+                        orn_align,
                         item.line.is_rtl,
                     );
                     placed_ornaments.push(PlacedOrnamentBox {

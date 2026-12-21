@@ -909,7 +909,11 @@ export interface ImageAttachmentJson {
   caption?: string;
 }
 
-export type OrnamentPlacementJson = 'BeforeParagraph' | 'AfterParagraph' | 'SectionFooter';
+export type OrnamentPlacementJson =
+  | 'BeforeParagraph'
+  | 'AfterParagraph'
+  | 'SectionHeaderFrame'
+  | 'SectionFooterVignette';
 
 export interface OrnamentRefJson {
   ornament_id: string;
@@ -1565,13 +1569,33 @@ export function documentStateToDocumentRoot(
             ...(p.image.caption ? { caption: p.image.caption } : {}),
           }
         : undefined;
+      const normalizedPlacement: OrnamentPlacementJson | undefined = p.ornament?.placement
+        ? p.ornament.placement === 'SectionFooter'
+          ? 'SectionFooterVignette'
+          : (p.ornament.placement as OrnamentPlacementJson)
+        : undefined;
+      if (p.ornament && (p.ornament.alignment || typeof p.ornament.spaceBeforePt === 'number' || typeof p.ornament.spaceAfterPt === 'number')) {
+        const alignPatch: Record<string, unknown> = {};
+        if (p.ornament.alignment && !p.patch?.alignment) {
+          alignPatch.alignment = p.ornament.alignment;
+        }
+        if (typeof p.ornament.spaceBeforePt === 'number' && p.patch?.spaceBeforePt === undefined) {
+          alignPatch.space_before_pt = p.ornament.spaceBeforePt;
+        }
+        if (typeof p.ornament.spaceAfterPt === 'number' && p.patch?.spaceAfterPt === undefined) {
+          alignPatch.space_after_pt = p.ornament.spaceAfterPt;
+        }
+        if (Object.keys(alignPatch).length > 0) {
+          stylePatches.push(alignPatch as any);
+        }
+      }
       const ornamentJson: OrnamentRefJson | undefined = p.ornament
         ? {
             ornament_id: p.ornament.ornamentId,
             width_pt: p.ornament.widthPt,
             height_pt: p.ornament.heightPt,
             ...(p.ornament.assetPath ? { asset_path: p.ornament.assetPath } : {}),
-            ...(p.ornament.placement ? { placement: p.ornament.placement } : {}),
+            ...(normalizedPlacement ? { placement: normalizedPlacement } : {}),
             ...(p.ornament.color ? { color: cssColorToColorJson(p.ornament.color) } : {}),
           }
         : undefined;
@@ -1860,6 +1884,10 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
             ...(p.image.caption ? { caption: p.image.caption } : {}),
           }
         : undefined;
+      const ornAlign =
+        patch?.alignment === 'Left' || patch?.alignment === 'Right' || patch?.alignment === 'Center'
+          ? patch.alignment
+          : undefined;
       const ornament = p.ornament
         ? {
             ornamentId: p.ornament.ornament_id,
@@ -1867,6 +1895,9 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
             heightPt: p.ornament.height_pt,
             ...(p.ornament.asset_path ? { assetPath: p.ornament.asset_path } : {}),
             ...(p.ornament.placement ? { placement: p.ornament.placement } : {}),
+            ...(ornAlign ? { alignment: ornAlign } : {}),
+            ...(typeof patch?.spaceBeforePt === 'number' ? { spaceBeforePt: patch.spaceBeforePt } : {}),
+            ...(typeof patch?.spaceAfterPt === 'number' ? { spaceAfterPt: patch.spaceAfterPt } : {}),
             ...(p.ornament.color ? { color: colorJsonToCss(p.ornament.color) } : {}),
           }
         : undefined;

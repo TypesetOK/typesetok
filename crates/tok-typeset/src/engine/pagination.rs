@@ -1253,7 +1253,19 @@ impl TypesettingEngine {
                     if let (Some(orn), Some(&(_, line))) = (&para.ornament, slot_iter.next()) {
                         let w = orn.width_pt.min(frame.rect.width).max(1.0);
                         let h = orn.height_pt.max(1.0);
-                        let x = frame.rect.x + (frame.rect.width - w).max(0.0) * 0.5;
+                        let orn_align = para
+                            .style_patches
+                            .iter()
+                            .rev()
+                            .find_map(|sp| sp.alignment)
+                            .unwrap_or(tok_core::styles::TextAlignment::Center);
+                        let x = match orn_align {
+                            tok_core::styles::TextAlignment::Left => frame.rect.x,
+                            tok_core::styles::TextAlignment::Right => {
+                                frame.rect.x + (frame.rect.width - w).max(0.0)
+                            }
+                            _ => frame.rect.x + (frame.rect.width - w).max(0.0) * 0.5,
+                        };
                         let y = (frame.rect.y + line.baseline_y - line.height).max(frame.rect.y);
                         page.ornaments.push(PlacedOrnamentBox {
                             ornament_id: orn.ornament_id.clone(),
@@ -1319,7 +1331,19 @@ impl TypesettingEngine {
                         if let Some(&(_, line)) = slot_iter.next() {
                             let w = orn.width_pt.min(frame.rect.width).max(1.0);
                             let h = orn.height_pt.max(1.0);
-                            let x = frame.rect.x + (frame.rect.width - w).max(0.0) * 0.5;
+                            let orn_align = para
+                                .style_patches
+                                .iter()
+                                .rev()
+                                .find_map(|sp| sp.alignment)
+                                .unwrap_or(tok_core::styles::TextAlignment::Center);
+                            let x = match orn_align {
+                                tok_core::styles::TextAlignment::Left => frame.rect.x,
+                                tok_core::styles::TextAlignment::Right => {
+                                    frame.rect.x + (frame.rect.width - w).max(0.0)
+                                }
+                                _ => frame.rect.x + (frame.rect.width - w).max(0.0) * 0.5,
+                            };
                             let y =
                                 (frame.rect.y + line.baseline_y - line.height).max(frame.rect.y);
                             page.ornaments.push(PlacedOrnamentBox {
