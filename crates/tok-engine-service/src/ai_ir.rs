@@ -3982,7 +3982,7 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                         .clone()
                         .unwrap_or_else(|| default_sid.clone());
                     let mut node =
-                        ParagraphNode::new(FractionalIndex::new("z0000"), sid, spec.text.clone());
+                        ParagraphNode::new(FractionalIndex::new("z0000"), sid, &spec.text);
                     if spec.drop_cap == Some(true) {
                         node = node.with_drop_cap(DropCapConfig {
                             enabled: true,
@@ -4019,7 +4019,7 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                         .clone()
                         .unwrap_or_else(|| default_sid.clone());
                     let mut node =
-                        ParagraphNode::new(FractionalIndex::new("z0000"), sid, spec.text.clone());
+                        ParagraphNode::new(FractionalIndex::new("z0000"), sid, &spec.text);
                     if spec.drop_cap == Some(true) {
                         node = node.with_drop_cap(DropCapConfig {
                             enabled: true,
