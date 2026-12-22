@@ -81,6 +81,11 @@ export type IconName =
   | 'edit'
   | 'list'
   | 'arrowUp'
+  | 'arrowDown'
+  | 'copy'
+  | 'cut'
+  | 'paste'
+  | 'selectAll'
   | 'documentEmpty';
 
 const ICONS_SVG: Record<IconName, string> = {
@@ -538,6 +543,40 @@ const ICONS_SVG: Record<IconName, string> = {
   arrowUp: `
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <line x1="10" y1="16" x2="10" y2="4"/><path d="m5 9 5-5 5 5"/>
+    </svg>
+  `,
+  arrowDown: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="10" y1="4" x2="10" y2="16"/><path d="m5 11 5 5 5-5"/>
+    </svg>
+  `,
+  copy: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="7" y="7" width="9.5" height="9.5" rx="1.5"/>
+      <path d="M13 7V5A1.5 1.5 0 0 0 11.5 3.5H5A1.5 1.5 0 0 0 3.5 5v6.5A1.5 1.5 0 0 0 5 13h2"/>
+    </svg>
+  `,
+  cut: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="5.5" cy="5.5" r="2.2"/>
+      <circle cx="5.5" cy="14.5" r="2.2"/>
+      <line x1="7.3" y1="6.9" x2="16" y2="14.5"/>
+      <line x1="7.3" y1="13.1" x2="16" y2="5.5"/>
+    </svg>
+  `,
+  paste: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7.5 3.5h5A1.5 1.5 0 0 1 14 5H6a1.5 1.5 0 0 1 1.5-1.5z"/>
+      <path d="M6 4.5H5A1.5 1.5 0 0 0 3.5 6v10A1.5 1.5 0 0 0 5 17.5h10a1.5 1.5 0 0 0 1.5-1.5V6A1.5 1.5 0 0 0 15 4.5h-1"/>
+      <line x1="7" y1="10" x2="13" y2="10"/>
+      <line x1="7" y1="13.5" x2="11.5" y2="13.5"/>
+    </svg>
+  `,
+  selectAll: `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3.5" y="3.5" width="13" height="13" rx="1.5" stroke-dasharray="2.5 2"/>
+      <line x1="7" y1="8" x2="13" y2="8"/>
+      <line x1="7" y1="11.5" x2="13" y2="11.5"/>
     </svg>
   `
 };

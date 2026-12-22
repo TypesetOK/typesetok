@@ -397,7 +397,18 @@ function partitionParagraphs(paragraphs: StoryParagraph[], targetWordsPerPage: n
   let currentWords = 0;
 
   for (const p of paragraphs) {
-    const w = Math.max(1, countWords(p.text));
+    const isBlank = Boolean(p.isBlankPage) && !p.text?.trim();
+    const forceBreak = Boolean(p.pageBreakBefore) || isBlank;
+    const w = isBlank ? 0 : Math.max(1, countWords(p.text));
+    if (forceBreak && currentPage.length > 0) {
+      pages.push(currentPage);
+      currentPage = [];
+      currentWords = 0;
+    }
+    if (isBlank) {
+      pages.push([p]);
+      continue;
+    }
     if (currentWords + w > targetWordsPerPage && currentPage.length > 0) {
       pages.push(currentPage);
       currentPage = [p];

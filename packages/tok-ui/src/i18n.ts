@@ -1070,6 +1070,28 @@ export const strings: Translations = {
   tourStepDoneTitle: { he: 'זהו, אפשר להתחיל', en: 'All Set to Begin' },
   tourStepDoneBody: { he: 'הסיור המודרך זמין כאן תמיד בלחיצה או במקש F1. עבודה פורייה!', en: 'The guided tour is always available here or by pressing F1.' },
 
+  // Custom Context Menus & Page Operations
+  ctxMenuEditLabel: { he: 'פעולות עריכה', en: 'Edit actions' },
+  ctxMenuCut: { he: 'גזור', en: 'Cut' },
+  ctxMenuCopy: { he: 'העתק', en: 'Copy' },
+  ctxMenuPaste: { he: 'הדבק', en: 'Paste' },
+  ctxMenuSelectAll: { he: 'בחר הכל', en: 'Select All' },
+  ctxMenuPageLabel: { he: 'פעולות עמוד', en: 'Page actions' },
+  ctxMenuPageGoTo: { he: 'עבור לעמוד', en: 'Go to page' },
+  ctxMenuPageInsertBlankAfter: { he: 'הוסף עמוד ריק אחרי', en: 'Insert blank page after' },
+  ctxMenuPageInsertBlankBefore: { he: 'הוסף עמוד ריק לפני', en: 'Insert blank page before' },
+  ctxMenuPageDuplicate: { he: 'שכפל עמוד', en: 'Duplicate page' },
+  ctxMenuPageMoveUp: { he: 'הזז עמוד למעלה', en: 'Move page up' },
+  ctxMenuPageMoveDown: { he: 'הזז עמוד למטה', en: 'Move page down' },
+  ctxMenuPageDelete: { he: 'מחק עמוד', en: 'Delete page' },
+  ctxMenuPageDeleteLastHint: { he: 'לא ניתן למחוק את העמוד היחיד במסמך', en: 'Cannot delete the only page in the document' },
+  toastPageInsertedBlank: { he: 'נוסף עמוד ריק ({page})', en: 'Inserted blank page ({page})' },
+  toastPageDuplicated: { he: 'העמוד שוכפל בהצלחה', en: 'Page duplicated' },
+  toastPageDeleted: { he: 'העמוד נמחק מהמסמך', en: 'Page deleted' },
+  toastPageMoved: { he: 'מיקום העמוד עודכן', en: 'Page order updated' },
+  toastPageDeleteLastError: { he: 'לא ניתן למחוק את העמוד האחרון במסמך', en: 'Cannot delete the last remaining page' },
+  toastClipboardUnavailable: { he: 'אין גישה ללוח ההעתקה בדפדפן זה — השתמשו בקיצור המקלדת', en: 'Clipboard access unavailable — use the keyboard shortcut' },
+
   // Otzaria Integration
   otzariaIntegrationTitle: { he: 'שילוב אוצריא', en: 'Otzaria Integration' },
   otzariaStatusAvailable: { he: 'אוצריא זמין', en: 'Otzaria Ready' },
