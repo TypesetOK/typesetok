@@ -306,7 +306,14 @@ impl TypesettingEngine {
             }
         }
         let has_manual_anchors = !anchor_map.anchors.is_empty();
-        let sync_mode = doc.commentary_sync_mode.as_deref().unwrap_or("continuous");
+        let sync_mode = doc
+            .commentary_sync_mode
+            .as_deref()
+            .unwrap_or(if has_manual_anchors {
+                "manual"
+            } else {
+                "dibur_hamatchil"
+            });
         if anchor_map.anchors.is_empty() && sync_mode == "dibur_hamatchil" {
             if let Some(pf) = first_sec.flows.iter().find(|f| f.id == primary_flow_id) {
                 let comms: Vec<&Flow> = first_sec
