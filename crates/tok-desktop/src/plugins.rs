@@ -164,13 +164,13 @@ pub fn strip_typescript_types(ts_source: &str) -> String {
 
     // 8. Strip return type annotations before `{`
     let re_return_type = RE_RETURN_TYPE.get_or_init(|| {
-        Regex::new(r"\)\s*:\s*(?:readonly\s+)?[A-Za-z_$][\w$.<>\[\]|&,\s]*(\s*\{)").unwrap()
+        Regex::new(r"\)\s*:\s*(?:readonly\s+)?[A-Za-z_$][\w$.<>\[\]|&,\s]*?\s*\{").unwrap()
     });
-    out = re_return_type.replace_all(&out, ")$1").into_owned();
+    out = re_return_type.replace_all(&out, ") {").into_owned();
 
     // 9. Strip variable declaration type annotations: `const x: Foo<Bar> =` / `let arr: string[] =`
     let re_var_type = RE_VAR_TYPE.get_or_init(|| {
-        Regex::new(r"\b((?:const|let|var)\s+[A-Za-z_$][\w$]*)\s*:\s*(?:readonly\s+)?[A-Za-z_$][\w$.<>\[\]|&\s]*(\s*(?:=|;))").unwrap()
+        Regex::new(r"\b((?:const|let|var)\s+[A-Za-z_$][\w$]*)\s*:\s*(?:readonly\s+)?[A-Za-z_$][\w$.<>\[\]|&\s]*?(\s*(?:=|;))").unwrap()
     });
     out = re_var_type.replace_all(&out, "$1$2").into_owned();
 
