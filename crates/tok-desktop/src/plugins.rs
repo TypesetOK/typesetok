@@ -529,6 +529,7 @@ impl PluginSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::env;
 
     #[test]
     fn strip_typescript_types_handles_basic_plugin() {

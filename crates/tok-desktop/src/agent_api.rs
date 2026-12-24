@@ -2038,7 +2038,7 @@ fn dispatch_mcp_jsonrpc(
                         let raw_path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
                         match authorize_agent_path(app, raw_path) {
                             Ok(resolved) => match session.lock() {
-                                Ok(mut sess) => match sess.save_active_package(&resolved, None) {
+                                Ok(sess) => match sess.save_active_package(&resolved, None) {
                                     Ok(()) => {
                                         audit_log.record(
                                             "mcp",
@@ -2073,7 +2073,7 @@ fn dispatch_mcp_jsonrpc(
                         .filter(|s| !s.trim().is_empty());
                     if let Some(sp) = save_path {
                         if let Ok(resolved) = authorize_agent_path(app, sp) {
-                            if let Ok(mut sess) = session.lock() {
+                            if let Ok(sess) = session.lock() {
                                 let _ = sess.save_active_package(&resolved, None);
                             }
                         }
@@ -2098,11 +2098,8 @@ fn dispatch_mcp_jsonrpc(
                 }
                 "tok_list_documents" => {
                     use tauri::Manager;
-                    let dir = app
-                        .state::<crate::state::AppState>()
-                        .paths
-                        .lock()
-                        .map(|p| p.projects_dir().to_path_buf());
+                    let state = app.state::<crate::state::AppState>();
+                    let dir = state.paths.lock().map(|p| p.projects_dir().to_path_buf());
                     match dir {
                         Ok(d) => {
                             let mut files = Vec::new();
