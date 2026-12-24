@@ -712,7 +712,7 @@ mod tests {
         }))
         .unwrap();
         let tools = list["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 12);
+        assert_eq!(tools.len(), 17);
 
         // Notifications omit response
         assert!(dispatch_jsonrpc(&json!({

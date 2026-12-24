@@ -2384,10 +2384,10 @@ mod tests {
     }
 
     #[test]
-    fn desktop_mcp_exposes_11_tools() {
+    fn desktop_mcp_exposes_23_tools() {
         let tools = desktop_mcp_tools();
         let arr = tools.as_array().unwrap();
-        assert_eq!(arr.len(), 11);
+        assert_eq!(arr.len(), 23);
         let names: Vec<&str> = arr.iter().filter_map(|t| t["name"].as_str()).collect();
         assert!(names.contains(&"tok_proofread_sacred"));
         assert!(names.contains(&"tok_preflight"));
