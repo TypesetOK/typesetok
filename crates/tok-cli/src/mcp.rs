@@ -409,8 +409,14 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
         })(),
         "tok_create_document" => (|| {
             let out_path = validate_mcp_path(req_str(args, "outputPath")?, false)?;
-            let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("מסמך חדש");
-            let tpl = args.get("templateType").and_then(|v| v.as_str()).unwrap_or("gemara");
+            let title = args
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("מסמך חדש");
+            let tpl = args
+                .get("templateType")
+                .and_then(|v| v.as_str())
+                .unwrap_or("gemara");
             let mut root = tok_core::model::DocumentRoot::new(title);
             root.commentary_sync_mode = Some("continuous".to_string());
             root.metadata.document_settings = Some(json!({
@@ -419,20 +425,57 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
             }));
             if tpl == "gemara" {
                 root.paragraph_styles = vec![
-                    tok_core::styles::ParagraphStyle { id: "gemara".into(), name: "גמרא".into(), font_family: "Frank Ruhl Libre".into(), font_size_pt: 13.0, line_height_pt: 18.0, font_weight: 700, ..Default::default() },
-                    tok_core::styles::ParagraphStyle { id: "rashi".into(), name: "רש״י".into(), font_family: "Noto Rashi Hebrew".into(), font_size_pt: 10.5, line_height_pt: 14.5, font_weight: 400, ..Default::default() },
-                    tok_core::styles::ParagraphStyle { id: "tosafot".into(), name: "תוספות".into(), font_family: "Noto Rashi Hebrew".into(), font_size_pt: 10.0, line_height_pt: 14.0, font_weight: 400, ..Default::default() },
+                    tok_core::styles::ParagraphStyle {
+                        id: "gemara".into(),
+                        name: "גמרא".into(),
+                        font_family: "Frank Ruhl Libre".into(),
+                        font_size_pt: 13.0,
+                        line_height_pt: 18.0,
+                        font_weight: 700,
+                        ..Default::default()
+                    },
+                    tok_core::styles::ParagraphStyle {
+                        id: "rashi".into(),
+                        name: "רש״י".into(),
+                        font_family: "Noto Rashi Hebrew".into(),
+                        font_size_pt: 10.5,
+                        line_height_pt: 14.5,
+                        font_weight: 400,
+                        ..Default::default()
+                    },
+                    tok_core::styles::ParagraphStyle {
+                        id: "tosafot".into(),
+                        name: "תוספות".into(),
+                        font_family: "Noto Rashi Hebrew".into(),
+                        font_size_pt: 10.0,
+                        line_height_pt: 14.0,
+                        font_weight: 400,
+                        ..Default::default()
+                    },
                 ];
                 if let Some(sec) = root.sections.first_mut() {
                     sec.layout_kind = Some("tzurat_hadaf".to_string());
                     sec.flows.clear();
-                    sec.flows.push(tok_core::model::Flow::new(tok_core::model::FlowId::new("gemara"), tok_core::model::FlowType::Main));
-                    sec.flows.push(tok_core::model::Flow::new(tok_core::model::FlowId::new("rashi"), tok_core::model::FlowType::CommentA));
-                    sec.flows.push(tok_core::model::Flow::new(tok_core::model::FlowId::new("tosafot"), tok_core::model::FlowType::CommentB));
+                    sec.flows.push(tok_core::model::Flow::new(
+                        tok_core::model::FlowId::new("gemara"),
+                        tok_core::model::FlowType::Main,
+                    ));
+                    sec.flows.push(tok_core::model::Flow::new(
+                        tok_core::model::FlowId::new("rashi"),
+                        tok_core::model::FlowType::CommentA,
+                    ));
+                    sec.flows.push(tok_core::model::Flow::new(
+                        tok_core::model::FlowId::new("tosafot"),
+                        tok_core::model::FlowType::CommentB,
+                    ));
                 }
             }
             let model = tok_core::model::DocumentModel::new(root);
-            if out_path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("tok")) {
+            if out_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("tok"))
+            {
                 let manifest = manifest_for_root(model.root());
                 save_package(&model, manifest, &out_path, None, None).map_err(|e| e.to_string())?;
             } else {
@@ -446,7 +489,8 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
             let out_path = validate_mcp_path(req_str(args, "outputPath")?, false)?;
             let (model, _, _) =
                 load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
-            let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
+            let engine =
+                TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
             let pages = engine.typeset_document(model.root());
             let html = render_html_string(&pages);
             write_atomic(&out_path, html.as_bytes()).map_err(|e| e.to_string())?;
@@ -457,11 +501,21 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
             let page_idx = args.get("pageIndex").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
             let (model, _, _) =
                 load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
-            let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
+            let engine =
+                TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
             let pages = engine.typeset_document(model.root());
-            let page = pages.get(page_idx).ok_or_else(|| format!("Page index {page_idx} out of range (pageCount={})", pages.len()))?;
+            let page = pages.get(page_idx).ok_or_else(|| {
+                format!(
+                    "Page index {page_idx} out of range (pageCount={})",
+                    pages.len()
+                )
+            })?;
             let svg = render_page_svg_preview(page, page_idx);
-            if let Some(raw_out) = args.get("outputPath").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+            if let Some(raw_out) = args
+                .get("outputPath")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+            {
                 let out_path = validate_mcp_path(raw_out, false)?;
                 write_atomic(&out_path, svg.as_bytes()).map_err(|e| e.to_string())?;
                 return serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "format": "svg", "outputPath": out_path.to_string_lossy(), "bytes": svg.len() })).map_err(|e| e.to_string());
@@ -470,19 +524,29 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
         })(),
         "tok_get_layout_diagnostics" => (|| {
             let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
-            let target_page = args.get("pageIndex").and_then(|v| v.as_u64()).map(|n| n as usize);
+            let target_page = args
+                .get("pageIndex")
+                .and_then(|v| v.as_u64())
+                .map(|n| n as usize);
             let (model, _, _) =
                 load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
-            let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
+            let engine =
+                TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
             let pages = engine.typeset_document(model.root());
-            let report = build_layout_diagnostics(Some(model.root()), &pages, &engine.font_manager, target_page);
+            let report = build_layout_diagnostics(
+                Some(model.root()),
+                &pages,
+                &engine.font_manager,
+                target_page,
+            );
             serde_json::to_string_pretty(&report).map_err(|e| e.to_string())
         })(),
-        "tok_list_installed_fonts" => (|| {
+        "tok_list_installed_fonts" => {
             let engine = TypesettingEngine::new(TypesettingEngineConfig::default());
             let fonts = engine.font_manager.registered_families();
-            serde_json::to_string_pretty(&json!({ "count": fonts.len(), "fonts": fonts })).map_err(|e| e.to_string())
-        })(),
+            serde_json::to_string_pretty(&json!({ "count": fonts.len(), "fonts": fonts }))
+                .map_err(|e| e.to_string())
+        }
         _ => return Err((-32601, format!("Unknown tool: {name}"))),
     };
 
