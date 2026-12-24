@@ -119,11 +119,11 @@ pub fn strip_typescript_types(ts_source: &str) -> String {
 
     let re_export_kw = RE_EXPORT_KW.get_or_init(|| {
         Regex::new(
-            r"(?m)^(\s*)export\s+(?=(?:async\s+)?function\b|class\b|const\b|let\b|var\b|enum\b)",
+            r"(?m)^(\s*)export\s+((?:async\s+)?function\b|class\b|const\b|let\b|var\b|enum\b)",
         )
         .unwrap()
     });
-    out = re_export_kw.replace_all(&out, "${1}").into_owned();
+    out = re_export_kw.replace_all(&out, "${1}${2}").into_owned();
 
     // 5. Convert `enum Name { A = 1, B = "x", C }` to `const Name = { A: 1, B: "x", C: 2 };`
     out = convert_ts_enums(&out);
@@ -164,9 +164,9 @@ pub fn strip_typescript_types(ts_source: &str) -> String {
 
     // 8. Strip return type annotations before `{`
     let re_return_type = RE_RETURN_TYPE.get_or_init(|| {
-        Regex::new(r"\)\s*:\s*(?:readonly\s+)?[A-Za-z_$][\w$.<>\[\]|&,\s]*(?=\s*\{)").unwrap()
+        Regex::new(r"\)\s*:\s*(?:readonly\s+)?[A-Za-z_$][\w$.<>\[\]|&,\s]*(\s*\{)").unwrap()
     });
-    out = re_return_type.replace_all(&out, ") ").into_owned();
+    out = re_return_type.replace_all(&out, ")$1").into_owned();
 
     // 9. Strip variable declaration type annotations: `const x: Foo<Bar> =` / `let arr: string[] =`
     let re_var_type = RE_VAR_TYPE.get_or_init(|| {
@@ -176,9 +176,9 @@ pub fn strip_typescript_types(ts_source: &str) -> String {
 
     // 10. Strip class access modifiers (`private`, `protected`, `public`, `readonly`)
     let re_class_mod = RE_CLASS_MOD.get_or_init(|| {
-        Regex::new(r"(?m)^(\s*)(?:(?:public|private|protected)\s+)?(?:readonly\s+)?(?=[A-Za-z_$][\w$]*\s*(?:\??:|\(|=))").unwrap()
+        Regex::new(r"(?m)^(\s*)(?:(?:public|private|protected)\s+)?(?:readonly\s+)?([A-Za-z_$][\w$]*\s*(?:\??:|\(|=))").unwrap()
     });
-    out = re_class_mod.replace_all(&out, "$1").into_owned();
+    out = re_class_mod.replace_all(&out, "$1$2").into_owned();
 
     // 11. Strip `satisfies Type` and `as Type` assertions
     let re_satisfies = RE_SATISFIES
@@ -192,8 +192,8 @@ pub fn strip_typescript_types(ts_source: &str) -> String {
 
     // 12. Strip postfix non-null assertions directly after identifiers/closing parens/brackets before `.`, `[`, `(`, `,`, `;`, `)`
     let re_non_null =
-        RE_NON_NULL.get_or_init(|| Regex::new(r"([A-Za-z0-9_$\)\]])!(?=[.\[(,;\s])").unwrap());
-    out = re_non_null.replace_all(&out, "$1").into_owned();
+        RE_NON_NULL.get_or_init(|| Regex::new(r"([A-Za-z0-9_$\)\]])!([.\[(,;\s])").unwrap());
+    out = re_non_null.replace_all(&out, "$1$2").into_owned();
 
     out
 }

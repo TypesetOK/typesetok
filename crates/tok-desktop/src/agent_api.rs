@@ -168,6 +168,7 @@ impl WriteApprovalBroker {
         (id, rx)
     }
 
+    #[cfg(test)]
     pub fn resolve(&self, request_id: &str, approved: bool) -> bool {
         let decision = if approved {
             WriteApprovalDecision::Once
@@ -300,7 +301,6 @@ pub struct AgentApiServer {
     latest_snapshot: Arc<RwLock<Option<Value>>>,
     approvals: Arc<WriteApprovalBroker>,
     audit_log: Arc<AgentAuditLog>,
-    active_doc_path: Arc<Mutex<Option<String>>>,
 }
 
 impl Default for AgentApiServer {
@@ -312,7 +312,6 @@ impl Default for AgentApiServer {
             latest_snapshot: Arc::new(RwLock::new(None)),
             approvals: Arc::new(WriteApprovalBroker::default()),
             audit_log: Arc::new(AgentAuditLog::default()),
-            active_doc_path: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -495,12 +494,6 @@ impl AgentApiServer {
 
     pub fn get_audit_log(&self) -> Vec<AgentAuditEntry> {
         self.audit_log.snapshot()
-    }
-
-    pub fn set_active_doc_path(&self, path: Option<String>) {
-        if let Ok(mut g) = self.active_doc_path.lock() {
-            *g = path;
-        }
     }
 
     pub fn status(&self, settings: &BTreeMap<String, String>) -> AgentApiStatus {
@@ -1152,8 +1145,7 @@ fn handle_connection(
                     return Ok(());
                 }
             };
-            match dispatch_mcp_jsonrpc(
-                &rpc,
+            let ctx = McpDispatchContext {
                 allow_writes,
                 auto_approve,
                 latest_snapshot,
@@ -1161,7 +1153,8 @@ fn handle_connection(
                 approvals,
                 audit_log,
                 app,
-            ) {
+            };
+            match dispatch_mcp_jsonrpc(&rpc, &ctx) {
                 Some(response) => write_json_response(&mut stream, 200, "OK", &response),
                 None => write_empty_response(&mut stream, 204, "No Content"),
             }
@@ -1471,16 +1464,26 @@ fn authorize_agent_path(app: &AppHandle, raw: &str) -> Result<std::path::PathBuf
     policy.assert_authorized(&candidate)
 }
 
-fn dispatch_mcp_jsonrpc(
-    req: &Value,
+struct McpDispatchContext<'a> {
     allow_writes: bool,
     auto_approve: bool,
-    latest_snapshot: &Arc<RwLock<Option<Value>>>,
-    session: &Arc<Mutex<WorkspaceSession>>,
-    approvals: &Arc<WriteApprovalBroker>,
-    audit_log: &Arc<AgentAuditLog>,
-    app: &AppHandle,
-) -> Option<Value> {
+    latest_snapshot: &'a Arc<RwLock<Option<Value>>>,
+    session: &'a Arc<Mutex<WorkspaceSession>>,
+    approvals: &'a Arc<WriteApprovalBroker>,
+    audit_log: &'a Arc<AgentAuditLog>,
+    app: &'a AppHandle,
+}
+
+fn dispatch_mcp_jsonrpc(req: &Value, ctx: &McpDispatchContext<'_>) -> Option<Value> {
+    let McpDispatchContext {
+        allow_writes,
+        auto_approve,
+        latest_snapshot,
+        session,
+        approvals,
+        audit_log,
+        app,
+    } = *ctx;
     let has_id = req.get("id").is_some();
     let id = req.get("id").cloned().unwrap_or(Value::Null);
     let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
