@@ -468,9 +468,9 @@ impl GlobalPageBreaker {
                 if inside_dc_window && !is_last_page {
                     penalty += PageBreakPenalty::INFINITE * 5.0;
                 }
-                let badness = if is_last_page {
-                    // Mild preference against a 1-line dangling final page, without forcing tight preceding pages.
-                    compute_badness(effective_h, self.target_height) * 0.15
+                let badness = if is_last_page && effective_h <= self.target_height {
+                    // Final pages are naturally ragged-bottom; do not pull lines off a fuller preceding page.
+                    0.0
                 } else {
                     compute_badness(effective_h, self.target_height)
                 };
