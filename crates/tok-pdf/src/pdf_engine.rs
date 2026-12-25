@@ -1197,7 +1197,9 @@ impl PdfPrePressEngine {
                     .to_string()
             };
             intent.output_condition_identifier(TextStr(&cond_id));
-            if options.external_icc_profile.is_none() && options.output_condition_identifier.is_none() {
+            if options.external_icc_profile.is_none()
+                && options.output_condition_identifier.is_none()
+            {
                 intent.registry_name(TextStr(options.color_profile.registry_name()));
             }
             intent.info(TextStr(&intent_info));

@@ -414,9 +414,15 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
         })(),
         "tok_create_document" => (|| {
             let out_path = validate_mcp_path(req_str(args, "outputPath")?, false)?;
-            let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("מסמך חדש");
+            let title = args
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("מסמך חדש");
             let author = args.get("author").and_then(|v| v.as_str());
-            let tpl = args.get("templateType").and_then(|v| v.as_str()).unwrap_or("gemara");
+            let tpl = args
+                .get("templateType")
+                .and_then(|v| v.as_str())
+                .unwrap_or("gemara");
             let page_size = args.get("pageSize").and_then(|v| v.as_str());
             let root = create_document_root_from_template(title, author, tpl, page_size);
             let model = tok_core::model::DocumentModel::new(root);
@@ -457,12 +463,23 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
                 let scale = args.get("scale").and_then(|v| v.as_f64()).map(|s| s as f32);
                 let (model, _, _) =
                     load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
-                let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
+                let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(
+                    model.root(),
+                ));
                 let pages = engine.typeset_document(model.root());
-                let page = pages.get(page_idx).ok_or_else(|| format!("Page index {page_idx} out of range (pageCount={})", pages.len()))?;
+                let page = pages.get(page_idx).ok_or_else(|| {
+                    format!(
+                        "Page index {page_idx} out of range (pageCount={})",
+                        pages.len()
+                    )
+                })?;
                 if fmt == "svg" {
                     let svg = render_page_svg_preview(page, page_idx);
-                    if let Some(raw_out) = args.get("outputPath").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+                    if let Some(raw_out) = args
+                        .get("outputPath")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.trim().is_empty())
+                    {
                         let out_path = validate_mcp_path(raw_out, false)?;
                         write_atomic(&out_path, svg.as_bytes()).map_err(|e| e.to_string())?;
                         return Ok(text_result(serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "format": "svg", "outputPath": out_path.to_string_lossy(), "bytes": svg.len() })).map_err(|e| e.to_string())?, false));
@@ -470,7 +487,11 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
                     return Ok(text_result(serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "svg", "svg": svg })).map_err(|e| e.to_string())?, false));
                 }
                 let png = render_page_png_preview(page, &engine.font_manager, scale)?;
-                if let Some(raw_out) = args.get("outputPath").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+                if let Some(raw_out) = args
+                    .get("outputPath")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                {
                     let out_path = validate_mcp_path(raw_out, false)?;
                     write_atomic(&out_path, &png.bytes).map_err(|e| e.to_string())?;
                     return Ok(text_result(serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "png", "mimeType": "image/png", "widthPx": png.width_px, "heightPx": png.height_px, "bytes": png.bytes.len(), "outputPath": out_path.to_string_lossy() })).map_err(|e| e.to_string())?, false));

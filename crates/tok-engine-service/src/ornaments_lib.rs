@@ -89,15 +89,13 @@ pub fn import_local_ornament(
         .and_then(|s| s.to_str())
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    let stem = raw_stem
-        .map(str::to_string)
-        .unwrap_or_else(|| {
-            dest_path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("ornament")
-                .to_string()
-        });
+    let stem = raw_stem.map(str::to_string).unwrap_or_else(|| {
+        dest_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("ornament")
+            .to_string()
+    });
     let safe_id = dest_path
         .file_stem()
         .and_then(|s| s.to_str())

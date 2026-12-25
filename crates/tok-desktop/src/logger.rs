@@ -132,7 +132,8 @@ impl TokLogger {
                     log::Level::Debug => "DEBUG",
                     log::Level::Trace => "TRACE",
                 };
-                self.0.log(lvl, &format!("[{}] {}", record.target(), record.args()));
+                self.0
+                    .log(lvl, &format!("[{}] {}", record.target(), record.args()));
             }
             fn flush(&self) {}
         }

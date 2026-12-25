@@ -139,22 +139,41 @@ impl DynamicPageRefResolver {
         for sec in &doc.sections {
             for flow in &sec.flows {
                 for para in &flow.paragraphs {
-                    let inferred_level = para.heading_level.as_ref().map(|hl| (hl.default_depth() + 1).min(255) as u8).or_else(|| {
-                        let sid = para.style_id.to_ascii_lowercase();
-                        if sid == "h1" || sid == "heading1" || sid == "heading-1" || sid == "chapter" || sid == "siman" || sid == "perek" {
-                            Some(1)
-                        } else if sid == "h2" || sid == "heading2" || sid == "heading-2" || sid == "seif" || sid == "section" {
-                            Some(2)
-                        } else if sid == "h3" || sid == "heading3" || sid == "heading-3" || sid == "subsection" {
-                            Some(3)
-                        } else if sid == "h4" || sid == "heading4" || sid == "heading-4" {
-                            Some(4)
-                        } else if sid.contains("heading") || sid.contains("כותרת") {
-                            Some(1)
-                        } else {
-                            None
-                        }
-                    });
+                    let inferred_level = para
+                        .heading_level
+                        .as_ref()
+                        .map(|hl| (hl.default_depth() + 1).min(255) as u8)
+                        .or_else(|| {
+                            let sid = para.style_id.to_ascii_lowercase();
+                            if sid == "h1"
+                                || sid == "heading1"
+                                || sid == "heading-1"
+                                || sid == "chapter"
+                                || sid == "siman"
+                                || sid == "perek"
+                            {
+                                Some(1)
+                            } else if sid == "h2"
+                                || sid == "heading2"
+                                || sid == "heading-2"
+                                || sid == "seif"
+                                || sid == "section"
+                            {
+                                Some(2)
+                            } else if sid == "h3"
+                                || sid == "heading3"
+                                || sid == "heading-3"
+                                || sid == "subsection"
+                            {
+                                Some(3)
+                            } else if sid == "h4" || sid == "heading4" || sid == "heading-4" {
+                                Some(4)
+                            } else if sid.contains("heading") || sid.contains("כותרת") {
+                                Some(1)
+                            } else {
+                                None
+                            }
+                        });
                     if let Some(lvl) = inferred_level {
                         if lvl <= max_level {
                             let title = para.full_heading_text();

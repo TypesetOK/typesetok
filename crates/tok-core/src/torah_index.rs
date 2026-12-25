@@ -347,7 +347,10 @@ pub fn extract_torah_citations(text: &str) -> Vec<TorahCitation> {
 
     for cap in re.rambam_ch_first.captures_iter(text) {
         let raw = cap[0].to_string();
-        if out.iter().any(|c| c.kind == TorahCorpusKind::Rambam && c.raw_match.contains(&raw)) {
+        if out
+            .iter()
+            .any(|c| c.kind == TorahCorpusKind::Rambam && c.raw_match.contains(&raw))
+        {
             continue;
         }
         let ch_str = cap.get(1).map_or("", |m| m.as_str());
@@ -587,22 +590,34 @@ mod tests {
         let text = "עי׳ ב״ב ע״ג ע״א וכן פ״א מהלכות שכנים ה״י ורמב״ם הלכות קידוש החודש פ״א ה״ב.";
         let citations = extract_torah_citations(text);
 
-        assert!(citations.iter().any(|c| {
-            c.kind == TorahCorpusKind::TalmudBavli
-                && c.book_or_tractate == "בבא בתרא"
-                && c.chapter_or_daf == 73
-        }), "Expected בבא בתרא ע״ג in {:?}", citations);
+        assert!(
+            citations.iter().any(|c| {
+                c.kind == TorahCorpusKind::TalmudBavli
+                    && c.book_or_tractate == "בבא בתרא"
+                    && c.chapter_or_daf == 73
+            }),
+            "Expected בבא בתרא ע״ג in {:?}",
+            citations
+        );
 
-        assert!(citations.iter().any(|c| {
-            c.kind == TorahCorpusKind::Rambam
-                && c.book_or_tractate == "הלכות שכנים"
-                && c.chapter_or_daf == 1
-        }), "Expected הלכות שכנים פ״א in {:?}", citations);
+        assert!(
+            citations.iter().any(|c| {
+                c.kind == TorahCorpusKind::Rambam
+                    && c.book_or_tractate == "הלכות שכנים"
+                    && c.chapter_or_daf == 1
+            }),
+            "Expected הלכות שכנים פ״א in {:?}",
+            citations
+        );
 
-        assert!(citations.iter().any(|c| {
-            c.kind == TorahCorpusKind::Rambam
-                && c.book_or_tractate == "הלכות קידוש החודש"
-                && c.chapter_or_daf == 1
-        }), "Expected multi-word הלכות קידוש החודש פ״א in {:?}", citations);
+        assert!(
+            citations.iter().any(|c| {
+                c.kind == TorahCorpusKind::Rambam
+                    && c.book_or_tractate == "הלכות קידוש החודש"
+                    && c.chapter_or_daf == 1
+            }),
+            "Expected multi-word הלכות קידוש החודש פ״א in {:?}",
+            citations
+        );
     }
 }

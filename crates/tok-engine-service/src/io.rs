@@ -63,8 +63,6 @@ pub fn sanitize_asset_filename(name: &str) -> String {
         .map(|c| {
             if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') {
                 c
-            } else if c.is_whitespace() {
-                '_'
             } else {
                 '_'
             }

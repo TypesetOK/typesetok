@@ -312,10 +312,8 @@ struct RgbCanvas {
 impl RgbCanvas {
     fn new(w: usize, h: usize, bg: [u8; 3]) -> Self {
         let mut pixels = vec![0u8; w * h * 3];
-        for px in pixels.chunks_exact_mut(3) {
-            px[0] = bg[0];
-            px[1] = bg[1];
-            px[2] = bg[2];
+        for px in pixels.as_chunks_mut::<3>().0 {
+            *px = bg;
         }
         Self { w, h, pixels }
     }
@@ -432,13 +430,14 @@ impl RgbCanvas {
                         let s = span_start.max(px0 as f32);
                         let e = span_end.min(px1 as f32);
                         if e > s {
-                            let sx0 = (s.floor() as i32 - px0).clamp(0, width_local as i32) as usize;
+                            let sx0 =
+                                (s.floor() as i32 - px0).clamp(0, width_local as i32) as usize;
                             let sx1 = (e.ceil() as i32 - px0).clamp(0, width_local as i32) as usize;
-                            for col in sx0..sx1 {
+                            for (col, slot) in cov.iter_mut().enumerate().take(sx1).skip(sx0) {
                                 let cell_l = (px0 + col as i32) as f32;
                                 let cell_r = cell_l + 1.0;
                                 let overlap = (e.min(cell_r) - s.max(cell_l)).max(0.0);
-                                cov[col] += overlap / SUB_Y as f32;
+                                *slot += overlap / SUB_Y as f32;
                             }
                         }
                     }
@@ -573,22 +572,26 @@ fn color_to_rgb_u8(color: Option<&Color>) -> [u8; 3] {
     [28, 27, 24]
 }
 
-fn draw_shaped_text_run(
-    canvas: &mut RgbCanvas,
-    font_manager: &FontManager,
-    font_family: &str,
-    text: &str,
+struct ShapedRun<'a> {
+    font_family: &'a str,
+    text: &'a str,
     size_pt: f32,
     center_x_pt: f32,
     baseline_y_pt: f32,
-    scale: f32,
     rgb: [u8; 3],
+}
+
+fn draw_shaped_text_run(
+    canvas: &mut RgbCanvas,
+    font_manager: &FontManager,
+    scale: f32,
+    run: ShapedRun<'_>,
 ) {
-    if text.trim().is_empty() {
+    if run.text.trim().is_empty() {
         return;
     }
     let Some(font_data) = font_manager
-        .get_font(font_family)
+        .get_font(run.font_family)
         .or_else(|| font_manager.get_font("Frank Ruhl Libre"))
     else {
         return;
@@ -600,14 +603,14 @@ fn draw_shaped_text_run(
     if upem <= 0.0 {
         return;
     }
-    let shaped = font_manager.shape_text(text, &font_data.family_name, size_pt, true);
-    let mut pen_x_pt = center_x_pt - shaped.total_width_pt * 0.5;
-    let glyph_scale = (size_pt / upem) * scale;
+    let shaped = font_manager.shape_text(run.text, &font_data.family_name, run.size_pt, true);
+    let mut pen_x_pt = run.center_x_pt - shaped.total_width_pt * 0.5;
+    let glyph_scale = (run.size_pt / upem) * scale;
 
     for g in shaped.glyphs {
         let mut collector = OutlineCollector::new(
             (pen_x_pt + g.x_offset) * scale,
-            (baseline_y_pt - g.y_offset) * scale,
+            (run.baseline_y_pt - g.y_offset) * scale,
             glyph_scale,
             glyph_scale,
         );
@@ -615,7 +618,7 @@ fn draw_shaped_text_run(
             .outline_glyph(ttf_parser::GlyphId(g.glyph_id as u16), &mut collector)
             .is_some()
         {
-            canvas.rasterize_edges(&collector.edges, rgb);
+            canvas.rasterize_edges(&collector.edges, run.rgb);
         }
         pen_x_pt += g.x_advance;
     }
@@ -796,13 +799,15 @@ pub fn render_page_png_preview(
             draw_shaped_text_run(
                 &mut canvas,
                 font_manager,
-                fam,
-                &hdr.text,
-                sz,
-                cx,
-                hdr.baseline_y,
                 scale,
-                [51, 51, 51],
+                ShapedRun {
+                    font_family: fam,
+                    text: &hdr.text,
+                    size_pt: sz,
+                    center_x_pt: cx,
+                    baseline_y_pt: hdr.baseline_y,
+                    rgb: [51, 51, 51],
+                },
             );
         }
     }
@@ -827,13 +832,15 @@ pub fn render_page_png_preview(
                 draw_shaped_text_run(
                     &mut canvas,
                     font_manager,
-                    fam,
-                    &page.page_number_gematria,
-                    pn.font_size_pt.max(8.0),
-                    orn_rect.x + orn_rect.width * 0.5,
-                    orn_rect.y + orn_rect.height * 0.72,
                     scale,
-                    color_to_rgb_u8(pn.color.as_ref()),
+                    ShapedRun {
+                        font_family: fam,
+                        text: &page.page_number_gematria,
+                        size_pt: pn.font_size_pt.max(8.0),
+                        center_x_pt: orn_rect.x + orn_rect.width * 0.5,
+                        baseline_y_pt: orn_rect.y + orn_rect.height * 0.72,
+                        rgb: color_to_rgb_u8(pn.color.as_ref()),
+                    },
                 );
             }
         } else if !page.page_number_gematria.is_empty() {
@@ -851,13 +858,15 @@ pub fn render_page_png_preview(
             draw_shaped_text_run(
                 &mut canvas,
                 font_manager,
-                fam,
-                &page.page_number_gematria,
-                pn.font_size_pt.max(8.0),
-                cx,
-                by,
                 scale,
-                color_to_rgb_u8(pn.color.as_ref()),
+                ShapedRun {
+                    font_family: fam,
+                    text: &page.page_number_gematria,
+                    size_pt: pn.font_size_pt.max(8.0),
+                    center_x_pt: cx,
+                    baseline_y_pt: by,
+                    rgb: color_to_rgb_u8(pn.color.as_ref()),
+                },
             );
         }
     }
@@ -916,12 +925,15 @@ mod tests {
     #[test]
     fn renders_valid_non_blank_png_preview_from_typeset_page() {
         let model = create_sample_hebrew_document(1);
-        let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
+        let engine =
+            TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
         let pages = engine.typeset_document(model.root());
         assert!(!pages.is_empty());
 
         let png = render_page_png_preview(&pages[0], &engine.font_manager, Some(1.0)).unwrap();
-        assert!(png.bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]));
+        assert!(png
+            .bytes
+            .starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]));
         assert!(png.width_px >= 100 && png.height_px >= 100);
         assert!(png.bytes.len() > 200);
         let b64 = png.to_base64();
@@ -935,9 +947,14 @@ mod tests {
         assert_eq!(info.width, png.width_px);
         assert_eq!(info.height, png.height_px);
         let inked = buf[..info.buffer_size()]
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .filter(|px| px[0] < 240 || px[1] < 240 || px[2] < 240)
             .count();
-        assert!(inked > 50, "expected inked pixels on rendered page, got {inked}");
+        assert!(
+            inked > 50,
+            "expected inked pixels on rendered page, got {inked}"
+        );
     }
 }

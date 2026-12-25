@@ -535,7 +535,9 @@ pub async fn tok_rename_document_file(
     let new_clone = resolved_new.clone();
     let res = tauri::async_runtime::spawn_blocking(move || {
         if !old_clone.exists() {
-            return Ok::<Value, String>(json!({ "success": false, "error": "Source file does not exist" }));
+            return Ok::<Value, String>(
+                json!({ "success": false, "error": "Source file does not exist" }),
+            );
         }
         if new_clone.exists() && old_clone != new_clone {
             return Ok(json!({ "success": false, "error": "TARGET_EXISTS" }));
@@ -655,11 +657,7 @@ pub async fn tok_print_document(
             .encode_wide()
             .chain(Some(0))
             .collect();
-        let file_w: Vec<u16> = temp_path
-            .as_os_str()
-            .encode_wide()
-            .chain(Some(0))
-            .collect();
+        let file_w: Vec<u16> = temp_path.as_os_str().encode_wide().chain(Some(0)).collect();
         let res = unsafe {
             ShellExecuteW(
                 None,
@@ -687,7 +685,9 @@ pub async fn tok_print_document(
                 )
             };
             if (res_open.0 as isize) <= 32 {
-                return Err("Could not dispatch document to system printer or PDF viewer".to_string());
+                return Err(
+                    "Could not dispatch document to system printer or PDF viewer".to_string(),
+                );
             }
             return Ok(json!({
                 "success": true,
@@ -695,11 +695,11 @@ pub async fn tok_print_document(
                 "tempPath": temp_path.to_string_lossy().into_owned()
             }));
         }
-        return Ok(json!({
+        Ok(json!({
             "success": true,
             "mode": "spooler",
             "tempPath": temp_path.to_string_lossy().into_owned()
-        }));
+        }))
     }
 
     #[cfg(not(windows))]
