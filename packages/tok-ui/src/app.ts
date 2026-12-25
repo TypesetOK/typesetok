@@ -55,11 +55,30 @@ import type { OcrImportModal } from './components/OcrImportModal';
 import type { CommunityStoreModal } from './components/CommunityStoreModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
-import { StoryEditor, StoryParagraph, StorySelection, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
+import {
+  StoryEditor,
+  StoryParagraph,
+  StorySelection,
+  CharacterFormat,
+  ParagraphStylePatch,
+  OrnamentRefData,
+  findVectorOrnament,
+  getVectorOrnamentLabel,
+  formatRangeInSpans,
+  clearRangeInSpans
+} from 'tok-story-editor';
 import { otzariaService, buildLinkMetaFromMatch } from './services/otzariaService.js';
 import { detectPrimaryTorahReference } from './services/otzariaRefDetector.js';
 import { showOtzariaMatchModal } from './components/OtzariaMatchModal.js';
 import { showOtzariaContextMenu, closeOtzariaContextMenu, ensureOtzariaStyles } from './components/OtzariaContextMenu.js';
+import { installGlobalContextMenuGuard, closeAllContextMenus } from './components/ContextMenu.js';
+import {
+  resolvePageParagraphRange,
+  insertBlankPageParagraphs,
+  duplicatePageParagraphs,
+  deletePageParagraphs,
+  swapAdjacentPageRanges,
+} from './utils/pageOps.js';
 import { PageDescriptor } from 'tok-viewer';
 import { ViewMode, MultiFlowItem, StyleToken, DocumentSettings, TypographySettings } from './types';
 import { StoryToolbar, type StoryAlignmentValue, type StoryDirectionValue } from './components/StoryToolbar';
@@ -275,6 +294,7 @@ export class TypesetOkApp {
   private activeTypesetAbortController: AbortController | null = null;
   private pendingModifiedNodeId: string | null | undefined = undefined;
   private latestPreflightReport: PreflightReport | null = null;
+  private cleanupContextMenuGuard: (() => void) | null = null;
   private documentState: MultiFlowDocumentState = {
     title: 'ספר קריאה וטקסט רציף.tok',
     templateType: 'prose',
@@ -380,6 +400,10 @@ export class TypesetOkApp {
     this.topBar.setHasOpenDocument(false);
     this.setWorkspaceMode(this.currentWorkspaceMode);
     this.initStartupState();
+    this.cleanupContextMenuGuard?.();
+    this.cleanupContextMenuGuard = installGlobalContextMenuGuard({
+      onClipboardUnavailable: () => this.showToast(t('toastClipboardUnavailable'), true),
+    });
   }
 
   private initPluginEngine(): void {
@@ -505,6 +529,11 @@ export class TypesetOkApp {
         this.updatePageStats(idx);
       },
       onAddPage: () => this.addNewPage(),
+      onInsertBlankPageBefore: (idx) => this.insertBlankPageAt(idx, 'before'),
+      onInsertBlankPageAfter: (idx) => this.insertBlankPageAt(idx, 'after'),
+      onDuplicatePage: (idx) => this.duplicatePage(idx),
+      onMovePage: (idx, dir) => this.movePage(idx, dir),
+      onDeletePage: (idx) => this.deletePage(idx),
       onAddFlow: () => this.customFlowModal.show(),
       onSelectFlow: (flowId) => {
         this.switchActiveFlow(flowId);
@@ -763,6 +792,9 @@ export class TypesetOkApp {
       this.scheduleRepaginate();
     });
     this.storyEditor.onStoryChange((paras) => syncStoryToDocument(paras));
+    this.storyEditor.onOrnamentSelect((sel) => {
+      this.inspector?.setSelectedOrnament(sel);
+    });
     this.attachOtzariaEditorHandlers(this.storyEditor);
     void otzariaService.refreshStatus(false);
 
@@ -1082,8 +1114,43 @@ export class TypesetOkApp {
       onManualMark: (markType) => {
         this.applyManualMark(markType);
       },
+      onOpenOrnamentsPicker: () => {
+        this.openOrnamentsPicker();
+      },
       onInsertSectionDivider: (dividerText, label) => {
         this.insertSectionDivider(dividerText, label);
+      },
+      onInsertVectorOrnament: (ornamentId, label) => {
+        this.insertVectorOrnament(ornamentId, label);
+      },
+      onOrnamentInlineChange: (paraId, patch) => {
+        if (this.storyEditor?.updateOrnament(paraId, patch)) {
+          if (this.activeFlowId) {
+            this.documentState.flows[this.activeFlowId] = this.storyEditor.getStory();
+          }
+          this.setDirty(true);
+          this.syncAndScheduleRepaginate();
+        }
+      },
+      onOrnamentDelete: (paraId) => {
+        if (this.storyEditor?.deleteOrnament(paraId)) {
+          if (this.activeFlowId) {
+            this.documentState.flows[this.activeFlowId] = this.storyEditor.getStory();
+          }
+          this.setDirty(true);
+          this.syncAndScheduleRepaginate();
+          const isHe = i18n.getLanguage() === 'he';
+          this.showToast(isHe ? 'העיטור נמחק' : 'Ornament deleted');
+        }
+      },
+      onOrnamentMove: (paraId, direction) => {
+        if (this.storyEditor?.moveOrnament(paraId, direction)) {
+          if (this.activeFlowId) {
+            this.documentState.flows[this.activeFlowId] = this.storyEditor.getStory();
+          }
+          this.setDirty(true);
+          this.syncAndScheduleRepaginate();
+        }
       },
       onApplyTemplate: (templateId) => {
         this.previewRestoreTemplate = null;
@@ -1841,6 +1908,9 @@ export class TypesetOkApp {
     if (typeof document !== 'undefined') {
       document.removeEventListener('selectionchange', this.onDocumentSelectionChange);
     }
+    this.cleanupContextMenuGuard?.();
+    this.cleanupContextMenuGuard = null;
+    closeAllContextMenus();
     this.storyToolbar?.destroy();
     this.storyEditor?.destroy();
     this.canvas?.destroy();
@@ -2146,15 +2216,10 @@ export class TypesetOkApp {
 
   private openOrnamentsPicker(): void {
     if (!this.ornamentsPickerModalInstance) {
-      this.ornamentsPickerModalInstance = new OrnamentsPickerModal((ornamentId, _assetPath) => {
-        const activeFlow = this.activeFlowId ? this.documentState.flows[this.activeFlowId] : undefined;
-        if (activeFlow) {
-          activeFlow.push(createStoryParagraph('❖', 'default-body', undefined, { alignment: 'Center' }));
-          this.storyEditor.loadStory(activeFlow);
-          this.setDirty(true);
-          this.scheduleRepaginate();
-        }
-        this.showToast(`נוסף עיטור: ${ornamentId}`);
+      this.ornamentsPickerModalInstance = new OrnamentsPickerModal((ornamentId, assetPath) => {
+        const isHe = i18n.getLanguage() === 'he';
+        const label = getVectorOrnamentLabel(ornamentId, isHe ? 'he' : 'en');
+        this.insertVectorOrnament(ornamentId, label, assetPath);
       });
       this.root.appendChild(this.ornamentsPickerModalInstance.element);
     }
@@ -4122,6 +4187,8 @@ export class TypesetOkApp {
         selectedText,
         existingLinkUrl,
         status,
+        editTarget: editorEl,
+        onClipboardUnavailable: () => this.showToast(t('toastClipboardUnavailable'), true),
         onSearch: () => {
           void this.handleOtzariaSearch(selectedText);
         },
@@ -5023,23 +5090,52 @@ export class TypesetOkApp {
     }
   }
 
-  private insertSectionDivider(dividerText: string, label: string): void {
+  private insertVectorOrnament(ornamentId: string, label: string, assetPath?: string): void {
     const flowId = this.activeFlowId || 'gemara';
     if (!this.documentState.flows[flowId]) {
       this.documentState.flows[flowId] = [];
     }
-    const story = [...(this.storyEditor?.getStory() || this.documentState.flows[flowId])];
-    const sel = this.storyEditor?.getStorySelection();
-    const foundIdx = sel?.paraId ? story.findIndex((p) => p.id === sel.paraId) : -1;
-    const insertIdx = foundIdx >= 0 ? foundIdx + 1 : story.length;
-    const dividerPara = createStoryParagraph(dividerText, 'default-body', undefined, { alignment: 'Center' });
-    story.splice(insertIdx, 0, dividerPara);
-    this.documentState.flows[flowId] = story;
-    this.storyEditor?.loadStory(story);
+    const spec = findVectorOrnament(ornamentId);
+    const ornament: OrnamentRefData = {
+      ornamentId,
+      placement: 'AfterParagraph',
+      widthPt: spec?.defaultWidthPt ?? 160,
+      heightPt: spec?.defaultHeightPt ?? 22,
+      alignment: 'Center',
+      spaceBeforePt: 8,
+      spaceAfterPt: 8
+    };
+    if (assetPath) {
+      ornament.assetPath = assetPath;
+    }
+
+    if (this.storyEditor) {
+      this.storyEditor.insertOrnamentAtSelection(ornament);
+      this.documentState.flows[flowId] = this.storyEditor.getStory();
+    } else {
+      const story = [...this.documentState.flows[flowId]];
+      story.push({
+        id: `orn-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        text: '',
+        styleId: 'default-body',
+        spans: [],
+        ornament,
+        patch: { alignment: 'Center', spaceBeforePt: 8, spaceAfterPt: 8 }
+      });
+      this.documentState.flows[flowId] = story;
+    }
     this.setDirty(true);
     this.syncAndScheduleRepaginate();
     const isHe = i18n.getLanguage() === 'he';
-    this.showToast(isHe ? `נוסף קו הפרדה: ${label}` : `Inserted section divider: ${label}`);
+    this.showToast(isHe ? `נוסף עיטור: ${label}` : `Inserted ornament: ${label}`);
+  }
+
+  private insertSectionDivider(dividerText: string, label: string): void {
+    if (findVectorOrnament(dividerText)) {
+      this.insertVectorOrnament(dividerText, label);
+      return;
+    }
+    this.insertVectorOrnament('scroll_branch_classic', label);
   }
 
   private applyManualMark(markType: ManualMarkType): void {
@@ -5346,6 +5442,7 @@ export class TypesetOkApp {
     }
     this.endInlinePageEdit(false);
     closeOtzariaContextMenu();
+    closeAllContextMenus();
     if (this.findBar) {
       this.toggleFindReplaceBar(false);
     }
@@ -6244,6 +6341,111 @@ export class TypesetOkApp {
       const newGematria = this.pages[newIdx]?.gematriaNumber
         || (isGemara ? formatGemaraDafAmud(newIdx) : toHebrewGematria(newIdx + 1));
       this.showToast(tf('toastPageAdded', { page: newGematria, index: newIdx + 1 }));
+    });
+  }
+
+  private getActiveFlowForPageOps(): { flowId: string; paras: StoryParagraph[]; defaultStyleId: string } {
+    if (this.storyEditor && this.activeFlowId) {
+      this.documentState.flows[this.activeFlowId] = this.storyEditor.getStory(true);
+    }
+    const flowId = this.activeFlowId || 'gemara';
+    const paras = this.documentState.flows[flowId] || [];
+    const defaultStyleId = flowId === 'gemara' ? 'style-gemara-main' : 'style-rashi-body';
+    return { flowId, paras, defaultStyleId };
+  }
+
+  private applyPageOpResult(flowId: string, updated: StoryParagraph[], focusPageIndex: number, allowShrink = false): Promise<void> {
+    this.documentState.flows[flowId] = updated;
+    if (this.storyEditor) {
+      this.storyEditor.loadStory(updated);
+    }
+    if (allowShrink && this.pages.length > 1) {
+      this.pages = this.pages.slice(0, this.pages.length - 1);
+    }
+    this.setDirty(true);
+    return this.repaginateAndSync(false).then(() => {
+      const targetIdx = Math.min(Math.max(0, focusPageIndex), Math.max(0, this.pages.length - 1));
+      this.canvas.scrollToPage(targetIdx);
+      this.updatePageStats(targetIdx);
+    });
+  }
+
+  private insertBlankPageAt(pageIndex: number, position: 'before' | 'after'): void {
+    const { flowId, paras, defaultStyleId } = this.getActiveFlowForPageOps();
+    const pagesHtml = this.pages.map((p) => p.htmlContent);
+    const range = resolvePageParagraphRange(paras, pageIndex, pagesHtml) ?? {
+      start: position === 'before' ? 0 : paras.length,
+      end: position === 'before' ? 0 : paras.length,
+      isBlank: true,
+    };
+    const newId = `p-blank-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const { paragraphs: updated } = insertBlankPageParagraphs(paras, range, position, defaultStyleId, newId);
+    const targetIdx = position === 'before' ? pageIndex : pageIndex + 1;
+    void this.applyPageOpResult(flowId, updated, targetIdx).then(() => {
+      const clampedIdx = Math.min(Math.max(0, targetIdx), Math.max(0, this.pages.length - 1));
+      const isGemara = this.documentState.templateType === 'gemara'
+        || this.documentState.settings?.pageNumbering?.method === 'gemara-daf-amud';
+      const label = this.pages[clampedIdx]?.gematriaNumber
+        || (isGemara ? formatGemaraDafAmud(clampedIdx) : toHebrewGematria(clampedIdx + 1));
+      this.showToast(tf('toastPageInsertedBlank', { page: label }));
+    });
+  }
+
+  private duplicatePage(pageIndex: number): void {
+    const { flowId, paras, defaultStyleId } = this.getActiveFlowForPageOps();
+    const pagesHtml = this.pages.map((p) => p.htmlContent);
+    const range = resolvePageParagraphRange(paras, pageIndex, pagesHtml);
+    if (!range) {
+      this.addNewPage();
+      return;
+    }
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const { paragraphs: updated } = duplicatePageParagraphs(
+      paras,
+      range,
+      (suffix) => `p-dup-${stamp}-${suffix}`,
+      defaultStyleId
+    );
+    void this.applyPageOpResult(flowId, updated, pageIndex + 1).then(() => {
+      this.showToast(t('toastPageDuplicated'));
+    });
+  }
+
+  private movePage(pageIndex: number, direction: 'up' | 'down'): void {
+    const neighborIndex = direction === 'up' ? pageIndex - 1 : pageIndex + 1;
+    if (neighborIndex < 0 || neighborIndex >= this.pages.length) return;
+    const { flowId, paras } = this.getActiveFlowForPageOps();
+    const pagesHtml = this.pages.map((p) => p.htmlContent);
+    const firstIdx = Math.min(pageIndex, neighborIndex);
+    const secondIdx = Math.max(pageIndex, neighborIndex);
+    const firstRange = resolvePageParagraphRange(paras, firstIdx, pagesHtml);
+    const secondRange = resolvePageParagraphRange(paras, secondIdx, pagesHtml);
+    if (!firstRange || !secondRange) return;
+    const updated = swapAdjacentPageRanges(paras, firstRange, secondRange);
+    if (!updated) return;
+    void this.applyPageOpResult(flowId, updated, neighborIndex).then(() => {
+      this.showToast(t('toastPageMoved'));
+    });
+  }
+
+  private deletePage(pageIndex: number): void {
+    if (this.pages.length <= 1) {
+      this.showToast(t('toastPageDeleteLastError'), true);
+      return;
+    }
+    const { flowId, paras, defaultStyleId } = this.getActiveFlowForPageOps();
+    const pagesHtml = this.pages.map((p) => p.htmlContent);
+    const range = resolvePageParagraphRange(paras, pageIndex, pagesHtml);
+    if (!range) return;
+    const updated = deletePageParagraphs(
+      paras,
+      range,
+      `p-${Date.now()}`,
+      defaultStyleId
+    );
+    const nextIdx = Math.min(pageIndex, Math.max(0, this.pages.length - 2));
+    void this.applyPageOpResult(flowId, updated, nextIdx, true).then(() => {
+      this.showToast(t('toastPageDeleted'));
     });
   }
 

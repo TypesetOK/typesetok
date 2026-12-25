@@ -1,7 +1,6 @@
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use tok_engine_service::write_atomic;
@@ -91,31 +90,38 @@ pub fn strip_typescript_types(ts_source: &str) -> String {
     // 2. Strip declare global / declare module / declare function / declare const lines
     out = strip_ts_keyword_blocks(&out, "declare interface");
     // 3. Convert simple string/number enums? Remove `type X = ...;` and `import type ...;`
-    let re_import_type = RE_IMPORT_TYPE.get_or_init(|| {
-        Regex::new(r"(?m)^\s*import\s+type\s+[^;]+;?\s*$").unwrap()
-    });
+    let re_import_type =
+        RE_IMPORT_TYPE.get_or_init(|| Regex::new(r"(?m)^\s*import\s+type\s+[^;]+;?\s*$").unwrap());
     out = re_import_type.replace_all(&out, "").into_owned();
 
     let re_export_type_decl = RE_EXPORT_TYPE_DECL.get_or_init(|| {
-        Regex::new(r"(?m)^\s*export\s+type\s*\{[^}]*\}\s*(?:from\s*['\x22][^'\x22]+['\x22])?\s*;?\s*$").unwrap()
+        Regex::new(
+            r"(?m)^\s*export\s+type\s*\{[^}]*\}\s*(?:from\s*['\x22][^'\x22]+['\x22])?\s*;?\s*$",
+        )
+        .unwrap()
     });
     out = re_export_type_decl.replace_all(&out, "").into_owned();
 
     let re_type_alias = RE_TYPE_ALIAS.get_or_init(|| {
-        Regex::new(r"(?ms)^\s*(?:export\s+)?type\s+[A-Za-z_$][\w$]*\s*(?:<[^>]*>)?\s*=\s*[^;]+;\s*$").unwrap()
+        Regex::new(
+            r"(?ms)^\s*(?:export\s+)?type\s+[A-Za-z_$][\w$]*\s*(?:<[^>]*>)?\s*=\s*[^;]+;\s*$",
+        )
+        .unwrap()
     });
     out = re_type_alias.replace_all(&out, "").into_owned();
 
     // 4. Strip `export default` -> assign to module.exports.default, and `export` declarations
-    let re_export_default_expr = RE_EXPORT_DEFAULT_EXPR.get_or_init(|| {
-        Regex::new(r"(?m)^(\s*)export\s+default\s+(async\s+)?function\b").unwrap()
-    });
+    let re_export_default_expr = RE_EXPORT_DEFAULT_EXPR
+        .get_or_init(|| Regex::new(r"(?m)^(\s*)export\s+default\s+(async\s+)?function\b").unwrap());
     out = re_export_default_expr
         .replace_all(&out, "${1}${2}function")
         .into_owned();
 
     let re_export_kw = RE_EXPORT_KW.get_or_init(|| {
-        Regex::new(r"(?m)^(\s*)export\s+((?:async\s+)?function\b|class\b|const\b|let\b|var\b|enum\b)").unwrap()
+        Regex::new(
+            r"(?m)^(\s*)export\s+((?:async\s+)?function\b|class\b|const\b|let\b|var\b|enum\b)",
+        )
+        .unwrap()
     });
     out = re_export_kw.replace_all(&out, "${1}${2}").into_owned();
 
@@ -124,7 +130,10 @@ pub fn strip_typescript_types(ts_source: &str) -> String {
 
     // 6. Strip generic type parameters on function declarations: `function foo<T, U extends Bar>(`
     let re_generic_fn = RE_GENERIC_FN.get_or_init(|| {
-        Regex::new(r"((?:async\s+)?function(?:\s+[A-Za-z_$][\w$]*)?\s*)<[A-Za-z_$][^()>{;]*>(\s*\()").unwrap()
+        Regex::new(
+            r"((?:async\s+)?function(?:\s+[A-Za-z_$][\w$]*)?\s*)<[A-Za-z_$][^()>{;]*>(\s*\()",
+        )
+        .unwrap()
     });
     out = re_generic_fn.replace_all(&out, "$1$2").into_owned();
 
@@ -169,12 +178,11 @@ pub fn strip_typescript_types(ts_source: &str) -> String {
     let re_class_mod = RE_CLASS_MOD.get_or_init(|| {
         Regex::new(r"(?m)^(\s*)(?:(?:public|private|protected)\s+)?(?:readonly\s+)?([A-Za-z_$][\w$]*\s*(?:\??:|\(|=))").unwrap()
     });
-    out = re_class_mod.replace_all(&out, "${1}${2}").into_owned();
+    out = re_class_mod.replace_all(&out, "$1$2").into_owned();
 
     // 11. Strip `satisfies Type` and `as Type` assertions
-    let re_satisfies = RE_SATISFIES.get_or_init(|| {
-        Regex::new(r"\s+satisfies\s+[A-Za-z_$][\w$.<>\[\]|&]*").unwrap()
-    });
+    let re_satisfies = RE_SATISFIES
+        .get_or_init(|| Regex::new(r"\s+satisfies\s+[A-Za-z_$][\w$.<>\[\]|&]*").unwrap());
     out = re_satisfies.replace_all(&out, "").into_owned();
 
     let re_as_type = RE_AS_TYPE.get_or_init(|| {
@@ -183,10 +191,9 @@ pub fn strip_typescript_types(ts_source: &str) -> String {
     out = re_as_type.replace_all(&out, "").into_owned();
 
     // 12. Strip postfix non-null assertions directly after identifiers/closing parens/brackets before `.`, `[`, `(`, `,`, `;`, `)`
-    let re_non_null = RE_NON_NULL.get_or_init(|| {
-        Regex::new(r"([A-Za-z0-9_$\)\]])!([.\[(,;\s])").unwrap()
-    });
-    out = re_non_null.replace_all(&out, "${1}${2}").into_owned();
+    let re_non_null =
+        RE_NON_NULL.get_or_init(|| Regex::new(r"([A-Za-z0-9_$\)\]])!([.\[(,;\s])").unwrap());
+    out = re_non_null.replace_all(&out, "$1$2").into_owned();
 
     out
 }
@@ -332,10 +339,20 @@ fn strip_param_annotations(params: &str) -> String {
                 '}' => p_brace = p_brace.saturating_sub(1),
                 '[' => p_bracket += 1,
                 ']' => p_bracket = p_bracket.saturating_sub(1),
-                ':' if colon_pos.is_none() && p_angle == 0 && p_paren == 0 && p_brace == 0 && p_bracket == 0 => {
+                ':' if colon_pos.is_none()
+                    && p_angle == 0
+                    && p_paren == 0
+                    && p_brace == 0
+                    && p_bracket == 0 =>
+                {
                     colon_pos = Some(idx);
                 }
-                '=' if eq_pos.is_none() && p_angle == 0 && p_paren == 0 && p_brace == 0 && p_bracket == 0 => {
+                '=' if eq_pos.is_none()
+                    && p_angle == 0
+                    && p_paren == 0
+                    && p_brace == 0
+                    && p_bracket == 0 =>
+                {
                     eq_pos = Some(idx);
                     break;
                 }
@@ -512,6 +529,7 @@ impl PluginSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::env;
 
     #[test]
     fn strip_typescript_types_handles_basic_plugin() {

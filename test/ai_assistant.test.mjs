@@ -59,7 +59,7 @@ describe('AI Action IR Engine (manifest, snapshot, executor)', () => {
       path.join(rootDir, 'packages/tok-ui/src/engine/aiIrExecutor.ts'),
       'utf8'
     );
-    assert.equal(manifest.ops.length, 48);
+    assert.equal(manifest.ops.length, 55);
     for (const opDef of manifest.ops) {
       assert.ok(
         executorSrc.includes(`case '${opDef.op}':`),

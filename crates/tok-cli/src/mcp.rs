@@ -420,7 +420,11 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
             let page_size = args.get("pageSize").and_then(|v| v.as_str());
             let root = create_document_root_from_template(title, author, tpl, page_size);
             let model = tok_core::model::DocumentModel::new(root);
-            if out_path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("tok")) {
+            if out_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("tok"))
+            {
                 let manifest = manifest_for_root(model.root());
                 save_package(&model, manifest, &out_path, None, None).map_err(|e| e.to_string())?;
             } else {
@@ -434,7 +438,8 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
             let out_path = validate_mcp_path(req_str(args, "outputPath")?, false)?;
             let (model, _, _) =
                 load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
-            let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
+            let engine =
+                TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
             let pages = engine.typeset_document(model.root());
             let html = render_html_string(&pages);
             write_atomic(&out_path, html.as_bytes()).map_err(|e| e.to_string())?;
@@ -484,19 +489,29 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
         }
         "tok_get_layout_diagnostics" => (|| {
             let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
-            let target_page = args.get("pageIndex").and_then(|v| v.as_u64()).map(|n| n as usize);
+            let target_page = args
+                .get("pageIndex")
+                .and_then(|v| v.as_u64())
+                .map(|n| n as usize);
             let (model, _, _) =
                 load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
-            let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
+            let engine =
+                TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
             let pages = engine.typeset_document(model.root());
-            let report = build_layout_diagnostics(Some(model.root()), &pages, &engine.font_manager, target_page);
+            let report = build_layout_diagnostics(
+                Some(model.root()),
+                &pages,
+                &engine.font_manager,
+                target_page,
+            );
             serde_json::to_string_pretty(&report).map_err(|e| e.to_string())
         })(),
-        "tok_list_installed_fonts" => (|| {
+        "tok_list_installed_fonts" => {
             let engine = TypesettingEngine::new(TypesettingEngineConfig::default());
             let fonts = engine.font_manager.registered_families();
-            serde_json::to_string_pretty(&json!({ "count": fonts.len(), "fonts": fonts })).map_err(|e| e.to_string())
-        })(),
+            serde_json::to_string_pretty(&json!({ "count": fonts.len(), "fonts": fonts }))
+                .map_err(|e| e.to_string())
+        }
         _ => return Err((-32601, format!("Unknown tool: {name}"))),
     };
 

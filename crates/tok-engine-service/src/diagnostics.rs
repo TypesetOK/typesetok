@@ -103,7 +103,9 @@ pub fn build_layout_diagnostics(
                 if line.baseline_y > frame.rect.height + 2.0 {
                     overflow_bottom = true;
                 }
-                if frame.rect.width > 0.0 && (line.x_offset < -2.0 || line.x_offset + line.width > frame.rect.width + 2.0) {
+                if frame.rect.width > 0.0
+                    && (line.x_offset < -2.0 || line.x_offset + line.width > frame.rect.width + 2.0)
+                {
                     overflow_width = true;
                 }
             }

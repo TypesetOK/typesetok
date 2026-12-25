@@ -14,7 +14,12 @@
  * 4. High-performance synchronous and debounced pagination (<2ms per spread).
  */
 
-import { StoryParagraph } from 'tok-story-editor';
+import {
+  StoryParagraph,
+  getVectorOrnamentAspectRatio,
+  getVectorOrnamentLabel,
+  renderInlineOrnamentSvg
+} from 'tok-story-editor';
 import { PageDescriptor } from 'tok-viewer';
 import { toHebrewGematria } from '../gematria.js';
 import { isRectoPage, isRightHandPage } from '../components/SpreadCanvas.js';
@@ -397,7 +402,18 @@ function partitionParagraphs(paragraphs: StoryParagraph[], targetWordsPerPage: n
   let currentWords = 0;
 
   for (const p of paragraphs) {
-    const w = Math.max(1, countWords(p.text));
+    const isBlank = Boolean(p.isBlankPage) && !p.text?.trim();
+    const forceBreak = Boolean(p.pageBreakBefore) || isBlank;
+    const w = isBlank ? 0 : Math.max(1, countWords(p.text));
+    if (forceBreak && currentPage.length > 0) {
+      pages.push(currentPage);
+      currentPage = [];
+      currentWords = 0;
+    }
+    if (isBlank) {
+      pages.push([p]);
+      continue;
+    }
     if (currentWords + w > targetWordsPerPage && currentPage.length > 0) {
       pages.push(currentPage);
       currentPage = [p];
@@ -459,6 +475,34 @@ function renderParagraphHtml(
   defaultStyle: { fontSize?: string; lineHeight?: string; fontFamily?: string; textAlign?: string; grepRules?: GrepRuleData[]; flowId?: string } = {}
 ): string {
   const patch = p.patch || {};
+
+  if (p.ornament?.ornamentId) {
+    const orn = p.ornament;
+    const alignRaw = orn.alignment || (patch.alignment === 'Left' || patch.alignment === 'Right' || patch.alignment === 'Center' ? patch.alignment : 'Center');
+    const justify = alignRaw === 'Right' ? 'flex-start' : alignRaw === 'Left' ? 'flex-end' : 'center';
+    const aspect = getVectorOrnamentAspectRatio(orn.ornamentId);
+    const widthPt = Math.max(24, Math.min(480, Number.isFinite(orn.widthPt) ? orn.widthPt : 160));
+    const heightPt = Number.isFinite(orn.heightPt) && orn.heightPt > 0 ? orn.heightPt : Math.round(widthPt / aspect * 10) / 10;
+    const spaceBefore = Number.isFinite(orn.spaceBeforePt) ? orn.spaceBeforePt : (Number.isFinite(patch.spaceBeforePt) ? patch.spaceBeforePt : 8);
+    const spaceAfter = Number.isFinite(orn.spaceAfterPt) ? orn.spaceAfterPt : (Number.isFinite(patch.spaceAfterPt) ? patch.spaceAfterPt : 8);
+    const safeColor = orn.color ? sanitizeCssColorToken(orn.color) : null;
+    const label = getVectorOrnamentLabel(orn.ornamentId, 'he');
+    const svg = renderInlineOrnamentSvg(orn.ornamentId, {
+      className: 'tok-placed-ornament-svg',
+      width: `${widthPt}pt`,
+      height: `${heightPt}pt`
+    });
+    const wrapperStyle = [
+      'display: flex',
+      `justify-content: ${justify}`,
+      'align-items: center',
+      `margin: ${spaceBefore}pt 0 ${spaceAfter}pt`,
+      'direction: rtl',
+      safeColor ? `color: ${safeColor}` : 'color: var(--tok-ink-rule, #1C1B18)'
+    ].join('; ');
+    return `<div class="tok-placed-ornament" data-para-id="${escHtml(p.id)}" data-ornament-id="${escHtml(orn.ornamentId)}" data-ornament-align="${escHtml(alignRaw)}" aria-label="${escHtml(label)}" style="${wrapperStyle}">${svg}</div>`;
+  }
+
   const styles: string[] = ['margin: 0 0 0.55em'];
 
   const align = patch.alignment
@@ -873,9 +917,23 @@ export class FlowPaginator {
       const isPrimaryBand = idx === 0;
       const ruleRatioPct = Math.round(((app.separator_length_ratio ?? (isPrimaryBand ? 0.33 : 0.18)) * 100));
       const ruleHeightPx = isPrimaryBand ? '1px' : '0.75px';
-      const separatorHtml = app.draw_separator_rule !== false
-        ? `<div class="tok-footnote-separator-rule" data-apparatus-id="${app.id}" data-rule-tier="${isPrimaryBand ? 'primary' : 'inter-apparatus'}" style="width: ${ruleRatioPct}%; height: ${ruleHeightPx}; background: var(--tok-ink-rule, #333); margin: ${isPrimaryBand ? '8px' : '5px'} 0 4px auto;"></div>`
-        : '';
+      const ornId = isPrimaryBand ? (doc.settings?.footnoteSeparatorOrnament || '').trim() : '';
+      let separatorHtml = '';
+      if (app.draw_separator_rule !== false) {
+        if (ornId) {
+          const aspect = getVectorOrnamentAspectRatio(ornId);
+          const ornH = 11;
+          const ornW = Math.round(Math.max(24, Math.min(180, ornH * aspect)) * 10) / 10;
+          const svg = renderInlineOrnamentSvg(ornId, {
+            className: 'tok-footnote-ornament-svg',
+            width: `${ornW}pt`,
+            height: `${ornH}pt`
+          });
+          separatorHtml = `<div class="tok-footnote-separator-rule tok-footnote-separator-ornament" data-apparatus-id="${app.id}" data-rule-tier="primary" data-ornament-id="${escHtml(ornId)}" style="display: flex; justify-content: flex-start; align-items: center; margin: 7px 0 4px; color: var(--tok-ink-rule, #333);">${svg}</div>`;
+        } else {
+          separatorHtml = `<div class="tok-footnote-separator-rule" data-apparatus-id="${app.id}" data-rule-tier="${isPrimaryBand ? 'primary' : 'inter-apparatus'}" style="width: ${ruleRatioPct}%; height: ${ruleHeightPx}; background: var(--tok-ink-rule, #333); margin: ${isPrimaryBand ? '8px' : '5px'} 0 4px auto;"></div>`;
+        }
+      }
       const cols = Math.max(1, app.columns || 1);
       const colStyle = cols > 1
         ? `column-count: ${cols}; column-gap: ${app.column_gap_pt || 12}pt;`

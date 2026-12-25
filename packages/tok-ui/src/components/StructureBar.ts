@@ -4,6 +4,7 @@ import { IconName } from '../icons';
 import { el, icon, iconButton, button } from '../ui';
 import { groupIntoSpreads, isRectoPage, isRightHandPage } from './SpreadCanvas';
 import { FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR } from '../fonts';
+import { showContextMenu } from './ContextMenu';
 
 export interface OutlineHeadingItem {
   id: string;
@@ -16,6 +17,11 @@ export interface OutlineHeadingItem {
 export interface StructureBarCallbacks {
   onSelectPage: (pageIndex: number) => void;
   onAddPage: () => void;
+  onInsertBlankPageBefore?: (pageIndex: number) => void;
+  onInsertBlankPageAfter?: (pageIndex: number) => void;
+  onDuplicatePage?: (pageIndex: number) => void;
+  onMovePage?: (pageIndex: number, direction: 'up' | 'down') => void;
+  onDeletePage?: (pageIndex: number) => void;
   onSelectFlow: (flowId: string) => void;
   onAddFlow?: () => void;
   onSelectStyle: (styleId: string) => void;
@@ -483,6 +489,11 @@ export class StructureBar {
           this.highlightActivePage();
           this.callbacks.onSelectPage(p.pageIndex);
         });
+        thumb.addEventListener('contextmenu', (e: MouseEvent) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.openPageContextMenu(p, thumb, e.clientX, e.clientY);
+        });
         sheets.appendChild(thumb);
       }
       card.appendChild(sheets);
@@ -491,6 +502,93 @@ export class StructureBar {
     }
     container.appendChild(list);
     this.highlightActivePage();
+  }
+
+  private openPageContextMenu(p: PageThumbnailItem, thumb: HTMLElement, x: number, y: number): void {
+    const total = this.pages.length;
+    const isOnlyPage = total <= 1;
+    const isFirst = p.pageIndex <= 0;
+    const isLast = p.pageIndex >= total - 1;
+    const pageLabel = p.label || tf('structurePageLabel', { g: p.gematria });
+
+    thumb.setAttribute('data-context-open', 'true');
+    showContextMenu({
+      x,
+      y,
+      ariaLabel: `${t('ctxMenuPageLabel')} — ${pageLabel}`,
+      onClose: () => {
+        thumb.removeAttribute('data-context-open');
+      },
+      items: [
+        {
+          id: 'page-go-to',
+          label: `${t('ctxMenuPageGoTo')} (${p.gematria})`,
+          icon: 'eye',
+          onSelect: () => {
+            this.activePageIndex = p.pageIndex;
+            this.highlightActivePage();
+            this.callbacks.onSelectPage(p.pageIndex);
+          },
+        },
+        { type: 'separator', id: 'sep-page-insert' },
+        {
+          id: 'page-insert-blank-after',
+          label: t('ctxMenuPageInsertBlankAfter'),
+          icon: 'plus',
+          onSelect: () => {
+            if (this.callbacks.onInsertBlankPageAfter) {
+              this.callbacks.onInsertBlankPageAfter(p.pageIndex);
+            } else {
+              this.callbacks.onAddPage();
+            }
+          },
+        },
+        {
+          id: 'page-insert-blank-before',
+          label: t('ctxMenuPageInsertBlankBefore'),
+          icon: 'documentEmpty',
+          onSelect: () => {
+            if (this.callbacks.onInsertBlankPageBefore) {
+              this.callbacks.onInsertBlankPageBefore(p.pageIndex);
+            } else {
+              this.callbacks.onAddPage();
+            }
+          },
+        },
+        {
+          id: 'page-duplicate',
+          label: t('ctxMenuPageDuplicate'),
+          icon: 'copy',
+          disabled: !this.callbacks.onDuplicatePage,
+          onSelect: () => this.callbacks.onDuplicatePage?.(p.pageIndex),
+        },
+        { type: 'separator', id: 'sep-page-move' },
+        {
+          id: 'page-move-up',
+          label: t('ctxMenuPageMoveUp'),
+          icon: 'arrowUp',
+          disabled: !this.callbacks.onMovePage || isFirst,
+          onSelect: () => this.callbacks.onMovePage?.(p.pageIndex, 'up'),
+        },
+        {
+          id: 'page-move-down',
+          label: t('ctxMenuPageMoveDown'),
+          icon: 'arrowDown',
+          disabled: !this.callbacks.onMovePage || isLast,
+          onSelect: () => this.callbacks.onMovePage?.(p.pageIndex, 'down'),
+        },
+        { type: 'separator', id: 'sep-page-delete' },
+        {
+          id: 'page-delete',
+          label: t('ctxMenuPageDelete'),
+          icon: 'trash',
+          danger: true,
+          disabled: !this.callbacks.onDeletePage || isOnlyPage,
+          title: isOnlyPage ? t('ctxMenuPageDeleteLastHint') : undefined,
+          onSelect: () => this.callbacks.onDeletePage?.(p.pageIndex),
+        },
+      ],
+    });
   }
 
   private highlightActivePage(): void {

@@ -199,10 +199,15 @@ fn apply_footnote_separator_rules(root: &DocumentRoot, pages: &mut [PageLayoutBo
             } else {
                 (fx, fx + rule_len)
             };
-            page.column_rules.push((x1, rule_y, x2, rule_y));
             if let Some(orn_id) = ornament_id {
-                let orn_w = 18.0_f32.min(rule_len * 0.5);
-                let orn_h = 8.0_f32;
+                let aspect = tok_pdf::ornament::BuiltinOrnaments::find(orn_id)
+                    .filter(|spec| spec.default_height_pt > 0.0)
+                    .map(|spec| (spec.default_width_pt / spec.default_height_pt).clamp(1.2, 14.0))
+                    .unwrap_or(6.5);
+                let orn_h = 11.0_f32;
+                let max_w = rule_len.max(48.0).min(fw * 0.9);
+                let orn_w = (orn_h * aspect).min(max_w);
+                let actual_h = (orn_w / aspect).max(7.0);
                 let mid_x = (x1 + x2) * 0.5 - orn_w * 0.5;
                 page.ornaments
                     .push(tok_typeset::geometry::PlacedOrnamentBox {
@@ -210,12 +215,14 @@ fn apply_footnote_separator_rules(root: &DocumentRoot, pages: &mut [PageLayoutBo
                         asset_path: None,
                         rect: tok_typeset::geometry::PhysicalRect::new(
                             mid_x,
-                            rule_y - orn_h * 0.5,
+                            rule_y - actual_h * 0.5,
                             orn_w,
-                            orn_h,
+                            actual_h,
                         ),
                         color: tok_core::styles::Color::default(),
                     });
+            } else {
+                page.column_rules.push((x1, rule_y, x2, rule_y));
             }
         }
     }
@@ -276,7 +283,10 @@ impl WorkspaceSession {
         self.engine.clear_cache();
     }
 
-    pub fn retypeset_active(&mut self, with_preflight: bool) -> Result<TypesetOutput, EngineServiceError> {
+    pub fn retypeset_active(
+        &mut self,
+        with_preflight: bool,
+    ) -> Result<TypesetOutput, EngineServiceError> {
         let root = self
             .document
             .as_ref()
