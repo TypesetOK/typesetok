@@ -26,8 +26,11 @@ pub enum NikudMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum ShevaNaMode {
+    /// Canonical standard `U+05B0` paired with OpenType `ss06` offsets (safe across system fonts).
     #[default]
     Ss06,
+    /// Reserved non-standard codepoint (`U+05C8`) outside the Unicode Hebrew block (`..=U+05C7`);
+    /// IvriType-specific convention that does not render properly in standard system fonts.
     Unicode05c8,
 }
 

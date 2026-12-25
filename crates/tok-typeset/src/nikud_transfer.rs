@@ -9,6 +9,9 @@
 //! - Real bounding-box anchor computation from target Hebrew letter outlines via `ttf-parser`.
 //! - OpenType capability detection (`jalt`, `ss06`, `mark`, `mkmk`, `OS/2 fsType`, `U+05C6..=U+05C9`).
 //! - `rustybuzz`-based shaping overlap scanner producing a serializable JSON report.
+//!
+//! Note: This module outputs a JSON transfer plan and overlap report only; it does not
+//! write or export a modified TTF/OTF font binary.
 
 use crate::shaper::TextShaper;
 use serde::{Deserialize, Serialize};
@@ -43,7 +46,8 @@ pub enum ShevaNaTransferEncoding {
     /// Preserves canonical `U+05B0` in document text and maps sheva na via OpenType `ss06`.
     #[default]
     Ss06Feature,
-    /// Emits or transfers dedicated `U+05C8` sheva na codepoint (with optional `U+0328` fallback).
+    /// Reserved non-standard codepoint (`U+05C8`) outside the Unicode Hebrew block (`..=U+05C7`);
+    /// IvriType-specific convention that does not render properly in standard system fonts.
     Unicode05c8,
 }
 

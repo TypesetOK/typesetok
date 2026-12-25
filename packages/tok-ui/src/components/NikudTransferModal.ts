@@ -251,8 +251,8 @@ export class NikudTransferModal {
     const modeRow = el('div', 'tok-nakdan-row');
     modeRow.appendChild(el('span', 'tok-nakdan-row-label', undefined, 'מצב פעולה:'));
     const modes: Array<{ id: NikudTransferMode; label: string }> = [
-      { id: 'fullTransfer', label: 'העברה מלאה + חישוב עוגנים (GPOS/GSUB)' },
-      { id: 'swapMarkOutlinesOnly', label: 'החלפת צורות סימנים בלבד' },
+      { id: 'fullTransfer', label: 'תכנון העברה מלאה + חישוב עוגנים (GPOS/GSUB)' },
+      { id: 'swapMarkOutlinesOnly', label: 'תכנון החלפת צורות סימנים בלבד' },
     ];
     for (const m of modes) {
       const lbl = el('label', 'tok-nakdan-radio-label');
@@ -271,8 +271,8 @@ export class NikudTransferModal {
     const encRow = el('div', 'tok-nakdan-row');
     encRow.appendChild(el('span', 'tok-nakdan-row-label', undefined, 'קידוד שווא נע:'));
     const encs: Array<{ id: ShevaNaTransferEncoding; label: string }> = [
-      { id: 'ss06', label: 'OpenType ss06 (תאימות IvriType)' },
-      { id: 'unicode05c8', label: 'U+05C8 (תאימות nikud-transfer)' },
+      { id: 'ss06', label: 'OpenType ss06 (מומלץ — U+05B0 תקני)' },
+      { id: 'unicode05c8', label: 'U+05C8 (מוסכמת IvriType לא תקנית — לא מוצגת בגופני מערכת)' },
     ];
     for (const e of encs) {
       const lbl = el('label', 'tok-nakdan-radio-label');
@@ -383,7 +383,7 @@ export class NikudTransferModal {
         'div',
         'tok-transfer-cap-empty',
         undefined,
-        'דוגמאות תצוגה לבדיקת עוגנים (תווים U+05C8/U+05C9 עשויים להופיע כריבוע בגופנים ללא תמיכה):'
+        'דוגמאות תצוגה לבדיקת עוגנים (תווים U+05C8/U+05C9 אינם תקניים ב-Unicode ועשויים להופיע כריבוע בגופני מערכת):'
       )
     );
     const previewStrip = el('div', 'tok-transfer-preview-strip', { dir: 'rtl' });
@@ -405,7 +405,7 @@ export class NikudTransferModal {
           'div',
           'tok-transfer-cap-title',
           undefined,
-          `תוצאת ניתוח: ${this.plan.codepointsToTransfer.length} תווים להעברה | ${this.plan.overlaps.length} התראות | ${this.plan.appliedOverrides.length} דריסות עוגן`
+          `דוח תכנון (JSON בלבד, ללא קובץ TTF/OTF): ${this.plan.codepointsToTransfer.length} תווים להעברה | ${this.plan.overlaps.length} התראות | ${this.plan.appliedOverrides.length} דריסות עוגן`
         )
       );
       if (this.plan.warnings.length > 0) {

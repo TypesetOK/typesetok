@@ -1,6 +1,9 @@
 /**
  * Offline, deterministic sentence- and clause-level Hebrew Nakdan fallback for browser preview
- * and unit testing. Mirrors the core rules of `crates/tok-core/src/hebrew/nikud.rs`.
+ * and unit testing.
+ *
+ * Canonical source of truth: `crates/tok-core/src/hebrew/nikud.rs`.
+ * Keep rule updates synchronized with Rust to avoid behavior drift.
  */
 
 export type LocalNakdanMode = 'lashonHaKodesh' | 'modernHebrew';

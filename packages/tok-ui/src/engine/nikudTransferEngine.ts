@@ -1,3 +1,10 @@
+/**
+ * Browser-side Niqqud & Te'amim transfer planner and overlap scanner.
+ * Produces a JSON transfer plan and diagnostics report (does not emit a modified TTF/OTF file).
+ *
+ * Canonical source of truth: `crates/tok-typeset/src/nikud_transfer.rs`.
+ * Keep planning rules synchronized with Rust to avoid behavior drift.
+ */
 import { inspectFontCapabilities, type FontCapabilitySummary } from './fontCapabilities';
 
 export type NikudTransferMode = 'fullTransfer' | 'swapMarkOutlinesOnly';
