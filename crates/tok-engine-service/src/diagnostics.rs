@@ -37,6 +37,26 @@ pub fn build_layout_diagnostics(
     let mut total_spring_gaps = 0usize;
     let mut total_overlaps = 0usize;
     let mut total_overflows = 0usize;
+    let mut commentary_font_mismatches: Vec<Value> = Vec::new();
+
+    if let Some(d) = doc {
+        for sec in &d.sections {
+            for flow in &sec.flows {
+                let low = flow.id.0.to_ascii_lowercase();
+                if low.contains("rashi") || low.contains("tosaf") {
+                    if let Some(st) = d.paragraph_styles.iter().find(|s| {
+                        s.id == flow.id.0 && s.font_family.eq_ignore_ascii_case("Frank Ruhl Libre")
+                    }) {
+                        commentary_font_mismatches.push(json!({
+                            "flowId": flow.id.0,
+                            "configuredFont": st.font_family,
+                            "recommendedFont": "Noto Rashi Hebrew"
+                        }));
+                    }
+                }
+            }
+        }
+    }
 
     for (idx, page) in pages.iter().enumerate() {
         if let Some(tp) = target_page {
@@ -159,6 +179,7 @@ pub fn build_layout_diagnostics(
         "totalSpringGaps": total_spring_gaps,
         "totalHeaderFolioOverlaps": total_overlaps,
         "totalOverflows": total_overflows,
+        "commentaryFontMismatches": commentary_font_mismatches,
         "pages": page_reports
     })
 }
@@ -221,14 +242,10 @@ pub fn render_page_svg_preview(page: &PageLayoutBox, page_index: usize) -> Strin
             frame.rect.width, frame.rect.height
         ));
         for line in &frame.lines {
-            let text = if !line.text.is_empty() {
-                line.text.as_str()
-            } else {
-                ""
-            };
-            if text.is_empty() {
+            if line.text.is_empty() {
                 continue;
             }
+            let text = line.text.as_str();
             let fam = line
                 .visual_runs
                 .first()
