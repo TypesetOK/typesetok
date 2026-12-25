@@ -112,7 +112,14 @@ export function createWindowControls(options: WindowControlsOptions = {}): Windo
   wrap.appendChild(maxBtn);
   wrap.appendChild(closeBtn);
 
-  const onResize = () => syncMaximizedState();
+  let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+  const onResize = () => {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      resizeTimer = null;
+      syncMaximizedState();
+    }, 120);
+  };
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', onResize);
   }
@@ -126,6 +133,10 @@ export function createWindowControls(options: WindowControlsOptions = {}): Windo
     syncMaximizedState,
     destroy: () => {
       disposed = true;
+      if (resizeTimer) {
+        clearTimeout(resizeTimer);
+        resizeTimer = null;
+      }
       if (typeof window !== 'undefined') {
         window.removeEventListener('resize', onResize);
       }

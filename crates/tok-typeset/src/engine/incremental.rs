@@ -51,13 +51,15 @@ impl TypesettingEngine {
             let session = sessions
                 .entry(font_family.clone())
                 .or_insert_with(|| self.font_manager.session(&font_family));
-            Self::typeset_with_session_shaped_opts(
+            Self::typeset_with_session_shaped_full(
                 session,
                 p,
                 Some(&resolved_style),
                 &profile,
                 font_size,
                 line_height,
+                Some(&self.config.masoretic_typography),
+                Some(&self.config.justification),
             )
         }
     }

@@ -221,6 +221,14 @@ impl GlobalPageBreaker {
         }
     }
 
+    /// Creates a global chapter-level dynamic-programming page breaker.
+    pub fn new_global(target_height: f32) -> Self {
+        Self {
+            target_height,
+            lookahead_window: usize::MAX,
+        }
+    }
+
     /// Breaks a flat list of positioned lines into pages, choosing break points
     /// that minimize typographic badness and penalties (preventing orphans, widows, and stranded headings).
     /// Feathering: distributes small vertical slack across lines on a page slice
@@ -284,10 +292,12 @@ impl GlobalPageBreaker {
         Some(slice)
     }
 
-    fn break_single_slice(&self, remaining: &[PaginationLineInput]) -> (PageSlice, usize) {
-        let (end_idx, total_height) = self.find_best_page_break(remaining);
-        let page_lines_input = &remaining[..end_idx];
-
+    fn materialize_slice(
+        &self,
+        page_lines_input: &[PaginationLineInput],
+        total_height: f32,
+        next_item: Option<&PaginationLineInput>,
+    ) -> PageSlice {
         // Position lines vertically within this page slice with top-of-page margin collapsing
         let mut page_lines = Vec::with_capacity(page_lines_input.len());
         let mut curr_y = 0.0f32;
@@ -344,27 +354,221 @@ impl GlobalPageBreaker {
             page_lines.push(line);
         }
 
-        let break_token = if end_idx < remaining.len() {
-            let next_item = &remaining[end_idx];
-            Some(BreakToken {
-                section_index: next_item.section_idx,
-                paragraph_index: next_item.paragraph_idx,
-                char_offset: next_item.char_offset,
-                paragraph_id: next_item.paragraph_id,
-            })
-        } else {
-            None
-        };
+        let break_token = next_item.map(|next| BreakToken {
+            section_index: next.section_idx,
+            paragraph_index: next.paragraph_idx,
+            char_offset: next.char_offset,
+            paragraph_id: next.paragraph_id,
+        });
 
-        (
-            PageSlice {
-                lines: page_lines,
-                total_height,
-                break_token,
-                is_blank: false,
-            },
-            end_idx,
-        )
+        PageSlice {
+            lines: page_lines,
+            total_height,
+            break_token,
+            is_blank: false,
+        }
+    }
+
+    fn break_single_slice(&self, remaining: &[PaginationLineInput]) -> (PageSlice, usize) {
+        let (end_idx, total_height) = self.find_best_page_break(remaining);
+        let slice = self.materialize_slice(
+            &remaining[..end_idx],
+            total_height,
+            remaining.get(end_idx),
+        );
+        (slice, end_idx)
+    }
+
+    /// Runs shortest-path dynamic programming across an entire segment (chapter/section)
+    /// between forced page breaks to globally minimize underfull badness, widows, orphans,
+    /// stranded headings, and page-fill variance across all pages of the chapter.
+    fn solve_segment_global_dp(&self, seg: &[PaginationLineInput]) -> Vec<(usize, usize, f32)> {
+        let n = seg.len();
+        if n == 0 {
+            return Vec::new();
+        }
+        // DP arrays: dp[j] = minimum total cost to paginate seg[0..j]
+        let mut dp = vec![f64::INFINITY; n + 1];
+        let mut prev = vec![0usize; n + 1];
+        let mut page_h = vec![0.0_f32; n + 1];
+        dp[0] = 0.0;
+
+        for i in 0..n {
+            if !dp[i].is_finite() {
+                continue;
+            }
+            let mut curr_h = 0.0_f32;
+            let mut active_dc_bottom = 0.0_f32;
+            let mut prev_was_dc_for_para: Option<usize> = None;
+            let mut any_edge = false;
+
+            for j in (i + 1)..=n {
+                let item = &seg[j - 1];
+                let local_idx = (j - 1) - i;
+
+                let effective_h;
+                let inside_dc_window;
+                if item.line.is_drop_cap {
+                    let margin = if local_idx > 0 { item.space_before } else { 0.0 };
+                    let dc_top = curr_h.max(active_dc_bottom) + margin;
+                    let dc_bottom = dc_top + item.line.height;
+                    if dc_bottom > self.target_height && local_idx > 0 {
+                        break;
+                    }
+                    curr_h = dc_top;
+                    active_dc_bottom = active_dc_bottom.max(dc_bottom);
+                    prev_was_dc_for_para = Some(item.paragraph_idx);
+                    effective_h = dc_bottom;
+                    inside_dc_window = true;
+                } else {
+                    let is_first_after_dc = prev_was_dc_for_para == Some(item.paragraph_idx);
+                    prev_was_dc_for_para = None;
+                    let margin = if item.line_in_paragraph == 0
+                        && local_idx > 0
+                        && !is_first_after_dc
+                    {
+                        item.space_before
+                    } else {
+                        0.0
+                    };
+                    let base_h = if item.line_in_paragraph == 0 && !is_first_after_dc {
+                        curr_h.max(active_dc_bottom)
+                    } else {
+                        curr_h
+                    };
+                    let mut next_h = base_h + margin + item.line.height;
+                    if item.line_in_paragraph + 1 == item.total_lines_in_paragraph {
+                        next_h = next_h.max(active_dc_bottom);
+                    }
+                    if next_h.max(active_dc_bottom) > self.target_height && local_idx > 0 {
+                        break;
+                    }
+                    curr_h = next_h;
+                    effective_h = curr_h.max(active_dc_bottom);
+                    inside_dc_window = curr_h + 1e-3 < active_dc_bottom
+                        && item.line_in_paragraph + 1 < item.total_lines_in_paragraph;
+                    if item.line_in_paragraph + 1 == item.total_lines_in_paragraph {
+                        active_dc_bottom = 0.0;
+                    }
+                }
+
+                any_edge = true;
+                let is_last_page = j == n;
+                let opp = item.to_opportunity(
+                    if item.line_in_paragraph + 1 == item.total_lines_in_paragraph {
+                        item.space_after
+                    } else {
+                        0.0
+                    },
+                );
+                let mut penalty = if is_last_page {
+                    0.0
+                } else {
+                    opp.calculate_penalty()
+                };
+                if inside_dc_window && !is_last_page {
+                    penalty += PageBreakPenalty::INFINITE * 5.0;
+                }
+                let badness = if is_last_page {
+                    // Mild preference against a 1-line dangling final page, without forcing tight preceding pages.
+                    compute_badness(effective_h, self.target_height) * 0.15
+                } else {
+                    compute_badness(effective_h, self.target_height)
+                };
+                // Small per-page bias prevents needlessly adding blankish pages.
+                let edge_cost = f64::from(badness + penalty) + 2.0;
+                let cand = dp[i] + edge_cost;
+                if cand < dp[j] {
+                    dp[j] = cand;
+                    prev[j] = i;
+                    page_h[j] = effective_h;
+                }
+            }
+
+            if !any_edge && i + 1 <= n {
+                // Emergency single-line step if one line alone exceeds target height.
+                let cand = dp[i] + 50_000.0;
+                if cand < dp[i + 1] {
+                    dp[i + 1] = cand;
+                    prev[i + 1] = i;
+                    page_h[i + 1] = seg[i].line.height;
+                }
+            }
+        }
+
+        // Reconstruct optimal page ranges.
+        let mut ranges = Vec::new();
+        let mut cur = n;
+        while cur > 0 {
+            let start = prev[cur];
+            ranges.push((start, cur, page_h[cur]));
+            cur = start;
+        }
+        ranges.reverse();
+        ranges
+    }
+
+    /// Global chapter-level dynamic-programming pagination preserving forced odd/even/page breaks.
+    pub fn break_pages_global_dp(
+        &self,
+        lines: &[PaginationLineInput],
+        start_page_num: usize,
+    ) -> Vec<PageSlice> {
+        if lines.is_empty() {
+            return Vec::new();
+        }
+        let mut pages = Vec::new();
+        let mut seg_start = 0usize;
+
+        while seg_start < lines.len() {
+            let first = &lines[seg_start];
+            if first.line_in_paragraph == 0 && first.force_odd_page_break_before {
+                let upcoming = start_page_num + pages.len();
+                if upcoming.is_multiple_of(2) {
+                    pages.push(PageSlice::blank());
+                }
+            }
+            if first.line_in_paragraph == 0 && first.force_even_page_break_before {
+                let upcoming = start_page_num + pages.len();
+                if !upcoming.is_multiple_of(2) {
+                    pages.push(PageSlice::blank());
+                }
+            }
+
+            // Find end of this forced-break segment (cap at 2000 lines for bounded DP memory).
+            let mut seg_end = seg_start + 1;
+            while seg_end < lines.len() {
+                let prev_item = &lines[seg_end - 1];
+                if prev_item.line_in_paragraph + 1 == prev_item.total_lines_in_paragraph
+                    && prev_item.force_page_break_after
+                {
+                    break;
+                }
+                let next_item = &lines[seg_end];
+                if next_item.line_in_paragraph == 0
+                    && (next_item.force_page_break_before
+                        || next_item.force_odd_page_break_before
+                        || next_item.force_even_page_break_before)
+                {
+                    break;
+                }
+                if seg_end - seg_start >= 2000
+                    && next_item.line_in_paragraph == 0
+                {
+                    break;
+                }
+                seg_end += 1;
+            }
+
+            let ranges = self.solve_segment_global_dp(&lines[seg_start..seg_end]);
+            for (rel_s, rel_e, h) in ranges {
+                let abs_s = seg_start + rel_s;
+                let abs_e = seg_start + rel_e;
+                pages.push(self.materialize_slice(&lines[abs_s..abs_e], h, lines.get(abs_e)));
+            }
+            seg_start = seg_end;
+        }
+        pages
     }
 
     pub fn break_pages_with_start_num(

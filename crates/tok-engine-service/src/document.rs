@@ -66,10 +66,13 @@ pub fn manifest_for_root(root: &DocumentRoot) -> TokManifest {
 pub fn parse_document_json(
     content: &str,
 ) -> Result<(DocumentModel, TokManifest), EngineServiceError> {
-    if let Ok(root) = DocumentRoot::from_json(content) {
-        let manifest = manifest_for_root(&root);
-        return Ok((DocumentModel::new(root), manifest));
-    }
+    let root_err = match DocumentRoot::from_json(content) {
+        Ok(root) => {
+            let manifest = manifest_for_root(&root);
+            return Ok((DocumentModel::new(root), manifest));
+        }
+        Err(err) => err,
+    };
 
     if let Ok(val) = serde_json::from_str::<serde_json::Value>(content) {
         if let Ok(migrated) =
@@ -80,6 +83,28 @@ pub fn parse_document_json(
                 return Ok((DocumentModel::new(root), manifest));
             }
         }
+
+        // Distinguish malformed DocumentRoot JSON from legitimate UI RawMultiFlowState.
+        // RawMultiFlowState uses top-level `flows` (a map of flow_id -> array), whereas
+        // DocumentRoot uses `sections`, `paragraph_styles`, `character_styles`, `master_pages`, etc.
+        let looks_like_document_root = val.as_object().is_some_and(|obj| {
+            let has_ui_flows = obj.get("flows").is_some_and(|v| v.is_object());
+            !has_ui_flows
+                && (obj.contains_key("sections")
+                    || obj.contains_key("paragraph_styles")
+                    || obj.contains_key("character_styles")
+                    || obj.contains_key("master_pages")
+                    || obj.contains_key("footnote_apparatuses")
+                    || obj.contains_key("multi_flow_anchors"))
+        });
+
+        if looks_like_document_root {
+            return Err(EngineServiceError::Parse(format!(
+                "Invalid DocumentRoot JSON: {}",
+                root_err
+            )));
+        }
+
         if let Ok(raw_state) = serde_json::from_value::<RawMultiFlowState>(val) {
             let root = convert_multi_flow_state_to_root(raw_state);
             let manifest = manifest_for_root(&root);
@@ -87,10 +112,10 @@ pub fn parse_document_json(
         }
     }
 
-    Err(EngineServiceError::Parse(
-        "Invalid document JSON: could not parse as DocumentRoot or MultiFlowDocumentState"
-            .to_string(),
-    ))
+    Err(EngineServiceError::Parse(format!(
+        "Invalid document JSON: could not parse as DocumentRoot ({}) or MultiFlowDocumentState",
+        root_err
+    )))
 }
 
 /// Loads a document from `--demo`, a `.json` file, or a `.tok` zip package.

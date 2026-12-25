@@ -74,6 +74,12 @@ export interface DocumentSettings {
   };
   normalizeNiqqud?: boolean;
   hyphenationPolicy?: 'off' | 'maqaf' | 'morphological';
+  lastLineMinWidthRatio?: number;
+  lastLineMinWords?: number;
+  trackChangesEnabled?: boolean;
+  trackChangesView?: 'Final' | 'Markup' | 'Original';
+  useCoPaginationEngine?: boolean;
+  glyphExactRendering?: boolean;
   cleanupOptions?: Record<string, unknown>;
 }
 

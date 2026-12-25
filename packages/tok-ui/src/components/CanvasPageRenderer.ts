@@ -1,4 +1,7 @@
-import type { GlyphBox, LineBox, PageLayoutBox, TextFrameBox } from '../engine/typesetBridge.js';
+import { renderInlineOrnamentSvg } from 'tok-story-editor';
+import type { GlyphBox, LineBox, PageLayoutBox, PlacedImageBox, PlacedOrnamentBox, PlacedTableRowBox, TextFrameBox } from '../engine/typesetBridge.js';
+import { colorJsonToCss } from '../engine/documentBridge.js';
+import { safeCssColor } from '../engine/lineRuns.js';
 
 export type RendererMode = 'dom' | 'canvas';
 
@@ -19,15 +22,56 @@ export interface CaretOverlayState {
 
 const PT_TO_PX = 96 / 72;
 
+// Shared cross-page image & ornament caches so pages repaint immediately without re-decoding.
+const imageCache = new Map<string, HTMLImageElement>();
+const ornamentImageCache = new Map<string, HTMLImageElement>();
+
+function loadCachedImage(src: string, onReady: () => void): HTMLImageElement | null {
+  if (!src || typeof Image === 'undefined') return null;
+  const cached = imageCache.get(src);
+  if (cached) {
+    return cached.complete && cached.naturalWidth > 0 ? cached : null;
+  }
+  const img = new Image();
+  img.decoding = 'async';
+  img.onload = () => onReady();
+  img.src = src;
+  imageCache.set(src, img);
+  return null;
+}
+
+function loadCachedOrnamentImage(ornamentId: string, colorCss: string, onReady: () => void): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  const key = `${ornamentId}|${colorCss}`;
+  const cached = ornamentImageCache.get(key);
+  if (cached) {
+    return cached.complete && cached.naturalWidth > 0 ? cached : null;
+  }
+  const svg = renderInlineOrnamentSvg(ornamentId, { className: 'tok-placed-ornament-svg' });
+  if (!svg || !svg.includes('<svg')) return null;
+  const colored = svg.replace(/currentColor/g, colorCss);
+  const dataUri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(colored)}`;
+  const img = new Image();
+  img.decoding = 'async';
+  img.onload = () => onReady();
+  img.src = dataUri;
+  ornamentImageCache.set(key, img);
+  return null;
+}
+
 /**
  * HiDPI Canvas2D Page Renderer driven directly by Rust `PageLayoutBox` and `GlyphBox` geometry.
- * Eliminates DOM `<span>` layout thrashing and sub-pixel drift from `fitJustifiedLines`.
+ * Renders text, running headers, rules, images, tables, vector ornaments, links, and justification heatmap
+ * without DOM `<span>` layout thrashing or `fitJustifiedLines`.
  */
 export class CanvasPageRenderer {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D | null;
   private overlayCanvas: HTMLCanvasElement;
   private overlayCtx: CanvasRenderingContext2D | null;
+  private lastPage: PageLayoutBox | null = null;
+  private showHeatmap = false;
+  private repaintRaf = 0;
 
   constructor(widthPt: number, heightPt: number) {
     this.canvas = document.createElement('canvas');
@@ -67,7 +111,24 @@ export class CanvasPageRenderer {
     }
   }
 
+  public setShowHeatmap(enabled: boolean): void {
+    if (this.showHeatmap === enabled) return;
+    this.showHeatmap = enabled;
+    if (this.lastPage) this.renderPage(this.lastPage);
+  }
+
+  private scheduleRepaint(): void {
+    if (this.repaintRaf || !this.lastPage) return;
+    this.repaintRaf = requestAnimationFrame(() => {
+      this.repaintRaf = 0;
+      if (this.lastPage && this.canvas.isConnected) {
+        this.renderPage(this.lastPage);
+      }
+    });
+  }
+
   public renderPage(page: PageLayoutBox): void {
+    this.lastPage = page;
     const ctx = this.ctx;
     if (!ctx) return;
 
@@ -84,7 +145,6 @@ export class CanvasPageRenderer {
     // Draw running header
     if (page.running_header && !page.running_header.suppressed) {
       const rh = page.running_header;
-      // Engine placement when present (same as the PDF), else the fixed top band.
       const placed = typeof rh.baseline_y === 'number' && rh.baseline_y > 0 && (rh.right_x ?? 0) > (rh.left_x ?? 0);
       const size = placed && rh.font_size_pt ? rh.font_size_pt : 9;
       const family = placed && rh.font_family ? `"${rh.font_family}", "Frank Ruhl Libre", serif` : '"Frank Ruhl Libre", serif';
@@ -97,23 +157,37 @@ export class CanvasPageRenderer {
         const centerX = placed ? (rh.left_x! + rh.right_x!) / 2 : pageWidth * 0.5;
         ctx.fillText(rh.text, centerX, headerY);
       }
-      if (page.running_header.folio_text) {
-        ctx.textAlign = page.running_header.is_recto ? 'left' : 'right';
-        const folioX = page.running_header.is_recto ? 36 : pageWidth - 36;
-        ctx.fillText(page.running_header.folio_text, folioX, headerY);
+      if (rh.folio_text && rh.folio_position !== 'Omit') {
+        const pos = rh.folio_position || 'OuterMargin';
+        const folioOnLeft = (pos === 'OuterMargin' && rh.is_recto) || (pos === 'InnerSpine' && !rh.is_recto);
+        ctx.textAlign = folioOnLeft ? 'left' : 'right';
+        const folioX = placed
+          ? (folioOnLeft ? rh.left_x! : rh.right_x!)
+          : (folioOnLeft ? 36 : pageWidth - 36);
+        ctx.fillText(rh.folio_text, folioX, headerY);
+      }
+      if (!placed) {
+        ctx.strokeStyle = 'rgba(40, 40, 40, 0.22)';
+        ctx.lineWidth = 0.4;
+        ctx.beginPath();
+        ctx.moveTo(48, headerY + 3);
+        ctx.lineTo(pageWidth - 48, headerY + 3);
+        ctx.stroke();
       }
     }
 
-    // Draw text frames and their lines/glyphs
-    for (const frame of page.frames) {
-      this.renderFrame(ctx, frame);
-    }
-
-    // Draw column rules
+    // Draw column & horizontal footnote separator rules
     if (page.column_rules) {
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 0.6;
       for (const [x1, y1, x2, y2] of page.column_rules) {
+        const dy = Math.abs(y2 - y1);
+        const dx = Math.abs(x2 - x1);
+        if (dy < 0.1 && dx > 0.5) {
+          ctx.strokeStyle = 'rgba(40, 40, 40, 0.72)';
+          ctx.lineWidth = 0.6;
+        } else {
+          ctx.strokeStyle = 'rgba(40, 40, 40, 0.45)';
+          ctx.lineWidth = 0.4;
+        }
         ctx.beginPath();
         ctx.moveTo(x1, y1);
         ctx.lineTo(x2, y2);
@@ -121,24 +195,205 @@ export class CanvasPageRenderer {
       }
     }
 
+    // Draw floating / page-level images beneath text frames
+    if (page.images) {
+      for (const img of page.images) {
+        this.drawImageBox(ctx, img, 0, 0);
+      }
+    }
+
+    // Draw non-folio vector ornaments
+    if (page.ornaments) {
+      for (const orn of page.ornaments) {
+        if (orn.ornament_id.startsWith('folio_')) continue;
+        this.drawOrnamentBox(ctx, orn);
+      }
+    }
+
+    // Draw footnote apparatus separator rules and text frames
+    const footnoteFrameIds = (page.frames || [])
+      .filter((f) => {
+        const fid = (f.flow_id || '').toLowerCase();
+        const frid = (f.frame_id || '').toLowerCase();
+        return (
+          fid === 'notes' ||
+          fid === 'footnote' ||
+          fid === 'footnotes' ||
+          fid === 'heorot' ||
+          fid === 'biurim' ||
+          fid === 'mekorot' ||
+          frid.includes('_footnote_')
+        );
+      })
+      .sort((a, b) => a.rect.y - b.rect.y)
+      .map((f) => f.frame_id);
+
+    for (const frame of page.frames || []) {
+      const fnIdx = footnoteFrameIds.indexOf(frame.frame_id);
+      if (fnIdx >= 0 && frame.lines && frame.lines.length > 0) {
+        const ruleWidth = frame.rect.width * (fnIdx === 0 ? 0.33 : 0.18);
+        ctx.fillStyle = '#222';
+        ctx.fillRect(frame.rect.x + frame.rect.width - ruleWidth, frame.rect.y, ruleWidth, fnIdx === 0 ? 0.75 : 0.5);
+      }
+      this.renderFrame(ctx, frame);
+    }
+
     ctx.restore();
+  }
+
+  private drawImageBox(ctx: CanvasRenderingContext2D, img: PlacedImageBox, offsetX: number, offsetY: number): void {
+    const x = offsetX + img.rect.x;
+    const y = offsetY + img.rect.y;
+    const w = img.rect.width;
+    const h = img.rect.height;
+    const ready = loadCachedImage(img.asset_path, () => this.scheduleRepaint());
+    if (ready) {
+      // Preserve aspect ratio (object-fit: contain).
+      const iw = ready.naturalWidth;
+      const ih = ready.naturalHeight;
+      const scale = Math.min(w / iw, h / ih);
+      const dw = iw * scale;
+      const dh = ih * scale;
+      ctx.drawImage(ready, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    } else {
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
+      ctx.fillRect(x, y, w, h);
+    }
+  }
+
+  private drawOrnamentBox(ctx: CanvasRenderingContext2D, orn: PlacedOrnamentBox): void {
+    const cssColor = safeCssColor(colorJsonToCss(orn.color)) || '#1C1B18';
+    const ready = loadCachedOrnamentImage(orn.ornament_id, cssColor, () => this.scheduleRepaint());
+    if (ready) {
+      ctx.drawImage(ready, orn.rect.x, orn.rect.y, orn.rect.width, orn.rect.height);
+    }
+  }
+
+  private drawTableRow(ctx: CanvasRenderingContext2D, frameX: number, frameY: number, line: LineBox, row: PlacedTableRowBox, frameW: number): void {
+    const rowTop = frameY + Math.max(0, line.baseline_y - line.height);
+    const rowH = Math.max(1, row.rect?.height || line.height);
+    const rowW = Math.max(1, row.rect?.width || frameW);
+
+    if (row.is_header) {
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
+      ctx.fillRect(frameX, rowTop, rowW, rowH);
+    }
+    if (row.draw_top_rule) {
+      ctx.strokeStyle = 'rgba(40, 40, 40, 0.65)';
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.moveTo(frameX, rowTop);
+      ctx.lineTo(frameX + rowW, rowTop);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(40, 40, 40, 0.55)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(frameX, rowTop + rowH);
+    ctx.lineTo(frameX + rowW, rowTop + rowH);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(40, 40, 40, 0.4)';
+    ctx.lineWidth = 0.4;
+    ctx.beginPath();
+    ctx.moveTo(frameX + rowW, rowTop);
+    ctx.lineTo(frameX + rowW, rowTop + rowH);
+    ctx.stroke();
+
+    for (const cell of row.cells || []) {
+      const cx = frameX + cell.rect.x;
+      const cy = rowTop + cell.rect.y;
+      ctx.strokeStyle = 'rgba(40, 40, 40, 0.4)';
+      ctx.lineWidth = 0.4;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx, cy + cell.rect.height);
+      ctx.stroke();
+
+      for (const cl of cell.lines || []) {
+        const clBaseY = cy + cl.baseline_y;
+        if (cl.visual_runs && cl.visual_runs.length > 0) {
+          this.drawVisualRuns(ctx, cl.visual_runs, cx + 2, clBaseY, cl.is_rtl, cell.rect.width - 4);
+        } else if (cl.text) {
+          const weight = cell.is_header || row.is_header ? 700 : 400;
+          const size = (cl.glyphs?.[0]?.height ?? 0) > 0 ? cl.glyphs![0].height : Math.max(7, cl.height * 0.76);
+          const family = cl.fonts?.[0] || 'Frank Ruhl Libre';
+          ctx.font = `${weight} ${size}pt "${family}", "Frank Ruhl Libre", serif`;
+          ctx.fillStyle = '#0f172a';
+          ctx.textBaseline = 'alphabetic';
+          ctx.textAlign = cl.is_rtl ? 'right' : 'left';
+          const tx = cl.is_rtl ? cx + cell.rect.width - 2 : cx + 2;
+          ctx.fillText(cl.text, tx, clBaseY);
+        }
+      }
+    }
+  }
+
+  private drawVisualRuns(
+    ctx: CanvasRenderingContext2D,
+    runs: NonNullable<LineBox['visual_runs']>,
+    startX: number,
+    baseY: number,
+    isRtl: boolean,
+    maxWidth?: number
+  ): void {
+    let curX = isRtl && maxWidth !== undefined ? startX + maxWidth : startX;
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = isRtl ? 'right' : 'left';
+    for (const run of runs) {
+      const style = run.italic ? 'italic ' : '';
+      const weight = run.font_weight || 400;
+      ctx.font = `${style}${weight} ${run.font_size_pt}pt "${run.font_family}", "Frank Ruhl Libre", serif`;
+      const fill = safeCssColor(run.color_css) || '#0f172a';
+      ctx.fillStyle = fill;
+      ctx.fillText(run.text, curX, baseY);
+      const measuredPt = ctx.measureText(run.text).width / PT_TO_PX;
+      if (run.underline) {
+        const ux1 = isRtl ? curX - measuredPt : curX;
+        ctx.fillRect(ux1, baseY + 1.2, measuredPt, Math.max(0.5, run.font_size_pt * 0.055));
+      }
+      curX += isRtl ? -measuredPt : measuredPt;
+    }
   }
 
   private renderFrame(ctx: CanvasRenderingContext2D, frame: TextFrameBox): void {
     const fx = frame.rect.x;
     const fy = frame.rect.y;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(fx, fy, frame.rect.width, frame.rect.height);
+    ctx.clip();
     for (const line of frame.lines) {
-      this.renderLine(ctx, fx, fy, line);
+      if (line.table_row) {
+        this.drawTableRow(ctx, fx, fy, line, line.table_row, frame.rect.width);
+      } else if (line.inline_image) {
+        const imgTop = Math.max(0, line.baseline_y - line.height);
+        this.drawImageBox(ctx, line.inline_image, fx, fy + imgTop - line.inline_image.rect.y);
+      } else {
+        this.renderLine(ctx, fx, fy, line);
+      }
     }
+    ctx.restore();
   }
 
   private renderLine(ctx: CanvasRenderingContext2D, frameX: number, frameY: number, line: LineBox): void {
     const baseY = frameY + line.baseline_y;
 
+    if (this.showHeatmap && typeof line.adjustment_ratio === 'number' && Number.isFinite(line.adjustment_ratio)) {
+      const absR = Math.abs(line.adjustment_ratio);
+      ctx.fillStyle = absR <= 0.5
+        ? 'rgba(34, 197, 94, 0.16)'
+        : absR <= 1.2
+        ? 'rgba(245, 158, 11, 0.24)'
+        : 'rgba(239, 68, 68, 0.30)';
+      ctx.fillRect(frameX + (line.x_offset || 0), baseY - line.height, line.width || 0, line.height);
+    }
+
     // Prefer exact GlyphBox coordinates when available (within active viewport)
     if (line.glyphs && line.glyphs.length > 0) {
       const fallbackFont = line.fonts?.[0] || 'Frank Ruhl Libre';
-      const defaultSize = line.height > 0 ? line.height * 0.78 : 11;
+      const defaultSize = line.glyphs[0].height > 0 ? line.glyphs[0].height : (line.height > 0 ? line.height * 0.78 : 11);
+      const isBold = line.is_drop_cap || fallbackFont.includes('Bold');
       ctx.textBaseline = 'alphabetic';
       ctx.textAlign = 'left';
 
@@ -146,8 +401,9 @@ export class CanvasPageRenderer {
         const ch = g.character;
         if (!ch || ch === ' ') continue;
         const fontFamily = (g.font_index !== undefined && line.fonts?.[g.font_index]) || fallbackFont;
+        const cleanFam = fontFamily.replace(/\s+Bold$/i, '');
         ctx.fillStyle = '#0f172a';
-        ctx.font = `400 ${defaultSize}pt "${fontFamily}", serif`;
+        ctx.font = `${isBold || fontFamily.includes('Bold') ? 700 : 400} ${defaultSize}pt "${cleanFam}", "Frank Ruhl Libre", serif`;
 
         const gx = frameX + g.x;
         const gy = baseY + (g.y || 0);
@@ -166,23 +422,13 @@ export class CanvasPageRenderer {
 
     // Fallback: draw visual_runs when off-screen glyph arrays were stripped
     if (line.visual_runs && line.visual_runs.length > 0) {
-      let curX = frameX + (line.x_offset || 0);
-      ctx.textBaseline = 'alphabetic';
-      ctx.textAlign = 'left';
-      for (const run of line.visual_runs) {
-        const style = run.italic ? 'italic ' : '';
-        const weight = run.font_weight || 400;
-        ctx.font = `${style}${weight} ${run.font_size_pt}pt "${run.font_family}", serif`;
-        ctx.fillStyle = run.color_css || '#0f172a';
-        ctx.fillText(run.text, curX, baseY);
-        curX += ctx.measureText(run.text).width / PT_TO_PX;
-      }
+      this.drawVisualRuns(ctx, line.visual_runs, frameX + (line.x_offset || 0), baseY, line.is_rtl, line.width);
       return;
     }
 
     if (line.text) {
       ctx.fillStyle = '#0f172a';
-      ctx.font = `400 ${Math.max(9, line.height * 0.78)}pt "Frank Ruhl Libre", serif`;
+      ctx.font = `${line.is_drop_cap ? 700 : 400} ${Math.max(9, line.height * 0.78)}pt "Frank Ruhl Libre", serif`;
       ctx.textBaseline = 'alphabetic';
       ctx.textAlign = line.is_rtl ? 'right' : 'left';
       const tx = line.is_rtl ? frameX + (line.x_offset || 0) + line.width : frameX + (line.x_offset || 0);
@@ -216,6 +462,11 @@ export class CanvasPageRenderer {
   }
 
   public destroy(): void {
+    if (this.repaintRaf) {
+      cancelAnimationFrame(this.repaintRaf);
+      this.repaintRaf = 0;
+    }
+    this.lastPage = null;
     this.canvas.remove();
     this.overlayCanvas.remove();
   }

@@ -115,8 +115,26 @@ export class SettingsModal {
       if (this.activeTab === 'appearance') {
         this.syncAppearanceSelections(this.scrollPanel);
       } else if (this.activeTab === 'accessibility') {
-        this.renderTabContent(this.scrollPanel);
+        this.syncAccessibilitySelections(this.scrollPanel);
       }
+    });
+  }
+
+  private syncAccessibilitySelections(container: HTMLElement): void {
+    const settings = themeManager.getSettings();
+    const map: Record<string, boolean> = {
+      'a11y-contrast': settings.highContrast,
+      'a11y-motion': settings.reducedMotion,
+      'a11y-focus': settings.enhancedFocus,
+      'a11y-font': settings.accessibleFont,
+    };
+    for (const [key, val] of Object.entries(map)) {
+      const btn = container.querySelector<HTMLButtonElement>(`[data-focus-key="${key}"]`);
+      if (btn) btn.setAttribute('aria-checked', String(val));
+    }
+    container.querySelectorAll<HTMLButtonElement>('[data-focus-key^="scale-"]').forEach((btn) => {
+      const id = btn.dataset.focusKey?.slice('scale-'.length);
+      btn.setAttribute('aria-pressed', String(id === String(settings.fontScale)));
     });
   }
 

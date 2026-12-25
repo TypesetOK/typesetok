@@ -14,6 +14,7 @@ export class UpdatesDrawer {
   public element: HTMLElement;
   private callbacks: UpdatesDrawerCallbacks;
   private isVisible = false;
+  private hasRendered = false;
   private modal: ModalController;
   private stateManager: UpdatesStateManager;
   private cardsContainer!: HTMLElement;
@@ -26,6 +27,7 @@ export class UpdatesDrawer {
     this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
 
     i18n.onChange(() => {
+      this.hasRendered = false;
       if (this.isVisible) this.render();
     });
   }
@@ -41,7 +43,9 @@ export class UpdatesDrawer {
       this.stateManager.markAllAsSeen();
     }
 
-    this.render();
+    if (!this.hasRendered) {
+      this.render();
+    }
     this.modal.opened();
   }
 
@@ -58,6 +62,7 @@ export class UpdatesDrawer {
   }
 
   public render(): void {
+    this.hasRendered = true;
     const focusKey = this.modal.captureFocus();
     this.element.innerHTML = '';
     this.element.dir = i18n.getDirection();

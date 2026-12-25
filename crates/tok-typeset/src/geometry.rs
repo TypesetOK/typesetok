@@ -215,6 +215,8 @@ pub struct PlacedTableRowBox {
     pub is_header: bool,
     #[serde(default)]
     pub draw_top_rule: bool,
+    #[serde(default)]
+    pub repeat_header: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -59,6 +59,8 @@ pub struct TypesettingEngineConfig {
     pub sidenote_margin_side: tok_core::notes::SidenoteMarginSide,
     pub hyphenation_policy: tok_core::styles::HyphenationPolicy,
     pub justification: HebrewJustificationParams,
+    pub last_line_min_width_ratio: f32,
+    pub last_line_min_words: u8,
 }
 
 impl Default for TypesettingEngineConfig {
@@ -79,6 +81,8 @@ impl Default for TypesettingEngineConfig {
             sidenote_margin_side: tok_core::notes::SidenoteMarginSide::Outer,
             hyphenation_policy: tok_core::styles::HyphenationPolicy::Off,
             justification: HebrewJustificationParams::default(),
+            last_line_min_width_ratio: 0.0,
+            last_line_min_words: 0,
         }
     }
 }
@@ -188,6 +192,12 @@ impl TypesettingEngineConfig {
             }
             if let Some(fpg) = get_val(&["footnoteParaGapPt", "footnote_para_gap_pt"]) {
                 config.footnote_para_gap_pt = (fpg as f32).max(0.0);
+            }
+            if let Some(r) = get_val(&["lastLineMinWidthRatio", "last_line_min_width_ratio"]) {
+                config.last_line_min_width_ratio = (r as f32).clamp(0.0, 0.95);
+            }
+            if let Some(w) = get_val(&["lastLineMinWords", "last_line_min_words"]) {
+                config.last_line_min_words = (w.max(0.0) as u8).min(10);
             }
         }
 

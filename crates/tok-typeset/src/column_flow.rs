@@ -1236,9 +1236,57 @@ impl ContinuousColumnPaginator {
                     // No body lines remain: allow footnotes to use the full page height.
                     fn_cfg.max_height_ratio = 1.0;
                 }
-                if let Some(target_fn_h) =
+                let anchor_coupled_target = {
+                    let main_preview: Vec<LineBox> = items[cursor..]
+                        .iter()
+                        .map(|it| it.line.clone())
+                        .collect();
+                    let mut main_pids = std::collections::HashSet::new();
+                    for l in &main_preview {
+                        if let Some(pid) = l.paragraph_id {
+                            main_pids.insert(pid);
+                        }
+                    }
+                    let mut grouped: Vec<(tok_core::id::NodeId, Vec<LineBox>)> = Vec::new();
+                    let mut has_match = false;
+                    for l in fn_rem {
+                        if let Some(pid) = l.paragraph_id {
+                            if main_pids.contains(&pid) {
+                                has_match = true;
+                            }
+                            if let Some((last_pid, bucket)) = grouped.last_mut() {
+                                if *last_pid == pid {
+                                    bucket.push(l.clone());
+                                    continue;
+                                }
+                            }
+                            grouped.push((pid, vec![l.clone()]));
+                        }
+                    }
+                    if has_match && !grouped.is_empty() && !main_preview.is_empty() {
+                        let (_, coupled_fn) =
+                            crate::footnote_paginator::AnchorCoupledFootnoteSolver::solve_page_demand(
+                                &main_preview,
+                                &grouped,
+                                area.height,
+                                &fn_cfg,
+                            );
+                        if !coupled_fn.is_empty() {
+                            DynamicFootnotePaginator::calculate_target_height(
+                                &coupled_fn,
+                                area.height,
+                                &fn_cfg,
+                            )
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                };
+                if let Some(target_fn_h) = anchor_coupled_target.or_else(|| {
                     DynamicFootnotePaginator::calculate_target_height(fn_rem, area.height, &fn_cfg)
-                {
+                }) {
                     let fn_slice = DynamicFootnotePaginator::slice_for_allocated_band(
                         fn_rem,
                         target_fn_h,

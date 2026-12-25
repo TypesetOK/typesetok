@@ -194,6 +194,9 @@ export interface ParagraphStyleJson {
   orphan_control: number;
   widow_control: number;
   drop_cap?: DropCapConfigJson;
+  hyphenation_policy?: string;
+  optical_margin?: unknown;
+  last_line_constraint?: unknown;
 }
 
 export interface StylePatchJson {
@@ -215,6 +218,10 @@ export interface StylePatchJson {
   drop_cap?: DropCapConfigJson;
   hang_first_word_lines?: number;
   center_last_line?: boolean;
+  hyphenation_policy?: string;
+  optical_margin?: unknown;
+  last_line_constraint?: unknown;
+  keep_with_next?: boolean;
 }
 
 export interface ReferenceLinkMetaJson {
@@ -905,8 +912,18 @@ export interface ImageAttachmentJson {
   asset_path: string;
   width_pt: number;
   height_pt: number;
+  intrinsic_width_px?: number;
+  intrinsic_height_px?: number;
+  alignment?: string;
   alt_text?: string;
   caption?: string;
+  page_fill?: string;
+  stretch?: boolean;
+  wrap_mode?: string;
+  standoff_pt?: number;
+  rotation_deg?: number;
+  crop?: { top: number; right: number; bottom: number; left: number };
+  border?: { width_pt: number; color: string; radius_pt?: number };
 }
 
 export type OrnamentPlacementJson =
@@ -928,7 +945,11 @@ export interface ParagraphOverridesJson {
   force_page_break_before?: boolean;
   force_page_break_after?: boolean;
   force_odd_page_break_before?: boolean;
+  force_even_page_break_before?: boolean;
   keep_lines_together?: boolean;
+  may_end_column?: boolean;
+  manual_leading_offset_pt?: number;
+  locked_line_breaks?: number[];
 }
 
 export interface TableCellJson {
@@ -955,6 +976,7 @@ export interface TableBlockJson {
   rules?: 'All' | 'RowsOnly' | 'None';
   merges?: TableCellMergeJson[];
   repeat_header?: boolean;
+  allow_row_split?: boolean;
 }
 
 export interface ParagraphNodeJson {
@@ -971,6 +993,9 @@ export interface ParagraphNodeJson {
   image?: ImageAttachmentJson;
   table?: TableBlockJson;
   ornament?: OrnamentRefJson;
+  sidenotes?: unknown[];
+  revisions?: unknown[];
+  comments?: unknown[];
 }
 
 export function patchToStylePatchJson(patch: ParagraphStylePatch): StylePatchJson {
@@ -1008,6 +1033,11 @@ export function patchToStylePatchJson(patch: ParagraphStylePatch): StylePatchJso
     json.hang_first_word_lines = Math.max(0, Math.min(255, Math.round(patch.hangFirstWordLines)));
   }
   if (patch.centerLastLine !== undefined) json.center_last_line = Boolean(patch.centerLastLine);
+  const patchAny = patch as Record<string, unknown>;
+  if (patchAny.hyphenationPolicy !== undefined) json.hyphenation_policy = patchAny.hyphenationPolicy as string;
+  if (patchAny.opticalMargin !== undefined) json.optical_margin = patchAny.opticalMargin;
+  if (patchAny.lastLineConstraint !== undefined) json.last_line_constraint = patchAny.lastLineConstraint;
+  if (patchAny.keepWithNext !== undefined) json.keep_with_next = Boolean(patchAny.keepWithNext);
   return json;
 }
 
@@ -1042,6 +1072,11 @@ export function stylePatchJsonToPatch(json: StylePatchJson): ParagraphStylePatch
   }
   if (json.hang_first_word_lines != null) patch.hangFirstWordLines = json.hang_first_word_lines;
   if (json.center_last_line != null) patch.centerLastLine = json.center_last_line;
+  const patchOut = patch as Record<string, unknown>;
+  if (json.hyphenation_policy != null) patchOut.hyphenationPolicy = json.hyphenation_policy;
+  if (json.optical_margin != null) patchOut.opticalMargin = json.optical_margin;
+  if (json.last_line_constraint != null) patchOut.lastLineConstraint = json.last_line_constraint;
+  if (json.keep_with_next != null) patchOut.keepWithNext = json.keep_with_next;
   return patch;
 }
 
@@ -1217,12 +1252,17 @@ export interface SectionNodeJson {
   id: string;
   name: string;
   page_style: string;
+  master_page_id?: string;
   layout_kind?: string;
   flows: FlowJson[];
   column_count?: number;
   column_gutter_pt?: number;
   column_distribution?: 'Balanced' | 'Sequential';
   draw_column_rule?: boolean;
+  page_break_mode?: string;
+  start_on_odd_page?: boolean;
+  running_header?: unknown;
+  frame_graph?: unknown[];
 }
 
 export interface DocumentMetadataJson {
@@ -1263,10 +1303,13 @@ export interface DocumentRootJson {
   paragraph_styles: ParagraphStyleJson[];
   character_styles: unknown[];
   sections: SectionNodeJson[];
+  master_pages?: Array<Record<string, unknown>>;
   outline?: DocumentOutlineJson;
   multi_flow_anchors?: MultiFlowAnchorMapJson;
   footnote_apparatuses?: EngineFootnoteApparatusJson[];
   grep_rules?: GrepRuleJson[];
+  track_changes_enabled?: boolean;
+  track_changes_view?: 'Final' | 'Markup' | 'Original';
 }
 
 /**
@@ -1560,13 +1603,24 @@ export function documentStateToDocumentRoot(
       }
 
       const spansJson: TextSpanJson[] = (p.spans || []).map(spanToSpanJson);
+      const imgAny = p.image as Record<string, unknown> | undefined;
       const imageJson: ImageAttachmentJson | undefined = p.image
         ? {
-            asset_path: p.image.assetPath,
-            width_pt: p.image.widthPt,
-            height_pt: p.image.heightPt,
+            asset_path: p.image.assetPath || String(imgAny?.asset_path || ''),
+            width_pt: p.image.widthPt ?? Number(imgAny?.width_pt ?? 100),
+            height_pt: p.image.heightPt ?? Number(imgAny?.height_pt ?? 100),
+            ...(imgAny?.intrinsic_width_px !== undefined ? { intrinsic_width_px: Number(imgAny.intrinsic_width_px) } : {}),
+            ...(imgAny?.intrinsic_height_px !== undefined ? { intrinsic_height_px: Number(imgAny.intrinsic_height_px) } : {}),
+            ...(imgAny?.alignment !== undefined ? { alignment: String(imgAny.alignment) } : {}),
             ...(p.image.altText ? { alt_text: p.image.altText } : {}),
             ...(p.image.caption ? { caption: p.image.caption } : {}),
+            ...(imgAny?.page_fill !== undefined ? { page_fill: String(imgAny.page_fill) } : {}),
+            ...(imgAny?.stretch !== undefined ? { stretch: Boolean(imgAny.stretch) } : {}),
+            ...(imgAny?.wrap_mode !== undefined ? { wrap_mode: String(imgAny.wrap_mode) } : {}),
+            ...(imgAny?.standoff_pt !== undefined ? { standoff_pt: Number(imgAny.standoff_pt) } : {}),
+            ...(imgAny?.rotation_deg !== undefined ? { rotation_deg: Number(imgAny.rotation_deg) } : {}),
+            ...(imgAny?.crop !== undefined ? { crop: imgAny.crop as ImageAttachmentJson['crop'] } : {}),
+            ...(imgAny?.border !== undefined ? { border: imgAny.border as ImageAttachmentJson['border'] } : {}),
           }
         : undefined;
       const normalizedPlacement: OrnamentPlacementJson | undefined = p.ornament?.placement
@@ -1612,6 +1666,29 @@ export function documentStateToDocumentRoot(
           ? 'Clause'
           : undefined;
 
+      const pAny = p as unknown as Record<string, unknown>;
+      const rawOv = pAny.overrides as ParagraphOverridesJson | undefined;
+      const keepLinesTogether = Boolean(pAny.keepLinesTogether ?? rawOv?.keep_lines_together);
+      const forceBreakBefore = Boolean(p.pageBreakBefore || p.isBlankPage || rawOv?.force_page_break_before);
+      const hasOverrides = Boolean(forceBreakBefore || keepLinesTogether || rawOv);
+      const overridesOut: ParagraphOverridesJson | undefined = hasOverrides
+        ? {
+            force_page_break_before: forceBreakBefore,
+            force_page_break_after: Boolean(rawOv?.force_page_break_after),
+            force_odd_page_break_before: Boolean(rawOv?.force_odd_page_break_before),
+            ...(rawOv?.force_even_page_break_before ? { force_even_page_break_before: true } : {}),
+            keep_lines_together: keepLinesTogether,
+            ...(rawOv?.may_end_column ? { may_end_column: true } : {}),
+            ...(rawOv?.manual_leading_offset_pt ? { manual_leading_offset_pt: rawOv.manual_leading_offset_pt } : {}),
+            ...(rawOv?.locked_line_breaks && rawOv.locked_line_breaks.length > 0 ? { locked_line_breaks: rawOv.locked_line_breaks } : {}),
+          }
+        : undefined;
+      const tblAny = p.table as (TableBlockData & { allowRowSplit?: boolean; allow_row_split?: boolean }) | undefined;
+      const allowRowSplit = Boolean(tblAny?.allowRowSplit ?? tblAny?.allow_row_split);
+      const sidenotesOut = Array.isArray(pAny.sidenotes) && pAny.sidenotes.length > 0 ? pAny.sidenotes : undefined;
+      const revisionsOut = Array.isArray(pAny.revisions) && pAny.revisions.length > 0 ? pAny.revisions : undefined;
+      const commentsOut = Array.isArray(pAny.comments) && pAny.comments.length > 0 ? pAny.comments : undefined;
+
       return {
         id: pid,
         index: fractionalIndexFor(idx),
@@ -1620,16 +1697,7 @@ export function documentStateToDocumentRoot(
         ...(inferredHeadingLevel ? { heading_level: inferredHeadingLevel } : {}),
         style_patches: stylePatches,
         spans: spansJson.length > 0 ? spansJson : undefined,
-        ...(p.pageBreakBefore || p.isBlankPage
-          ? {
-              overrides: {
-                force_page_break_before: true,
-                force_page_break_after: false,
-                force_odd_page_break_before: false,
-                keep_lines_together: false
-              }
-            }
-          : {}),
+        ...(overridesOut ? { overrides: overridesOut } : {}),
         ...(imageJson ? { image: imageJson } : {}),
         ...(p.table ? {
           table: {
@@ -1652,9 +1720,13 @@ export function documentStateToDocumentRoot(
               })),
             } : {}),
             ...(p.table.repeatHeader ? { repeat_header: true } : {}),
+            ...(allowRowSplit ? { allow_row_split: true } : {}),
           }
         } : {}),
         ...(ornamentJson ? { ornament: ornamentJson } : {}),
+        ...(sidenotesOut ? { sidenotes: sidenotesOut } : {}),
+        ...(revisionsOut ? { revisions: revisionsOut } : {}),
+        ...(commentsOut ? { comments: commentsOut } : {}),
       };
     });
 
@@ -1714,7 +1786,11 @@ export function documentStateToDocumentRoot(
         color: resolvedColor,
         keep_with_next: (sty as { keepWithNext?: boolean }).keepWithNext ?? sty.keep_with_next ?? false,
         orphan_control: sty.orphan_control ?? 2,
-        widow_control: sty.widow_control ?? 2
+        widow_control: sty.widow_control ?? 2,
+        ...(sty.drop_cap ? { drop_cap: sty.drop_cap } : {}),
+        ...(sty.hyphenation_policy !== undefined ? { hyphenation_policy: sty.hyphenation_policy } : {}),
+        ...(sty.optical_margin !== undefined ? { optical_margin: sty.optical_margin } : {}),
+        ...(sty.last_line_constraint !== undefined ? { last_line_constraint: sty.last_line_constraint } : {}),
       };
       const idx = defaultStyles.findIndex((s) => s.id === sid);
       if (idx >= 0) {
@@ -1794,6 +1870,93 @@ export function documentStateToDocumentRoot(
     layoutKind = 'footnote_band';
   }
 
+  // Reconstruct multiple preserved sections (e.g. dedication/frontmatter/chapter sections)
+  // without losing per-section master_page_id, running_header, page_break_mode, or columns.
+  const preserved = state.preservedSections;
+  let sectionsOut: SectionNodeJson[];
+  if (Array.isArray(preserved) && preserved.length > 0) {
+    const primaryFlowObj = flows.find((f) => f.flow_type === 'Main') || flows[0];
+    const secondaryFlows = flows.filter((f) => f !== primaryFlowObj);
+    const paraById = new Map<string, ParagraphNodeJson>();
+    for (const p of primaryFlowObj.paragraphs) {
+      paraById.set(p.id, p);
+    }
+    const assignedIds = new Set<string>();
+    sectionsOut = preserved.map((ps, sIdx) => {
+      const secParas: ParagraphNodeJson[] = [];
+      for (const pid of ps.paragraphIds) {
+        const mapped = nodeIdMap.get(pid) || pid;
+        const found = paraById.get(mapped);
+        if (found && !assignedIds.has(mapped)) {
+          secParas.push(found);
+          assignedIds.add(mapped);
+        }
+      }
+      // Any newly inserted paragraphs not yet mapped to a preserved section go to the last section.
+      if (sIdx === preserved.length - 1) {
+        for (const p of primaryFlowObj.paragraphs) {
+          if (!assignedIds.has(p.id)) {
+            secParas.push(p);
+            assignedIds.add(p.id);
+          }
+        }
+      }
+      const secFlows: FlowJson[] = [
+        { ...primaryFlowObj, paragraphs: secParas },
+        ...(sIdx === preserved.length - 1 ? secondaryFlows : []),
+      ];
+      const useGlobalCols =
+        preserved.length === 1 &&
+        (isProse || state.templateType === 'notes' || state.templateType === 'bulletin' || (state.settings?.columns ?? 0) > 1);
+      const colCount = useGlobalCols && state.settings?.columns
+        ? Math.max(1, Math.min(6, Math.round(state.settings.columns)))
+        : ps.column_count;
+      const colGutter = useGlobalCols && state.settings?.columnGapMm !== undefined
+        ? Number((state.settings.columnGapMm * 72 / 25.4).toFixed(2))
+        : ps.column_gutter_pt;
+      return {
+        id: ps.id || (sIdx === 0 ? sectionId : generateCrockfordUlid()),
+        name: ps.name || docTitle,
+        page_style: ps.page_style || 'chapter-first',
+        ...(ps.master_page_id ? { master_page_id: ps.master_page_id } : {}),
+        ...(ps.layout_kind || layoutKind ? { layout_kind: ps.layout_kind || layoutKind } : {}),
+        flows: secFlows,
+        ...(colCount !== undefined ? { column_count: colCount } : {}),
+        ...(colGutter !== undefined ? { column_gutter_pt: colGutter } : {}),
+        ...(ps.column_distribution ? { column_distribution: ps.column_distribution } : {}),
+        ...(ps.draw_column_rule !== undefined ? { draw_column_rule: ps.draw_column_rule } : {}),
+        ...(ps.page_break_mode ? { page_break_mode: ps.page_break_mode } : {}),
+        ...(ps.start_on_odd_page !== undefined ? { start_on_odd_page: ps.start_on_odd_page } : {}),
+        ...(ps.running_header !== undefined ? { running_header: ps.running_header } : {}),
+        ...(Array.isArray((ps as Record<string, unknown>).frame_graph) && ((ps as Record<string, unknown>).frame_graph as unknown[]).length > 0
+          ? { frame_graph: (ps as Record<string, unknown>).frame_graph as unknown[] }
+          : {}),
+      };
+    });
+  } else {
+    sectionsOut = [
+      {
+        id: sectionId,
+        name: docTitle,
+        page_style: 'chapter-first',
+        ...(layoutKind ? { layout_kind: layoutKind } : {}),
+        flows,
+        ...(isProse || state.templateType === 'notes' || state.templateType === 'bulletin' || (state.settings?.columns ?? 0) > 1
+          ? {
+              column_count: state.settings?.columns ? Math.max(1, Math.min(6, Math.round(state.settings.columns))) : undefined,
+              column_gutter_pt:
+                state.settings?.columnGapMm !== undefined
+                  ? Number((state.settings.columnGapMm * 72 / 25.4).toFixed(2))
+                  : undefined,
+              column_distribution:
+                state.settings?.columnDistribution === 'sequential' ? ('Sequential' as const) : ('Balanced' as const),
+              draw_column_rule: Boolean(state.settings?.drawColumnRule),
+            }
+          : {}),
+      }
+    ];
+  }
+
   return {
     id: docId,
     metadata: {
@@ -1823,35 +1986,25 @@ export function documentStateToDocumentRoot(
         : ({ templateType: state.templateType } as DocumentSettings)
     },
     paragraph_styles: defaultStyles,
-    character_styles: [],
-    sections: [
-      {
-        id: sectionId,
-        name: docTitle,
-        page_style: 'chapter-first',
-        ...(layoutKind ? { layout_kind: layoutKind } : {}),
-        flows,
-        ...(isProse || state.templateType === 'notes' || state.templateType === 'bulletin' || (state.settings?.columns ?? 0) > 1
-          ? {
-              column_count: state.settings?.columns ? Math.max(1, Math.min(6, Math.round(state.settings.columns))) : undefined,
-              column_gutter_pt:
-                state.settings?.columnGapMm !== undefined
-                  ? Number((state.settings.columnGapMm * 72 / 25.4).toFixed(2))
-                  : undefined,
-              column_distribution:
-                state.settings?.columnDistribution === 'sequential' ? ('Sequential' as const) : ('Balanced' as const),
-              draw_column_rule: Boolean(state.settings?.drawColumnRule),
-            }
-          : {}),
-      }
-    ],
+    character_styles: Array.isArray(state.characterStyles) ? state.characterStyles : [],
+    ...(Array.isArray(state.masterPages) && state.masterPages.length > 0
+      ? { master_pages: state.masterPages }
+      : {}),
+    sections: sectionsOut,
+    ...(state.outline ? { outline: state.outline as DocumentOutlineJson } : {}),
     multi_flow_anchors: multiFlowAnchorsJson,
     footnote_apparatuses: state.footnoteApparatuses && state.footnoteApparatuses.length > 0
       ? state.footnoteApparatuses.map(apparatusToEngine)
       : undefined,
     grep_rules: state.grepRules && state.grepRules.length > 0
       ? state.grepRules
-      : undefined
+      : undefined,
+    ...(state.trackChangesEnabled !== undefined || state.settings?.trackChangesEnabled !== undefined
+      ? { track_changes_enabled: Boolean(state.trackChangesEnabled ?? state.settings?.trackChangesEnabled) }
+      : {}),
+    ...(state.trackChangesView !== undefined || state.settings?.trackChangesView !== undefined
+      ? { track_changes_view: (state.trackChangesView ?? state.settings?.trackChangesView) as 'Final' | 'Markup' | 'Original' }
+      : {}),
   };
 }
 
@@ -1897,8 +2050,18 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
             assetPath: p.image.asset_path,
             widthPt: p.image.width_pt,
             heightPt: p.image.height_pt,
+            ...(p.image.intrinsic_width_px !== undefined ? { intrinsic_width_px: p.image.intrinsic_width_px } : {}),
+            ...(p.image.intrinsic_height_px !== undefined ? { intrinsic_height_px: p.image.intrinsic_height_px } : {}),
+            ...(p.image.alignment !== undefined ? { alignment: p.image.alignment } : {}),
             ...(p.image.alt_text ? { altText: p.image.alt_text } : {}),
             ...(p.image.caption ? { caption: p.image.caption } : {}),
+            ...(p.image.page_fill !== undefined ? { page_fill: p.image.page_fill } : {}),
+            ...(p.image.stretch !== undefined ? { stretch: p.image.stretch } : {}),
+            ...(p.image.wrap_mode !== undefined ? { wrap_mode: p.image.wrap_mode } : {}),
+            ...(p.image.standoff_pt !== undefined ? { standoff_pt: p.image.standoff_pt } : {}),
+            ...(p.image.rotation_deg !== undefined ? { rotation_deg: p.image.rotation_deg } : {}),
+            ...(p.image.crop !== undefined ? { crop: p.image.crop } : {}),
+            ...(p.image.border !== undefined ? { border: p.image.border } : {}),
           }
         : undefined;
       const ornAlign =
@@ -1943,6 +2106,7 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
               })),
             } : {}),
             ...(p.table.repeat_header ? { repeatHeader: true } : {}),
+            ...(p.table.allow_row_split ? { allowRowSplit: true } : {}),
           }
         : undefined;
 
@@ -1954,9 +2118,14 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
         patch,
         ...(isPageBreak ? { pageBreakBefore: true } : {}),
         ...(isBlankPage ? { isBlankPage: true } : {}),
+        ...(p.overrides ? { overrides: p.overrides } : {}),
+        ...(p.overrides?.keep_lines_together ? { keepLinesTogether: true } : {}),
         ...(image ? { image } : {}),
         ...(table ? { table } : {}),
         ...(ornament ? { ornament } : {}),
+        ...(p.sidenotes && p.sidenotes.length > 0 ? { sidenotes: p.sidenotes } : {}),
+        ...(p.revisions && p.revisions.length > 0 ? { revisions: p.revisions } : {}),
+        ...(p.comments && p.comments.length > 0 ? { comments: p.comments } : {}),
       };
     });
 
@@ -2059,6 +2228,28 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
         } as DocumentSettings)
       : undefined;
 
+  const preservedSections = sections.length > 0
+    ? sections.map((s) => {
+        const primary = s.flows?.find((f) => f.flow_type === 'Main') ?? s.flows?.[0];
+        return {
+          id: s.id,
+          name: s.name,
+          page_style: s.page_style,
+          ...(s.master_page_id ? { master_page_id: s.master_page_id } : {}),
+          ...(s.layout_kind ? { layout_kind: s.layout_kind } : {}),
+          ...(s.column_count !== undefined ? { column_count: s.column_count } : {}),
+          ...(s.column_gutter_pt !== undefined ? { column_gutter_pt: s.column_gutter_pt } : {}),
+          ...(s.column_distribution !== undefined ? { column_distribution: s.column_distribution } : {}),
+          ...(s.draw_column_rule !== undefined ? { draw_column_rule: s.draw_column_rule } : {}),
+          ...(s.page_break_mode ? { page_break_mode: s.page_break_mode } : {}),
+          ...(s.start_on_odd_page !== undefined ? { start_on_odd_page: s.start_on_odd_page } : {}),
+          ...(s.running_header !== undefined ? { running_header: s.running_header } : {}),
+          ...(Array.isArray(s.frame_graph) && s.frame_graph.length > 0 ? { frame_graph: s.frame_graph } : {}),
+          paragraphIds: (primary?.paragraphs || []).map((p) => p.id),
+        };
+      })
+    : undefined;
+
   return {
     title,
     templateType,
@@ -2071,7 +2262,17 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
       : undefined,
     grepRules: root.grep_rules && root.grep_rules.length > 0
       ? root.grep_rules
-      : undefined
+      : undefined,
+    ...(Array.isArray(root.master_pages) && root.master_pages.length > 0
+      ? { masterPages: root.master_pages }
+      : {}),
+    ...(Array.isArray(root.character_styles) && root.character_styles.length > 0
+      ? { characterStyles: root.character_styles }
+      : {}),
+    ...(preservedSections ? { preservedSections } : {}),
+    ...(root.outline ? { outline: root.outline } : {}),
+    ...(root.track_changes_enabled !== undefined ? { trackChangesEnabled: root.track_changes_enabled } : {}),
+    ...(root.track_changes_view !== undefined ? { trackChangesView: root.track_changes_view } : {}),
   };
 }
 

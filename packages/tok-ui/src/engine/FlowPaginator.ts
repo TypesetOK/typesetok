@@ -59,6 +59,27 @@ export interface MultiFlowDocumentState {
   multiFlowAnchors?: MultiFlowAnchorLink[];
   footnoteApparatuses?: FootnoteApparatusConfigData[];
   grepRules?: GrepRuleData[];
+  masterPages?: Array<Record<string, unknown>>;
+  characterStyles?: unknown[];
+  preservedSections?: Array<{
+    id: string;
+    name: string;
+    page_style: string;
+    master_page_id?: string;
+    layout_kind?: string;
+    column_count?: number;
+    column_gutter_pt?: number;
+    column_distribution?: 'Balanced' | 'Sequential';
+    draw_column_rule?: boolean;
+    page_break_mode?: string;
+    start_on_odd_page?: boolean;
+    running_header?: unknown;
+    frame_graph?: unknown[];
+    paragraphIds: string[];
+  }>;
+  outline?: unknown;
+  trackChangesEnabled?: boolean;
+  trackChangesView?: 'Final' | 'Markup' | 'Original';
 }
 
 /** Pre-defined authentic sacred texts for initial templates */

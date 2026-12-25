@@ -22,6 +22,15 @@ pub fn tok_asset_font_url(file_name: &str) -> String {
     }
 }
 
+/// Generates the platform-appropriate `tok-asset://` URL for a cached book cover image.
+pub fn tok_asset_cover_url(file_name: &str) -> String {
+    if cfg!(windows) {
+        format!("http://tok-asset.localhost/covers/{file_name}")
+    } else {
+        format!("tok-asset://localhost/covers/{file_name}")
+    }
+}
+
 fn is_allowed_origin(origin: &str) -> bool {
     let Ok(parsed) = reqwest::Url::parse(origin.trim()) else {
         return false;
@@ -177,9 +186,16 @@ pub fn handle_tok_asset_protocol<R: tauri::Runtime>(
             }
             return;
         }
-        if uri_path.starts_with("/ornaments/") || uri_path.starts_with("/images/") {
+        if uri_path.starts_with("/ornaments/") || uri_path.starts_with("/images/") || uri_path.starts_with("/covers/") {
             let is_ornament = uri_path.starts_with("/ornaments/");
-            let prefix = if is_ornament { "/ornaments/" } else { "/images/" };
+            let is_cover = uri_path.starts_with("/covers/");
+            let prefix = if is_ornament {
+                "/ornaments/"
+            } else if is_cover {
+                "/covers/"
+            } else {
+                "/images/"
+            };
             let raw_rel = uri_path.strip_prefix(prefix).unwrap_or("");
             let decoded = percent_decode(raw_rel);
             let rel_name = match decoded {
@@ -197,7 +213,7 @@ pub fn handle_tok_asset_protocol<R: tauri::Runtime>(
             let mime = match ext.as_str() {
                 "png" => "image/png",
                 "jpg" | "jpeg" => "image/jpeg",
-                "svg" => "image/svg+xml",
+                "svg" if !is_cover => "image/svg+xml",
                 "webp" => "image/webp",
                 "gif" => "image/gif",
                 _ => {
@@ -205,11 +221,17 @@ pub fn handle_tok_asset_protocol<R: tauri::Runtime>(
                     return;
                 }
             };
-            let subdir = if is_ornament { "ornaments" } else { "images" };
+            let subdir = if is_ornament {
+                "ornaments"
+            } else if is_cover {
+                "covers"
+            } else {
+                "images"
+            };
             let local_path = state.user_data_dir.join(subdir).join(&rel_name);
             let bytes_opt = if local_path.is_file() {
                 fs::read(&local_path).ok()
-            } else {
+            } else if !is_cover {
                 // Also allow reading embedded assets directly from the active .tok package.
                 let pkg_key = format!("{subdir}/{rel_name}");
                 state
@@ -217,14 +239,21 @@ pub fn handle_tok_asset_protocol<R: tauri::Runtime>(
                     .lock()
                     .ok()
                     .and_then(|sess| sess.get_asset_bytes(&pkg_key))
+            } else {
+                None
             };
             match bytes_opt {
                 Some(bytes) => {
+                    let cache_ctrl = if is_cover {
+                        "private, max-age=86400"
+                    } else {
+                        "private, max-age=3600"
+                    };
                     let resp = Response::builder()
                         .status(StatusCode::OK)
                         .header(CONTENT_TYPE, mime)
                         .header("X-Content-Type-Options", "nosniff")
-                        .header("Cache-Control", "private, max-age=3600")
+                        .header("Cache-Control", cache_ctrl)
                         .header("Access-Control-Allow-Origin", &allow_origin)
                         .body(bytes)
                         .unwrap_or_else(|_| empty_response(StatusCode::INTERNAL_SERVER_ERROR));

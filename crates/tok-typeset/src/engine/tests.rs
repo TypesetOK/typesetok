@@ -2008,3 +2008,395 @@ fn test_mixed_section_routing_and_blank_verso_to_two_column_section() {
     );
     assert_eq!(pages[2].column_rules.len(), 1);
 }
+
+#[test]
+fn test_rtl_table_unequal_columns_no_overlap_and_nonempty_paragraph() {
+    use tok_core::model::{TableBlock, TableCell, TableRow, TableRules};
+    let mut doc = DocumentRoot::new("טבלה עברית");
+    doc.metadata.progression = tok_core::styles::Progression::Rtl;
+    let flow = doc.sections[0].main_flow_mut().unwrap();
+    let mut para = ParagraphNode::new(
+        tok_core::id::FractionalIndex::new("a0"),
+        "default-body",
+        "פסקת פתיחה עם טבלה מצורפת באותה פסקה.",
+    );
+    let mut rows = vec![TableRow {
+        cells: vec![
+            TableCell {
+                text: "סימן".into(),
+                spans: vec![],
+                alignment: None,
+            },
+            TableCell {
+                text: "סעיף".into(),
+                spans: vec![],
+                alignment: None,
+            },
+            TableCell {
+                text: "תוכן ההלכה המפורט".into(),
+                spans: vec![],
+                alignment: None,
+            },
+        ],
+        is_header: true,
+    }];
+    for i in 0..4 {
+        rows.push(TableRow {
+            cells: vec![
+                TableCell {
+                    text: format!("א{}", i),
+                    spans: vec![],
+                    alignment: None,
+                },
+                TableCell {
+                    text: format!("ב{}", i),
+                    spans: vec![],
+                    alignment: None,
+                },
+                TableCell {
+                    text: format!("פירוט שורה {}", i),
+                    spans: vec![],
+                    alignment: None,
+                },
+            ],
+            is_header: false,
+        });
+    }
+    para.table = Some(TableBlock {
+        rows,
+        col_widths: vec![0.22, 0.28, 0.50],
+        col_alignments: vec![],
+        rules: TableRules::All,
+        merges: vec![],
+        repeat_header: true,
+        allow_row_split: false,
+    });
+    flow.add_paragraph(para);
+
+    let eng = engine();
+    let pages = eng.typeset_document(&doc);
+    let lines: Vec<_> = pages.iter().flat_map(|p| &p.frames).flat_map(|f| &f.lines).collect();
+    let text_lines = lines.iter().filter(|l| l.table_row.is_none() && !l.text.is_empty()).count();
+    let table_lines: Vec<_> = lines.iter().filter_map(|l| l.table_row.as_ref()).collect();
+    assert!(text_lines >= 1, "Paragraph text must not be dropped");
+    assert_eq!(table_lines.len(), 5, "All 5 table rows must be preserved when paragraph has text");
+
+    let row0 = table_lines[0];
+    let w = row0.rect.width;
+    assert_eq!(row0.cells.len(), 3);
+    // In RTL: col 0 (22%) rightmost, col 1 (28%) middle, col 2 (50%) leftmost.
+    let c0 = &row0.cells[0].rect;
+    let c1 = &row0.cells[1].rect;
+    let c2 = &row0.cells[2].rect;
+    assert!((c2.x - 0.0).abs() < 0.01, "col 2 must start at 0.0, got {}", c2.x);
+    assert!((c2.x + c2.width - c1.x).abs() < 0.05, "col 2 right must equal col 1 left");
+    assert!((c1.x + c1.width - c0.x).abs() < 0.05, "col 1 right must equal col 0 left");
+    assert!((c0.x + c0.width - w).abs() < 0.05, "col 0 right must equal full table width");
+    assert!((row0.col_xs[1] - c1.x).abs() < 0.05);
+    assert!((row0.col_xs[2] - c0.x).abs() < 0.05);
+    assert!((row0.col_xs[3] - w).abs() < 0.05);
+}
+
+#[test]
+fn test_master_page_two_column_and_custom_page_size() {
+    let mut doc = DocumentRoot::new("עמוד אב");
+    doc.master_pages = tok_core::master_page::default_master_pages();
+    doc.master_pages.push(tok_core::master_page::MasterPage {
+        id: "pocket".to_string(),
+        name: "כיס".to_string(),
+        page_width_mm: Some(120.0),
+        page_height_mm: Some(180.0),
+        ..Default::default()
+    });
+    doc.sections[0].master_page_id = Some("pocket".to_string());
+    doc.sections[0]
+        .main_flow_mut()
+        .unwrap()
+        .add_paragraph(ParagraphNode::new(
+            tok_core::id::FractionalIndex::new("a0"),
+            "default-body",
+            "פסקת פתיחה בסקשן כיס.",
+        ));
+
+    let mut sec1 = tok_core::model::SectionNode::new("פרק דו טורי", "body");
+    sec1.master_page_id = Some("two-column".to_string());
+    sec1.page_break_mode = tok_core::overrides::PageBreakMode::Page;
+    let mut f1 = Flow::new(FlowId::new("main"), FlowType::Main);
+    for i in 0..8 {
+        f1.add_paragraph(ParagraphNode::new(
+            tok_core::id::FractionalIndex::new(format!("b{:02}", i)),
+            "default-body",
+            "טקסט ארוך דיו לבדיקת הפעלת שני טורים מתוך עמוד האב בלבד.",
+        ));
+    }
+    sec1.flows = vec![f1];
+    doc.sections.push(sec1);
+
+    let eng = engine();
+    let pages = eng.typeset_document(&doc);
+    assert!(pages.len() >= 2);
+    // Page 0 uses pocket master page (120mm x 180mm).
+    assert!((pages[0].dimensions.width - 120.0 * 72.0 / 25.4).abs() < 0.5);
+    assert!((pages[0].dimensions.height - 180.0 * 72.0 / 25.4).abs() < 0.5);
+    assert_eq!(pages[0].master_page_id.as_deref(), Some("pocket"));
+    // Page 1 uses two-column master page without explicit column_count on section.
+    assert_eq!(pages[1].master_page_id.as_deref(), Some("two-column"));
+    assert_eq!(pages[1].frames.len(), 2, "Master page 'two-column' must produce 2 columns");
+}
+
+#[test]
+fn test_hz_scaling_prevents_width_overflow_on_niqqud_lines() {
+    let mut doc = DocumentRoot::new("ניקוד וטעמים");
+    let flow = doc.sections[0].main_flow_mut().unwrap();
+    let niqqud_text = "בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ וְהָאָרֶץ הָיְתָה תֹהוּ וָבֹהוּ וְחֹשֶׁךְ עַל־פְּנֵי תְהוֹם וְרוּחַ אֱלֹהִים מְרַחֶפֶת עַל־פְּנֵי הַמָּיִם וַיֹּאמֶר אֱלֹהִים יְהִי אוֹר וַיְהִי־אוֹר.";
+    for i in 0..4 {
+        flow.add_paragraph(ParagraphNode::new(
+            tok_core::id::FractionalIndex::new(format!("n{}", i)),
+            "default-body",
+            &format!("{} {}", niqqud_text, niqqud_text),
+        ));
+    }
+    let eng = engine();
+    let pages = eng.typeset_document(&doc);
+    for p in &pages {
+        for f in &p.frames {
+            for l in &f.lines {
+                assert!(
+                    l.width <= f.rect.width + 0.5,
+                    "Line overflowed frame width: {} > {} ({:?})",
+                    l.width,
+                    f.rect.width,
+                    l.text
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn test_repeat_table_header_respects_flag_and_no_frame_overflow() {
+    use tok_core::model::{TableBlock, TableCell, TableRow, TableRules};
+    let build_doc = |repeat_header: bool| {
+        let mut doc = DocumentRoot::new("טבלה ארוכה");
+        let flow = doc.sections[0].main_flow_mut().unwrap();
+        let mut para = ParagraphNode::new(
+            tok_core::id::FractionalIndex::new("t0"),
+            "default-body",
+            "",
+        );
+        let mut rows = vec![TableRow {
+            cells: vec![TableCell {
+                text: "כותרת ראשית".into(),
+                spans: vec![],
+                alignment: None,
+            }],
+            is_header: true,
+        }];
+        for i in 0..48 {
+            rows.push(TableRow {
+                cells: vec![TableCell {
+                    text: format!("שורת נתונים מספר {}", i),
+                    spans: vec![],
+                    alignment: None,
+                }],
+                is_header: false,
+            });
+        }
+        para.table = Some(TableBlock {
+            rows,
+            col_widths: vec![1.0],
+            col_alignments: vec![],
+            rules: TableRules::All,
+            merges: vec![],
+            repeat_header,
+            allow_row_split: false,
+        });
+        flow.add_paragraph(para);
+        doc
+    };
+
+    let eng = engine();
+    let pages_no_repeat = eng.typeset_document(&build_doc(false));
+    assert!(pages_no_repeat.len() >= 2);
+    assert!(
+        !pages_no_repeat[1].frames[0].lines[0]
+            .table_row
+            .as_ref()
+            .unwrap()
+            .is_header,
+        "Header must NOT repeat when repeat_header=false"
+    );
+
+    let pages_repeat = eng.typeset_document(&build_doc(true));
+    assert!(pages_repeat.len() >= 2);
+    assert!(
+        pages_repeat[1].frames[0].lines[0]
+            .table_row
+            .as_ref()
+            .unwrap()
+            .is_header,
+        "Header MUST repeat when repeat_header=true"
+    );
+    for p in &pages_repeat {
+        for f in &p.frames {
+            if let Some(last) = f.lines.last() {
+                assert!(
+                    last.baseline_y <= f.rect.height + 1.0,
+                    "Page {} table row overflowed frame height: {} > {}",
+                    p.page_index,
+                    last.baseline_y,
+                    f.rect.height
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn test_story_frame_graph_flows_text_across_linked_frames() {
+    use tok_core::frame_graph::{FrameRectPt, LinkedFrameNode};
+
+    let mut doc = DocumentRoot::new("מסגרות מקושרות");
+    let flow = doc.sections[0].main_flow_mut().unwrap();
+    for i in 0..8 {
+        flow.add_paragraph(ParagraphNode::new(
+            tok_core::id::FractionalIndex::new(format!("fg{:02}", i)),
+            "default-body",
+            "טקסט ארוך הזורם ממסגרת מקושרת ראשונה אל המסגרת הבאה בעמוד השני.",
+        ));
+    }
+    doc.sections[0].frame_graph = vec![
+        LinkedFrameNode {
+            id: "f-a".into(),
+            page_index: 0,
+            flow_id: FlowId::new("main"),
+            rect: FrameRectPt {
+                x: 60.0,
+                y: 80.0,
+                width: 220.0,
+                height: 60.0,
+            },
+            prev_frame_id: None,
+            next_frame_id: Some("f-b".into()),
+        },
+        LinkedFrameNode {
+            id: "f-b".into(),
+            page_index: 1,
+            flow_id: FlowId::new("main"),
+            rect: FrameRectPt {
+                x: 50.0,
+                y: 70.0,
+                width: 300.0,
+                height: 400.0,
+            },
+            prev_frame_id: Some("f-a".into()),
+            next_frame_id: None,
+        },
+    ];
+
+    let eng = engine();
+    let pages = eng.typeset_document(&doc);
+    assert_eq!(pages.len(), 2);
+    assert_eq!(pages[0].frames[0].frame_id, "f-a");
+    assert_eq!(pages[1].frames[0].frame_id, "f-b");
+    assert!((pages[0].frames[0].rect.x - 60.0).abs() < 0.01);
+    assert!((pages[1].frames[0].rect.width - 300.0).abs() < 0.01);
+    assert!(!pages[0].frames[0].lines.is_empty());
+    assert!(!pages[1].frames[0].lines.is_empty());
+
+    // Cycle check emits FRAME_GRAPH_CYCLE error diagnostic cleanly.
+    doc.sections[0].frame_graph[0].prev_frame_id = Some("f-b".into());
+    doc.sections[0].frame_graph[1].next_frame_id = Some("f-a".into());
+    let cyc_pages = eng.typeset_document(&doc);
+    assert!(
+        cyc_pages
+            .iter()
+            .flat_map(|p| &p.diagnostics)
+            .any(|d| d.code == "FRAME_GRAPH_CYCLE"),
+        "Cyclic frame graph must report FRAME_GRAPH_CYCLE"
+    );
+}
+
+#[test]
+fn test_track_changes_view_modes_markup_and_original() {
+    use tok_core::revisions::{RevisionKind, RevisionMark, TrackChangesViewMode};
+
+    let build = |mode: TrackChangesViewMode| {
+        let mut doc = DocumentRoot::new("מעקב שינויים");
+        doc.track_changes_enabled = true;
+        doc.track_changes_view = mode;
+        let flow = doc.sections[0].main_flow_mut().unwrap();
+        let mut p = ParagraphNode::new(
+            tok_core::id::FractionalIndex::new("tc0"),
+            "default-body",
+            "שלום עולם חדש",
+        );
+        // "חדש" (chars 10..13) inserted
+        p.revisions.push(RevisionMark::new(
+            RevisionKind::Insert,
+            "עורך",
+            1000,
+            10,
+            13,
+            None,
+        ));
+        // "ישן " deleted before char 10
+        p.revisions.push(RevisionMark::new(
+            RevisionKind::Delete,
+            "עורך",
+            1001,
+            10,
+            10,
+            Some("ישן ".to_string()),
+        ));
+        flow.add_paragraph(p);
+        doc
+    };
+
+    let eng = engine();
+    let final_pages = eng.typeset_document(&build(TrackChangesViewMode::Final));
+    let final_text: String = final_pages[0].frames[0].lines.iter().map(|l| l.text.as_str()).collect();
+    assert!(final_text.contains("חדש"));
+    assert!(!final_text.contains("ישן"));
+
+    let markup_pages = eng.typeset_document(&build(TrackChangesViewMode::Markup));
+    assert!(
+        markup_pages[0].frames[0].lines[0]
+            .glyphs
+            .iter()
+            .any(|g| g.underline),
+        "Markup mode must emit underlined glyphs for RevisionMark spans"
+    );
+
+    let orig_pages = eng.typeset_document(&build(TrackChangesViewMode::Original));
+    let orig_text: String = orig_pages[0].frames[0].lines.iter().map(|l| l.text.as_str()).collect();
+    assert!(orig_text.contains("ישן"), "Original mode must restore deleted text");
+    assert!(!orig_text.contains("חדש"), "Original mode must remove inserted text");
+}
+
+#[test]
+fn test_co_pagination_live_route_via_layout_kind() {
+    let mut doc = DocumentRoot::new("תלמוד מסונכרן");
+    let mut sec = tok_core::model::SectionNode::new("ברכות", "body");
+    sec.layout_kind = Some("co_paginated".to_string());
+    let mut main_f = Flow::new(FlowId::new("gemara"), FlowType::Main);
+    main_f.add_paragraph(ParagraphNode::new(
+        tok_core::id::FractionalIndex::new("g0"),
+        "default-body",
+        "מאימתי קורין את שמע בערבית משעה שהכהנים נכנסים לאכול בתרומתן.",
+    ));
+    let mut rashi_f = Flow::new(FlowId::new("rashi"), FlowType::CommentA);
+    rashi_f.add_paragraph(ParagraphNode::new(
+        tok_core::id::FractionalIndex::new("r0"),
+        "default-body",
+        "משעה שהכהנים נכנסים משעת צאת הכוכבים.",
+    ));
+    sec.flows = vec![main_f, rashi_f];
+    doc.sections = vec![sec];
+
+    let eng = engine();
+    let pages = eng.typeset_document(&doc);
+    assert!(!pages.is_empty(), "Co-pagination route must return layout pages");
+    let total_lines: usize = pages.iter().flat_map(|p| &p.frames).map(|f| f.lines.len()).sum();
+    assert!(total_lines >= 2, "Co-pagination must place both gemara and rashi lines");
+}

@@ -331,8 +331,45 @@ fn resolve_portable_candidate(configured: Option<&str>) -> Option<PathBuf> {
 }
 
 /// Inspects the local system for an Otzaria installation, `otzaria://` protocol handler,
-/// and optional portable executable.
+/// and optional portable executable. Cached for 30s per (portable_path, bridge_url).
 pub fn detect_otzaria_status(
+    portable_path: Option<&str>,
+    bridge_url: Option<&str>,
+) -> OtzariaStatusReport {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    struct CachedStatus {
+        key: (String, String),
+        at: Instant,
+        report: OtzariaStatusReport,
+    }
+    static STATUS_CACHE: OnceLock<Mutex<Option<CachedStatus>>> = OnceLock::new();
+    let cache_key = (
+        portable_path.unwrap_or("").trim().to_string(),
+        bridge_url.unwrap_or("").trim().to_string(),
+    );
+    let cache = STATUS_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some(ref c) = *guard {
+            if c.key == cache_key && c.at.elapsed() < Duration::from_secs(30) {
+                return c.report.clone();
+            }
+        }
+    }
+
+    let report = detect_otzaria_status_uncached(portable_path, bridge_url);
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(CachedStatus {
+            key: cache_key,
+            at: Instant::now(),
+            report: report.clone(),
+        });
+    }
+    report
+}
+
+fn detect_otzaria_status_uncached(
     portable_path: Option<&str>,
     bridge_url: Option<&str>,
 ) -> OtzariaStatusReport {

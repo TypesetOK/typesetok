@@ -1,6 +1,7 @@
 import { drawLineGuides } from './baselineGuides';
 import { PageDescriptor, computeActiveWindow } from 'tok-viewer';
 import { CanvasPageRenderer, type RendererMode } from './CanvasPageRenderer.js';
+import { hitTestPageLayoutPt } from './CanvasWysiwygInput.js';
 import type { PageLayoutBox } from '../engine/typesetBridge.js';
 import { SelectionMode, TextFrameData, createDefaultPageNumbering } from '../types';
 import type { PageNumberingSettings } from '../types';
@@ -204,7 +205,7 @@ export class SpreadCanvas {
   private onDocPointerDown: ((e: PointerEvent) => void) | null = null;
   private onDocKeyDown: ((e: KeyboardEvent) => void) | null = null;
   private sheetEntries: Map<number, { sheet: HTMLElement; page: PageDescriptor; position: number; hydrated: boolean }> = new Map();
-  private rendererMode: RendererMode = 'dom';
+  private rendererMode: RendererMode = 'canvas';
   private canvasRenderers: Map<number, CanvasPageRenderer> = new Map();
 
   public getRendererMode(): RendererMode {
@@ -218,6 +219,7 @@ export class SpreadCanvas {
       r.destroy();
     }
     this.canvasRenderers.clear();
+    this.lastSpreadPageCount = -1;
     if (this.pages.length > 0) {
       this.renderSpreads();
     }
@@ -391,7 +393,17 @@ export class SpreadCanvas {
     const entry = this.sheetEntries.get(pageIndex);
     if (!entry || !entry.hydrated) return null;
     const copy = entry.sheet.cloneNode(true) as HTMLElement;
-    copy.querySelectorAll('.tok-guides-layer, .tok-resize-handle, .tok-frame-tag').forEach((n) => n.remove());
+    const srcCanvases = entry.sheet.querySelectorAll<HTMLCanvasElement>('canvas.tok-canvas-page-surface');
+    const dstCanvases = copy.querySelectorAll<HTMLCanvasElement>('canvas.tok-canvas-page-surface');
+    srcCanvases.forEach((srcCanvas, idx) => {
+      const dstCanvas = dstCanvases[idx];
+      if (!dstCanvas) return;
+      dstCanvas.width = srcCanvas.width;
+      dstCanvas.height = srcCanvas.height;
+      const ctx = dstCanvas.getContext('2d');
+      if (ctx) ctx.drawImage(srcCanvas, 0, 0);
+    });
+    copy.querySelectorAll('canvas.tok-canvas-caret-overlay, .tok-guides-layer, .tok-resize-handle, .tok-frame-tag').forEach((n) => n.remove());
     copy.querySelectorAll('.tok-selected').forEach((n) => n.classList.remove('tok-selected'));
     copy.setAttribute('aria-hidden', 'true');
     copy.style.pointerEvents = 'none';
@@ -755,6 +767,9 @@ export class SpreadCanvas {
   public setShowJustificationHeatmap(enabled: boolean): void {
     this.showJustificationHeatmap = enabled;
     this.innerContainer.classList.toggle('tok-heatmap-active', enabled);
+    for (const renderer of this.canvasRenderers.values()) {
+      renderer.setShowHeatmap(enabled);
+    }
   }
 
   public getShowJustificationHeatmap(): boolean {
@@ -1335,13 +1350,77 @@ export class SpreadCanvas {
     this.zoomBox.style.height = `${this.innerContainer.offsetHeight * z}px`;
   }
 
+  private lastSpreadMode: StageViewMode | null = null;
+  private lastSpreadPageCount = -1;
+
   private renderSpreads(): void {
+    const singleMode = this.stageViewMode === 'page' || this.stageViewMode === 'grid' || this.stageViewMode === 'continuous';
+
+    // Differential update: reuse spread rows and page sheets when structure matches.
+    if (
+      this.pages.length > 0 &&
+      this.lastSpreadPageCount === this.pages.length &&
+      this.lastSpreadMode === this.stageViewMode &&
+      this.sheetEntries.size === this.pages.length &&
+      this.innerContainer.children.length > 0
+    ) {
+      let updatedAny = false;
+      for (let i = 0; i < this.pages.length; i++) {
+        const nextPage = this.pages[i];
+        const pageIdx = nextPage.pageIndex ?? i;
+        const entry = this.sheetEntries.get(pageIdx);
+        if (!entry) {
+          updatedAny = false;
+          this.lastSpreadPageCount = -1;
+          break;
+        }
+        const prev = entry.page;
+        const changed =
+          prev.htmlContent !== nextPage.htmlContent ||
+          prev.widthPt !== nextPage.widthPt ||
+          prev.heightPt !== nextPage.heightPt ||
+          prev.gematriaNumber !== nextPage.gematriaNumber ||
+          prev.layoutBox !== nextPage.layoutBox;
+        entry.page = nextPage;
+        entry.position = i;
+        if (changed) {
+          const w = nextPage.widthPt || PAGE_WIDTH_PX;
+          const h = nextPage.heightPt || PAGE_HEIGHT_PX;
+          entry.sheet.style.width = `${w}pt`;
+          entry.sheet.style.height = `${h}pt`;
+          entry.sheet.dataset.widthPt = String(w);
+          entry.sheet.dataset.heightPt = String(h);
+          if (entry.hydrated) {
+            const existingRenderer = this.canvasRenderers.get(pageIdx);
+            if (existingRenderer) {
+              existingRenderer.destroy();
+              this.canvasRenderers.delete(pageIdx);
+            }
+            entry.sheet.innerHTML = '';
+            this.hydratePageSheet(entry.sheet, nextPage, i);
+            updatedAny = true;
+          }
+        }
+      }
+      if (this.lastSpreadPageCount === this.pages.length) {
+        this.updateZoomBox();
+        if (updatedAny) {
+          this.updateGuides();
+          this.applyLayerStates();
+        }
+        this.syncActiveVirtualWindow();
+        return;
+      }
+    }
+
     for (const r of this.canvasRenderers.values()) {
       r.destroy();
     }
     this.canvasRenderers.clear();
     this.innerContainer.innerHTML = '';
     this.sheetEntries.clear();
+    this.lastSpreadMode = this.stageViewMode;
+    this.lastSpreadPageCount = this.pages.length;
     if (this.pages.length === 0) {
       const emptyState = el('div', 'tok-canvas-empty', {
         style: 'display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:300px;gap:12px;color:var(--tok-text-muted);font-size:14px;padding:40px;'
@@ -1353,7 +1432,6 @@ export class SpreadCanvas {
       return;
     }
 
-    const singleMode = this.stageViewMode === 'page' || this.stageViewMode === 'grid' || this.stageViewMode === 'continuous';
     const groups = singleMode
       ? this.pages.map((_, idx) => [idx])
       : groupIntoSpreads(this.pages.length);
@@ -1581,17 +1659,188 @@ export class SpreadCanvas {
       }
     }
 
-    // 2. Page body: Canvas2D tile renderer (when rendererMode === 'canvas') or DOM layout.
+    // 2. Page body: Canvas2D tile renderer + lightweight interactive hit-layer (default) or DOM layout.
     if (this.rendererMode === 'canvas' && page.layoutBox) {
       sheet.style.padding = '0';
       sheet.classList.add('tok-page-engine-layout', 'tok-page-canvas-mode');
       const box = page.layoutBox as PageLayoutBox;
       const renderer = new CanvasPageRenderer(box.dimensions.width, box.dimensions.height);
+      renderer.setShowHeatmap(this.showJustificationHeatmap);
       const [surfaceCanvas, overlayCanvas] = renderer.getElements();
       sheet.appendChild(surfaceCanvas);
       sheet.appendChild(overlayCanvas);
       renderer.renderPage(box);
       this.canvasRenderers.set(page.pageIndex, renderer);
+
+      // Lightweight interactive hit-layer: frame boxes, image/table hit targets, overset badges,
+      // inline editing overlay mount, and drag/resize — zero text spans or fitJustifiedLines().
+      const hitLayer = el('div', 'tok-page-content tok-canvas-hit-layer', {
+        style: 'position: absolute; inset: 0; overflow: hidden; background: transparent;'
+      });
+      if (box.is_blank) {
+        const notice = el('div', 'tok-blank-page-notice', {
+          style: 'position: absolute; top: 50%; left: 0; right: 0; text-align: center; color: var(--tok-text-muted, #888); font-size: 11px; font-style: italic; opacity: 0.5; pointer-events: none;'
+        }, t('canvasBlankPageNotice'));
+        hitLayer.appendChild(notice);
+      }
+      for (const img of box.images || []) {
+        const dpi = Math.round(Math.min(img.effective_dpi_x, img.effective_dpi_y));
+        const imgHit = el('div', `tok-placed-image${dpi > 0 && dpi < 300 ? ' tok-low-dpi' : ''}`, {
+          'data-asset-path': img.asset_path,
+          'data-dpi': String(dpi),
+          style: `position: absolute; left: ${img.rect.x.toFixed(2)}pt; top: ${img.rect.y.toFixed(2)}pt; width: ${img.rect.width.toFixed(2)}pt; height: ${img.rect.height.toFixed(2)}pt; pointer-events: auto; cursor: pointer; background: transparent;`
+        });
+        imgHit.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.callbacks.onSelectionModeChange('image-frame');
+          this.callbacks.onSelectImage?.({ assetPath: img.asset_path, dpi });
+        });
+        hitLayer.appendChild(imgHit);
+      }
+      for (const frame of box.frames || []) {
+        const rawFlow = frame.flow_id || 'gemara';
+        const flowId = (rawFlow === 'main' || rawFlow === 'primary') ? 'gemara' : (rawFlow as FlowId);
+        const frameId = frame.frame_id || `frame_${page.pageIndex}_${flowId}`;
+        const layerId = this.flowToLayerId(flowId);
+        const fr = el('div', 'tok-interactive-frame tok-frame-rust tok-canvas-frame-hit', {
+          'data-frame-id': frameId,
+          'data-flow-id': flowId,
+          'data-layer-id': layerId,
+          'data-rect-x': String(frame.rect.x),
+          'data-rect-y': String(frame.rect.y),
+          'data-rect-w': String(frame.rect.width),
+          'data-rect-h': String(frame.rect.height),
+          style: `position: absolute; left: ${frame.rect.x.toFixed(2)}pt; top: ${frame.rect.y.toFixed(2)}pt; width: ${frame.rect.width.toFixed(2)}pt; height: ${frame.rect.height.toFixed(2)}pt; overflow: visible; background: transparent;`
+        });
+        this.ensureFrameRect(fr, frameId, flowId);
+
+        let oversetLines = frame.overset_lines ?? 0;
+        let oversetChars = frame.overset_chars ?? 0;
+        let firstOversetParaId = '';
+        for (const line of frame.lines || []) {
+          if (line.table_row) {
+            const row = line.table_row;
+            const rowTop = Math.max(0, line.baseline_y - line.height);
+            const rowH = Math.max(1, row.rect?.height || line.height);
+            const rowW = Math.max(1, row.rect?.width || frame.rect.width);
+            const rowHit = el('div', 'tok-table-row', {
+              ...(line.paragraph_id ? { 'data-para-id': String(line.paragraph_id) } : {}),
+              style: `position: absolute; top: ${rowTop.toFixed(2)}pt; left: 0; width: ${rowW.toFixed(2)}pt; height: ${rowH.toFixed(2)}pt; cursor: pointer; background: transparent;`
+            });
+            rowHit.addEventListener('click', (e) => {
+              e.stopPropagation();
+              this.callbacks.onSelectTable?.(rowHit.dataset.paraId);
+            });
+            fr.appendChild(rowHit);
+          } else if (line.inline_image) {
+            const img = line.inline_image;
+            const imgTop = Math.max(0, line.baseline_y - line.height);
+            const dpi = Math.round(Math.min(img.effective_dpi_x, img.effective_dpi_y));
+            const imgHit = el('div', `tok-placed-image tok-inline-image${dpi > 0 && dpi < 300 ? ' tok-low-dpi' : ''}`, {
+              'data-asset-path': img.asset_path,
+              'data-dpi': String(dpi),
+              style: `position: absolute; top: ${imgTop.toFixed(2)}pt; left: ${img.rect.x.toFixed(2)}pt; width: ${img.rect.width.toFixed(2)}pt; height: ${img.rect.height.toFixed(2)}pt; cursor: pointer; background: transparent;`
+            });
+            imgHit.addEventListener('click', (e) => {
+              e.stopPropagation();
+              this.callbacks.onSelectionModeChange('image-frame');
+              this.callbacks.onSelectImage?.({ assetPath: img.asset_path, dpi });
+            });
+            fr.appendChild(imgHit);
+          }
+          if (line.baseline_y > frame.rect.height + 1) {
+            oversetLines += 1;
+            oversetChars += (line.text || '').length;
+            if (!firstOversetParaId && line.paragraph_id) {
+              firstOversetParaId = String(line.paragraph_id);
+            }
+          }
+        }
+        const hasOverset = Boolean(frame.has_overset || oversetLines > 0);
+        if (hasOverset) {
+          fr.dataset.overset = 'true';
+          fr.dataset.oversetLines = String(oversetLines);
+          fr.dataset.oversetChars = String(oversetChars);
+          if (firstOversetParaId) fr.dataset.oversetParaId = firstOversetParaId;
+          const isHe = i18n.getLanguage() === 'he';
+          const detail = oversetLines > 0
+            ? (isHe ? `${oversetLines} שורות (${oversetChars} תווים)` : `${oversetLines} lines (${oversetChars} chars)`)
+            : (isHe ? 'חריגת גובה' : 'content overflow');
+          const tooltip = isHe
+            ? `טקסט חורג מהמסגרת: ${detail} — לחץ לקפיצה לטקסט החורג`
+            : `Overset text: ${detail} — click to jump to overflowing text`;
+          const badge = document.createElement('button');
+          badge.type = 'button';
+          badge.className = 'tok-overset-badge';
+          badge.textContent = '+';
+          badge.title = tooltip;
+          badge.setAttribute('aria-label', tooltip);
+          badge.style.cssText = 'position:absolute;bottom:4px;inset-inline-end:4px;width:18px;height:18px;border-radius:3px;background:#DC2626;color:#FFFFFF;border:1px solid #FFFFFF;font-weight:700;font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;z-index:25;box-shadow:0 1px 3px rgba(0,0,0,0.35);padding:0;';
+          badge.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            this.callbacks.onSelectFrameFlow?.(flowId, firstOversetParaId || undefined);
+            this.callbacks.onFrameDoubleClick?.(flowId, firstOversetParaId || undefined, fr);
+          });
+          fr.appendChild(badge);
+        }
+
+        const resolveHitParaId = (ev: MouseEvent): string | undefined => {
+          const sheetRect = sheet.getBoundingClientRect();
+          if (sheetRect.width <= 0 || sheetRect.height <= 0) return undefined;
+          const pxToPtX = box.dimensions.width / sheetRect.width;
+          const pxToPtY = box.dimensions.height / sheetRect.height;
+          const ptX = (ev.clientX - sheetRect.left) * pxToPtX;
+          const ptY = (ev.clientY - sheetRect.top) * pxToPtY;
+          return hitTestPageLayoutPt(box, ptX, ptY)?.paragraphId;
+        };
+
+        fr.addEventListener('dblclick', (e) => {
+          e.stopPropagation();
+          if (this.isLayerLocked(layerId) || !this.isLayerVisible(layerId)) return;
+          const paraId = resolveHitParaId(e);
+          this.callbacks.onFrameDoubleClick?.(flowId, paraId, fr);
+        });
+
+        fr.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (this.isLayerLocked(layerId) || !this.isLayerVisible(layerId)) return;
+          const paraId = resolveHitParaId(e);
+
+          this.selectFrame(
+            fr,
+            { id: frameId, title: this.flowTitle(flowId), flowId, className: '', text: '' },
+            e.shiftKey
+          );
+          if (this.selectedFrameIds.size > 1) {
+            this.callbacks.onSelectionModeChange('multi');
+            return;
+          }
+          this.callbacks.onSelectFrameFlow?.(flowId, paraId);
+
+          const rect = this.ensureFrameRect(fr, frameId, flowId);
+          this.callbacks.onSelectionModeChange('text-frame', {
+            id: frameId,
+            xMm: rect.x,
+            yMm: rect.y,
+            widthMm: rect.w,
+            heightMm: rect.h,
+            rotationDeg: 0,
+            flowId,
+            columns: 1,
+            columnGapMm: 0,
+            insetTopMm: 3,
+            insetBottomMm: 3,
+            insetRightMm: 4,
+            insetLeftMm: 4,
+            verticalAlign: (fr.dataset.verticalAlign as TextFrameData['verticalAlign']) || 'top',
+            isLocked: this.isFrameLocked(frameId),
+            text: ''
+          });
+        });
+
+        hitLayer.appendChild(fr);
+      }
+      sheet.appendChild(hitLayer);
     } else if (page.htmlContent && page.htmlContent.trim().length > 0) {
       const isEngineLayout = page.htmlContent.includes('tok-page-layout-rust');
       if (isEngineLayout) {
@@ -1622,8 +1871,15 @@ export class SpreadCanvas {
       }
       if (isEngineLayout) {
         // Measuring needs the page in the document, and the final font metrics.
-        requestAnimationFrame(() => fitJustifiedLines(content));
-        void document.fonts?.ready.then(() => fitJustifiedLines(content));
+        if (document.fonts && document.fonts.status !== 'loaded') {
+          void document.fonts.ready.then(() => {
+            if (content.isConnected) fitJustifiedLines(content);
+          });
+        } else {
+          requestAnimationFrame(() => {
+            if (content.isConnected) fitJustifiedLines(content);
+          });
+        }
       }
 
       // Bind interactive clicks on placed images and tables

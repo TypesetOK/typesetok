@@ -256,6 +256,7 @@ fn main() {
 
             let session_arc = Arc::new(Mutex::new(WorkspaceSession::new()));
             let settings_arc = Arc::new(Mutex::new(settings_store));
+            SettingsStore::spawn_flusher(Arc::clone(&settings_arc));
             let agent_api = agent_api::AgentApiServer::default();
             let _ = agent_api.sync_with_settings(&settings_arc, &session_arc, app.handle().clone());
 
@@ -263,7 +264,7 @@ fn main() {
                 session: session_arc,
                 settings: settings_arc,
                 paths: Mutex::new(path_policy),
-                plugins: Mutex::new(plugin_system),
+                plugins: Arc::new(Mutex::new(plugin_system)),
                 logger,
                 startup_health: Mutex::new(startup_health),
                 agent_api,
@@ -527,6 +528,9 @@ fn main() {
         .run(|app_handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 if let Some(state) = app_handle.try_state::<AppState>() {
+                    if let Ok(mut s) = state.settings.lock() {
+                        let _ = s.flush_if_dirty();
+                    }
                     state.logger.mark_clean_exit(&state.user_data_dir);
                 }
             }

@@ -100,9 +100,21 @@ export class ModalController {
   }
 
   private focusables(): HTMLElement[] {
-    return Array.from(this.overlay.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-      (el) => el.offsetParent !== null || el === document.activeElement
-    );
+    const items = this.overlay.querySelectorAll<HTMLElement>(FOCUSABLE);
+    const out: HTMLElement[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const node = items[i];
+      if (node === document.activeElement) {
+        out.push(node);
+        continue;
+      }
+      if (typeof node.checkVisibility === 'function') {
+        if (node.checkVisibility({ checkVisibilityCSS: true })) out.push(node);
+      } else if (node.offsetParent !== null) {
+        out.push(node);
+      }
+    }
+    return out;
   }
 
   private focusFirst(): void {

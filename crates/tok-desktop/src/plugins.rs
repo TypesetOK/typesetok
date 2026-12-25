@@ -200,44 +200,42 @@ pub fn strip_typescript_types(ts_source: &str) -> String {
 
 fn strip_ts_keyword_blocks(source: &str, keyword: &str) -> String {
     let mut result = String::with_capacity(source.len());
-    let chars: Vec<char> = source.chars().collect();
-    let len = chars.len();
+    let bytes = source.as_bytes();
+    let len = bytes.len();
     let mut i = 0;
 
     while i < len {
-        // Check line-start (ignoring spaces/tabs) for optional `export ` + keyword
-        let at_line_start = i == 0 || chars[i - 1] == '\n';
+        let at_line_start = i == 0 || bytes[i - 1] == b'\n';
         if at_line_start {
             let mut j = i;
-            while j < len && (chars[j] == ' ' || chars[j] == '\t') {
+            while j < len && (bytes[j] == b' ' || bytes[j] == b'\t') {
                 j += 1;
             }
-            let slice: String = chars[j..].iter().collect();
+            let slice = &source[j..];
             let rest_opt = slice
                 .strip_prefix("export ")
                 .map(|r| r.trim_start())
-                .unwrap_or(slice.as_str());
+                .unwrap_or(slice);
             if let Some(after_kw) = rest_opt.strip_prefix(keyword) {
                 if after_kw.starts_with(char::is_whitespace) {
-                    // Find matching `{ ... }`
                     if let Some(open_rel) = after_kw.find('{') {
-                        let open_char_pos = j + (slice.len() - after_kw.len()) + open_rel;
+                        let open_byte_pos = j + (slice.len() - after_kw.len()) + open_rel;
                         let mut depth = 0usize;
-                        let mut k = open_char_pos;
+                        let mut k = open_byte_pos;
                         while k < len {
-                            if chars[k] == '{' {
+                            if bytes[k] == b'{' {
                                 depth += 1;
-                            } else if chars[k] == '}' {
+                            } else if bytes[k] == b'}' {
                                 depth -= 1;
                                 if depth == 0 {
                                     i = k + 1;
-                                    if i < len && chars[i] == ';' {
+                                    if i < len && bytes[i] == b';' {
                                         i += 1;
                                     }
-                                    if i < len && chars[i] == '\r' {
+                                    if i < len && bytes[i] == b'\r' {
                                         i += 1;
                                     }
-                                    if i < len && chars[i] == '\n' {
+                                    if i < len && bytes[i] == b'\n' {
                                         i += 1;
                                     }
                                     break;
@@ -252,14 +250,21 @@ fn strip_ts_keyword_blocks(source: &str, keyword: &str) -> String {
                 }
             }
         }
-        result.push(chars[i]);
-        i += 1;
+        let line_end = match source[i..].find('\n') {
+            Some(rel) => i + rel + 1,
+            None => len,
+        };
+        result.push_str(&source[i..line_end]);
+        i = line_end;
     }
     result
 }
 
 fn convert_ts_enums(source: &str) -> String {
-    let re = Regex::new(r"(?s)\benum\s+([A-Za-z_$][\w$]*)\s*\{([^{}]*)\}").unwrap();
+    use std::sync::OnceLock;
+    static RE_ENUM: OnceLock<Regex> = OnceLock::new();
+    let re = RE_ENUM
+        .get_or_init(|| Regex::new(r"(?s)\benum\s+([A-Za-z_$][\w$]*)\s*\{([^{}]*)\}").unwrap());
     re.replace_all(source, |caps: &regex::Captures<'_>| {
         let name = caps.get(1).map(|m| m.as_str()).unwrap_or("Enum");
         let body = caps.get(2).map(|m| m.as_str()).unwrap_or("");
@@ -395,6 +400,7 @@ pub struct PluginSystem {
     persisted: PersistedPluginState,
     safer_active: bool,
     cli_safe_mode: bool,
+    cache: std::sync::Mutex<Option<Vec<LoadedPlugin>>>,
 }
 
 impl PluginSystem {
@@ -414,6 +420,7 @@ impl PluginSystem {
             persisted,
             safer_active: is_safer_environment(),
             cli_safe_mode: is_safe_mode_requested(),
+            cache: std::sync::Mutex::new(None),
         }
     }
 
@@ -436,6 +443,9 @@ impl PluginSystem {
 
     pub fn set_safe_mode(&mut self, enabled: bool) -> Result<bool, String> {
         self.persisted.safe_mode = Some(enabled);
+        if let Ok(mut c) = self.cache.lock() {
+            *c = None;
+        }
         self.save_state()?;
         Ok(true)
     }
@@ -445,6 +455,15 @@ impl PluginSystem {
             return Ok(false);
         }
         self.persisted.states.insert(plugin_id.to_string(), enabled);
+        if let Ok(mut c) = self.cache.lock() {
+            if let Some(ref mut list) = *c {
+                for p in list.iter_mut() {
+                    if p.manifest.id == plugin_id {
+                        p.enabled = enabled;
+                    }
+                }
+            }
+        }
         self.save_state()?;
         Ok(true)
     }
@@ -455,6 +474,27 @@ impl PluginSystem {
     }
 
     pub fn discover_plugins(&self) -> Vec<LoadedPlugin> {
+        if let Ok(c) = self.cache.lock() {
+            if let Some(ref cached) = *c {
+                return cached.clone();
+            }
+        }
+        let out = self.scan_plugins_from_disk();
+        if let Ok(mut c) = self.cache.lock() {
+            *c = Some(out.clone());
+        }
+        out
+    }
+
+    pub fn reload_plugins(&self) -> Vec<LoadedPlugin> {
+        let out = self.scan_plugins_from_disk();
+        if let Ok(mut c) = self.cache.lock() {
+            *c = Some(out.clone());
+        }
+        out
+    }
+
+    fn scan_plugins_from_disk(&self) -> Vec<LoadedPlugin> {
         let safe_mode = self.is_safe_mode();
         let mut out = Vec::new();
         let Ok(entries) = fs::read_dir(&self.user_plugins_dir) else {

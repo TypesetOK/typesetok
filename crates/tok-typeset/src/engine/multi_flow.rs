@@ -650,13 +650,15 @@ impl TypesettingEngine {
                                                     .or_insert_with(|| {
                                                         self.font_manager.session(font_fam)
                                                     });
-                                                Self::typeset_with_session_shaped_opts(
+                                                Self::typeset_with_session_shaped_full(
                                                     session,
                                                     &sub_para,
                                                     Some(p_style),
                                                     &profile,
                                                     *font_sz,
                                                     *line_h,
+                                                    Some(&self.config.masoretic_typography),
+                                                    Some(&self.config.justification),
                                                 )
                                             };
                                             if min_cluster > 0 {
@@ -998,13 +1000,15 @@ impl TypesettingEngine {
                                             .entry(font_fam.clone())
                                             .or_insert_with(|| self.font_manager.session(font_fam));
                                         let profile = MeasureProfile::uniform(nominal_w);
-                                        let mut rebroken = Self::typeset_with_session_shaped_opts(
+                                        let mut rebroken = Self::typeset_with_session_shaped_full(
                                             session,
                                             &sub_para,
                                             Some(p_style),
                                             &profile,
                                             *font_sz,
                                             *line_h,
+                                            Some(&self.config.masoretic_typography),
+                                            Some(&self.config.justification),
                                         );
                                         if min_cluster > 0 {
                                             for rb_line in &mut rebroken {
@@ -1251,9 +1255,35 @@ impl TypesettingEngine {
                 ..Default::default()
             });
 
+            if let Some(last_page) = pages.last_mut() {
+                let mut media_paras: HashMap<tok_core::id::NodeId, &ParagraphNode> = HashMap::new();
+                for flow in &first_sec.flows {
+                    for p in &flow.paragraphs {
+                        if p.image.is_some() || p.ornament.is_some() {
+                            media_paras.insert(p.id, p);
+                        }
+                    }
+                }
+                let is_doc_rtl = doc.metadata.progression != tok_core::styles::Progression::Ltr;
+                Self::attach_media_to_single_column_page(last_page, &media_paras, is_doc_rtl);
+            }
+
             current_page_num += 1;
 
-            if all_exhausted || !any_lines_placed || current_page_num > 500 {
+            if all_exhausted || !any_lines_placed || current_page_num > 5000 {
+                if !all_exhausted && current_page_num > 5000 {
+                    if let Some(last_page) = pages.last_mut() {
+                        let page_index = last_page.page_index;
+                        last_page.diagnostics.push(crate::diagnostics::LayoutDiagnostic {
+                            code: "MULTI_FLOW_PAGE_CAP_REACHED".to_string(),
+                            severity: crate::diagnostics::DiagnosticSeverity::Warning,
+                            message: "Multi-flow pagination reached the 5000-page safety cap with remaining content.".to_string(),
+                            page_index,
+                            bottom_delta_pt: None,
+                            waiver: None,
+                        });
+                    }
+                }
                 break;
             }
         }
@@ -1266,6 +1296,72 @@ impl TypesettingEngine {
             }) {
                 let _ = p;
                 pages.push(self.new_blank_page(pages.len() + 1));
+            }
+        }
+
+        // Verify bidirectional anchor-cascade invariants on produced multi-flow pages.
+        if let Some(ref anchor_map) = doc.multi_flow_anchors {
+            if !anchor_map.anchors.is_empty() {
+                let mut node_to_page: HashMap<tok_core::id::NodeId, usize> = HashMap::new();
+                let mut page_allocations: HashMap<
+                    FlowId,
+                    std::collections::BTreeMap<usize, Vec<tok_core::id::NodeId>>,
+                > = HashMap::new();
+                for page in &pages {
+                    let p_num = page.page_index + 1;
+                    for frame in &page.frames {
+                        let base_fid = frame
+                            .flow_id
+                            .strip_suffix("_expansion")
+                            .unwrap_or(&frame.flow_id);
+                        let fid = FlowId::new(base_fid);
+                        for line in &frame.lines {
+                            if let Some(pid) = line.paragraph_id {
+                                node_to_page.entry(pid).or_insert(p_num);
+                                let bucket = page_allocations
+                                    .entry(fid.clone())
+                                    .or_default()
+                                    .entry(p_num)
+                                    .or_default();
+                                if bucket.last().copied() != Some(pid) {
+                                    bucket.push(pid);
+                                }
+                            }
+                        }
+                    }
+                }
+                let cascade_result = crate::co_pagination::CascadeLayoutResult {
+                    node_to_page,
+                    page_allocations,
+                    cascade_events: Vec::new(),
+                    total_pages: pages.len(),
+                };
+                if let Err(violation) = crate::co_pagination::AnchorCascadeEngine::verify_invariants(
+                    &cascade_result,
+                    anchor_map,
+                ) {
+                    let target_idx = match violation {
+                        crate::co_pagination::CascadeViolation::CommentaryLeadsPrimary {
+                            commentary_page,
+                            ..
+                        } => commentary_page.saturating_sub(1),
+                        crate::co_pagination::CascadeViolation::IntraStreamOrderInverted {
+                            succeeding_page,
+                            ..
+                        } => succeeding_page.saturating_sub(1),
+                    }
+                    .min(pages.len().saturating_sub(1));
+                    if let Some(p) = pages.get_mut(target_idx) {
+                        p.diagnostics.push(crate::diagnostics::LayoutDiagnostic {
+                            code: "ANCHOR_CASCADE_VIOLATION".to_string(),
+                            severity: crate::diagnostics::DiagnosticSeverity::Warning,
+                            message: violation.to_string(),
+                            page_index: p.page_index,
+                            bottom_delta_pt: None,
+                            waiver: None,
+                        });
+                    }
+                }
             }
         }
 
@@ -1350,12 +1446,16 @@ impl TypesettingEngine {
                                 };
 
                                 let session = self.font_manager.session(&font_family);
-                                let new_lines = Self::typeset_with_session(
+                                let profile = MeasureProfile::uniform(flow_width);
+                                let new_lines = Self::typeset_with_session_shaped_full(
                                     &session,
                                     p,
-                                    flow_width,
+                                    Some(style),
+                                    &profile,
                                     font_size,
                                     line_height,
+                                    Some(&self.config.masoretic_typography),
+                                    Some(&self.config.justification),
                                 );
 
                                 if new_lines.len() == old_lines.len() {

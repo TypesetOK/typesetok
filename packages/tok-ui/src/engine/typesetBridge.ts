@@ -34,6 +34,10 @@ export interface GlyphBox {
   height: number;
   character?: string;
   font_index?: number;
+  color_index?: number;
+  underline?: boolean;
+  italic?: boolean;
+  fake_bold?: boolean;
   /** Horizontal widening of an Ahalterm letter's shape (0.12 = 12% wider), set by justification Tier 2. */
   stretch?: number;
 }
@@ -87,6 +91,7 @@ export interface LineBox {
   text: string;
   is_rtl: boolean;
   fonts?: string[];
+  colors?: ColorJson[];
   is_drop_cap?: boolean;
   x_offset?: number;
   alignment?: 'Justified' | 'JustifiedAll' | 'InvertedGoblet' | 'Right' | 'Left' | 'Center';
@@ -112,6 +117,19 @@ export interface BreakToken {
   char_offset: number;
 }
 
+export interface ImageCropRect {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export interface ImageBorderStyle {
+  width_pt: number;
+  color: string;
+  radius_pt?: number;
+}
+
 export interface PlacedImageBox {
   asset_path: string;
   rect: PhysicalRect;
@@ -120,6 +138,11 @@ export interface PlacedImageBox {
   effective_dpi_x: number;
   effective_dpi_y: number;
   paragraph_id?: string | null;
+  wrap_mode?: string;
+  standoff_pt?: number;
+  rotation_deg?: number;
+  crop?: ImageCropRect | null;
+  border?: ImageBorderStyle | null;
 }
 
 export interface PlacedOrnamentBox {
@@ -284,6 +307,101 @@ function renderVisualRunsHtml(runs: VisualLineRun[], isPrimary: boolean): string
   }).join('');
 }
 
+/**
+ * Renders a line using engine-computed per-word/per-cluster coordinates (`g.x`, `g.y`, `g.stretch`)
+ * matching PDF placement directly, while keeping combining marks grouped with their base letter.
+ */
+export function renderGlyphExactLineContent(
+  line: LineBox,
+  lineBoxLeft: number,
+  isPrimary: boolean
+): string | null {
+  const glyphs = line.glyphs;
+  if (!glyphs || glyphs.length === 0) return null;
+  if (!glyphs.every((g) => Number.isFinite(g.x) && typeof g.character === 'string' && g.character.length > 0)) {
+    return null;
+  }
+
+  // Group adjacent non-space glyphs that share font/color/stretch into contiguous positioned spans
+  // so Hebrew combining marks (niqqud/taamim) stay attached to their base letters for HarfBuzz shaping.
+  type Run = {
+    text: string;
+    x: number;
+    width: number;
+    y: number;
+    fontIndex: number;
+    colorIndex: number;
+    stretch: number;
+    underline: boolean;
+    italic: boolean;
+    fakeBold: boolean;
+  };
+  const runs: Run[] = [];
+  for (const g of glyphs) {
+    if (g.character === ' ') continue;
+    const stretch = g.stretch && g.stretch > 0.001 ? g.stretch : 0;
+    const last = runs[runs.length - 1];
+    const gap = last ? Math.abs(g.x - (last.x + last.width)) : Infinity;
+    const isCombining = g.width <= 0.001;
+    const canMerge =
+      last &&
+      gap < 0.75 &&
+      !isCombining &&
+      stretch === 0 &&
+      last.stretch === 0 &&
+      last.fontIndex === (g.font_index ?? 0) &&
+      last.colorIndex === (g.color_index ?? 0) &&
+      last.underline === Boolean(g.underline) &&
+      last.italic === Boolean(g.italic) &&
+      last.fakeBold === Boolean(g.fake_bold);
+    if (last && (isCombining || canMerge)) {
+      last.text += g.character;
+      last.width = Math.max(last.width, g.x + g.width - last.x);
+    } else {
+      runs.push({
+        text: g.character!,
+        x: g.x,
+        width: g.width,
+        y: g.y || 0,
+        fontIndex: g.font_index ?? 0,
+        colorIndex: g.color_index ?? 0,
+        stretch,
+        underline: Boolean(g.underline),
+        italic: Boolean(g.italic),
+        fakeBold: Boolean(g.fake_bold),
+      });
+    }
+  }
+  if (runs.length === 0) return null;
+
+  return runs
+    .map((r) => {
+      const leftPt = r.x - lineBoxLeft;
+      const font = formatEngineFont(line.fonts?.[r.fontIndex], isPrimary);
+      const color = line.colors?.[r.colorIndex] ? safeCssColor(colorJsonToCss(line.colors[r.colorIndex])) : undefined;
+      const styleParts = [
+        'position: absolute',
+        `left: ${leftPt.toFixed(2)}pt`,
+        'top: 0',
+        `font-family: ${font.fontFamily}`,
+        'white-space: nowrap',
+      ];
+      if (Math.abs(r.y) > 0.05) styleParts.push(`transform: translateY(${(-r.y).toFixed(2)}pt)`);
+      if (r.stretch > 0) {
+        const tf = Math.abs(r.y) > 0.05
+          ? `translateY(${(-r.y).toFixed(2)}pt) scaleX(${(1 + r.stretch).toFixed(4)})`
+          : `scaleX(${(1 + r.stretch).toFixed(4)})`;
+        styleParts.push(`transform: ${tf}`, 'transform-origin: left baseline', 'display: inline-block');
+      }
+      if (color) styleParts.push(`color: ${color}`);
+      if (r.italic) styleParts.push('font-style: italic');
+      if (r.fakeBold || font.fontWeight === 700) styleParts.push('font-weight: 700');
+      if (r.underline) styleParts.push('text-decoration: underline');
+      return `<span class="tok-glyph-run" style="${styleParts.join('; ')};">${escapeHtml(r.text)}</span>`;
+    })
+    .join('');
+}
+
 const ALLOWED_INLINE_TAGS = new Set(['b', 'strong', 'em', 'i', 'span', 'mark']);
 
 export function renderLineText(text: string, isDropCap = false): string {
@@ -310,12 +428,47 @@ export function renderLineText(text: string, isDropCap = false): string {
  * Uses exact text positions, line heights, baselines, paragraph IDs,
  * and page dimensions calculated by the Rust typesetting engine.
  */
-function renderPlacedImageInner(assetPath: string, _dpi: number): string {
-  const safePath = escapeHtml(assetPath);
-  return `<img src="${safePath}" alt="${safePath}" style="width: 100%; height: 100%; object-fit: contain; display: block;" />`;
+function renderPlacedImageInner(img: PlacedImageBox, _dpi: number): string {
+  const safePath = escapeHtml(img.asset_path);
+  let imgStyle = 'width: 100%; height: 100%; object-fit: contain; display: block;';
+  if (img.crop) {
+    const ct = Math.max(0, Math.min(0.45, img.crop.top || 0));
+    const cr = Math.max(0, Math.min(0.45, img.crop.right || 0));
+    const cb = Math.max(0, Math.min(0.45, img.crop.bottom || 0));
+    const cl = Math.max(0, Math.min(0.45, img.crop.left || 0));
+    const visW = Math.max(0.1, 1 - cl - cr);
+    const visH = Math.max(0.1, 1 - ct - cb);
+    imgStyle = `position: absolute; width: ${(100 / visW).toFixed(2)}%; height: ${(100 / visH).toFixed(2)}%; left: ${(-(cl / visW) * 100).toFixed(2)}%; top: ${(-(ct / visH) * 100).toFixed(2)}%; object-fit: fill; display: block;`;
+  }
+  return `<img src="${safePath}" alt="${safePath}" style="${imgStyle}" />`;
 }
 
-export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineRunLookup): PageDescriptor[] {
+function placedImageExtraCss(img: PlacedImageBox): string {
+  let css = '';
+  if (typeof img.rotation_deg === 'number' && Math.abs(img.rotation_deg) > 0.01) {
+    css += ` transform: rotate(${img.rotation_deg.toFixed(2)}deg); transform-origin: center center;`;
+  }
+  if (img.border && img.border.width_pt > 0) {
+    const bc = safeCssColor(img.border.color) || '#000000';
+    css += ` border: ${img.border.width_pt.toFixed(2)}pt solid ${bc};`;
+    if (img.border.radius_pt && img.border.radius_pt > 0) {
+      css += ` border-radius: ${img.border.radius_pt.toFixed(2)}pt;`;
+    }
+  }
+  return css;
+}
+
+export interface LayoutRenderOptions {
+  /** Render lines using engine-exact per-cluster `g.x`/`g.y`/`g.stretch` coordinates matching PDF placement. */
+  glyphExact?: boolean;
+}
+
+export function layoutToPageDescriptors(
+  pages: PageLayoutBox[],
+  lineRuns?: LineRunLookup,
+  options?: LayoutRenderOptions
+): PageDescriptor[] {
+  const glyphExact = Boolean(options?.glyphExact);
   if (!Array.isArray(pages) || pages.length === 0) {
     return [];
   }
@@ -440,7 +593,7 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
           const dpi = Math.round(Math.min(img.effective_dpi_x, img.effective_dpi_y));
           const lowDpiClass = dpi > 0 && dpi < 300 ? ' tok-low-dpi' : '';
           const paraAttr = line.paragraph_id ? ` data-para-id="${escapeHtml(String(line.paragraph_id))}"` : '';
-          return `<div class="tok-line-box tok-placed-image tok-inline-image${lowDpiClass}" data-line-index="${line.line_index}"${paraAttr} data-asset-path="${escapeHtml(img.asset_path)}" data-dpi="${dpi}" style="position: absolute; top: ${imgTop.toFixed(2)}pt; left: ${img.rect.x.toFixed(2)}pt; width: ${img.rect.width.toFixed(2)}pt; height: ${img.rect.height.toFixed(2)}pt; overflow: hidden; box-sizing: border-box;">${renderPlacedImageInner(img.asset_path, dpi)}</div>`;
+          return `<div class="tok-line-box tok-placed-image tok-inline-image${lowDpiClass}" data-line-index="${line.line_index}"${paraAttr} data-asset-path="${escapeHtml(img.asset_path)}" data-dpi="${dpi}" style="position: absolute; top: ${imgTop.toFixed(2)}pt; left: ${img.rect.x.toFixed(2)}pt; width: ${img.rect.width.toFixed(2)}pt; height: ${img.rect.height.toFixed(2)}pt; overflow: hidden; box-sizing: border-box;${placedImageExtraCss(img)}">${renderPlacedImageInner(img, dpi)}</div>`;
         }
         let boxLeft = line.x_offset || 0;
         let boxRight = widthPt;
@@ -459,8 +612,8 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
           const left = gl;
           const right = gr;
           if (Number.isFinite(left) && Number.isFinite(right) && right > left && widthPt - right > 1) {
-            boxLeft = Math.max(0, left);
-            boxRight = Math.min(widthPt, right);
+            boxLeft = left;
+            boxRight = right;
             glyphPlaced = true;
           }
         }
@@ -528,13 +681,16 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
         const boxBoundsStyle = hasCustomBounds
           ? `left: ${boxLeft.toFixed(2)}pt; width: ${lineMeasure.toFixed(2)}pt;`
           : 'left: 0; right: 0;';
-        const located = line.visual_runs?.length ? undefined : locatedLines?.get(line);
-        const contentHtml = (line.visual_runs && line.visual_runs.length > 0)
-          ? renderVisualRunsHtml(line.visual_runs, isPrimary)
-          : ((located
-            ? renderStyledLine(line.text, located, (family) => formatEngineFont(family, isPrimary).fontFamily)
-            : null) ?? renderLineText(line.text, line.is_drop_cap));
-        const paraColor = line.visual_runs?.length ? undefined : safeCssColor(located?.source.color);
+        const glyphExactHtml = glyphExact ? renderGlyphExactLineContent(line, boxLeft, isPrimary) : null;
+        const located = line.visual_runs?.length || glyphExactHtml ? undefined : locatedLines?.get(line);
+        const contentHtml = glyphExactHtml
+          ?? ((line.visual_runs && line.visual_runs.length > 0)
+            ? renderVisualRunsHtml(line.visual_runs, isPrimary)
+            : ((located
+              ? renderStyledLine(line.text, located, (family) => formatEngineFont(family, isPrimary).fontFamily)
+              : null) ?? renderLineText(line.text, line.is_drop_cap)));
+        const renderModeAttr = glyphExactHtml ? ' data-render-mode="glyph-exact"' : '';
+        const paraColor = line.visual_runs?.length || glyphExactHtml ? undefined : safeCssColor(located?.source.color);
         const colorStyle = paraColor ? ` color: ${paraColor};` : '';
         let hjAttrs = '';
         if (typeof line.adjustment_ratio === 'number' && Number.isFinite(line.adjustment_ratio)) {
@@ -543,7 +699,7 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
           hjAttrs = ` data-adj-ratio="${line.adjustment_ratio.toFixed(3)}" data-hj-tier="${tier}"`;
         }
 
-        return `<div class="tok-line-box tok-line" data-line-index="${line.line_index}"${paraAttr} data-baseline-y="${line.baseline_y}" data-line-height="${line.height}" data-line-width="${line.width}" data-align="${lineAlign}"${isJustifiedLine ? ' data-justify="1"' : ''}${hjAttrs}${fitAttrs} style="position: absolute; top: ${topOffsetPt.toFixed(2)}pt; ${boxBoundsStyle} height: ${lineHPt.toFixed(2)}pt; line-height: ${lineHPt.toFixed(2)}pt; text-align: ${textAlignCss}; ${fontStyle}${colorStyle} direction: ${line.is_rtl ? 'rtl' : 'ltr'}; font-feature-settings: 'kern' 1, 'mark' 1, 'mkmk' 1; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; white-space: nowrap !important; overflow: visible; contain: layout style;">${contentHtml}</div>`;
+        return `<div class="tok-line-box tok-line" data-line-index="${line.line_index}"${paraAttr} data-baseline-y="${line.baseline_y}" data-line-height="${line.height}" data-line-width="${line.width}" data-align="${lineAlign}"${isJustifiedLine ? ' data-justify="1"' : ''}${renderModeAttr}${hjAttrs}${fitAttrs} style="position: absolute; top: ${topOffsetPt.toFixed(2)}pt; ${boxBoundsStyle} height: ${lineHPt.toFixed(2)}pt; line-height: ${lineHPt.toFixed(2)}pt; text-align: ${textAlignCss}; ${fontStyle}${colorStyle} direction: ${line.is_rtl ? 'rtl' : 'ltr'}; font-feature-settings: 'kern' 1, 'mark' 1, 'mkmk' 1; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; white-space: nowrap !important; overflow: visible; contain: layout style;">${contentHtml}</div>`;
       }).join('\n');
 
       let oversetLines = frame.overset_lines ?? 0;
@@ -577,7 +733,7 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
              data-rect-y="${frame.rect.y}"
              data-rect-w="${frame.rect.width}"
              data-rect-h="${frame.rect.height}"${oversetAttrs}
-             style="position: absolute; left: ${leftPt.toFixed(2)}pt; top: ${topPt.toFixed(2)}pt; width: ${widthPt.toFixed(2)}pt; height: ${heightPt.toFixed(2)}pt; overflow: hidden;">
+             style="position: absolute; left: ${leftPt.toFixed(2)}pt; top: ${topPt.toFixed(2)}pt; width: ${widthPt.toFixed(2)}pt; height: ${heightPt.toFixed(2)}pt; overflow: visible;">
           <div class="tok-frame-inner" style="position: relative; width: 100%; height: 100%;">
             ${separatorRuleHtml}
             ${linesHtml}
@@ -604,7 +760,7 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
       .map((img) => {
         const dpi = Math.round(Math.min(img.effective_dpi_x, img.effective_dpi_y));
         const lowDpiClass = dpi > 0 && dpi < 300 ? ' tok-low-dpi' : '';
-        return `<div class="tok-placed-image${lowDpiClass}" data-asset-path="${escapeHtml(img.asset_path)}" data-dpi="${dpi}" style="position: absolute; left: ${img.rect.x.toFixed(2)}pt; top: ${img.rect.y.toFixed(2)}pt; width: ${img.rect.width.toFixed(2)}pt; height: ${img.rect.height.toFixed(2)}pt; overflow: hidden; box-sizing: border-box; pointer-events: none;">${renderPlacedImageInner(img.asset_path, dpi)}</div>`;
+        return `<div class="tok-placed-image${lowDpiClass}" data-asset-path="${escapeHtml(img.asset_path)}" data-dpi="${dpi}" style="position: absolute; left: ${img.rect.x.toFixed(2)}pt; top: ${img.rect.y.toFixed(2)}pt; width: ${img.rect.width.toFixed(2)}pt; height: ${img.rect.height.toFixed(2)}pt; overflow: hidden; box-sizing: border-box; pointer-events: none;${placedImageExtraCss(img)}">${renderPlacedImageInner(img, dpi)}</div>`;
       })
       .join('\n');
 

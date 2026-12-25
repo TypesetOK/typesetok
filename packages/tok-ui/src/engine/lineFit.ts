@@ -137,6 +137,7 @@ export function fitJustifiedLines(root: HTMLElement): void {
   // Phase 1 (DOM writes): reset and insert space/ahalterms boxes without reading layout.
   const prepared: Array<{ line: HTMLElement; targetPt: number }> = [];
   for (const line of lines) {
+    if (line.dataset.tokFitted === '1') continue;
     try {
       resetLine(line);
       const targetPt = Number(line.dataset.lineWidth);
@@ -151,6 +152,7 @@ export function fitJustifiedLines(root: HTMLElement): void {
       /* a line that cannot be prepared is left as the browser painted it */
     }
   }
+  if (prepared.length === 0) return;
 
   // Phase 2 (DOM reads): measure all lines in a single layout pass.
   const pendingWrites: Array<{ line: HTMLElement; letterSpacing: string }> = [];
@@ -158,6 +160,7 @@ export function fitJustifiedLines(root: HTMLElement): void {
     try {
       const fontPx = parseFloat(getComputedStyle(line).fontSize) || 12;
       const residual = targetPt * PT_TO_PX - naturalWidthPx(line);
+      line.dataset.tokFitted = '1';
       if (!Number.isFinite(residual) || Math.abs(residual) < 0.3) continue;
       const loose = textNodes(line)
         .filter((n) => !n.parentElement?.closest('span.tok-sp, span.tok-ah'))

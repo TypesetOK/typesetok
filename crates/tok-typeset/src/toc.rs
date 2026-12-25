@@ -193,14 +193,9 @@ impl TocLayoutEngine {
     ) -> Vec<PageLayoutBox> {
         let cfg = engine.config();
         let is_rtl = doc.metadata.progression != Progression::Ltr;
-        let content_x = if is_rtl {
-            cfg.margin_outer_pt
-        } else {
-            cfg.margin_inner_pt
-        };
-        let content_y = cfg.margin_top_pt;
-        let content_w = (cfg.page_width_pt - cfg.margin_inner_pt - cfg.margin_outer_pt).max(60.0);
-        let content_h = (cfg.page_height_pt - cfg.margin_top_pt - cfg.margin_bottom_pt).max(60.0);
+        let first_rect = engine.content_rect_for_side(crate::SpreadSide::Recto);
+        let content_w = first_rect.width.max(60.0);
+        let content_h = first_rect.height.max(60.0);
 
         let mut all_lines: Vec<LineBox> = Vec::new();
         let mut cursor_y = 0.0f32;
@@ -263,63 +258,103 @@ impl TocLayoutEngine {
                         .0
                         .total_width_pt;
                     let leader_w = (avail_w - title_w - page_w - space_w * 2.0).max(dot_w * 2.0);
-                    let dot_count = ((leader_w / dot_w).floor() as usize).clamp(2, 120);
+                    let dot_count = ((leader_w / dot_w).floor() as usize).clamp(2, 240);
                     let dots: String =
                         std::iter::repeat_n(config.dot_leader_char, dot_count).collect();
                     let formatted = format!("{} {} {}", entry.title, dots, page_str);
 
-                    let entry_style = ParagraphStyle {
-                        id: "toc-entry".into(),
-                        name: "TOC Entry".into(),
-                        font_family: config.font_family.clone(),
-                        font_size_pt: config.font_size_pt,
-                        line_height_pt: config.line_height_pt,
+                    let title_run = session.shape(&entry.title, config.font_size_pt, is_rtl).0;
+                    let page_run = session.shape(&page_str, config.font_size_pt, is_rtl).0;
+                    let dots_run = session.shape(&dots, config.font_size_pt, false).0;
+                    let mut line_glyphs = Vec::with_capacity(
+                        title_run.glyphs.len() + dots_run.glyphs.len() + page_run.glyphs.len(),
+                    );
+                    let push_run = |out: &mut Vec<crate::geometry::GlyphBox>,
+                                    run: crate::shaper::ShapedRun,
+                                    start_x: f32| {
+                        let mut pen_x = start_x;
+                        for g in run.glyphs {
+                            out.push(crate::geometry::GlyphBox {
+                                glyph_id: g.glyph_id,
+                                cluster: g.cluster,
+                                x: pen_x + g.x_offset,
+                                y: g.y_offset,
+                                width: g.x_advance,
+                                height: config.font_size_pt,
+                                character: g.character,
+                                font_index: 0,
+                                color_index: 0,
+                                underline: false,
+                                italic: false,
+                                fake_bold: false,
+                                stretch: 0.0,
+                            });
+                            pen_x += g.x_advance;
+                        }
+                    };
+                    if is_rtl {
+                        // Flush page number to left edge (0.0), title flush to right edge (avail_w).
+                        let page_x = 0.0;
+                        let title_x = (avail_w - title_run.total_width_pt).max(0.0);
+                        let dots_x = page_x + page_run.total_width_pt + space_w;
+                        let dots_end = (title_x - space_w).max(dots_x);
+                        let avail_dots_w = dots_end - dots_x;
+                        let dots_clipped = if dots_run.total_width_pt > avail_dots_w && dot_w > 0.0
+                        {
+                            let n = (avail_dots_w / dot_w).floor() as usize;
+                            let clipped: String =
+                                std::iter::repeat_n(config.dot_leader_char, n).collect();
+                            session.shape(&clipped, config.font_size_pt, false).0
+                        } else {
+                            dots_run
+                        };
+                        push_run(&mut line_glyphs, page_run, page_x);
+                        if !dots_clipped.glyphs.is_empty() {
+                            push_run(&mut line_glyphs, dots_clipped, dots_x);
+                        }
+                        push_run(&mut line_glyphs, title_run, title_x);
+                    } else {
+                        // Flush title to left edge (indent), page number flush to right edge (content_w).
+                        let title_x = indent;
+                        let page_x = (content_w - page_run.total_width_pt).max(title_x);
+                        let dots_x = title_x + title_run.total_width_pt + space_w;
+                        let dots_end = (page_x - space_w).max(dots_x);
+                        let avail_dots_w = dots_end - dots_x;
+                        let dots_clipped = if dots_run.total_width_pt > avail_dots_w && dot_w > 0.0
+                        {
+                            let n = (avail_dots_w / dot_w).floor() as usize;
+                            let clipped: String =
+                                std::iter::repeat_n(config.dot_leader_char, n).collect();
+                            session.shape(&clipped, config.font_size_pt, false).0
+                        } else {
+                            dots_run
+                        };
+                        push_run(&mut line_glyphs, title_run, title_x);
+                        if !dots_clipped.glyphs.is_empty() {
+                            push_run(&mut line_glyphs, dots_clipped, dots_x);
+                        }
+                        push_run(&mut line_glyphs, page_run, page_x);
+                    }
+
+                    cursor_y += config.line_height_pt;
+                    all_lines.push(LineBox {
+                        line_index: all_lines.len(),
+                        paragraph_id: Some(entry.target_node_id),
+                        baseline_y: cursor_y,
+                        height: config.line_height_pt,
+                        width: content_w,
+                        glyphs: line_glyphs,
+                        text: formatted,
+                        is_rtl,
+                        fonts: vec![config.font_family.clone()],
+                        x_offset: 0.0,
                         alignment: if is_rtl {
                             TextAlignment::Right
                         } else {
                             TextAlignment::Left
                         },
                         ..Default::default()
-                    };
-                    let entry_para =
-                        ParagraphNode::new(FractionalIndex::initial(), "toc-entry", &formatted);
-                    let mut shaped_lines = engine.typeset_paragraph_shaped_with_style(
-                        &entry_para,
-                        Some(&entry_style),
-                        &config.font_family,
-                        &MeasureProfile::uniform(avail_w),
-                        config.font_size_pt,
-                        config.line_height_pt,
-                    );
-                    let first_line = shaped_lines.drain(..).next();
-                    if let Some(mut line) = first_line {
-                        cursor_y += config.line_height_pt;
-                        line.line_index = all_lines.len();
-                        line.paragraph_id = Some(entry.target_node_id);
-                        line.baseline_y = cursor_y;
-                        line.x_offset = if is_rtl { 0.0 } else { indent };
-                        all_lines.push(line);
-                    } else {
-                        cursor_y += config.line_height_pt;
-                        all_lines.push(LineBox {
-                            line_index: all_lines.len(),
-                            paragraph_id: Some(entry.target_node_id),
-                            baseline_y: cursor_y,
-                            height: config.line_height_pt,
-                            width: avail_w,
-                            glyphs: Vec::new(),
-                            text: formatted,
-                            is_rtl,
-                            fonts: vec![config.font_family.clone()],
-                            x_offset: if is_rtl { 0.0 } else { indent },
-                            alignment: if is_rtl {
-                                TextAlignment::Right
-                            } else {
-                                TextAlignment::Left
-                            },
-                            ..Default::default()
-                        });
-                    }
+                    });
                 }
             }
             TocLayoutMode::InlineRunIn => {
@@ -374,6 +409,12 @@ impl TocLayoutEngine {
             let rel_y = line.baseline_y - page_start_y;
             if rel_y > content_h && !current_lines.is_empty() {
                 let p_idx = pages.len();
+                let side = if p_idx.is_multiple_of(2) {
+                    crate::SpreadSide::Recto
+                } else {
+                    crate::SpreadSide::Verso
+                };
+                let page_rect = engine.content_rect_for_side(side);
                 let gem = GematriaEngine::to_hebrew_numeral(p_idx + 1);
                 pages.push(PageLayoutBox::new(
                     p_idx,
@@ -382,7 +423,7 @@ impl TocLayoutEngine {
                     vec![TextFrameBox {
                         frame_id: format!("toc-frame-{}", p_idx),
                         flow_id: "toc".to_string(),
-                        rect: PhysicalRect::new(content_x, content_y, content_w, content_h),
+                        rect: PhysicalRect::new(page_rect.x, page_rect.y, content_w, content_h),
                         lines: std::mem::take(&mut current_lines),
                     }],
                     None,
@@ -396,6 +437,12 @@ impl TocLayoutEngine {
 
         if !current_lines.is_empty() || pages.is_empty() {
             let p_idx = pages.len();
+            let side = if p_idx.is_multiple_of(2) {
+                crate::SpreadSide::Recto
+            } else {
+                crate::SpreadSide::Verso
+            };
+            let page_rect = engine.content_rect_for_side(side);
             let gem = GematriaEngine::to_hebrew_numeral(p_idx + 1);
             pages.push(PageLayoutBox::new(
                 p_idx,
@@ -404,7 +451,7 @@ impl TocLayoutEngine {
                 vec![TextFrameBox {
                     frame_id: format!("toc-frame-{}", p_idx),
                     flow_id: "toc".to_string(),
-                    rect: PhysicalRect::new(content_x, content_y, content_w, content_h),
+                    rect: PhysicalRect::new(page_rect.x, page_rect.y, content_w, content_h),
                     lines: current_lines,
                 }],
                 None,

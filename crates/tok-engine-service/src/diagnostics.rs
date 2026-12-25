@@ -630,7 +630,8 @@ fn draw_line_box(
     font_manager: &FontManager,
     font_cache: &mut HashMap<String, Option<Arc<FontData>>>,
 ) {
-    let base_x_pt = origin_x_pt + line.x_offset;
+    // Engine glyph coordinates (g.x) are already frame-relative; do not double-add line.x_offset.
+    let base_x_pt = origin_x_pt;
     let base_y_pt = origin_y_pt + line.baseline_y;
 
     for g in &line.glyphs {

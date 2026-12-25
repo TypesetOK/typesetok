@@ -36,23 +36,31 @@ export function icon(name: IconName, size = 16): HTMLElement {
   return span;
 }
 
-/** Application brand icon using assets/icon.png with SVG fallback. */
+/** Application brand icon using compact assets/icon-ui.png (with assets/icon.png & SVG fallback). */
 export function appIcon(size = 24, fallbackSize = Math.round(size * 0.65)): HTMLElement {
   const wrap = el('span', 'tok-app-icon', {
     'aria-hidden': 'true',
     style: `width:${size}px;height:${size}px;display:inline-flex;align-items:center;justify-content:center;flex:none;overflow:hidden;border-radius:${Math.max(4, Math.round(size * 0.22))}px;`
   });
-  const iconHref = (typeof document !== 'undefined'
+  const baseHref = (typeof document !== 'undefined'
     ? document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.getAttribute('href')
     : null) || './assets/icon.png';
+  const uiHref = baseHref.replace(/icon\.png(\?.*)?$/i, 'icon-ui.png$1');
   const img = el('img', undefined, {
-    src: iconHref,
+    src: uiHref,
     alt: '',
     width: String(size),
     height: String(size),
+    decoding: 'async',
     style: 'width:100%;height:100%;object-fit:cover;display:block;'
   });
+  let triedFallbackPng = uiHref === baseHref;
   img.addEventListener('error', () => {
+    if (!triedFallbackPng) {
+      triedFallbackPng = true;
+      img.src = baseHref;
+      return;
+    }
     img.remove();
     wrap.appendChild(icon('brand', fallbackSize));
   });

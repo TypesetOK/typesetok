@@ -128,6 +128,102 @@ div.tok-line {{
                 page_class, p.page_index, escaped_gematria
             );
 
+            let rh_html = if let Some(ref rh) = p.running_header {
+                if !rh.suppressed
+                    && (!rh.text.trim().is_empty()
+                        || (!rh.folio_text.trim().is_empty()
+                            && rh.folio_position != tok_core::header::HeaderFolioPosition::Omit))
+                {
+                    let folio = if rh.folio_position
+                        != tok_core::header::HeaderFolioPosition::Omit
+                    {
+                        rh.folio_text.trim()
+                    } else {
+                        ""
+                    };
+                    let header_text = rh.text.trim();
+                    let placed = rh.baseline_y > 0.0 && rh.right_x > rh.left_x;
+                    let rh_size = if placed && rh.font_size_pt > 0.0 {
+                        rh.font_size_pt
+                    } else {
+                        9.0
+                    };
+                    let font_css = if !rh.font_family.is_empty() {
+                        css_font(&rh.font_family)
+                    } else {
+                        String::new()
+                    };
+                    let box_style = if placed {
+                        format!(
+                            "top: {:.2}pt; left: {:.2}pt; width: {:.2}pt; height: {:.2}pt; line-height: {:.2}pt; font-size: {:.2}pt;{}",
+                            (rh.baseline_y - rh_size).max(0.0),
+                            rh.left_x,
+                            rh.right_x - rh.left_x,
+                            rh_size * 1.3,
+                            rh_size * 1.3,
+                            rh_size,
+                            font_css
+                        )
+                    } else {
+                        format!(
+                            "top: 10pt; left: 48pt; right: 48pt; height: {:.2}pt; line-height: {:.2}pt; font-size: 9pt;{}",
+                            rh.height_pt.max(12.0),
+                            rh.height_pt.max(12.0),
+                            font_css
+                        )
+                    };
+                    if folio.is_empty()
+                        || rh.folio_position == tok_core::header::HeaderFolioPosition::Centered
+                    {
+                        let combined = if !folio.is_empty() && !header_text.is_empty() {
+                            format!("{header_text} · {folio}")
+                        } else if !header_text.is_empty() {
+                            header_text.to_string()
+                        } else {
+                            folio.to_string()
+                        };
+                        format!(
+                            "  <div class=\"tok-running-header\" style=\"position: absolute; {} text-align: center; direction: rtl;\">{}</div>\n",
+                            box_style,
+                            html_escape(&combined)
+                        )
+                    } else {
+                        let folio_on_left = (rh.folio_position
+                            == tok_core::header::HeaderFolioPosition::OuterMargin
+                            && rh.is_recto)
+                            || (rh.folio_position
+                                == tok_core::header::HeaderFolioPosition::InnerSpine
+                                && !rh.is_recto);
+                        let left_slot = if folio_on_left {
+                            format!("<span class=\"tok-rh-folio\">{}</span>", html_escape(folio))
+                        } else {
+                            "<span></span>".to_string()
+                        };
+                        let right_slot = if !folio_on_left {
+                            format!("<span class=\"tok-rh-folio\">{}</span>", html_escape(folio))
+                        } else {
+                            "<span></span>".to_string()
+                        };
+                        format!(
+                            "  <div class=\"tok-running-header\" style=\"position: absolute; {} display: flex; align-items: center; justify-content: space-between; direction: ltr;\">{}<span class=\"tok-rh-text\" dir=\"rtl\" style=\"flex: 1; text-align: center;\">{}</span>{}</div>\n",
+                            box_style,
+                            left_slot,
+                            html_escape(header_text),
+                            right_slot
+                        )
+                    }
+                } else {
+                    String::new()
+                }
+            } else {
+                String::new()
+            };
+            html.push_str(&rh_html);
+
+            for img in &p.images {
+                let _ = writeln!(html, "  {}", render_image_html(img, None));
+            }
+
             for frame in &p.frames {
                 let _ = writeln!(html,
                     "  <div class=\"tok-frame\" style=\"position: absolute; left: {:.2}pt; top: {:.2}pt; width: {:.2}pt; height: {:.2}pt; overflow: hidden;\">",
@@ -135,12 +231,69 @@ div.tok-line {{
                 );
 
                 for line in &frame.lines {
+                    let top_offset = (line.baseline_y - line.height).max(0.0);
+                    if let Some(ref row) = line.table_row {
+                        let row_h = row.rect.height.max(line.height).max(1.0);
+                        let row_w = row.rect.width.max(1.0);
+                        let top_border = if row.draw_top_rule {
+                            " border-top: 0.6pt solid #282828;"
+                        } else {
+                            ""
+                        };
+                        let header_bg = if row.is_header {
+                            " background: rgba(148,163,184,0.12);"
+                        } else {
+                            ""
+                        };
+                        let _ = writeln!(
+                            html,
+                            "    <div class=\"tok-line tok-table-row\" style=\"position: absolute; top: {:.2}pt; left: 0; width: {:.2}pt; height: {:.2}pt; box-sizing: border-box;{} border-bottom: 0.5pt solid #282828;{}\">",
+                            top_offset, row_w, row_h, top_border, header_bg
+                        );
+                        for cell in &row.cells {
+                            let cell_w = cell.rect.width.max(1.0);
+                            let cell_h = cell.rect.height.max(1.0);
+                            let _ = writeln!(
+                                html,
+                                "      <div class=\"tok-table-cell\" style=\"position: absolute; left: {:.2}pt; top: {:.2}pt; width: {:.2}pt; height: {:.2}pt; box-sizing: border-box; border-left: 0.4pt solid #666; border-right: 0.4pt solid #666; overflow: hidden;\">",
+                                cell.rect.x, cell.rect.y, cell_w, cell_h
+                            );
+                            for cl in &cell.lines {
+                                let cl_dir = if cl.is_rtl { "" } else { " dir=\"ltr\"" };
+                                let cl_font =
+                                    cl.fonts.first().map(|f| css_font(f)).unwrap_or_default();
+                                let cl_top = (cl.baseline_y - cl.height).max(0.0);
+                                let fw = if cell.is_header || row.is_header {
+                                    " font-weight: 700;"
+                                } else {
+                                    ""
+                                };
+                                let _ = writeln!(
+                                    html,
+                                    "        <div class=\"tok-table-cell-line\"{} style=\"position: absolute; top: {:.2}pt; left: 2pt; right: 2pt; height: {:.2}pt; line-height: {:.2}pt; white-space: nowrap; overflow: hidden;{}{}\">{}</div>",
+                                    cl_dir,
+                                    cl_top,
+                                    cl.height,
+                                    cl.height,
+                                    cl_font,
+                                    fw,
+                                    html_escape(&cl.text)
+                                );
+                            }
+                            html.push_str("      </div>\n");
+                        }
+                        html.push_str("    </div>\n");
+                        continue;
+                    }
+                    if let Some(ref img) = line.inline_image {
+                        let _ = writeln!(html, "    {}", render_image_html(img, Some(top_offset)));
+                        continue;
+                    }
                     // The document is RTL; LTR lines must say so or the browser
                     // reorders and right-aligns them.
                     let dir = if line.is_rtl { "" } else { " dir=\"ltr\"" };
                     // Draw the line in the font the engine measured it with.
                     let font = line.fonts.first().map(|f| css_font(f)).unwrap_or_default();
-                    let top_offset = (line.baseline_y - line.height).max(0.0);
                     let _ = writeln!(html,
                         "    <div class=\"tok-line\"{} style=\"position: absolute; top: {:.2}pt; left: 0; right: 0; height: {:.2}pt; line-height: {:.2}pt;{}\">{}</div>",
                         dir, top_offset, line.height, line.height, font, html_escape(&line.text)
@@ -162,6 +315,54 @@ div.tok-line {{
         html.push_str("</body>\n</html>\n");
         html
     }
+}
+
+fn render_image_html(img: &crate::geometry::PlacedImageBox, top_override: Option<f32>) -> String {
+    let top_pt = top_override.unwrap_or(img.rect.y);
+    let mut style = format!(
+        "position: absolute; left: {:.2}pt; top: {:.2}pt; width: {:.2}pt; height: {:.2}pt; overflow: hidden; box-sizing: border-box;",
+        img.rect.x, top_pt, img.rect.width, img.rect.height
+    );
+    if img.rotation_deg.abs() > 0.01 {
+        let _ = write!(style, " transform: rotate({:.2}deg);", img.rotation_deg);
+    }
+    if let Some(ref b) = img.border {
+        if b.width_pt > 0.0 {
+            let _ = write!(
+                style,
+                " border: {:.2}pt solid {};",
+                b.width_pt,
+                html_escape(&b.color)
+            );
+            if b.radius_pt > 0.0 {
+                let _ = write!(style, " border-radius: {:.2}pt;", b.radius_pt);
+            }
+        }
+    }
+    let img_style = if let Some(crop) = img.crop {
+        let ct = crop.top.clamp(0.0, 0.45);
+        let cr = crop.right.clamp(0.0, 0.45);
+        let cb = crop.bottom.clamp(0.0, 0.45);
+        let cl = crop.left.clamp(0.0, 0.45);
+        let vis_w = (1.0 - cl - cr).max(0.1);
+        let vis_h = (1.0 - ct - cb).max(0.1);
+        format!(
+            "position: absolute; width: {:.2}%; height: {:.2}%; left: {:.2}%; top: {:.2}%; object-fit: fill;",
+            100.0 / vis_w,
+            100.0 / vis_h,
+            -(cl / vis_w) * 100.0,
+            -(ct / vis_h) * 100.0
+        )
+    } else {
+        "width: 100%; height: 100%; object-fit: fill;".to_string()
+    };
+    format!(
+        "<div class=\"tok-placed-image\" data-asset-path=\"{}\" style=\"{}\"><img src=\"{}\" alt=\"\" style=\"{}\" /></div>",
+        html_escape(&img.asset_path),
+        style,
+        html_escape(&img.asset_path),
+        img_style
+    )
 }
 
 /// CSS declarations for an engine family: "X Bold" is family X at weight 700.
@@ -430,5 +631,101 @@ mod tests {
         assert!(html.contains("tok-page tok-page-blank tok-page-left"));
         assert!(!html.contains("tok-folio"));
         assert!(!html.contains("<div class=\"tok-line\""));
+    }
+
+    #[test]
+    fn test_html_projection_renders_tables_running_headers_and_images() {
+        use crate::geometry::{
+            PlacedImageBox, PlacedTableCellBox, PlacedTableRowBox, RunningHeaderBox,
+        };
+        let cell_line = LineBox {
+            line_index: 0,
+            baseline_y: 12.0,
+            height: 12.0,
+            width: 80.0,
+            text: "תוכן תא".to_string(),
+            is_rtl: true,
+            fonts: vec!["Frank Ruhl Libre".to_string()],
+            ..Default::default()
+        };
+        let table_line = LineBox {
+            line_index: 0,
+            baseline_y: 20.0,
+            height: 20.0,
+            width: 200.0,
+            is_rtl: true,
+            table_row: Some(PlacedTableRowBox {
+                rect: PhysicalRect::new(0.0, 0.0, 200.0, 20.0),
+                cells: vec![PlacedTableCellBox {
+                    rect: PhysicalRect::new(0.0, 0.0, 200.0, 20.0),
+                    lines: vec![cell_line],
+                    is_header: true,
+                }],
+                rules: tok_core::model::TableRules::All,
+                col_xs: vec![0.0, 200.0],
+                is_header: true,
+                draw_top_rule: true,
+                repeat_header: true,
+            }),
+            ..Default::default()
+        };
+        let page = PageLayoutBox {
+            page_index: 0,
+            page_number_gematria: "א׳".to_string(),
+            dimensions: PhysicalRect::a4_portrait(),
+            frames: vec![TextFrameBox {
+                frame_id: "f1".to_string(),
+                flow_id: "main".to_string(),
+                rect: PhysicalRect::new(50.0, 70.0, 200.0, 400.0),
+                lines: vec![table_line],
+            }],
+            running_header: Some(RunningHeaderBox {
+                text: "פרק ראשון".to_string(),
+                folio_text: "א׳".to_string(),
+                is_recto: true,
+                folio_position: tok_core::header::HeaderFolioPosition::OuterMargin,
+                suppressed: false,
+                height_pt: 14.0,
+                baseline_y: 42.0,
+                left_x: 50.0,
+                right_x: 250.0,
+                font_size_pt: 10.0,
+                font_family: "Frank Ruhl Libre".to_string(),
+            }),
+            images: vec![PlacedImageBox {
+                asset_path: "images/pic.png".to_string(),
+                rect: PhysicalRect::new(60.0, 120.0, 100.0, 60.0),
+                intrinsic_width_px: 400,
+                intrinsic_height_px: 240,
+                effective_dpi_x: 288.0,
+                effective_dpi_y: 288.0,
+                paragraph_id: None,
+                wrap_mode: tok_core::model::ImageWrapMode::Inline,
+                standoff_pt: 0.0,
+                rotation_deg: 12.0,
+                crop: Some(tok_core::model::ImageCropRect {
+                    top: 0.1,
+                    right: 0.0,
+                    bottom: 0.1,
+                    left: 0.0,
+                }),
+                border: Some(tok_core::model::ImageBorderStyle {
+                    width_pt: 1.5,
+                    color: "#222222".to_string(),
+                    radius_pt: 3.0,
+                }),
+            }],
+            ..Default::default()
+        };
+        let html = HtmlProjectionCompiler::compile_to_html(&[page], 210.0, 297.0);
+        assert!(html.contains("tok-table-row"));
+        assert!(html.contains("tok-table-cell"));
+        assert!(html.contains("תוכן תא"));
+        assert!(html.contains("tok-running-header"));
+        assert!(html.contains("פרק ראשון"));
+        assert!(html.contains("tok-rh-folio"));
+        assert!(html.contains("<img src=\"images/pic.png\""));
+        assert!(html.contains("rotate(12.00deg)"));
+        assert!(html.contains("border: 1.50pt solid #222222"));
     }
 }

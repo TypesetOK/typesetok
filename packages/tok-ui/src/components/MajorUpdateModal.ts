@@ -14,6 +14,7 @@ export class MajorUpdateModal {
   public element: HTMLElement;
   private callbacks: MajorUpdateModalCallbacks;
   private isVisible = false;
+  private renderedKey = '';
   private modal: ModalController;
   private stateManager: UpdatesStateManager;
   private currentEntry?: ChangelogEntry;
@@ -26,6 +27,7 @@ export class MajorUpdateModal {
     this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: false });
 
     i18n.onChange(() => {
+      this.renderedKey = '';
       if (this.isVisible) this.render();
     });
   }
@@ -41,7 +43,10 @@ export class MajorUpdateModal {
 
     this.isVisible = true;
     this.element.classList.add('tok-open');
-    this.render();
+    const nextKey = `${this.currentEntry.version}|${i18n.getLanguage()}`;
+    if (this.renderedKey !== nextKey) {
+      this.render();
+    }
     this.modal.opened();
   }
 
@@ -66,6 +71,7 @@ export class MajorUpdateModal {
     if (!this.currentEntry) return;
 
     const focusKey = this.modal.captureFocus();
+    this.renderedKey = `${this.currentEntry.version}|${i18n.getLanguage()}`;
     this.element.innerHTML = '';
     this.element.dir = i18n.getDirection();
     const lang: Language = i18n.getLanguage();
