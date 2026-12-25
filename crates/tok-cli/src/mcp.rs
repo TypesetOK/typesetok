@@ -18,8 +18,8 @@ use tok_engine_service::proof::proofread_sacred_text;
 use tok_engine_service::toc_service::generate_toc_preview;
 use tok_engine_service::{
     build_layout_diagnostics, evaluate_preflight, load_package_or_doc, manifest_for_root,
-    render_html_string, render_page_svg_preview, render_pdf_bytes, save_package, write_atomic,
-    PdfRenderRequest, PreflightRequest,
+    render_html_string, render_page_png_preview, render_page_svg_preview, render_pdf_bytes,
+    save_package, write_atomic, PdfRenderRequest, PreflightRequest,
 };
 use tok_typeset::engine::{TypesettingEngine, TypesettingEngineConfig};
 use tok_typeset::toc::TocConfig;
@@ -170,13 +170,15 @@ fn tools_schema() -> Value {
         },
         {
             "name": "tok_render_page_preview",
-            "description": "Render an SVG preview of a specific page (0-based pageIndex) from a .tok or .json document.",
+            "description": "Render a visual preview of a specific page (0-based pageIndex) as rasterized PNG (default) or SVG from a .tok or .json document.",
             "inputSchema": {
                 "type": "object",
                 "required": ["inputPath"],
                 "properties": {
                     "inputPath": { "type": "string" },
                     "pageIndex": { "type": "integer", "minimum": 0 },
+                    "format": { "type": "string", "enum": ["png", "svg"] },
+                    "scale": { "type": "number", "minimum": 0.5, "maximum": 3.0 },
                     "outputPath": { "type": "string" }
                 }
             }
@@ -438,22 +440,48 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
             write_atomic(&out_path, html.as_bytes()).map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&json!({ "exported": true, "outputPath": out_path.to_string_lossy(), "bytes": html.len() })).map_err(|e| e.to_string())
         })(),
-        "tok_render_page_preview" => (|| {
-            let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
-            let page_idx = args.get("pageIndex").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-            let (model, _, _) =
-                load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
-            let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
-            let pages = engine.typeset_document(model.root());
-            let page = pages.get(page_idx).ok_or_else(|| format!("Page index {page_idx} out of range (pageCount={})", pages.len()))?;
-            let svg = render_page_svg_preview(page, page_idx);
-            if let Some(raw_out) = args.get("outputPath").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
-                let out_path = validate_mcp_path(raw_out, false)?;
-                write_atomic(&out_path, svg.as_bytes()).map_err(|e| e.to_string())?;
-                return serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "format": "svg", "outputPath": out_path.to_string_lossy(), "bytes": svg.len() })).map_err(|e| e.to_string());
-            }
-            serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "svg", "svg": svg })).map_err(|e| e.to_string())
-        })(),
+        "tok_render_page_preview" => {
+            let outcome: Result<Value, String> = (|| {
+                let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
+                let page_idx = args.get("pageIndex").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                let fmt = args
+                    .get("format")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("png")
+                    .to_ascii_lowercase();
+                let scale = args.get("scale").and_then(|v| v.as_f64()).map(|s| s as f32);
+                let (model, _, _) =
+                    load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
+                let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
+                let pages = engine.typeset_document(model.root());
+                let page = pages.get(page_idx).ok_or_else(|| format!("Page index {page_idx} out of range (pageCount={})", pages.len()))?;
+                if fmt == "svg" {
+                    let svg = render_page_svg_preview(page, page_idx);
+                    if let Some(raw_out) = args.get("outputPath").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+                        let out_path = validate_mcp_path(raw_out, false)?;
+                        write_atomic(&out_path, svg.as_bytes()).map_err(|e| e.to_string())?;
+                        return Ok(text_result(serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "format": "svg", "outputPath": out_path.to_string_lossy(), "bytes": svg.len() })).map_err(|e| e.to_string())?, false));
+                    }
+                    return Ok(text_result(serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "svg", "svg": svg })).map_err(|e| e.to_string())?, false));
+                }
+                let png = render_page_png_preview(page, &engine.font_manager, scale)?;
+                if let Some(raw_out) = args.get("outputPath").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+                    let out_path = validate_mcp_path(raw_out, false)?;
+                    write_atomic(&out_path, &png.bytes).map_err(|e| e.to_string())?;
+                    return Ok(text_result(serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "png", "mimeType": "image/png", "widthPx": png.width_px, "heightPx": png.height_px, "bytes": png.bytes.len(), "outputPath": out_path.to_string_lossy() })).map_err(|e| e.to_string())?, false));
+                }
+                Ok(json!({
+                    "content": [
+                        { "type": "image", "data": png.to_base64(), "mimeType": "image/png" },
+                        { "type": "text", "text": serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "png", "mimeType": "image/png", "widthPx": png.width_px, "heightPx": png.height_px, "bytes": png.bytes.len() })).map_err(|e| e.to_string())? }
+                    ]
+                }))
+            })();
+            return match outcome {
+                Ok(val) => Ok(val),
+                Err(e) => Ok(text_result(e, true)),
+            };
+        }
         "tok_get_layout_diagnostics" => (|| {
             let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
             let target_page = args.get("pageIndex").and_then(|v| v.as_u64()).map(|n| n as usize);
@@ -634,7 +662,7 @@ mod tests {
         }))
         .unwrap();
         let tools = list["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 12);
+        assert_eq!(tools.len(), 17);
 
         // Notifications omit response
         assert!(dispatch_jsonrpc(&json!({

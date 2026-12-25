@@ -24,6 +24,9 @@ zip = { workspace = true }
 rayon = { workspace = true }
 flate2 = "1.1"
 quick-xml = { workspace = true }
+png = "0.18"
+ttf-parser = "0.24"
+base64 = "0.23"
 
 [dev-dependencies]
 tempfile = { workspace = true }

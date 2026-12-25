@@ -23,7 +23,9 @@ pub mod session;
 pub mod toc_service;
 pub mod visual_diff;
 
-pub use diagnostics::{build_layout_diagnostics, render_page_svg_preview};
+pub use diagnostics::{
+    build_layout_diagnostics, render_page_png_preview, render_page_svg_preview, RenderedPagePng,
+};
 pub use document::{
     build_font_manager, collect_referenced_font_families, create_sample_hebrew_document,
     inspect_font_bytes, inspect_font_file, inspect_package, load_document_input,

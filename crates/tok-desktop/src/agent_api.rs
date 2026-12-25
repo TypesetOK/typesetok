@@ -32,8 +32,9 @@ use tok_engine_service::index_service::{generate_indexes_report, IndexAppendixCo
 use tok_engine_service::proof::proofread_sacred_text;
 use tok_engine_service::toc_service::generate_toc_preview;
 use tok_engine_service::{
-    build_layout_diagnostics, evaluate_preflight, import_docx_file, render_page_svg_preview,
-    write_atomic, DocxImportOptions, PdfRenderRequest, PreflightRequest, WorkspaceSession,
+    build_layout_diagnostics, evaluate_preflight, import_docx_file, render_page_png_preview,
+    render_page_svg_preview, write_atomic, DocxImportOptions, PdfRenderRequest, PreflightRequest,
+    WorkspaceSession,
 };
 use tok_typeset::toc::TocConfig;
 
@@ -1325,11 +1326,13 @@ fn desktop_mcp_tools() -> Value {
         },
         {
             "name": "tok_render_page_preview",
-            "description": "Render a visual SVG preview of a typeset page (0-based pageIndex) so agents can inspect layout.",
+            "description": "Render a visual preview of a typeset page (0-based pageIndex) as rasterized PNG (default) or SVG so agents can inspect layout.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "pageIndex": { "type": "integer", "minimum": 0 },
+                    "format": { "type": "string", "enum": ["png", "svg"] },
+                    "scale": { "type": "number", "minimum": 0.5, "maximum": 3.0 },
                     "outputPath": { "type": "string" }
                 }
             }
@@ -1978,7 +1981,7 @@ fn dispatch_mcp_jsonrpc(
                     } else {
                         match authorize_agent_path(app, &raw_path) {
                             Ok(resolved) => match session.lock() {
-                                Ok(mut sess) => match sess.save_active_package(&resolved, None) {
+                                Ok(sess) => match sess.save_active_package(&resolved, None) {
                                     Ok(()) => {
                                         let resolved_str = resolved.to_string_lossy().into_owned();
                                         if let Ok(mut p) = active_doc_path.lock() {
@@ -2029,7 +2032,7 @@ fn dispatch_mcp_jsonrpc(
                                 }
                             };
                             match session.lock() {
-                                Ok(mut sess) => {
+                                Ok(sess) => {
                                     if let Err(e) = sess.save_active_package(&resolved, None) {
                                         let msg = e.to_string();
                                         audit_log.record("mcp", "tok_close_document", sp, "failed", None, Some(msg.clone()));
@@ -2066,7 +2069,8 @@ fn dispatch_mcp_jsonrpc(
                 }
                 "tok_list_documents" => {
                     use tauri::Manager;
-                    let dir = app.state::<crate::state::AppState>().paths.lock().map(|p| p.projects_dir().to_path_buf());
+                    let state = app.state::<crate::state::AppState>();
+                    let dir = state.paths.lock().map(|p| p.projects_dir().to_path_buf());
                     match dir {
                         Ok(d) => {
                             let mut files: Vec<(String, String)> = Vec::new();
@@ -2107,12 +2111,13 @@ fn dispatch_mcp_jsonrpc(
                         match authorize_agent_path(app, raw_path) {
                             Ok(resolved) => match import_docx_file(&resolved, &DocxImportOptions::default()) {
                                 Ok(out) => {
-                                    let doc_title = out.model.root().metadata.title.clone();
-                                    let snap = snapshot_document_root(out.model.root());
-                                    let doc_val = serde_json::to_value(out.model.root()).ok();
+                                    let model = DocumentModel::new(out.document);
+                                    let doc_title = model.root().metadata.title.clone();
+                                    let snap = snapshot_document_root(model.root());
+                                    let doc_val = serde_json::to_value(model.root()).ok();
                                     let page_count = match session.lock() {
                                         Ok(mut sess) => {
-                                            sess.set_document(out.model);
+                                            sess.set_document(model);
                                             sess.retypeset_active(true).map(|o| o.pages.len()).unwrap_or(0)
                                         }
                                         Err(_) => {
@@ -2170,11 +2175,14 @@ fn dispatch_mcp_jsonrpc(
                             Ok(resolved) => {
                                 let req = PdfRenderRequest::from_ui_options(fmt, None, None, None, None);
                                 match session.lock() {
-                                    Ok(mut sess) => match sess.render_active_pdf(&resolved, &req) {
-                                        Ok(()) => {
-                                            audit_log.record("mcp", "tok_export_pdf", raw_out, "exported", None, None);
-                                            Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "exported": true, "outputPath": resolved.to_string_lossy() })).unwrap_or_default() }] }))
-                                        }
+                                    Ok(mut sess) => match sess.render_active_pdf(&req) {
+                                        Ok(bytes) => match write_atomic(&resolved, &bytes) {
+                                            Ok(()) => {
+                                                audit_log.record("mcp", "tok_export_pdf", raw_out, "exported", None, None);
+                                                Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "exported": true, "outputPath": resolved.to_string_lossy(), "bytes": bytes.len() })).unwrap_or_default() }] }))
+                                            }
+                                            Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] })),
+                                        },
                                         Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] })),
                                     },
                                     Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
@@ -2224,26 +2232,60 @@ fn dispatch_mcp_jsonrpc(
                 }
                 "tok_render_page_preview" => {
                     let page_idx = args.get("pageIndex").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                    let fmt = args
+                        .get("format")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("png")
+                        .to_ascii_lowercase();
+                    let scale = args.get("scale").and_then(|v| v.as_f64()).map(|s| s as f32);
                     let out_opt = args.get("outputPath").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty());
                     match session.lock() {
                         Ok(sess) => {
                             let pages = sess.last_pages();
                             if let Some(page) = pages.get(page_idx) {
-                                let svg = render_page_svg_preview(page, page_idx);
-                                if let Some(raw_out) = out_opt {
-                                    match authorize_agent_path(app, raw_out) {
-                                        Ok(resolved) => {
-                                            if let Err(e) = write_atomic(&resolved, svg.as_bytes()) {
-                                                return Some(json!({ "jsonrpc": "2.0", "id": id, "result": { "isError": true, "content": [{ "type": "text", "text": e.to_string() }] } }));
+                                if fmt == "svg" {
+                                    let svg = render_page_svg_preview(page, page_idx);
+                                    if let Some(raw_out) = out_opt {
+                                        match authorize_agent_path(app, raw_out) {
+                                            Ok(resolved) => {
+                                                if let Err(e) = write_atomic(&resolved, svg.as_bytes()) {
+                                                    return Some(json!({ "jsonrpc": "2.0", "id": id, "result": { "isError": true, "content": [{ "type": "text", "text": e.to_string() }] } }));
+                                                }
+                                                return Some(json!({ "jsonrpc": "2.0", "id": id, "result": { "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "format": "svg", "outputPath": resolved.to_string_lossy(), "bytes": svg.len() })).unwrap_or_default() }] } }));
                                             }
-                                            return Some(json!({ "jsonrpc": "2.0", "id": id, "result": { "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "format": "svg", "outputPath": resolved.to_string_lossy(), "bytes": svg.len() })).unwrap_or_default() }] } }));
-                                        }
-                                        Err(e) => {
-                                            return Some(json!({ "jsonrpc": "2.0", "id": id, "result": { "isError": true, "content": [{ "type": "text", "text": e }] } }));
+                                            Err(e) => {
+                                                return Some(json!({ "jsonrpc": "2.0", "id": id, "result": { "isError": true, "content": [{ "type": "text", "text": e }] } }));
+                                            }
                                         }
                                     }
+                                    Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "svg", "svg": svg })).unwrap_or_default() }] }))
+                                } else {
+                                    match render_page_png_preview(page, sess.font_manager(), scale) {
+                                        Ok(png) => {
+                                            if let Some(raw_out) = out_opt {
+                                                match authorize_agent_path(app, raw_out) {
+                                                    Ok(resolved) => {
+                                                        if let Err(e) = write_atomic(&resolved, &png.bytes) {
+                                                            return Some(json!({ "jsonrpc": "2.0", "id": id, "result": { "isError": true, "content": [{ "type": "text", "text": e.to_string() }] } }));
+                                                        }
+                                                        return Some(json!({ "jsonrpc": "2.0", "id": id, "result": { "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "png", "mimeType": "image/png", "widthPx": png.width_px, "heightPx": png.height_px, "bytes": png.bytes.len(), "outputPath": resolved.to_string_lossy() })).unwrap_or_default() }] } }));
+                                                    }
+                                                    Err(e) => {
+                                                        return Some(json!({ "jsonrpc": "2.0", "id": id, "result": { "isError": true, "content": [{ "type": "text", "text": e }] } }));
+                                                    }
+                                                }
+                                            }
+                                            let b64 = png.to_base64();
+                                            Ok(json!({
+                                                "content": [
+                                                    { "type": "image", "data": b64, "mimeType": "image/png" },
+                                                    { "type": "text", "text": serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "png", "mimeType": "image/png", "widthPx": png.width_px, "heightPx": png.height_px, "bytes": png.bytes.len() })).unwrap_or_default() }
+                                                ]
+                                            }))
+                                        }
+                                        Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e }] })),
+                                    }
                                 }
-                                Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "svg", "svg": svg })).unwrap_or_default() }] }))
                             } else {
                                 Ok(json!({ "isError": true, "content": [{ "type": "text", "text": format!("Page index {page_idx} out of range (pageCount={})", pages.len()) }] }))
                             }
@@ -2333,17 +2375,33 @@ mod tests {
     }
 
     #[test]
-    fn desktop_mcp_exposes_11_tools() {
+    fn desktop_mcp_exposes_all_23_tools() {
         let tools = desktop_mcp_tools();
         let arr = tools.as_array().unwrap();
-        assert_eq!(arr.len(), 11);
+        assert_eq!(arr.len(), 23);
         let names: Vec<&str> = arr.iter().filter_map(|t| t["name"].as_str()).collect();
-        assert!(names.contains(&"tok_proofread_sacred"));
-        assert!(names.contains(&"tok_preflight"));
-        assert!(names.contains(&"tok_vocalize_text"));
-        assert!(names.contains(&"tok_translate_text"));
-        assert!(names.contains(&"tok_generate_toc"));
-        assert!(names.contains(&"tok_generate_indexes"));
+        for expected in [
+            "tok_proofread_sacred",
+            "tok_preflight",
+            "tok_vocalize_text",
+            "tok_translate_text",
+            "tok_generate_toc",
+            "tok_generate_indexes",
+            "tok_create_document",
+            "tok_open_document",
+            "tok_save_document",
+            "tok_close_document",
+            "tok_list_documents",
+            "tok_import_docx",
+            "tok_export_pdf",
+            "tok_export_html",
+            "tok_render_page_preview",
+            "tok_get_layout_diagnostics",
+            "tok_list_installed_fonts",
+            "tok_get_audit_log",
+        ] {
+            assert!(names.contains(&expected), "missing MCP tool {expected}");
+        }
     }
 
     #[test]
@@ -2353,12 +2411,31 @@ mod tests {
 
         let (id_ok, rx_ok) = broker.register();
         assert!(broker.resolve(&id_ok, true));
-        assert!(rx_ok.recv_timeout(Duration::from_millis(200)).unwrap());
+        assert_eq!(
+            rx_ok.recv_timeout(Duration::from_millis(200)).unwrap(),
+            WriteApprovalDecision::Once
+        );
         assert!(!broker.resolve(&id_ok, false));
+        assert_eq!(broker.session_grant(), None);
+
+        let (id_session, rx_session) = broker.register();
+        assert!(broker.resolve_decision(&id_session, WriteApprovalDecision::Session));
+        assert_eq!(
+            rx_session.recv_timeout(Duration::from_millis(200)).unwrap(),
+            WriteApprovalDecision::Session
+        );
+        assert_eq!(broker.session_grant(), Some(true));
+        broker.revoke_session_grant();
+        assert_eq!(broker.session_grant(), None);
 
         let (id_deny, rx_deny) = broker.register();
         assert!(broker.resolve(&id_deny, false));
-        assert!(!rx_deny.recv_timeout(Duration::from_millis(200)).unwrap());
+        assert_eq!(
+            rx_deny.recv_timeout(Duration::from_millis(200)).unwrap(),
+            WriteApprovalDecision::Deny
+        );
+        assert_eq!(broker.session_grant(), Some(false));
+        broker.revoke_session_grant();
 
         let (id_timeout, rx_timeout) = broker.register();
         assert!(rx_timeout.recv_timeout(Duration::from_millis(30)).is_err());
