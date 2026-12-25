@@ -1568,7 +1568,7 @@ export class SettingsModal {
                 read_only: 'נדחה (קריאה בלבד לסשן)',
               };
           const scopeRow = el('div', undefined, {
-            style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 10px;border-radius:6px;background:var(--tok-surface-2);border:1px solid var(--tok-border);font-size:12px;',
+            style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 10px;border-radius:6px;background:var(--tok-surface-2);border:1px solid var(--tok-border-subtle);font-size:12px;',
           });
           scopeRow.appendChild(el('span', undefined, undefined,
             `${isEn ? 'Permission state' : 'מצב הרשאה'}: ${scopeLabels[st.approvalScope || 'ask'] || st.approvalScope || ''}`
@@ -1589,7 +1589,7 @@ export class SettingsModal {
             const auditRow = el('div', undefined, { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' });
             const auditCount = st.auditLogCount ?? 0;
             const auditListBox = el('div', undefined, {
-              style: 'display:none;max-height:160px;overflow:auto;padding:6px 8px;border:1px solid var(--tok-border);border-radius:6px;background:var(--tok-surface-2);font-size:11px;line-height:1.45;',
+              style: 'display:none;max-height:160px;overflow:auto;padding:6px 8px;border:1px solid var(--tok-border-subtle);border-radius:6px;background:var(--tok-surface-2);font-size:11px;line-height:1.45;',
             });
             auditRow.appendChild(button(
               isEn ? `Audit log (${auditCount})` : `יומן פעולות אייג׳נט (${auditCount})`,

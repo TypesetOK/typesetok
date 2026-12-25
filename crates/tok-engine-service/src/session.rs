@@ -276,7 +276,10 @@ impl WorkspaceSession {
         self.engine.clear_cache();
     }
 
-    pub fn retypeset_active(&mut self, with_preflight: bool) -> Result<TypesetOutput, EngineServiceError> {
+    pub fn retypeset_active(
+        &mut self,
+        with_preflight: bool,
+    ) -> Result<TypesetOutput, EngineServiceError> {
         let root = self
             .document
             .as_ref()

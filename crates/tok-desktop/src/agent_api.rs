@@ -168,6 +168,7 @@ impl WriteApprovalBroker {
         (id, rx)
     }
 
+    #[cfg(test)]
     pub fn resolve(&self, request_id: &str, approved: bool) -> bool {
         let decision = if approved {
             WriteApprovalDecision::Once
@@ -300,7 +301,6 @@ pub struct AgentApiServer {
     latest_snapshot: Arc<RwLock<Option<Value>>>,
     approvals: Arc<WriteApprovalBroker>,
     audit_log: Arc<AgentAuditLog>,
-    active_doc_path: Arc<Mutex<Option<String>>>,
 }
 
 impl Default for AgentApiServer {
@@ -312,7 +312,6 @@ impl Default for AgentApiServer {
             latest_snapshot: Arc::new(RwLock::new(None)),
             approvals: Arc::new(WriteApprovalBroker::default()),
             audit_log: Arc::new(AgentAuditLog::default()),
-            active_doc_path: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -469,14 +468,8 @@ impl AgentApiServer {
                 WriteApprovalDecision::Token => "approved_token",
                 WriteApprovalDecision::Once => "approved_once",
             };
-            self.audit_log.record(
-                "user",
-                "write_approval",
-                request_id,
-                status_str,
-                None,
-                None,
-            );
+            self.audit_log
+                .record("user", "write_approval", request_id, status_str, None, None);
         }
         ok
     }
@@ -484,7 +477,10 @@ impl AgentApiServer {
     pub fn revoke_approval(&self, settings_store: &Arc<Mutex<SettingsStore>>) {
         self.approvals.revoke_session_grant();
         if let Ok(mut store) = settings_store.lock() {
-            let _ = store.set(SETTING_AGENT_TOKEN_APPROVED.to_string(), "false".to_string());
+            let _ = store.set(
+                SETTING_AGENT_TOKEN_APPROVED.to_string(),
+                "false".to_string(),
+            );
         }
         self.audit_log.record(
             "user",
@@ -498,12 +494,6 @@ impl AgentApiServer {
 
     pub fn get_audit_log(&self) -> Vec<AgentAuditEntry> {
         self.audit_log.snapshot()
-    }
-
-    pub fn set_active_doc_path(&self, path: Option<String>) {
-        if let Ok(mut g) = self.active_doc_path.lock() {
-            *g = path;
-        }
     }
 
     pub fn status(&self, settings: &BTreeMap<String, String>) -> AgentApiStatus {
@@ -995,7 +985,14 @@ fn handle_connection(
         }
         ("POST", "/api/v1/ir/apply") => {
             if !allow_writes {
-                audit_log.record("http", "ir_apply", "Read-only mode", "denied", None, Some("read-only".to_string()));
+                audit_log.record(
+                    "http",
+                    "ir_apply",
+                    "Read-only mode",
+                    "denied",
+                    None,
+                    Some("read-only".to_string()),
+                );
                 write_json_response(
                     &mut stream,
                     403,
@@ -1016,7 +1013,14 @@ fn handle_connection(
                             &res.accepted_actions,
                             Duration::from_secs(WRITE_APPROVAL_TIMEOUT_SECS),
                         ) {
-                            audit_log.record("http", "ir_apply", &res.summary, "denied", None, Some(reason.clone()));
+                            audit_log.record(
+                                "http",
+                                "ir_apply",
+                                &res.summary,
+                                "denied",
+                                None,
+                                Some(reason.clone()),
+                            );
                             write_json_response(
                                 &mut stream,
                                 403,
@@ -1043,8 +1047,11 @@ fn handle_connection(
                                 }
                             };
                             let ts_out = sess.retypeset_active(true).ok();
-                            let snap_val = sess.document().map(|d| snapshot_document_root(d.root()));
-                            let doc_val = sess.document().and_then(|d| serde_json::to_value(d.root()).ok());
+                            let snap_val =
+                                sess.document().map(|d| snapshot_document_root(d.root()));
+                            let doc_val = sess
+                                .document()
+                                .and_then(|d| serde_json::to_value(d.root()).ok());
                             (report, ts_out, snap_val, doc_val)
                         });
                         if let Ok((report, ts_out, snap_val, doc_val)) = rust_res {
@@ -1069,7 +1076,14 @@ fn handle_connection(
                                 .and_then(|o| o.preflight.as_ref())
                                 .map(|p| format!("{:?}", p.overall_status))
                                 .unwrap_or_else(|| "unknown".to_string());
-                            audit_log.record("http", "ir_apply", &res.summary, "applied_rust_sync", Some(report.applied_count), None);
+                            audit_log.record(
+                                "http",
+                                "ir_apply",
+                                &res.summary,
+                                "applied_rust_sync",
+                                Some(report.applied_count),
+                                None,
+                            );
                             write_json_response(
                                 &mut stream,
                                 200,
@@ -1089,7 +1103,14 @@ fn handle_connection(
                         }
                     }
                     emit_ir_apply_event(app, &res.summary, &res.accepted_actions);
-                    audit_log.record("http", "ir_apply", &res.summary, "dispatched", Some(res.accepted_actions.len()), None);
+                    audit_log.record(
+                        "http",
+                        "ir_apply",
+                        &res.summary,
+                        "dispatched",
+                        Some(res.accepted_actions.len()),
+                        None,
+                    );
                     write_json_response(
                         &mut stream,
                         202,
@@ -1124,8 +1145,7 @@ fn handle_connection(
                     return Ok(());
                 }
             };
-            match dispatch_mcp_jsonrpc(
-                &rpc,
+            let ctx = McpDispatchContext {
                 allow_writes,
                 auto_approve,
                 latest_snapshot,
@@ -1133,7 +1153,8 @@ fn handle_connection(
                 approvals,
                 audit_log,
                 app,
-            ) {
+            };
+            match dispatch_mcp_jsonrpc(&rpc, &ctx) {
                 Some(response) => write_json_response(&mut stream, 200, "OK", &response),
                 None => write_empty_response(&mut stream, 204, "No Content"),
             }
@@ -1352,7 +1373,7 @@ fn build_new_document_model(
 ) -> DocumentModel {
     let mut root = DocumentRoot::new(title);
     if let Some(a) = author.filter(|s| !s.trim().is_empty()) {
-        root.metadata.author = Some(a.trim().to_string());
+        root.metadata.author = a.trim().to_string();
     }
     root.commentary_sync_mode = Some("continuous".to_string());
     let mut settings = json!({
@@ -1400,13 +1421,19 @@ fn build_new_document_model(
             sec.flows.clear();
             if template_type == "gemara" {
                 sec.layout_kind = Some("tzurat_hadaf".to_string());
-                sec.flows.push(Flow::new(FlowId::new("gemara"), FlowType::Main));
-                sec.flows.push(Flow::new(FlowId::new("rashi"), FlowType::CommentA));
-                sec.flows.push(Flow::new(FlowId::new("tosafot"), FlowType::CommentB));
+                sec.flows
+                    .push(Flow::new(FlowId::new("gemara"), FlowType::Main));
+                sec.flows
+                    .push(Flow::new(FlowId::new("rashi"), FlowType::CommentA));
+                sec.flows
+                    .push(Flow::new(FlowId::new("tosafot"), FlowType::CommentB));
             } else {
-                sec.flows.push(Flow::new(FlowId::new("mikra"), FlowType::Main));
-                sec.flows.push(Flow::new(FlowId::new("rashi"), FlowType::CommentA));
-                sec.flows.push(Flow::new(FlowId::new("ramban"), FlowType::CommentB));
+                sec.flows
+                    .push(Flow::new(FlowId::new("mikra"), FlowType::Main));
+                sec.flows
+                    .push(Flow::new(FlowId::new("rashi"), FlowType::CommentA));
+                sec.flows
+                    .push(Flow::new(FlowId::new("ramban"), FlowType::CommentB));
             }
         }
     }
@@ -1437,16 +1464,26 @@ fn authorize_agent_path(app: &AppHandle, raw: &str) -> Result<std::path::PathBuf
     policy.assert_authorized(&candidate)
 }
 
-fn dispatch_mcp_jsonrpc(
-    req: &Value,
+struct McpDispatchContext<'a> {
     allow_writes: bool,
     auto_approve: bool,
-    latest_snapshot: &Arc<RwLock<Option<Value>>>,
-    session: &Arc<Mutex<WorkspaceSession>>,
-    approvals: &Arc<WriteApprovalBroker>,
-    audit_log: &Arc<AgentAuditLog>,
-    app: &AppHandle,
-) -> Option<Value> {
+    latest_snapshot: &'a Arc<RwLock<Option<Value>>>,
+    session: &'a Arc<Mutex<WorkspaceSession>>,
+    approvals: &'a Arc<WriteApprovalBroker>,
+    audit_log: &'a Arc<AgentAuditLog>,
+    app: &'a AppHandle,
+}
+
+fn dispatch_mcp_jsonrpc(req: &Value, ctx: &McpDispatchContext<'_>) -> Option<Value> {
+    let McpDispatchContext {
+        allow_writes,
+        auto_approve,
+        latest_snapshot,
+        session,
+        approvals,
+        audit_log,
+        app,
+    } = *ctx;
     let has_id = req.get("id").is_some();
     let id = req.get("id").cloned().unwrap_or(Value::Null);
     let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
@@ -1578,7 +1615,14 @@ fn dispatch_mcp_jsonrpc(
                 }
                 "tok_apply_ir" => {
                     if !allow_writes {
-                        audit_log.record("mcp", "tok_apply_ir", "Read-only mode", "denied", None, Some("read-only".to_string()));
+                        audit_log.record(
+                            "mcp",
+                            "tok_apply_ir",
+                            "Read-only mode",
+                            "denied",
+                            None,
+                            Some("read-only".to_string()),
+                        );
                         Ok(json!({
                             "isError": true,
                             "content": [{ "type": "text", "text": "Agent API is read-only. Enable writes in Settings > AI Assistant." }]
@@ -1600,7 +1644,14 @@ fn dispatch_mcp_jsonrpc(
                                     )
                                 };
                                 if let Err(reason) = approval_result {
-                                    audit_log.record("mcp", "tok_apply_ir", &res.summary, "denied", None, Some(reason.clone()));
+                                    audit_log.record(
+                                        "mcp",
+                                        "tok_apply_ir",
+                                        &res.summary,
+                                        "denied",
+                                        None,
+                                        Some(reason.clone()),
+                                    );
                                     Ok(json!({
                                         "isError": true,
                                         "content": [{ "type": "text", "text": reason }]
@@ -1614,8 +1665,12 @@ fn dispatch_mcp_jsonrpc(
                                         .is_some();
                                     if has_rust_doc {
                                         let rust_res = session.lock().map(|mut sess| {
-                                            let report = if let Some(doc_mut) = sess.document_mut() {
-                                                apply_ir_to_document_root(doc_mut.root_mut(), &res.accepted_actions)
+                                            let report = if let Some(doc_mut) = sess.document_mut()
+                                            {
+                                                apply_ir_to_document_root(
+                                                    doc_mut.root_mut(),
+                                                    &res.accepted_actions,
+                                                )
                                             } else {
                                                 tok_engine_service::ai_ir::IrApplyReport {
                                                     applied_count: 0,
@@ -1624,8 +1679,12 @@ fn dispatch_mcp_jsonrpc(
                                                 }
                                             };
                                             let ts_out = sess.retypeset_active(true).ok();
-                                            let snap_val = sess.document().map(|d| snapshot_document_root(d.root()));
-                                            let doc_val = sess.document().and_then(|d| serde_json::to_value(d.root()).ok());
+                                            let snap_val = sess
+                                                .document()
+                                                .map(|d| snapshot_document_root(d.root()));
+                                            let doc_val = sess
+                                                .document()
+                                                .and_then(|d| serde_json::to_value(d.root()).ok());
                                             (report, ts_out, snap_val, doc_val)
                                         });
                                         if let Ok((report, ts_out, snap_val, doc_val)) = rust_res {
@@ -1644,13 +1703,21 @@ fn dispatch_mcp_jsonrpc(
                                                     }),
                                                 );
                                             }
-                                            let page_count = ts_out.as_ref().map(|o| o.pages.len()).unwrap_or(0);
+                                            let page_count =
+                                                ts_out.as_ref().map(|o| o.pages.len()).unwrap_or(0);
                                             let preflight_status = ts_out
                                                 .as_ref()
                                                 .and_then(|o| o.preflight.as_ref())
                                                 .map(|p| format!("{:?}", p.overall_status))
                                                 .unwrap_or_else(|| "unknown".to_string());
-                                            audit_log.record("mcp", "tok_apply_ir", &res.summary, "applied_rust_sync", Some(report.applied_count), None);
+                                            audit_log.record(
+                                                "mcp",
+                                                "tok_apply_ir",
+                                                &res.summary,
+                                                "applied_rust_sync",
+                                                Some(report.applied_count),
+                                                None,
+                                            );
                                             return Some(json!({
                                                 "jsonrpc": "2.0",
                                                 "id": id,
@@ -1673,7 +1740,14 @@ fn dispatch_mcp_jsonrpc(
                                         }
                                     }
                                     emit_ir_apply_event(app, &res.summary, &res.accepted_actions);
-                                    audit_log.record("mcp", "tok_apply_ir", &res.summary, "dispatched", Some(res.accepted_actions.len()), None);
+                                    audit_log.record(
+                                        "mcp",
+                                        "tok_apply_ir",
+                                        &res.summary,
+                                        "dispatched",
+                                        Some(res.accepted_actions.len()),
+                                        None,
+                                    );
                                     Ok(json!({
                                         "content": [{
                                             "type": "text",
@@ -1871,11 +1945,19 @@ fn dispatch_mcp_jsonrpc(
                 }
                 "tok_create_document" => {
                     if !allow_writes {
-                        Ok(json!({ "isError": true, "content": [{ "type": "text", "text": "Agent API is read-only." }] }))
+                        Ok(
+                            json!({ "isError": true, "content": [{ "type": "text", "text": "Agent API is read-only." }] }),
+                        )
                     } else {
-                        let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("מסמך חדש");
+                        let title = args
+                            .get("title")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("מסמך חדש");
                         let author = args.get("author").and_then(|v| v.as_str());
-                        let tpl = args.get("templateType").and_then(|v| v.as_str()).unwrap_or("gemara");
+                        let tpl = args
+                            .get("templateType")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("gemara");
                         let page_size = args.get("pageSize").and_then(|v| v.as_str());
                         let model = build_new_document_model(title, author, tpl, page_size);
                         let snap = snapshot_document_root(model.root());
@@ -1883,15 +1965,27 @@ fn dispatch_mcp_jsonrpc(
                         match session.lock() {
                             Ok(mut sess) => {
                                 sess.set_document(model);
-                                let page_count = sess.retypeset_active(true).map(|o| o.pages.len()).unwrap_or(0);
+                                let page_count = sess
+                                    .retypeset_active(true)
+                                    .map(|o| o.pages.len())
+                                    .unwrap_or(0);
                                 if let Ok(mut guard) = latest_snapshot.write() {
                                     *guard = Some(snap.clone());
                                 }
                                 if let Some(dv) = doc_val {
                                     let _ = app.emit("tok:event", json!({ "type": "agent-ir-sync-from-rust", "summary": "create_document", "document": dv }));
                                 }
-                                audit_log.record("mcp", "tok_create_document", title, "created", Some(1), None);
-                                Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "created": true, "title": title, "templateType": tpl, "pageCount": page_count, "snapshot": snap })).unwrap_or_default() }] }))
+                                audit_log.record(
+                                    "mcp",
+                                    "tok_create_document",
+                                    title,
+                                    "created",
+                                    Some(1),
+                                    None,
+                                );
+                                Ok(
+                                    json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "created": true, "title": title, "templateType": tpl, "pageCount": page_count, "snapshot": snap })).unwrap_or_default() }] }),
+                                )
                             }
                             Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
                         }
@@ -1905,48 +1999,84 @@ fn dispatch_mcp_jsonrpc(
                                 Ok(model) => {
                                     let snap = snapshot_document_root(model.root());
                                     let doc_val = serde_json::to_value(model.root()).ok();
-                                    let page_count = sess.retypeset_active(true).map(|o| o.pages.len()).unwrap_or(0);
+                                    let page_count = sess
+                                        .retypeset_active(true)
+                                        .map(|o| o.pages.len())
+                                        .unwrap_or(0);
                                     if let Ok(mut guard) = latest_snapshot.write() {
                                         *guard = Some(snap.clone());
                                     }
                                     if let Some(dv) = doc_val {
                                         let _ = app.emit("tok:event", json!({ "type": "agent-ir-sync-from-rust", "summary": "open_document", "document": dv }));
                                     }
-                                    audit_log.record("mcp", "tok_open_document", raw_path, "opened", None, None);
-                                    Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "opened": true, "path": resolved.to_string_lossy(), "pageCount": page_count, "snapshot": snap })).unwrap_or_default() }] }))
+                                    audit_log.record(
+                                        "mcp",
+                                        "tok_open_document",
+                                        raw_path,
+                                        "opened",
+                                        None,
+                                        None,
+                                    );
+                                    Ok(
+                                        json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "opened": true, "path": resolved.to_string_lossy(), "pageCount": page_count, "snapshot": snap })).unwrap_or_default() }] }),
+                                    )
                                 }
-                                Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] })),
+                                Err(e) => Ok(
+                                    json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] }),
+                                ),
                             },
                             Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
                         },
-                        Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e }] })),
+                        Err(e) => Ok(
+                            json!({ "isError": true, "content": [{ "type": "text", "text": e }] }),
+                        ),
                     }
                 }
                 "tok_save_document" => {
                     if !allow_writes {
-                        Ok(json!({ "isError": true, "content": [{ "type": "text", "text": "Agent API is read-only." }] }))
+                        Ok(
+                            json!({ "isError": true, "content": [{ "type": "text", "text": "Agent API is read-only." }] }),
+                        )
                     } else {
                         let raw_path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
                         match authorize_agent_path(app, raw_path) {
                             Ok(resolved) => match session.lock() {
-                                Ok(mut sess) => match sess.save_active_package(&resolved, None) {
+                                Ok(sess) => match sess.save_active_package(&resolved, None) {
                                     Ok(()) => {
-                                        audit_log.record("mcp", "tok_save_document", raw_path, "saved", None, None);
-                                        Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "saved": true, "path": resolved.to_string_lossy() })).unwrap_or_default() }] }))
+                                        audit_log.record(
+                                            "mcp",
+                                            "tok_save_document",
+                                            raw_path,
+                                            "saved",
+                                            None,
+                                            None,
+                                        );
+                                        Ok(
+                                            json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "saved": true, "path": resolved.to_string_lossy() })).unwrap_or_default() }] }),
+                                        )
                                     }
-                                    Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] })),
+                                    Err(e) => Ok(
+                                        json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] }),
+                                    ),
                                 },
-                                Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
+                                Err(_) => {
+                                    Err((-32603, "WorkspaceSession lock poisoned".to_string()))
+                                }
                             },
-                            Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e }] })),
+                            Err(e) => Ok(
+                                json!({ "isError": true, "content": [{ "type": "text", "text": e }] }),
+                            ),
                         }
                     }
                 }
                 "tok_close_document" => {
-                    let save_path = args.get("savePath").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty());
+                    let save_path = args
+                        .get("savePath")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.trim().is_empty());
                     if let Some(sp) = save_path {
                         if let Ok(resolved) = authorize_agent_path(app, sp) {
-                            if let Ok(mut sess) = session.lock() {
+                            if let Ok(sess) = session.lock() {
                                 let _ = sess.save_active_package(&resolved, None);
                             }
                         }
@@ -1957,19 +2087,33 @@ fn dispatch_mcp_jsonrpc(
                     if let Ok(mut guard) = latest_snapshot.write() {
                         *guard = None;
                     }
-                    audit_log.record("mcp", "tok_close_document", "Closed active document", "closed", None, None);
-                    Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "closed": true })).unwrap_or_default() }] }))
+                    audit_log.record(
+                        "mcp",
+                        "tok_close_document",
+                        "Closed active document",
+                        "closed",
+                        None,
+                        None,
+                    );
+                    Ok(
+                        json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "closed": true })).unwrap_or_default() }] }),
+                    )
                 }
                 "tok_list_documents" => {
                     use tauri::Manager;
-                    let dir = app.state::<crate::state::AppState>().paths.lock().map(|p| p.projects_dir().to_path_buf());
+                    let state = app.state::<crate::state::AppState>();
+                    let dir = state.paths.lock().map(|p| p.projects_dir().to_path_buf());
                     match dir {
                         Ok(d) => {
                             let mut files = Vec::new();
                             if let Ok(rd) = std::fs::read_dir(&d) {
                                 for entry in rd.flatten() {
                                     let path = entry.path();
-                                    if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("tok")) {
+                                    if path
+                                        .extension()
+                                        .and_then(|e| e.to_str())
+                                        .is_some_and(|e| e.eq_ignore_ascii_case("tok"))
+                                    {
                                         files.push(json!({
                                             "name": entry.file_name().to_string_lossy(),
                                             "path": path.to_string_lossy()
@@ -1977,86 +2121,152 @@ fn dispatch_mcp_jsonrpc(
                                     }
                                 }
                             }
-                            Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "directory": d.to_string_lossy(), "documents": files })).unwrap_or_default() }] }))
+                            Ok(
+                                json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "directory": d.to_string_lossy(), "documents": files })).unwrap_or_default() }] }),
+                            )
                         }
                         Err(_) => Err((-32603, "PathPolicy lock poisoned".to_string())),
                     }
                 }
                 "tok_import_docx" => {
                     if !allow_writes {
-                        Ok(json!({ "isError": true, "content": [{ "type": "text", "text": "Agent API is read-only." }] }))
+                        Ok(
+                            json!({ "isError": true, "content": [{ "type": "text", "text": "Agent API is read-only." }] }),
+                        )
                     } else {
                         let raw_path = args.get("inputPath").and_then(|v| v.as_str()).unwrap_or("");
                         match authorize_agent_path(app, raw_path) {
-                            Ok(resolved) => match import_docx_file(&resolved, &DocxImportOptions::default()) {
-                                Ok(out) => {
-                                    let snap = snapshot_document_root(out.model.root());
-                                    let doc_val = serde_json::to_value(out.model.root()).ok();
-                                    let page_count = if let Ok(mut sess) = session.lock() {
-                                        sess.set_document(out.model);
-                                        sess.retypeset_active(true).map(|o| o.pages.len()).unwrap_or(0)
-                                    } else { 0 };
-                                    if let Ok(mut guard) = latest_snapshot.write() {
-                                        *guard = Some(snap.clone());
+                            Ok(resolved) => {
+                                match import_docx_file(&resolved, &DocxImportOptions::default()) {
+                                    Ok(out) => {
+                                        let snap = snapshot_document_root(&out.document);
+                                        let doc_val = serde_json::to_value(&out.document).ok();
+                                        let inline_pkg = if out.assets.is_empty() {
+                                            None
+                                        } else {
+                                            let mut pkg = tok_storage::package::TokPackage::new();
+                                            for (asset_path, bytes) in out.assets {
+                                                pkg.add_asset(asset_path, bytes);
+                                            }
+                                            Some(pkg)
+                                        };
+                                        let page_count = if let Ok(mut sess) = session.lock() {
+                                            sess.set_document(DocumentModel::new(out.document));
+                                            sess.sync_fonts_and_assets(None, None, inline_pkg);
+                                            sess.retypeset_active(true)
+                                                .map(|o| o.pages.len())
+                                                .unwrap_or(0)
+                                        } else {
+                                            0
+                                        };
+                                        if let Ok(mut guard) = latest_snapshot.write() {
+                                            *guard = Some(snap.clone());
+                                        }
+                                        if let Some(dv) = doc_val {
+                                            let _ = app.emit("tok:event", json!({ "type": "agent-ir-sync-from-rust", "summary": "import_docx", "document": dv }));
+                                        }
+                                        Ok(
+                                            json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "imported": true, "pageCount": page_count, "report": out.report })).unwrap_or_default() }] }),
+                                        )
                                     }
-                                    if let Some(dv) = doc_val {
-                                        let _ = app.emit("tok:event", json!({ "type": "agent-ir-sync-from-rust", "summary": "import_docx", "document": dv }));
-                                    }
-                                    Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "imported": true, "pageCount": page_count, "report": out.report })).unwrap_or_default() }] }))
+                                    Err(e) => Ok(
+                                        json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] }),
+                                    ),
                                 }
-                                Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] })),
-                            },
-                            Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e }] })),
+                            }
+                            Err(e) => Ok(
+                                json!({ "isError": true, "content": [{ "type": "text", "text": e }] }),
+                            ),
                         }
                     }
                 }
                 "tok_export_pdf" => {
-                    let raw_out = args.get("outputPath").and_then(|v| v.as_str()).unwrap_or("");
+                    let raw_out = args
+                        .get("outputPath")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
                     let fmt = args.get("format").and_then(|v| v.as_str());
                     match authorize_agent_path(app, raw_out) {
                         Ok(resolved) => {
-                            let req = PdfRenderRequest::from_ui_options(fmt, None, None, None, None);
+                            let req =
+                                PdfRenderRequest::from_ui_options(fmt, None, None, None, None);
                             match session.lock() {
-                                Ok(mut sess) => match sess.render_active_pdf(&resolved, &req) {
-                                    Ok(()) => {
-                                        audit_log.record("mcp", "tok_export_pdf", raw_out, "exported", None, None);
-                                        Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "exported": true, "outputPath": resolved.to_string_lossy() })).unwrap_or_default() }] }))
+                                Ok(mut sess) => match sess.render_active_pdf(&req) {
+                                    Ok(pdf_bytes) => {
+                                        if let Err(e) = write_atomic(&resolved, &pdf_bytes) {
+                                            return Some(
+                                                json!({ "jsonrpc": "2.0", "id": id, "result": { "isError": true, "content": [{ "type": "text", "text": e.to_string() }] } }),
+                                            );
+                                        }
+                                        audit_log.record(
+                                            "mcp",
+                                            "tok_export_pdf",
+                                            raw_out,
+                                            "exported",
+                                            None,
+                                            None,
+                                        );
+                                        Ok(
+                                            json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "exported": true, "outputPath": resolved.to_string_lossy(), "bytes": pdf_bytes.len() })).unwrap_or_default() }] }),
+                                        )
                                     }
-                                    Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] })),
+                                    Err(e) => Ok(
+                                        json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] }),
+                                    ),
                                 },
-                                Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
+                                Err(_) => {
+                                    Err((-32603, "WorkspaceSession lock poisoned".to_string()))
+                                }
                             }
                         }
-                        Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e }] })),
+                        Err(e) => Ok(
+                            json!({ "isError": true, "content": [{ "type": "text", "text": e }] }),
+                        ),
                     }
                 }
                 "tok_export_html" => {
-                    let out_opt = args.get("outputPath").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty());
+                    let out_opt = args
+                        .get("outputPath")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.trim().is_empty());
                     match session.lock() {
                         Ok(mut sess) => match sess.render_active_html() {
                             Ok(html) => {
                                 if let Some(raw_out) = out_opt {
                                     match authorize_agent_path(app, raw_out) {
                                         Ok(resolved) => {
-                                            if let Err(e) = write_atomic(&resolved, html.as_bytes()) {
-                                                return Some(json!({ "jsonrpc": "2.0", "id": id, "result": { "isError": true, "content": [{ "type": "text", "text": e.to_string() }] } }));
+                                            if let Err(e) = write_atomic(&resolved, html.as_bytes())
+                                            {
+                                                return Some(
+                                                    json!({ "jsonrpc": "2.0", "id": id, "result": { "isError": true, "content": [{ "type": "text", "text": e.to_string() }] } }),
+                                                );
                                             }
-                                            Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "exported": true, "outputPath": resolved.to_string_lossy(), "bytes": html.len() })).unwrap_or_default() }] }))
+                                            Ok(
+                                                json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "exported": true, "outputPath": resolved.to_string_lossy(), "bytes": html.len() })).unwrap_or_default() }] }),
+                                            )
                                         }
-                                        Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e }] })),
+                                        Err(e) => Ok(
+                                            json!({ "isError": true, "content": [{ "type": "text", "text": e }] }),
+                                        ),
                                     }
                                 } else {
                                     Ok(json!({ "content": [{ "type": "text", "text": html }] }))
                                 }
                             }
-                            Err(e) => Ok(json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] })),
+                            Err(e) => Ok(
+                                json!({ "isError": true, "content": [{ "type": "text", "text": e.to_string() }] }),
+                            ),
                         },
                         Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
                     }
                 }
                 "tok_render_page_preview" => {
-                    let page_idx = args.get("pageIndex").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                    let out_opt = args.get("outputPath").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty());
+                    let page_idx =
+                        args.get("pageIndex").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                    let out_opt = args
+                        .get("outputPath")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.trim().is_empty());
                     match session.lock() {
                         Ok(sess) => {
                             let pages = sess.last_pages();
@@ -2065,29 +2275,41 @@ fn dispatch_mcp_jsonrpc(
                                 if let Some(raw_out) = out_opt {
                                     if let Ok(resolved) = authorize_agent_path(app, raw_out) {
                                         let _ = write_atomic(&resolved, svg.as_bytes());
-                                        return Some(json!({ "jsonrpc": "2.0", "id": id, "result": { "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "format": "svg", "outputPath": resolved.to_string_lossy(), "bytes": svg.len() })).unwrap_or_default() }] } }));
+                                        return Some(
+                                            json!({ "jsonrpc": "2.0", "id": id, "result": { "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "format": "svg", "outputPath": resolved.to_string_lossy(), "bytes": svg.len() })).unwrap_or_default() }] } }),
+                                        );
                                     }
                                 }
-                                Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "svg", "svg": svg })).unwrap_or_default() }] }))
+                                Ok(
+                                    json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "svg", "svg": svg })).unwrap_or_default() }] }),
+                                )
                             } else {
-                                Ok(json!({ "isError": true, "content": [{ "type": "text", "text": format!("Page index {page_idx} out of range (pageCount={})", pages.len()) }] }))
+                                Ok(
+                                    json!({ "isError": true, "content": [{ "type": "text", "text": format!("Page index {page_idx} out of range (pageCount={})", pages.len()) }] }),
+                                )
                             }
                         }
                         Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
                     }
                 }
                 "tok_get_layout_diagnostics" => {
-                    let target_page = args.get("pageIndex").and_then(|v| v.as_u64()).map(|n| n as usize);
+                    let target_page = args
+                        .get("pageIndex")
+                        .and_then(|v| v.as_u64())
+                        .map(|n| n as usize);
                     match session.lock() {
                         Ok(sess) => {
-                            let pages: Vec<_> = sess.last_pages().iter().map(|p| (**p).clone()).collect();
+                            let pages: Vec<_> =
+                                sess.last_pages().iter().map(|p| (**p).clone()).collect();
                             let report = build_layout_diagnostics(
                                 sess.document().map(|d| d.root()),
                                 &pages,
                                 sess.font_manager(),
                                 target_page,
                             );
-                            Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&report).unwrap_or_default() }] }))
+                            Ok(
+                                json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&report).unwrap_or_default() }] }),
+                            )
                         }
                         Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
                     }
@@ -2095,13 +2317,17 @@ fn dispatch_mcp_jsonrpc(
                 "tok_list_installed_fonts" => match session.lock() {
                     Ok(sess) => {
                         let fonts = sess.font_manager().registered_families();
-                        Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "count": fonts.len(), "fonts": fonts })).unwrap_or_default() }] }))
+                        Ok(
+                            json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "count": fonts.len(), "fonts": fonts })).unwrap_or_default() }] }),
+                        )
                     }
                     Err(_) => Err((-32603, "WorkspaceSession lock poisoned".to_string())),
                 },
                 "tok_get_audit_log" => {
                     let entries = audit_log.snapshot();
-                    Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&entries).unwrap_or_default() }] }))
+                    Ok(
+                        json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&entries).unwrap_or_default() }] }),
+                    )
                 }
                 _ => Err((-32601, format!("Unknown tool: {tool}"))),
             }
@@ -2158,10 +2384,10 @@ mod tests {
     }
 
     #[test]
-    fn desktop_mcp_exposes_11_tools() {
+    fn desktop_mcp_exposes_23_tools() {
         let tools = desktop_mcp_tools();
         let arr = tools.as_array().unwrap();
-        assert_eq!(arr.len(), 11);
+        assert_eq!(arr.len(), 23);
         let names: Vec<&str> = arr.iter().filter_map(|t| t["name"].as_str()).collect();
         assert!(names.contains(&"tok_proofread_sacred"));
         assert!(names.contains(&"tok_preflight"));
@@ -2178,12 +2404,18 @@ mod tests {
 
         let (id_ok, rx_ok) = broker.register();
         assert!(broker.resolve(&id_ok, true));
-        assert!(rx_ok.recv_timeout(Duration::from_millis(200)).unwrap());
+        assert_eq!(
+            rx_ok.recv_timeout(Duration::from_millis(200)).unwrap(),
+            WriteApprovalDecision::Once
+        );
         assert!(!broker.resolve(&id_ok, false));
 
         let (id_deny, rx_deny) = broker.register();
         assert!(broker.resolve(&id_deny, false));
-        assert!(!rx_deny.recv_timeout(Duration::from_millis(200)).unwrap());
+        assert_eq!(
+            rx_deny.recv_timeout(Duration::from_millis(200)).unwrap(),
+            WriteApprovalDecision::Deny
+        );
 
         let (id_timeout, rx_timeout) = broker.register();
         assert!(rx_timeout.recv_timeout(Duration::from_millis(30)).is_err());

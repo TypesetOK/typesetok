@@ -309,7 +309,11 @@ impl TypesettingEngine {
         let sync_mode = doc
             .commentary_sync_mode
             .as_deref()
-            .unwrap_or("continuous");
+            .unwrap_or(if has_manual_anchors {
+                "manual"
+            } else {
+                "dibur_hamatchil"
+            });
         if anchor_map.anchors.is_empty() && sync_mode == "dibur_hamatchil" {
             if let Some(pf) = first_sec.flows.iter().find(|f| f.id == primary_flow_id) {
                 let comms: Vec<&Flow> = first_sec
@@ -788,12 +792,13 @@ impl TypesettingEngine {
                                                 - rem_eligible_h)
                                                 .max(0.0);
                                             let raw_shift = (primary_top_y - current_h).min(slack);
-                                            let shift = if has_manual_anchors && sync_mode == "manual" {
-                                                raw_shift
-                                            } else {
-                                                let max_auto_shift = (l.height * 2.0).min(32.0);
-                                                raw_shift.min(max_auto_shift)
-                                            };
+                                            let shift =
+                                                if has_manual_anchors && sync_mode == "manual" {
+                                                    raw_shift
+                                                } else {
+                                                    let max_auto_shift = (l.height * 2.0).min(32.0);
+                                                    raw_shift.min(max_auto_shift)
+                                                };
                                             current_h += shift;
                                         }
                                     }
