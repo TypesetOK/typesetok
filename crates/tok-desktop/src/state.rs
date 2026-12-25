@@ -260,7 +260,11 @@ pub fn extract_covers_from_recent_projects(raw_json: &str, covers_dir: &Path) ->
         let Some(obj) = item.as_object_mut() else {
             continue;
         };
-        let Some(src) = obj.get("coverImage").and_then(|v| v.as_str()).map(str::to_string) else {
+        let Some(src) = obj
+            .get("coverImage")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+        else {
             continue;
         };
         let Some(rest) = src.strip_prefix("data:image/") else {
@@ -406,9 +410,7 @@ impl SettingsStore {
         #[cfg(windows)]
         if migrated_from_plaintext || extracted_covers {
             if let Err(err) = store.persist_map(&store.map) {
-                eprintln!(
-                    "[TOK-SETTINGS] Failed to migrate settings.json: {err}"
-                );
+                eprintln!("[TOK-SETTINGS] Failed to migrate settings.json: {err}");
             }
         }
         #[cfg(not(windows))]

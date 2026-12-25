@@ -289,9 +289,8 @@ impl TypesettingEngine {
             return;
         }
         // Try to spill into the next non-blank page that has a frame with the same flow_id.
-        let next_idx = (page_idx + 1..pages.len()).find(|&i| {
-            !pages[i].is_blank && pages[i].frames.iter().any(|f| f.flow_id == flow_id)
-        });
+        let next_idx = (page_idx + 1..pages.len())
+            .find(|&i| !pages[i].is_blank && pages[i].frames.iter().any(|f| f.flow_id == flow_id));
         if let Some(target_idx) = next_idx {
             let mut further_overflow = Vec::new();
             if let Some(frame) = pages[target_idx]
@@ -937,12 +936,7 @@ impl TypesettingEngine {
                 .and_then(|m| m.background_ornament_id.as_deref())
                 .filter(|id| !id.is_empty() && *id != "none")
             {
-                if !page.is_blank
-                    && !page
-                        .ornaments
-                        .iter()
-                        .any(|o| o.ornament_id == bg_orn_id)
-                {
+                if !page.is_blank && !page.ornaments.iter().any(|o| o.ornament_id == bg_orn_id) {
                     page.ornaments.insert(
                         0,
                         crate::geometry::PlacedOrnamentBox {
@@ -1835,22 +1829,23 @@ impl TypesettingEngine {
         sec: &tok_core::model::SectionNode,
         start_page_num: usize,
     ) -> Vec<PageLayoutBox> {
-        let graph = match tok_core::frame_graph::StoryFrameGraph::from_nodes(sec.frame_graph.clone())
-        {
-            Ok(g) => g,
-            Err(err) => {
-                let mut page = self.new_page(start_page_num, 0.0, 0.0, Vec::new(), None, "main");
-                page.diagnostics.push(crate::diagnostics::LayoutDiagnostic {
-                    code: "FRAME_GRAPH_CYCLE".to_string(),
-                    severity: crate::diagnostics::DiagnosticSeverity::Error,
-                    message: format!("Invalid linked frame graph: {}", err),
-                    page_index: page.page_index,
-                    bottom_delta_pt: None,
-                    waiver: None,
-                });
-                return vec![page];
-            }
-        };
+        let graph =
+            match tok_core::frame_graph::StoryFrameGraph::from_nodes(sec.frame_graph.clone()) {
+                Ok(g) => g,
+                Err(err) => {
+                    let mut page =
+                        self.new_page(start_page_num, 0.0, 0.0, Vec::new(), None, "main");
+                    page.diagnostics.push(crate::diagnostics::LayoutDiagnostic {
+                        code: "FRAME_GRAPH_CYCLE".to_string(),
+                        severity: crate::diagnostics::DiagnosticSeverity::Error,
+                        message: format!("Invalid linked frame graph: {}", err),
+                        page_index: page.page_index,
+                        bottom_delta_pt: None,
+                        waiver: None,
+                    });
+                    return vec![page];
+                }
+            };
 
         let mut max_page_idx = 0usize;
         for node in &sec.frame_graph {
@@ -2019,7 +2014,11 @@ impl TypesettingEngine {
                             .filter_map(|id| am.anchors.get(id))
                             .map(|a| {
                                 let phrase = a.label.clone().unwrap_or_else(|| {
-                                    p.text.split_whitespace().take(2).collect::<Vec<_>>().join(" ")
+                                    p.text
+                                        .split_whitespace()
+                                        .take(2)
+                                        .collect::<Vec<_>>()
+                                        .join(" ")
                                 });
                                 (crate::co_pagination::AnchorKey(a.id.0.clone()), phrase)
                             })
@@ -2287,10 +2286,8 @@ impl TypesettingEngine {
                 let batch_cfg = cfg_opt.take().unwrap_or_else(|| self.config.clone());
                 let mp_id = mp_opt.take();
                 let mut batch = if batch_cfg != self.config {
-                    let eng = TypesettingEngine::with_font_manager(
-                        batch_cfg,
-                        self.font_manager.clone(),
-                    );
+                    let eng =
+                        TypesettingEngine::with_font_manager(batch_cfg, self.font_manager.clone());
                     eng.paginate_single_column_sections(
                         doc,
                         pending,

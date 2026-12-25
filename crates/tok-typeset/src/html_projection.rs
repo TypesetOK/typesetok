@@ -134,8 +134,7 @@ div.tok-line {{
                         || (!rh.folio_text.trim().is_empty()
                             && rh.folio_position != tok_core::header::HeaderFolioPosition::Omit))
                 {
-                    let folio = if rh.folio_position
-                        != tok_core::header::HeaderFolioPosition::Omit
+                    let folio = if rh.folio_position != tok_core::header::HeaderFolioPosition::Omit
                     {
                         rh.folio_text.trim()
                     } else {

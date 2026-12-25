@@ -2075,11 +2075,22 @@ fn test_rtl_table_unequal_columns_no_overlap_and_nonempty_paragraph() {
 
     let eng = engine();
     let pages = eng.typeset_document(&doc);
-    let lines: Vec<_> = pages.iter().flat_map(|p| &p.frames).flat_map(|f| &f.lines).collect();
-    let text_lines = lines.iter().filter(|l| l.table_row.is_none() && !l.text.is_empty()).count();
+    let lines: Vec<_> = pages
+        .iter()
+        .flat_map(|p| &p.frames)
+        .flat_map(|f| &f.lines)
+        .collect();
+    let text_lines = lines
+        .iter()
+        .filter(|l| l.table_row.is_none() && !l.text.is_empty())
+        .count();
     let table_lines: Vec<_> = lines.iter().filter_map(|l| l.table_row.as_ref()).collect();
     assert!(text_lines >= 1, "Paragraph text must not be dropped");
-    assert_eq!(table_lines.len(), 5, "All 5 table rows must be preserved when paragraph has text");
+    assert_eq!(
+        table_lines.len(),
+        5,
+        "All 5 table rows must be preserved when paragraph has text"
+    );
 
     let row0 = table_lines[0];
     let w = row0.rect.width;
@@ -2088,10 +2099,23 @@ fn test_rtl_table_unequal_columns_no_overlap_and_nonempty_paragraph() {
     let c0 = &row0.cells[0].rect;
     let c1 = &row0.cells[1].rect;
     let c2 = &row0.cells[2].rect;
-    assert!((c2.x - 0.0).abs() < 0.01, "col 2 must start at 0.0, got {}", c2.x);
-    assert!((c2.x + c2.width - c1.x).abs() < 0.05, "col 2 right must equal col 1 left");
-    assert!((c1.x + c1.width - c0.x).abs() < 0.05, "col 1 right must equal col 0 left");
-    assert!((c0.x + c0.width - w).abs() < 0.05, "col 0 right must equal full table width");
+    assert!(
+        (c2.x - 0.0).abs() < 0.01,
+        "col 2 must start at 0.0, got {}",
+        c2.x
+    );
+    assert!(
+        (c2.x + c2.width - c1.x).abs() < 0.05,
+        "col 2 right must equal col 1 left"
+    );
+    assert!(
+        (c1.x + c1.width - c0.x).abs() < 0.05,
+        "col 1 right must equal col 0 left"
+    );
+    assert!(
+        (c0.x + c0.width - w).abs() < 0.05,
+        "col 0 right must equal full table width"
+    );
     assert!((row0.col_xs[1] - c1.x).abs() < 0.05);
     assert!((row0.col_xs[2] - c0.x).abs() < 0.05);
     assert!((row0.col_xs[3] - w).abs() < 0.05);
@@ -2141,7 +2165,11 @@ fn test_master_page_two_column_and_custom_page_size() {
     assert_eq!(pages[0].master_page_id.as_deref(), Some("pocket"));
     // Page 1 uses two-column master page without explicit column_count on section.
     assert_eq!(pages[1].master_page_id.as_deref(), Some("two-column"));
-    assert_eq!(pages[1].frames.len(), 2, "Master page 'two-column' must produce 2 columns");
+    assert_eq!(
+        pages[1].frames.len(),
+        2,
+        "Master page 'two-column' must produce 2 columns"
+    );
 }
 
 #[test]
@@ -2179,11 +2207,8 @@ fn test_repeat_table_header_respects_flag_and_no_frame_overflow() {
     let build_doc = |repeat_header: bool| {
         let mut doc = DocumentRoot::new("טבלה ארוכה");
         let flow = doc.sections[0].main_flow_mut().unwrap();
-        let mut para = ParagraphNode::new(
-            tok_core::id::FractionalIndex::new("t0"),
-            "default-body",
-            "",
-        );
+        let mut para =
+            ParagraphNode::new(tok_core::id::FractionalIndex::new("t0"), "default-body", "");
         let mut rows = vec![TableRow {
             cells: vec![TableCell {
                 text: "כותרת ראשית".into(),
@@ -2355,7 +2380,11 @@ fn test_track_changes_view_modes_markup_and_original() {
 
     let eng = engine();
     let final_pages = eng.typeset_document(&build(TrackChangesViewMode::Final));
-    let final_text: String = final_pages[0].frames[0].lines.iter().map(|l| l.text.as_str()).collect();
+    let final_text: String = final_pages[0].frames[0]
+        .lines
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect();
     assert!(final_text.contains("חדש"));
     assert!(!final_text.contains("ישן"));
 
@@ -2369,9 +2398,19 @@ fn test_track_changes_view_modes_markup_and_original() {
     );
 
     let orig_pages = eng.typeset_document(&build(TrackChangesViewMode::Original));
-    let orig_text: String = orig_pages[0].frames[0].lines.iter().map(|l| l.text.as_str()).collect();
-    assert!(orig_text.contains("ישן"), "Original mode must restore deleted text");
-    assert!(!orig_text.contains("חדש"), "Original mode must remove inserted text");
+    let orig_text: String = orig_pages[0].frames[0]
+        .lines
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect();
+    assert!(
+        orig_text.contains("ישן"),
+        "Original mode must restore deleted text"
+    );
+    assert!(
+        !orig_text.contains("חדש"),
+        "Original mode must remove inserted text"
+    );
 }
 
 #[test]
@@ -2396,7 +2435,17 @@ fn test_co_pagination_live_route_via_layout_kind() {
 
     let eng = engine();
     let pages = eng.typeset_document(&doc);
-    assert!(!pages.is_empty(), "Co-pagination route must return layout pages");
-    let total_lines: usize = pages.iter().flat_map(|p| &p.frames).map(|f| f.lines.len()).sum();
-    assert!(total_lines >= 2, "Co-pagination must place both gemara and rashi lines");
+    assert!(
+        !pages.is_empty(),
+        "Co-pagination route must return layout pages"
+    );
+    let total_lines: usize = pages
+        .iter()
+        .flat_map(|p| &p.frames)
+        .map(|f| f.lines.len())
+        .sum();
+    assert!(
+        total_lines >= 2,
+        "Co-pagination must place both gemara and rashi lines"
+    );
 }

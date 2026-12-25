@@ -1237,10 +1237,8 @@ impl ContinuousColumnPaginator {
                     fn_cfg.max_height_ratio = 1.0;
                 }
                 let anchor_coupled_target = {
-                    let main_preview: Vec<LineBox> = items[cursor..]
-                        .iter()
-                        .map(|it| it.line.clone())
-                        .collect();
+                    let main_preview: Vec<LineBox> =
+                        items[cursor..].iter().map(|it| it.line.clone()).collect();
                     let mut main_pids = std::collections::HashSet::new();
                     for l in &main_preview {
                         if let Some(pid) = l.paragraph_id {
