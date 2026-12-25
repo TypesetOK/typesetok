@@ -29,7 +29,11 @@ pub fn sheva_na_feature() -> Feature {
 
 /// Builds a `rustybuzz::Feature` selecting a `jalt` extension level (`1..=3`).
 pub fn jalt_feature(level: u8) -> Feature {
-    Feature::new(Tag::from_bytes(&JALT_FEATURE_TAG), u32::from(level.clamp(1, 3)), ..)
+    Feature::new(
+        Tag::from_bytes(&JALT_FEATURE_TAG),
+        u32::from(level.clamp(1, 3)),
+        ..,
+    )
 }
 
 /// Checks if character is a rare or specialized Biblical cantillation mark.

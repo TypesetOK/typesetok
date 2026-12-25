@@ -187,7 +187,9 @@ fn feature_list_contains(table: Option<&[u8]>, tag: [u8; 4]) -> bool {
 /// Analyzes raw TTF/OTF font bytes for Hebrew coverage, special marks, and OpenType capabilities.
 pub fn analyze_font_capabilities(bytes: &[u8]) -> Result<FontCapabilitySummary, String> {
     if is_woff_or_woff2(bytes) {
-        return Err("WOFF and WOFF2 web fonts are not supported; supply a TTF or OTF file".to_string());
+        return Err(
+            "WOFF and WOFF2 web fonts are not supported; supply a TTF or OTF file".to_string(),
+        );
     }
     let face =
         ttf_parser::Face::parse(bytes, 0).map_err(|e| format!("Invalid TTF/OTF font: {}", e))?;
@@ -350,12 +352,16 @@ pub fn compute_target_anchors(
 }
 
 /// Scans stress-test Hebrew strings through `rustybuzz` to flag missing glyphs or mark collisions.
-pub fn scan_mark_overlaps(font_bytes: &[u8], samples: &[&str]) -> Result<Vec<OverlapFinding>, String> {
+pub fn scan_mark_overlaps(
+    font_bytes: &[u8],
+    samples: &[&str],
+) -> Result<Vec<OverlapFinding>, String> {
     let face = rustybuzz::Face::from_slice(font_bytes, 0)
         .ok_or_else(|| "Unable to initialize rustybuzz face".to_string())?;
     let mut findings = Vec::new();
     for &sample in samples {
-        let shaped = TextShaper::shape_with_face_and_options(&face, sample, 16.0, true, &[], None, None);
+        let shaped =
+            TextShaper::shape_with_face_and_options(&face, sample, 16.0, true, &[], None, None);
         let mut marks_by_cluster: BTreeMap<u32, Vec<(f32, f32)>> = BTreeMap::new();
         for g in &shaped.glyphs {
             if g.glyph_id == 0 {
@@ -384,7 +390,8 @@ pub fn scan_mark_overlaps(font_bytes: &[u8], samples: &[&str]) -> Result<Vec<Ove
                             sample: sample.to_string(),
                             cluster,
                             severity: "warning".to_string(),
-                            reason: "overlapping combining marks at near-identical anchor".to_string(),
+                            reason: "overlapping combining marks at near-identical anchor"
+                                .to_string(),
                         });
                     }
                 }
@@ -424,7 +431,11 @@ pub fn plan_nikud_transfer(
     if source_caps.niqqud_present < 10 {
         warnings.push("Source font has incomplete niqqud coverage.".to_string());
     }
-    if options.include_sheva_na && options.sheva_na_encoding == ShevaNaTransferEncoding::Ss06Feature && !source_caps.has_gsub_ss06 && !target_caps.has_gsub_ss06 {
+    if options.include_sheva_na
+        && options.sheva_na_encoding == ShevaNaTransferEncoding::Ss06Feature
+        && !source_caps.has_gsub_ss06
+        && !target_caps.has_gsub_ss06
+    {
         warnings.push("Neither source nor target defines GSUB ss06; sheva na will use standard shva until ss06 glyphs are supplied.".to_string());
     }
 
@@ -432,7 +443,9 @@ pub fn plan_nikud_transfer(
     if !options.include_qamats_qatan {
         codepoints_to_transfer.retain(|&cp| cp != 0x05C7);
     }
-    if !options.include_sheva_na || options.sheva_na_encoding == ShevaNaTransferEncoding::Ss06Feature {
+    if !options.include_sheva_na
+        || options.sheva_na_encoding == ShevaNaTransferEncoding::Ss06Feature
+    {
         codepoints_to_transfer.retain(|&cp| cp != 0x05C8);
     }
     if !options.include_dagesh_hazaq {

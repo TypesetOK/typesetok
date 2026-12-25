@@ -473,7 +473,13 @@ mod tests {
         // Qamats Qatan (05C7) + Sheva Na (05C8) + Dagesh Hazaq (05C9) are stripped by strip_niqqud
         // while cantillation (0591) is preserved.
         let with_qatan = "\u{05DB}\u{05C9}\u{05C7}\u{05DC}\u{05C8}\u{0591}";
-        assert_eq!(HebrewNormalizer::strip_niqqud(with_qatan), "\u{05DB}\u{05DC}\u{0591}");
-        assert_eq!(HebrewNormalizer::strip_all_marks(with_qatan), "\u{05DB}\u{05DC}");
+        assert_eq!(
+            HebrewNormalizer::strip_niqqud(with_qatan),
+            "\u{05DB}\u{05DC}\u{0591}"
+        );
+        assert_eq!(
+            HebrewNormalizer::strip_all_marks(with_qatan),
+            "\u{05DB}\u{05DC}"
+        );
     }
 }

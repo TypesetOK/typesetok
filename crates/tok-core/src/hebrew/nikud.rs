@@ -1972,7 +1972,18 @@ fn is_clause_boundary_segment(seg: &str) -> bool {
     seg.chars().any(|c| {
         matches!(
             c,
-            ',' | '.' | ';' | ':' | '!' | '?' | '\u{05C3}' | '\u{2013}' | '\u{2014}' | '(' | ')' | '[' | ']'
+            ',' | '.'
+                | ';'
+                | ':'
+                | '!'
+                | '?'
+                | '\u{05C3}'
+                | '\u{2013}'
+                | '\u{2014}'
+                | '('
+                | ')'
+                | '['
+                | ']'
         )
     })
 }
@@ -2020,10 +2031,10 @@ fn is_acronym_or_abbreviation(seg: &str, next_seg: Option<&str>) -> bool {
     // Internal dot between Hebrew letters (e.g. א.ב., ש.ס., ר.ח.)
     let chars: Vec<char> = seg.chars().collect();
     for (i, &c) in chars.iter().enumerate() {
-        if c == '.' && i > 0 && is_hebrew_letter(chars[i - 1]) {
-            if i + 1 < chars.len() && is_hebrew_letter(chars[i + 1]) {
-                return true;
-            }
+        let prev_ok = i > 0 && is_hebrew_letter(chars[i - 1]);
+        let next_ok = i + 1 < chars.len() && is_hebrew_letter(chars[i + 1]);
+        if c == '.' && prev_ok && next_ok {
+            return true;
         }
     }
     // Trailing ASCII/curly apostrophe or geresh directly after a word segment
@@ -2058,7 +2069,10 @@ fn detect_sheva_na_offsets(vocalized: &str) -> Vec<usize> {
     }
 
     for (i, (base, marks)) in clusters.iter().enumerate() {
-        let Some(shva_rel) = marks.chars().position(|c| c == '\u{05B0}' || c == '\u{05C8}') else {
+        let Some(shva_rel) = marks
+            .chars()
+            .position(|c| c == '\u{05B0}' || c == '\u{05C8}')
+        else {
             continue;
         };
         let mut is_na = false;
@@ -2159,7 +2173,12 @@ fn classify_vocalization_reason(
     next_cons: Option<&str>,
     is_ambiguous: bool,
 ) -> String {
-    if cons.chars().count() >= 3 && matches!(cons.chars().next(), Some('ו' | 'ה' | 'ב' | 'כ' | 'ל' | 'מ' | 'ש')) {
+    if cons.chars().count() >= 3
+        && matches!(
+            cons.chars().next(),
+            Some('ו' | 'ה' | 'ב' | 'כ' | 'ל' | 'מ' | 'ש')
+        )
+    {
         if is_ambiguous {
             return "ניתוח תחילית והקשר משפט".to_string();
         }
@@ -2262,7 +2281,11 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
         let next_raw_seg = raw_segments.get(idx + 1).map(|(s, _)| s.as_str());
 
         // 1. User-defined personal exception dictionary takes highest priority.
-        if let Some(custom) = options.exceptions.get(cons).or_else(|| options.exceptions.get(seg)) {
+        if let Some(custom) = options
+            .exceptions
+            .get(cons)
+            .or_else(|| options.exceptions.get(seg))
+        {
             let chosen = if custom.is_empty() {
                 seg.clone()
             } else {
@@ -2273,11 +2296,12 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
             } else {
                 Vec::new()
             };
-            let final_chosen = if options.mark_sheva_na && options.sheva_na_mode == ShevaNaMode::Unicode05c8 {
-                apply_unicode_sheva_na(&chosen, &sheva_na_offsets)
-            } else {
-                chosen
-            };
+            let final_chosen =
+                if options.mark_sheva_na && options.sheva_na_mode == ShevaNaMode::Unicode05c8 {
+                    apply_unicode_sheva_na(&chosen, &sheva_na_offsets)
+                } else {
+                    chosen
+                };
             words_vocalized += 1;
             output.push_str(&final_chosen);
             tokens.push(VocalizedToken {
