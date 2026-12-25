@@ -76,7 +76,14 @@ export interface ImageAttachmentData {
   caption?: string;
 }
 
-export type OrnamentPlacementMode = 'BeforeParagraph' | 'AfterParagraph' | 'SectionFooter';
+export type OrnamentPlacementMode =
+  | 'BeforeParagraph'
+  | 'AfterParagraph'
+  | 'SectionHeaderFrame'
+  | 'SectionFooterVignette'
+  | 'SectionFooter';
+
+export type OrnamentAlignmentMode = 'Right' | 'Center' | 'Left';
 
 export interface OrnamentRefData {
   ornamentId: string;
@@ -84,6 +91,9 @@ export interface OrnamentRefData {
   widthPt: number;
   heightPt: number;
   placement?: OrnamentPlacementMode;
+  alignment?: OrnamentAlignmentMode;
+  spaceBeforePt?: number;
+  spaceAfterPt?: number;
   color?: string;
 }
 

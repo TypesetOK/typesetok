@@ -5,8 +5,9 @@
  * Built on ProseMirror for incremental transactions, full RTL/BiDi support, and O(changed) updates.
  */
 
-import { EditorState, Plugin, PluginKey, Selection, Transaction } from 'prosemirror-state';
-import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
+import { EditorState, NodeSelection, Plugin, PluginKey, Selection, Transaction } from 'prosemirror-state';
+import { Decoration, DecorationSet, EditorView, NodeView } from 'prosemirror-view';
+import { Node as PmNode } from 'prosemirror-model';
 import { toggleMark } from 'prosemirror-commands';
 import { history, undo as pmUndo, redo as pmRedo, undoDepth, redoDepth } from 'prosemirror-history';
 import { dropCursor } from 'prosemirror-dropcursor';
@@ -15,10 +16,16 @@ import { tableEditing } from 'prosemirror-tables';
 
 import {
   CharacterFormat,
+  OrnamentAlignmentMode,
+  OrnamentRefData,
   ParagraphStylePatch,
   StoryParagraph,
   StorySelection
 } from './types.js';
+import {
+  getVectorOrnamentLabel,
+  renderInlineOrnamentSvg
+} from './ornaments.js';
 import { storySchema } from './schema.js';
 import {
   buildOffsetMap,
@@ -65,6 +72,10 @@ export class StoryEditor {
   protected view: EditorView;
   protected onTextChangeCallback?: (paraId: string, newText: string) => void;
   protected onStoryChangeCallback?: (paragraphs: StoryParagraph[]) => void;
+  protected onOrnamentSelectCallback?: (
+    selected: { paraId: string; ornament: OrnamentRefData; patch?: ParagraphStylePatch } | null
+  ) => void;
+  protected lastNotifiedOrnamentKey = '';
   protected historyChangeCallbacks: Array<(canUndo: boolean, canRedo: boolean) => void> = [];
   protected debounceTimer: ReturnType<typeof setTimeout> | null = null;
   protected debounceMs = 200;
@@ -88,6 +99,9 @@ export class StoryEditor {
     this.view = new EditorView(this.container, {
       state,
       dispatchTransaction: (tr) => this.handleDispatch(tr),
+      nodeViews: {
+        tok_ornament: (node, view, getPos) => this.createOrnamentNodeView(node, view, getPos)
+      },
       attributes: {
         class: 'tok-story-editor-content',
         dir: 'rtl',
@@ -259,6 +273,299 @@ export class StoryEditor {
       }
       this.scheduleStoryChange();
     }
+    this.notifyOrnamentSelectionIfChanged();
+  }
+
+  private notifyOrnamentSelectionIfChanged(): void {
+    if (!this.onOrnamentSelectCallback) return;
+    const selected = this.getSelectedOrnament();
+    const key = selected
+      ? `${selected.paraId}:${JSON.stringify(selected.ornament)}:${selected.patch?.alignment || ''}`
+      : '';
+    if (key === this.lastNotifiedOrnamentKey) return;
+    this.lastNotifiedOrnamentKey = key;
+    this.onOrnamentSelectCallback(selected);
+  }
+
+  private createOrnamentNodeView(
+    initialNode: PmNode,
+    view: EditorView,
+    getPos: () => number | undefined
+  ): NodeView {
+    let currentNode = initialNode;
+    const dom = document.createElement('div');
+    dom.className = 'tok-ornament-block';
+    dom.contentEditable = 'false';
+
+    const svgHost = document.createElement('div');
+    svgHost.className = 'tok-ornament-svg-host';
+
+    const bar = document.createElement('div');
+    bar.className = 'tok-ornament-inline-bar';
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('aria-label', 'פעולות עיטור');
+
+    const makeIconBtn = (
+      title: string,
+      action: string,
+      svgPath: string,
+      onClick: () => void,
+      extraCls = ''
+    ): HTMLButtonElement => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `tok-ornament-bar-btn${extraCls ? ' ' + extraCls : ''}`;
+      btn.title = title;
+      btn.setAttribute('aria-label', title);
+      btn.dataset.ornAction = action;
+      btn.innerHTML = `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${svgPath}</svg>`;
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onClick();
+      });
+      return btn;
+    };
+
+    const btnRight = makeIconBtn('יישור לימין', 'align-right', '<line x1="2" y1="4" x2="14" y2="4"/><line x1="6" y1="8" x2="14" y2="8"/><line x1="4" y1="12" x2="14" y2="12"/>', () => {
+      const id = String(currentNode.attrs.id || '');
+      if (id) this.updateOrnament(id, { alignment: 'Right' });
+    });
+    const btnCenter = makeIconBtn('יישור למרכז', 'align-center', '<line x1="2" y1="4" x2="14" y2="4"/><line x1="4" y1="8" x2="12" y2="8"/><line x1="3" y1="12" x2="13" y2="12"/>', () => {
+      const id = String(currentNode.attrs.id || '');
+      if (id) this.updateOrnament(id, { alignment: 'Center' });
+    });
+    const btnLeft = makeIconBtn('יישור לשמאל', 'align-left', '<line x1="2" y1="4" x2="14" y2="4"/><line x1="2" y1="8" x2="10" y2="8"/><line x1="2" y1="12" x2="12" y2="12"/>', () => {
+      const id = String(currentNode.attrs.id || '');
+      if (id) this.updateOrnament(id, { alignment: 'Left' });
+    });
+    const btnUp = makeIconBtn('הזז למעלה', 'move-up', '<polyline points="4 10 8 5 12 10"/>', () => {
+      const id = String(currentNode.attrs.id || '');
+      if (id) this.moveOrnament(id, 'up');
+    });
+    const btnDown = makeIconBtn('הזז למטה', 'move-down', '<polyline points="4 6 8 11 12 6"/>', () => {
+      const id = String(currentNode.attrs.id || '');
+      if (id) this.moveOrnament(id, 'down');
+    });
+    const btnDel = makeIconBtn(
+      'מחק עיטור',
+      'delete',
+      '<path d="M3 4.5h10"/><path d="M6 4.5V3h4v1.5"/><path d="M4.5 4.5l.7 9h5.6l.7-9"/>',
+      () => {
+        const id = String(currentNode.attrs.id || '');
+        if (id) this.deleteOrnament(id);
+      },
+      'tok-ornament-bar-btn-danger'
+    );
+
+    bar.append(btnRight, btnCenter, btnLeft, btnUp, btnDown, btnDel);
+    dom.append(bar, svgHost);
+
+    const renderNode = (node: PmNode) => {
+      currentNode = node;
+      const orn = (node.attrs.ornament || {}) as OrnamentRefData;
+      const patch = (node.attrs.patch || null) as ParagraphStylePatch | null;
+      const align: OrnamentAlignmentMode =
+        orn.alignment ||
+        (patch?.alignment === 'Left' || patch?.alignment === 'Right'
+          ? patch.alignment
+          : 'Center');
+      const color = orn.color || 'var(--tok-ink-rule, #1C1B18)';
+      const widthPt = Math.max(24, Math.min(460, Number(orn.widthPt) || 180));
+      const heightPt = Math.max(8, Math.min(180, Number(orn.heightPt) || 24));
+      const spaceBefore = Math.max(0, Math.min(72, Number(orn.spaceBeforePt ?? patch?.spaceBeforePt ?? 8)));
+      const spaceAfter = Math.max(0, Math.min(72, Number(orn.spaceAfterPt ?? patch?.spaceAfterPt ?? 8)));
+      const label = orn.ornamentId ? getVectorOrnamentLabel(orn.ornamentId, 'he') : 'עיטור וקטורי';
+
+      dom.dataset.paraId = String(node.attrs.id || '');
+      dom.dataset.styleId = String(node.attrs.styleId || 'normal');
+      dom.dataset.ornamentId = orn.ornamentId || '';
+      dom.dataset.ornamentAlign = align.toLowerCase();
+      dom.dataset.tokOrnament = JSON.stringify(orn);
+      dom.setAttribute('aria-label', label);
+      dom.title = label;
+      dom.style.marginTop = `${spaceBefore}px`;
+      dom.style.marginBottom = `${spaceAfter}px`;
+      dom.style.justifyContent =
+        align === 'Right' ? 'flex-start' : align === 'Left' ? 'flex-end' : 'center';
+      svgHost.style.width = `${Math.round(widthPt * 1.15)}px`;
+      svgHost.style.maxWidth = '100%';
+      svgHost.style.height = `${Math.round(heightPt * 1.15)}px`;
+      svgHost.style.color = color;
+      svgHost.innerHTML = renderInlineOrnamentSvg(orn.ornamentId, {
+        className: 'tok-ornament-svg'
+      });
+
+      btnRight.classList.toggle('tok-active', align === 'Right');
+      btnCenter.classList.toggle('tok-active', align === 'Center');
+      btnLeft.classList.toggle('tok-active', align === 'Left');
+    };
+
+    dom.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement | null)?.closest('.tok-ornament-inline-bar')) return;
+      const pos = getPos();
+      if (typeof pos === 'number') {
+        const tr = view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos));
+        view.dispatch(tr);
+        view.focus();
+      }
+    });
+
+    renderNode(initialNode);
+
+    return {
+      dom,
+      update(node) {
+        if (node.type.name !== 'tok_ornament') return false;
+        renderNode(node);
+        return true;
+      },
+      selectNode() {
+        dom.classList.add('ProseMirror-selectednode', 'tok-ornament-selected');
+      },
+      deselectNode() {
+        dom.classList.remove('ProseMirror-selectednode', 'tok-ornament-selected');
+      },
+      stopEvent(event) {
+        return Boolean((event.target as HTMLElement | null)?.closest('.tok-ornament-inline-bar'));
+      },
+      ignoreMutation() {
+        return true;
+      }
+    };
+  }
+
+  public onOrnamentSelect(
+    cb: (selected: { paraId: string; ornament: OrnamentRefData; patch?: ParagraphStylePatch } | null) => void
+  ): void {
+    this.onOrnamentSelectCallback = cb;
+  }
+
+  public getSelectedOrnament(): { paraId: string; ornament: OrnamentRefData; patch?: ParagraphStylePatch } | null {
+    const sel = this.view.state.selection;
+    if (sel instanceof NodeSelection && sel.node.type.name === 'tok_ornament' && sel.node.attrs.ornament) {
+      return {
+        paraId: String(sel.node.attrs.id || ''),
+        ornament: { ...(sel.node.attrs.ornament as OrnamentRefData) },
+        patch: sel.node.attrs.patch ? { ...(sel.node.attrs.patch as ParagraphStylePatch) } : undefined
+      };
+    }
+    return null;
+  }
+
+  public insertOrnamentAtSelection(
+    ornament: OrnamentRefData,
+    styleId = 'default-body',
+    placementMode: 'after' | 'before' = 'after'
+  ): string {
+    const id = `orn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const align: OrnamentAlignmentMode = ornament.alignment || 'Center';
+    const patch: ParagraphStylePatch = {
+      alignment: align,
+      ...(typeof ornament.spaceBeforePt === 'number' ? { spaceBeforePt: ornament.spaceBeforePt } : {}),
+      ...(typeof ornament.spaceAfterPt === 'number' ? { spaceAfterPt: ornament.spaceAfterPt } : {})
+    };
+    const node = storySchema.nodes.tok_ornament.create({
+      id,
+      styleId,
+      patch,
+      pageBreakBefore: false,
+      ornament: { ...ornament, alignment: align }
+    });
+
+    const { doc, selection } = this.view.state;
+    let insertPos = doc.content.size;
+    if (selection.$from.depth >= 1) {
+      insertPos = placementMode === 'before' ? selection.$from.before(1) : selection.$from.after(1);
+    }
+    const tr = this.view.state.tr.insert(insertPos, node);
+    tr.setSelection(NodeSelection.create(tr.doc, insertPos));
+    this.view.dispatch(tr);
+    this.view.focus();
+    return id;
+  }
+
+  public updateOrnament(paraId: string, updater: Partial<OrnamentRefData>): boolean {
+    const match = findParagraphNodePos(this.view.state.doc, paraId);
+    if (!match || match.node.type.name !== 'tok_ornament') return false;
+    const prev = (match.node.attrs.ornament || {}) as OrnamentRefData;
+    const nextOrn: OrnamentRefData = { ...prev, ...updater };
+    const prevPatch = (match.node.attrs.patch || {}) as ParagraphStylePatch;
+    const nextPatch: ParagraphStylePatch = {
+      ...prevPatch,
+      ...(nextOrn.alignment ? { alignment: nextOrn.alignment } : {}),
+      ...(typeof nextOrn.spaceBeforePt === 'number' ? { spaceBeforePt: nextOrn.spaceBeforePt } : {}),
+      ...(typeof nextOrn.spaceAfterPt === 'number' ? { spaceAfterPt: nextOrn.spaceAfterPt } : {})
+    };
+    const tr = this.view.state.tr.setNodeMarkup(match.pos, undefined, {
+      ...match.node.attrs,
+      ornament: nextOrn,
+      patch: nextPatch
+    });
+    if (this.inTransaction) {
+      tr.setMeta('addToHistory', false);
+    }
+    this.view.dispatch(tr);
+    return true;
+  }
+
+  public deleteOrnament(paraId: string): boolean {
+    const match = findParagraphNodePos(this.view.state.doc, paraId);
+    if (!match || match.node.type.name !== 'tok_ornament') return false;
+    let tr = this.view.state.tr.delete(match.pos, match.pos + match.node.nodeSize);
+    if (tr.doc.childCount === 0) {
+      const emptyPara = storySchema.nodes.paragraph.create({
+        id: `p-${Date.now().toString(36)}`,
+        styleId: 'default-body'
+      });
+      tr = tr.insert(0, emptyPara);
+    }
+    if (this.inTransaction) {
+      tr.setMeta('addToHistory', false);
+    }
+    this.view.dispatch(tr);
+    this.view.focus();
+    return true;
+  }
+
+  public moveOrnament(paraId: string, direction: 'up' | 'down'): boolean {
+    const doc = this.view.state.doc;
+    let targetIdx = -1;
+    const offsets: number[] = [];
+    let cur = 0;
+    for (let i = 0; i < doc.childCount; i++) {
+      offsets.push(cur);
+      const child = doc.child(i);
+      if (child.attrs?.id === paraId && child.type.name === 'tok_ornament') {
+        targetIdx = i;
+      }
+      cur += child.nodeSize;
+    }
+    if (targetIdx < 0) return false;
+    const swapIdx = direction === 'up' ? targetIdx - 1 : targetIdx + 1;
+    if (swapIdx < 0 || swapIdx >= doc.childCount) return false;
+
+    const ornNode = doc.child(targetIdx);
+    const otherNode = doc.child(swapIdx);
+    let tr = this.view.state.tr;
+    if (direction === 'up') {
+      const from = offsets[swapIdx];
+      const to = offsets[targetIdx] + ornNode.nodeSize;
+      tr = tr.replaceWith(from, to, [ornNode, otherNode]);
+      tr.setSelection(NodeSelection.create(tr.doc, from));
+    } else {
+      const from = offsets[targetIdx];
+      const to = offsets[swapIdx] + otherNode.nodeSize;
+      tr = tr.replaceWith(from, to, [otherNode, ornNode]);
+      tr.setSelection(NodeSelection.create(tr.doc, from + otherNode.nodeSize));
+    }
+    this.view.dispatch(tr);
+    this.view.focus();
+    return true;
   }
 
   protected scheduleStoryChange(): void {
