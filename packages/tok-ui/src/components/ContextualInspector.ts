@@ -20,6 +20,19 @@ import { t, tf, i18n } from '../i18n';
 import { el, icon, button, iconButton, switchRow, segmented, selectField } from '../ui';
 import { DOCUMENT_FONTS, DEFAULT_DOCUMENT_FONT, FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR, getAvailableFonts, onFontsChanged } from '../fonts';
 import {
+  VECTOR_ORNAMENTS,
+  ORNAMENT_COLOR_PRESETS,
+  OrnamentAlignmentMode,
+  OrnamentPlacementMode,
+  OrnamentRefData,
+  ParagraphStylePatch,
+  findVectorOrnament,
+  getFootnoteSeparatorOrnaments,
+  getVectorOrnamentAspectRatio,
+  normalizeOrnamentPlacement,
+  renderInlineOrnamentSvg
+} from 'tok-story-editor';
+import {
   TORAH_BINDINGS,
   TORAH_BINDING_ORDER,
   resolveRecentBookCover,
@@ -75,6 +88,10 @@ export interface InspectorCallbacks {
   onImageInlineChange?: (patch: { wrapMode?: string; marginMm?: number; borderWidthPt?: number }) => void;
   onTableInlineChange?: (patch: { borderStyle?: string; cellPaddingPt?: number }) => void;
   onInsertSectionDivider?: (dividerText: string, label: string) => void;
+  onInsertVectorOrnament?: (ornamentId: string, label: string) => void;
+  onOrnamentInlineChange?: (paraId: string, patch: Partial<OrnamentRefData>) => void;
+  onOrnamentDelete?: (paraId: string) => void;
+  onOrnamentMove?: (paraId: string, direction: 'up' | 'down') => void;
   onApplyTemplate?: (templateId: string) => void;
   onPreviewTemplate?: (templateId: string | null) => void;
   onPanelModeChange?: (mode: InspectorPanelMode) => void;
@@ -106,6 +123,7 @@ export class ContextualInspector {
   private flowParagraphSummaries: Record<string, Array<{ id: string; preview: string }>> = {};
   private selectedImageInfo: { assetPath: string; dpi: number; wrapMode: string; marginMm: number; borderWidthPt: number } | null = null;
   private selectedTableInfo: { paraId?: string; borderStyle: string; cellPaddingPt: number } | null = null;
+  private selectedOrnamentInfo: { paraId: string; ornament: OrnamentRefData; patch?: ParagraphStylePatch } | null = null;
 
   private documentSettings: DocumentSettings = {
     title: 'מסמך ללא שם',
@@ -403,14 +421,37 @@ export class ContextualInspector {
 
   public setSelectedImage(info: { assetPath: string; dpi: number } | null): void {
     this.selectedImageInfo = info ? { ...info, wrapMode: 'block', marginMm: 3, borderWidthPt: 0 } : null;
-    if (info) this.selectedTableInfo = null;
+    if (info) {
+      this.selectedTableInfo = null;
+      this.selectedOrnamentInfo = null;
+    }
     this.render();
   }
 
   public setSelectedTable(info: { paraId?: string } | null): void {
     this.selectedTableInfo = info ? { ...info, borderStyle: 'all', cellPaddingPt: 4 } : null;
-    if (info) this.selectedImageInfo = null;
+    if (info) {
+      this.selectedImageInfo = null;
+      this.selectedOrnamentInfo = null;
+    }
     this.render();
+  }
+
+  public setSelectedOrnament(
+    info: { paraId: string; ornament: OrnamentRefData; patch?: ParagraphStylePatch } | null
+  ): void {
+    this.selectedOrnamentInfo = info
+      ? {
+          paraId: info.paraId,
+          ornament: { ...info.ornament },
+          patch: info.patch ? { ...info.patch } : undefined
+        }
+      : null;
+    if (info) {
+      this.selectedImageInfo = null;
+      this.selectedTableInfo = null;
+    }
+    this.renderFromExternalUpdate();
   }
 
   public setActiveTemplate(templateId: string): void {
@@ -603,7 +644,9 @@ export class ContextualInspector {
       this.renderStepByStepWizard(body);
     } else {
       this.renderContextHeader(body);
-      if (this.mode === 'image-frame' && this.selectedImageInfo) {
+      if (this.selectedOrnamentInfo) {
+        this.appendContextualOrnamentCard(body);
+      } else if (this.mode === 'image-frame' && this.selectedImageInfo) {
         this.appendContextualImageCard(body);
       } else if (this.selectedTableInfo) {
         this.appendContextualTableCard(body);
@@ -1775,34 +1818,189 @@ export class ContextualInspector {
     c.appendChild(fontCard);
   }
 
+  private appendContextualOrnamentCard(c: HTMLElement): void {
+    const info = this.selectedOrnamentInfo;
+    if (!info) return;
+    const isHe = i18n.getLanguage() === 'he';
+    const orn = info.ornament;
+    const card = this.createCard(isHe ? 'עריכת עיטור הפרדה' : 'Divider Ornament');
+
+    const preview = el('div', 'tok-ornament-insp-preview');
+    if (orn.color) preview.style.color = orn.color;
+    preview.innerHTML = renderInlineOrnamentSvg(orn.ornamentId, { className: 'tok-ornament-insp-svg' });
+    card.appendChild(preview);
+
+    const applyPatch = (patch: Partial<OrnamentRefData>) => {
+      Object.assign(orn, patch);
+      this.callbacks.onOrnamentInlineChange?.(info.paraId, patch);
+      if (patch.color !== undefined) {
+        preview.style.color = patch.color || '';
+      }
+      if (patch.ornamentId !== undefined) {
+        preview.innerHTML = renderInlineOrnamentSvg(patch.ornamentId, { className: 'tok-ornament-insp-svg' });
+      }
+    };
+
+    card.appendChild(selectField(
+      isHe ? 'סגנון עיטור' : 'Style',
+      VECTOR_ORNAMENTS.map((item) => ({
+        value: item.id,
+        label: isHe ? item.labelHe : item.labelEn
+      })),
+      orn.ornamentId,
+      (ornamentId) => {
+        const spec = findVectorOrnament(ornamentId);
+        if (spec) {
+          const nextW = orn.widthPt || spec.defaultWidthPt;
+          const aspect = spec.defaultHeightPt > 0 ? spec.defaultWidthPt / spec.defaultHeightPt : 6;
+          applyPatch({
+            ornamentId,
+            widthPt: nextW,
+            heightPt: Math.round((nextW / aspect) * 10) / 10
+          });
+        } else {
+          applyPatch({ ornamentId });
+        }
+      }
+    ));
+
+    const currentAlign: OrnamentAlignmentMode = orn.alignment || 'Center';
+    card.appendChild(segmented(
+      isHe ? 'מיקום אופקי' : 'Alignment',
+      [
+        { id: 'Right', label: isHe ? 'ימין' : 'Right', icon: 'alignRight' },
+        { id: 'Center', label: isHe ? 'מרכז' : 'Center', icon: 'alignCenter' },
+        { id: 'Left', label: isHe ? 'שמאל' : 'Left', icon: 'alignLeft' }
+      ],
+      currentAlign,
+      (id) => applyPatch({ alignment: id as OrnamentAlignmentMode }),
+      { fill: true, iconOnly: true }
+    ));
+
+    const currentPlacement = normalizeOrnamentPlacement(orn.placement);
+    card.appendChild(selectField(
+      isHe ? 'עיגון בעמוד' : 'Placement',
+      [
+        { value: 'AfterParagraph', label: isHe ? 'אחרי הפסקה הקודמת' : 'After Paragraph' },
+        { value: 'BeforeParagraph', label: isHe ? 'לפני הפסקה הבאה' : 'Before Paragraph' },
+        { value: 'SectionHeaderFrame', label: isHe ? 'כותרת פרק / מקטע' : 'Section Header' },
+        { value: 'SectionFooterVignette', label: isHe ? 'עיטור סיום פרק' : 'Section Tailpiece' }
+      ],
+      currentPlacement,
+      (val) => applyPatch({ placement: val as OrnamentPlacementMode })
+    ));
+
+    const aspect = getVectorOrnamentAspectRatio(orn.ornamentId);
+    const widthVal = Math.round(orn.widthPt || 160);
+    card.appendChild(this.createScrubber(isHe ? 'רוחב עיטור' : 'Width', widthVal, 'pt', 40, 360, (w) => {
+      const safeW = Math.round(w);
+      const safeH = Math.round((safeW / Math.max(0.5, aspect)) * 10) / 10;
+      applyPatch({ widthPt: safeW, heightPt: safeH });
+    }));
+
+    card.appendChild(this.row(
+      this.createScrubber(isHe ? 'מרווח מעל' : 'Space Before', orn.spaceBeforePt ?? info.patch?.spaceBeforePt ?? 8, 'pt', 0, 48, (v) => {
+        applyPatch({ spaceBeforePt: Math.round(v) });
+      }),
+      this.createScrubber(isHe ? 'מרווח מתחת' : 'Space After', orn.spaceAfterPt ?? info.patch?.spaceAfterPt ?? 8, 'pt', 0, 48, (v) => {
+        applyPatch({ spaceAfterPt: Math.round(v) });
+      })
+    ));
+
+    const colorWrap = el('div', 'tok-ornament-color-section');
+    colorWrap.appendChild(el('span', 'tok-inspector-sub', undefined, isHe ? 'צבע עיטור' : 'Color'));
+    const swatches = el('div', 'tok-ornament-color-row');
+    for (const preset of ORNAMENT_COLOR_PRESETS) {
+      const sw = document.createElement('button');
+      sw.type = 'button';
+      sw.className = 'tok-ornament-swatch';
+      if ((orn.color || '#1C1B18').toLowerCase() === preset.value.toLowerCase()) {
+        sw.classList.add('tok-active');
+      }
+      sw.style.backgroundColor = preset.value;
+      sw.title = isHe ? preset.labelHe : preset.labelEn;
+      sw.setAttribute('aria-label', sw.title);
+      sw.addEventListener('click', () => {
+        applyPatch({ color: preset.value });
+        this.render();
+      });
+      swatches.appendChild(sw);
+    }
+    const colorInput = document.createElement('input');
+    colorInput.type = 'color';
+    colorInput.className = 'tok-ornament-color-input';
+    colorInput.value = /^#[0-9a-fA-F]{6}$/.test(orn.color || '') ? (orn.color as string) : '#1C1B18';
+    colorInput.title = isHe ? 'צבע מותאם אישית' : 'Custom color';
+    colorInput.addEventListener('input', () => applyPatch({ color: colorInput.value }));
+    swatches.appendChild(colorInput);
+    colorWrap.appendChild(swatches);
+    card.appendChild(colorWrap);
+
+    const moveRow = el('div', 'tok-ornament-actions-row');
+    moveRow.appendChild(button(isHe ? 'הזז למעלה' : 'Move Up', {
+      className: 'tok-btn tok-btn-sm tok-btn-secondary',
+      icon: 'chevronUp',
+      iconSize: 13,
+      attrs: { 'data-ornament-action': 'move-up' },
+      onClick: () => this.callbacks.onOrnamentMove?.(info.paraId, 'up')
+    }));
+    moveRow.appendChild(button(isHe ? 'הזז למטה' : 'Move Down', {
+      className: 'tok-btn tok-btn-sm tok-btn-secondary',
+      icon: 'chevronDown',
+      iconSize: 13,
+      attrs: { 'data-ornament-action': 'move-down' },
+      onClick: () => this.callbacks.onOrnamentMove?.(info.paraId, 'down')
+    }));
+    card.appendChild(moveRow);
+
+    card.appendChild(button(isHe ? 'מחק עיטור' : 'Delete Ornament', {
+      className: 'tok-btn tok-btn-sm tok-btn-danger tok-btn-block',
+      icon: 'trash',
+      iconSize: 14,
+      attrs: { 'data-ornament-action': 'delete' },
+      onClick: () => {
+        this.callbacks.onOrnamentDelete?.(info.paraId);
+        this.selectedOrnamentInfo = null;
+        this.render();
+      }
+    }));
+
+    c.appendChild(card);
+  }
+
   private appendSectionDividerCard(c: HTMLElement): void {
     const isHe = i18n.getLanguage() === 'he';
-    const card = this.createCard(isHe ? 'קווי הפרדה בין מקטעים' : 'Section Dividers');
+    const card = this.createCard(isHe ? 'עיטורי הפרדה וקטוריים' : 'Vector Divider Ornaments');
     card.appendChild(el('div', 'tok-inspector-sub', undefined,
-      isHe ? 'הוסף קו מפריד ממורכז אחרי הפסקה הנוכחית' : 'Insert a centered divider after the current paragraph'
+      isHe ? 'עיטורים וקטוריים חדים לעורך, לתצוגה ולייצוא PDF' : 'Crisp vector ornaments for editor, preview, and PDF export'
     ));
-    const dividers: Array<{ text: string; label: string }> = [
-      { text: '• • •', label: isHe ? 'שלוש נקודות' : 'Three Dots' },
-      { text: '* * *', label: isHe ? 'שלושה כוכבים' : 'Asterism' },
-      { text: '❖', label: isHe ? 'מעוין קלאסי' : 'Fleuron Diamond' },
-      { text: '❦', label: isHe ? 'עלה קישוט' : 'Aldus Leaf' },
-      { text: '─────────', label: isHe ? 'קו רציף' : 'Solid Rule' },
-      { text: '─── ❖ ───', label: isHe ? 'קו ומעוין' : 'Rule & Diamond' },
-      { text: '─── ✦ ───', label: isHe ? 'קו וכוכב' : 'Rule & Star' },
-      { text: '═════════', label: isHe ? 'קו כפול' : 'Double Rule' },
-      { text: '· · · ❖ · · ·', label: isHe ? 'נקודות ומעוין' : 'Dotted Diamond' },
-      { text: '❧  ❖  ❦', label: isHe ? 'עיטור סופרים' : 'Classic Tailpiece' }
-    ];
-    const grid = el('div', 'tok-marking-grid');
-    for (const d of dividers) {
-      const btn = button(d.text, {
-        className: 'tok-btn tok-btn-sm tok-btn-secondary',
-        attrs: { title: d.label, 'data-section-divider': d.text, style: 'letter-spacing:0.5px;justify-content:center;' },
-        onClick: () => this.callbacks.onInsertSectionDivider?.(d.text, d.label)
+    const grid = el('div', 'tok-divider-svg-grid');
+    for (const orn of VECTOR_ORNAMENTS) {
+      const label = isHe ? orn.labelHe : orn.labelEn;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tok-divider-svg-btn';
+      btn.setAttribute('data-ornament-id', orn.id);
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+      btn.innerHTML = renderInlineOrnamentSvg(orn.id, { className: 'tok-divider-btn-svg' });
+      btn.addEventListener('click', () => {
+        if (this.callbacks.onInsertVectorOrnament) {
+          this.callbacks.onInsertVectorOrnament(orn.id, label);
+        } else {
+          this.callbacks.onInsertSectionDivider?.(orn.id, label);
+        }
       });
       grid.appendChild(btn);
     }
     card.appendChild(grid);
+    if (this.callbacks.onOpenOrnamentsPicker) {
+      card.appendChild(button(isHe ? 'ספריית עיטורים מלאה...' : 'Full Ornaments Library...', {
+        className: 'tok-btn tok-btn-sm tok-btn-secondary tok-btn-block',
+        attrs: { style: 'margin-top:6px;', 'data-open-ornaments-library': 'true' },
+        onClick: () => this.callbacks.onOpenOrnamentsPicker?.()
+      }));
+    }
     c.appendChild(card);
   }
 
@@ -1830,7 +2028,6 @@ export class ContextualInspector {
     this.appendStyleTokenCard(c);
     this.appendTypographyCard(c);
     this.appendAlignCard(c);
-    this.appendSectionDividerCard(c);
     this.appendFlowBreakCard(c);
     this.appendJustificationCard(c);
     this.appendDropCapCard(c);
@@ -2429,9 +2626,10 @@ export class ContextualInspector {
       }),
       selectField('עיטור למפריד', [
         { value: '', label: 'ללא עיטור (קו חלק)' },
-        { value: 'menorah_divider', label: 'עיטור אמצעי קלאסי' },
-        { value: 'floral_parasha', label: 'עיטור פרחים' },
-        { value: 'star_tailpiece', label: 'כוכב / סיום' }
+        ...getFootnoteSeparatorOrnaments().map((orn) => ({
+          value: orn.id,
+          label: i18n.getLanguage() === 'he' ? orn.labelHe : orn.labelEn
+        }))
       ], this.documentSettings.footnoteSeparatorOrnament || '', (val) => {
         this.documentSettings.footnoteSeparatorOrnament = val;
         this.callbacks.onDocumentChange({ footnoteSeparatorOrnament: val });

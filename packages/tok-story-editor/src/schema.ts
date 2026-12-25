@@ -8,6 +8,7 @@ import {
   TableBlockData,
   TableCellMergeData
 } from './types.js';
+import { getVectorOrnamentLabel } from './ornaments.js';
 
 function alignmentToCss(alignment: ParagraphStylePatch['alignment']): string | undefined {
   if (!alignment) return undefined;
@@ -352,15 +353,23 @@ const baseNodes: Record<string, NodeSpec> = {
     ],
     toDOM(node): DOMOutputSpec {
       const ornament = node.attrs.ornament as OrnamentRefData | null;
+      const patch = node.attrs.patch as ParagraphStylePatch | null;
+      const align = (ornament?.alignment || (patch?.alignment === 'Left' || patch?.alignment === 'Right' ? patch.alignment : 'Center')).toLowerCase();
+      const color = ornament?.color || '#1C1B18';
+      const label = ornament?.ornamentId ? getVectorOrnamentLabel(ornament.ornamentId, 'he') : 'עיטור וקטורי';
       const attrs: Record<string, string> = {
         class: 'tok-ornament-block',
         contenteditable: 'false',
-        'data-tok-ornament': JSON.stringify(ornament || {})
+        'data-tok-ornament': JSON.stringify(ornament || {}),
+        'data-ornament-id': ornament?.ornamentId || '',
+        'data-ornament-align': align,
+        'aria-label': label,
+        style: `color:${color};justify-content:${align === 'right' ? 'flex-start' : align === 'left' ? 'flex-end' : 'center'};`
       };
       if (node.attrs.id) attrs['data-para-id'] = String(node.attrs.id);
       if (node.attrs.styleId) attrs['data-style-id'] = String(node.attrs.styleId);
       if (node.attrs.pageBreakBefore) attrs['data-page-break-before'] = '1';
-      return ['div', attrs, ['span', { class: 'tok-block-badge' }, ornament?.ornamentId || 'Ornament']];
+      return ['div', attrs, ['span', { class: 'tok-ornament-svg-host' }, label]];
     }
   },
   tok_page_break: {

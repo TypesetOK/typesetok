@@ -2114,7 +2114,8 @@ describe('Clean-Room Architecture Stages 1-5: Color, Columns, Fonts, Media & Rea
     assert.ok(html.includes('tok-placed-image tok-low-dpi'), 'low DPI image must render passively with tok-low-dpi');
     assert.ok(html.includes('data-asset-path="images/diagram.png"'));
     assert.ok(html.includes('tok-placed-ornament'), 'ornaments must render passively');
-    assert.ok(html.includes('M18 32 L10 14'), 'crown_torah preset SVG path must render');
+    assert.ok(html.includes('data-ornament-id="crown_torah"'), 'crown_torah ornament id must render');
+    assert.ok(html.includes('M70 33 L64 17'), 'crown_torah preset SVG path must render');
     assert.ok(html.includes('color: #cc1a1a'), 'VisualLineRun RGB color must be applied directly');
     assert.ok(html.includes('text-decoration: underline'), 'VisualLineRun underline must be applied directly');
     assert.ok(html.includes('font-style: italic'), 'VisualLineRun italic must be applied directly');

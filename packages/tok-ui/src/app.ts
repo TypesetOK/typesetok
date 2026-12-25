@@ -55,7 +55,18 @@ import type { OcrImportModal } from './components/OcrImportModal';
 import type { CommunityStoreModal } from './components/CommunityStoreModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
 import { PluginEngine } from './plugins/PluginEngine';
-import { StoryEditor, StoryParagraph, StorySelection, CharacterFormat, ParagraphStylePatch, formatRangeInSpans, clearRangeInSpans } from 'tok-story-editor';
+import {
+  StoryEditor,
+  StoryParagraph,
+  StorySelection,
+  CharacterFormat,
+  ParagraphStylePatch,
+  OrnamentRefData,
+  findVectorOrnament,
+  getVectorOrnamentLabel,
+  formatRangeInSpans,
+  clearRangeInSpans
+} from 'tok-story-editor';
 import { otzariaService, buildLinkMetaFromMatch } from './services/otzariaService.js';
 import { detectPrimaryTorahReference } from './services/otzariaRefDetector.js';
 import { showOtzariaMatchModal } from './components/OtzariaMatchModal.js';
@@ -781,6 +792,9 @@ export class TypesetOkApp {
       this.scheduleRepaginate();
     });
     this.storyEditor.onStoryChange((paras) => syncStoryToDocument(paras));
+    this.storyEditor.onOrnamentSelect((sel) => {
+      this.inspector?.setSelectedOrnament(sel);
+    });
     this.attachOtzariaEditorHandlers(this.storyEditor);
     void otzariaService.refreshStatus(false);
 
@@ -1100,8 +1114,43 @@ export class TypesetOkApp {
       onManualMark: (markType) => {
         this.applyManualMark(markType);
       },
+      onOpenOrnamentsPicker: () => {
+        this.openOrnamentsPicker();
+      },
       onInsertSectionDivider: (dividerText, label) => {
         this.insertSectionDivider(dividerText, label);
+      },
+      onInsertVectorOrnament: (ornamentId, label) => {
+        this.insertVectorOrnament(ornamentId, label);
+      },
+      onOrnamentInlineChange: (paraId, patch) => {
+        if (this.storyEditor?.updateOrnament(paraId, patch)) {
+          if (this.activeFlowId) {
+            this.documentState.flows[this.activeFlowId] = this.storyEditor.getStory();
+          }
+          this.setDirty(true);
+          this.syncAndScheduleRepaginate();
+        }
+      },
+      onOrnamentDelete: (paraId) => {
+        if (this.storyEditor?.deleteOrnament(paraId)) {
+          if (this.activeFlowId) {
+            this.documentState.flows[this.activeFlowId] = this.storyEditor.getStory();
+          }
+          this.setDirty(true);
+          this.syncAndScheduleRepaginate();
+          const isHe = i18n.getLanguage() === 'he';
+          this.showToast(isHe ? 'העיטור נמחק' : 'Ornament deleted');
+        }
+      },
+      onOrnamentMove: (paraId, direction) => {
+        if (this.storyEditor?.moveOrnament(paraId, direction)) {
+          if (this.activeFlowId) {
+            this.documentState.flows[this.activeFlowId] = this.storyEditor.getStory();
+          }
+          this.setDirty(true);
+          this.syncAndScheduleRepaginate();
+        }
       },
       onApplyTemplate: (templateId) => {
         this.previewRestoreTemplate = null;
@@ -2167,15 +2216,10 @@ export class TypesetOkApp {
 
   private openOrnamentsPicker(): void {
     if (!this.ornamentsPickerModalInstance) {
-      this.ornamentsPickerModalInstance = new OrnamentsPickerModal((ornamentId, _assetPath) => {
-        const activeFlow = this.activeFlowId ? this.documentState.flows[this.activeFlowId] : undefined;
-        if (activeFlow) {
-          activeFlow.push(createStoryParagraph('❖', 'default-body', undefined, { alignment: 'Center' }));
-          this.storyEditor.loadStory(activeFlow);
-          this.setDirty(true);
-          this.scheduleRepaginate();
-        }
-        this.showToast(`נוסף עיטור: ${ornamentId}`);
+      this.ornamentsPickerModalInstance = new OrnamentsPickerModal((ornamentId, assetPath) => {
+        const isHe = i18n.getLanguage() === 'he';
+        const label = getVectorOrnamentLabel(ornamentId, isHe ? 'he' : 'en');
+        this.insertVectorOrnament(ornamentId, label, assetPath);
       });
       this.root.appendChild(this.ornamentsPickerModalInstance.element);
     }
@@ -5046,23 +5090,52 @@ export class TypesetOkApp {
     }
   }
 
-  private insertSectionDivider(dividerText: string, label: string): void {
+  private insertVectorOrnament(ornamentId: string, label: string, assetPath?: string): void {
     const flowId = this.activeFlowId || 'gemara';
     if (!this.documentState.flows[flowId]) {
       this.documentState.flows[flowId] = [];
     }
-    const story = [...(this.storyEditor?.getStory() || this.documentState.flows[flowId])];
-    const sel = this.storyEditor?.getStorySelection();
-    const foundIdx = sel?.paraId ? story.findIndex((p) => p.id === sel.paraId) : -1;
-    const insertIdx = foundIdx >= 0 ? foundIdx + 1 : story.length;
-    const dividerPara = createStoryParagraph(dividerText, 'default-body', undefined, { alignment: 'Center' });
-    story.splice(insertIdx, 0, dividerPara);
-    this.documentState.flows[flowId] = story;
-    this.storyEditor?.loadStory(story);
+    const spec = findVectorOrnament(ornamentId);
+    const ornament: OrnamentRefData = {
+      ornamentId,
+      placement: 'AfterParagraph',
+      widthPt: spec?.defaultWidthPt ?? 160,
+      heightPt: spec?.defaultHeightPt ?? 22,
+      alignment: 'Center',
+      spaceBeforePt: 8,
+      spaceAfterPt: 8
+    };
+    if (assetPath) {
+      ornament.assetPath = assetPath;
+    }
+
+    if (this.storyEditor) {
+      this.storyEditor.insertOrnamentAtSelection(ornament);
+      this.documentState.flows[flowId] = this.storyEditor.getStory();
+    } else {
+      const story = [...this.documentState.flows[flowId]];
+      story.push({
+        id: `orn-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        text: '',
+        styleId: 'default-body',
+        spans: [],
+        ornament,
+        patch: { alignment: 'Center', spaceBeforePt: 8, spaceAfterPt: 8 }
+      });
+      this.documentState.flows[flowId] = story;
+    }
     this.setDirty(true);
     this.syncAndScheduleRepaginate();
     const isHe = i18n.getLanguage() === 'he';
-    this.showToast(isHe ? `נוסף קו הפרדה: ${label}` : `Inserted section divider: ${label}`);
+    this.showToast(isHe ? `נוסף עיטור: ${label}` : `Inserted ornament: ${label}`);
+  }
+
+  private insertSectionDivider(dividerText: string, label: string): void {
+    if (findVectorOrnament(dividerText)) {
+      this.insertVectorOrnament(dividerText, label);
+      return;
+    }
+    this.insertVectorOrnament('scroll_branch_classic', label);
   }
 
   private applyManualMark(markType: ManualMarkType): void {
