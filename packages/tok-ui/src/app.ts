@@ -5356,8 +5356,8 @@ export class TypesetOkApp {
   /**
    * Closes the active document after confirming unsaved changes, completely unloading document state.
    */
-  public closeDocument(): boolean {
-    if (!this.confirmDiscardUnsaved()) return false;
+  public closeDocument(options?: { skipConfirm?: boolean }): boolean {
+    if (!options?.skipConfirm && !this.confirmDiscardUnsaved()) return false;
     if (this.documentTitle) {
       updateProjectClosedTime(this.documentTitle);
     }
@@ -5579,6 +5579,7 @@ export class TypesetOkApp {
       this.structureBar.setStyles(Object.values(newState.styles) as StyleToken[]);
     }
     this.inspector.setFlows(getFlowsForTemplate(newState.templateType));
+    this.inspector.setActiveTemplate(newState.templateType);
     this.inspector.setMultiFlowContext(newState.flows, newState.multiFlowAnchors || []);
     this.structureBar.setActiveFlow(activeKey);
     this.syncStatusBarFlow();
@@ -7029,14 +7030,55 @@ export class TypesetOkApp {
         void this.showAgentConsentDialog(requestId, source, count, detailSummary, timeoutSecs);
         return;
       }
-      if (payload.type === 'agent-ir-sync-from-rust' && (payload as any).document) {
+      if (payload.type === 'agent-doc-saved') {
+        const savedPath = typeof (payload as any).filePath === 'string' ? (payload as any).filePath : '';
+        if (savedPath) {
+          this.currentFilePath = savedPath;
+        }
+        this.setDirty(false);
+        this.showToast(
+          i18n.getLanguage() === 'en' ? 'Document saved by agent.' : 'המסמך נשמר על ידי האייג׳נט.'
+        );
+        return;
+      }
+      if (payload.type === 'agent-doc-closed') {
         this.actionHud.hide();
-        void this.loadDocumentRoot((payload as any).document, this.currentFilePath || '', this.documentTitle)
+        this.closeDocument({ skipConfirm: true });
+        return;
+      }
+      if (payload.type === 'agent-ir-sync-from-rust' && (payload as any).document) {
+        const p = payload as any;
+        const kind = typeof p.kind === 'string' ? p.kind : 'ir_apply';
+        if (kind === 'ir_apply' && this.hasOpenDocument) {
+          this.aiUndoStack.push({
+            documentState: this.cloneDocumentStateForAiUndo(),
+            documentTitle: this.documentTitle,
+            activeFlowId: this.activeFlowId || 'gemara'
+          });
+          if (this.aiUndoStack.length > 10) {
+            this.aiUndoStack.shift();
+          }
+        }
+        const nextFilePath = typeof p.filePath === 'string' ? p.filePath : (this.currentFilePath || '');
+        const nextTitle = typeof p.title === 'string' && p.title.trim() ? p.title.trim() : this.documentTitle;
+        const nextDirty = typeof p.dirty === 'boolean' ? p.dirty : true;
+        this.actionHud.hide();
+        void this.loadDocumentRoot(p.document, nextFilePath, nextTitle)
           .then(() => {
-            this.setDirty(true);
+            this.setDirty(nextDirty);
             this.syncAgentApiSnapshot();
+            if (kind === 'ir_apply') {
+              const summaryText = typeof p.summary === 'string' && p.summary.trim() ? p.summary.trim() : '';
+              this.showToast(
+                summaryText
+                  ? (i18n.getLanguage() === 'en' ? `Agent applied: ${summaryText}` : `האייג׳נט החיל: ${summaryText}`)
+                  : (i18n.getLanguage() === 'en' ? 'Agent updated the document.' : 'האייג׳נט עדכן את המסמך.')
+              );
+            }
           })
-          .catch(() => {});
+          .catch((err) => {
+            console.warn('[TOK] Failed to sync document from agent:', err);
+          });
         return;
       }
       if (payload.type === 'agent-ir-apply') {
@@ -7048,7 +7090,17 @@ export class TypesetOkApp {
         // Keep page 1 clear of stale floating edit toolbar during automated IR updates
         this.actionHud.hide();
         const res = this.runAiIrActions(actions);
-        this.showToast(tf('agentApiAppliedToast', { count: res.appliedCount }));
+        this.syncAgentApiSnapshot();
+        if (res.failed.length > 0) {
+          this.showToast(
+            i18n.getLanguage() === 'en'
+              ? `Applied ${res.appliedCount}, failed ${res.failed.length}: ${res.failed[0].reason}`
+              : `הוחלו ${res.appliedCount}, נכשלו ${res.failed.length}: ${res.failed[0].reason}`,
+            true
+          );
+        } else {
+          this.showToast(tf('agentApiAppliedToast', { count: res.appliedCount }));
+        }
         return;
       }
       if (payload.type !== 'close-requested') return;
