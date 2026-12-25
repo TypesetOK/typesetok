@@ -141,17 +141,45 @@ export class CommandPalette {
     return this.isVisible;
   }
 
-  public show(): void {
+  public show(anchorEl?: HTMLElement | null): void {
     if (!this.isVisible) {
       const active = document.activeElement;
       this.restoreFocusTo = active instanceof HTMLElement && active !== document.body ? active : null;
     }
     this.element.style.display = 'flex';
     this.isVisible = true;
+    this.positionPanel(anchorEl ?? null);
     this.inputEl.value = '';
     this.filter('');
     // Focus synchronously so the first typed character isn't lost (it used to wait 20ms).
     this.inputEl.focus();
+  }
+
+  private positionPanel(anchorEl: HTMLElement | null): void {
+    const modal = this.element.querySelector<HTMLElement>('.tok-palette-modal');
+    if (!modal) return;
+    const anchor = anchorEl && anchorEl.isConnected
+      ? anchorEl
+      : document.querySelector<HTMLElement>('.tok-search-pill');
+    if (!anchor) {
+      modal.style.position = '';
+      modal.style.top = '';
+      modal.style.left = '';
+      modal.style.right = '';
+      modal.style.width = '';
+      return;
+    }
+    const rect = anchor.getBoundingClientRect();
+    const panelWidth = Math.min(Math.max(rect.width, 460), window.innerWidth - 24);
+    const isRtl = document.documentElement.dir === 'rtl' || i18n.getDirection() === 'rtl';
+    let left = isRtl ? rect.right - panelWidth : rect.left;
+    left = Math.max(12, Math.min(left, window.innerWidth - panelWidth - 12));
+    const top = Math.min(rect.bottom + 6, window.innerHeight - 160);
+    modal.style.position = 'fixed';
+    modal.style.top = `${Math.max(8, top)}px`;
+    modal.style.left = `${left}px`;
+    modal.style.right = 'auto';
+    modal.style.width = `${panelWidth}px`;
   }
 
   public hide(): void {

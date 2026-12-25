@@ -1,0 +1,18 @@
+name: Performance Issue
+description: Report slow loading, freezing, or high memory usage
+title: "[Perf]: "
+labels: ["performance"]
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: Scenario
+      description: Document size (pages/words), template type, and action that felt slow or froze.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Diagnostic Logs & Timings
+      description: Paste relevant timing lines from Settings -> Logs & Maintenance.
+      render: text

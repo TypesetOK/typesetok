@@ -190,6 +190,30 @@ fn main() {
             if let Some(ref sf) = startup_file {
                 path_policy.authorize_path(&PathBuf::from(sf));
             }
+            // Re-authorize valid existing `.tok` files from recent projects (including USB/external drives)
+            if let Some(recent_raw) = settings_snapshot.get("tok_recent_projects") {
+                if let Ok(items) = serde_json::from_str::<Vec<serde_json::Value>>(recent_raw) {
+                    for item in items {
+                        if let Some(p_str) = item.get("path").and_then(|v| v.as_str()) {
+                            let trimmed = p_str.trim();
+                            if !trimmed.is_empty()
+                                && !trimmed.contains('\0')
+                                && !trimmed.starts_with(r"\\")
+                                && !trimmed.starts_with("//")
+                            {
+                                let p = PathBuf::from(trimmed);
+                                if p.is_file()
+                                    && p.extension()
+                                        .and_then(|e| e.to_str())
+                                        .is_some_and(|e| e.eq_ignore_ascii_case("tok"))
+                                {
+                                    path_policy.authorize_path(&p);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             jumplist::refresh_jump_list_async(settings_snapshot.clone(), reg_info.language.clone());
 
@@ -204,6 +228,7 @@ fn main() {
             let init_script = build_init_script(&bootstrap, trace_enabled);
 
             let logger = Arc::new(TokLogger::new(&user_data_dir));
+            TokLogger::install_global(Arc::clone(&logger));
             let startup_health =
                 logger.check_and_mark_session_start(&user_data_dir, env!("CARGO_PKG_VERSION"));
             {
@@ -394,6 +419,10 @@ fn main() {
             commands::tok_show_save_dialog,
             commands::tok_open_document,
             commands::tok_save_document,
+            commands::tok_close_document,
+            commands::tok_print_document,
+            commands::tok_get_path_volume_info,
+            commands::tok_resolve_recent_document,
             commands::tok_rename_document_file,
             commands::tok_read_import_file,
             commands::tok_decompress_raw,
@@ -429,6 +458,7 @@ fn main() {
             commands::tok_acknowledge_startup_health,
             commands::tok_log_client_error,
             commands::tok_get_diagnostic_log_text,
+            commands::tok_get_system_report,
             commands::tok_check_for_updates,
             commands::tok_open_release_url,
             commands::tok_download_update,
@@ -450,6 +480,7 @@ fn main() {
             commands::tok_apply_preflight_waivers,
             commands::tok_list_local_ornaments,
             commands::tok_import_local_ornament,
+            commands::tok_import_image_asset,
             commands::tok_import_docx_file,
             commands::tok_proofread_sacred_text,
             commands::tok_vocalize_text,
@@ -466,6 +497,7 @@ fn main() {
             commands::tok_otzaria_resolve_ref,
             commands::tok_otzaria_browse_portable,
             commands::tok_otzaria_verify_document,
+            commands::tok_zayit_get_status,
             commands::tok_ai_get_config,
             commands::tok_ai_test_connection,
             commands::tok_ai_run_task,

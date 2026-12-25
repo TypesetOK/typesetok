@@ -17,6 +17,8 @@ export interface RecentProject {
   coverImage?: string;
   coverSubtitle?: string;
   coverBinding?: TorahBindingChoice;
+  volumeSerial?: string;
+  relativePath?: string;
 }
 
 const TEMPLATE_ID_TO_INDEX: Record<string, number> = {
@@ -52,7 +54,16 @@ export function buildCoverFieldsFromSettings(settings?: Partial<DocumentSettings
   };
 }
 
+let cachedRecentRaw: string | null = null;
+let cachedRecentParsed: RecentProject[] | null = null;
+
+function invalidateRecentCache(): void {
+  cachedRecentRaw = null;
+  cachedRecentParsed = null;
+}
+
 function saveRecentProjectsSafe(list: RecentProject[]): void {
+  invalidateRecentCache();
   const capped = list.slice(0, 50);
   try {
     hostSettings.set('tok_recent_projects', JSON.stringify(capped));
@@ -174,7 +185,10 @@ export function purgeAllDemoProjects(): void {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return;
     const cleaned = parsed.filter((p) => p && typeof p.name === 'string' && !isDemoProject(p.name, p.path));
-    hostSettings.set('tok_recent_projects', JSON.stringify(cleaned));
+    if (cleaned.length !== parsed.length) {
+      invalidateRecentCache();
+      hostSettings.set('tok_recent_projects', JSON.stringify(cleaned));
+    }
   } catch (err) {
     console.warn('[WELCOME] Failed to prune demo recent projects:', err);
   }
@@ -207,20 +221,29 @@ export function getRecentProjects(): RecentProject[] {
   try {
     const raw = hostSettings.get('tok_recent_projects');
     if (raw) {
+      if (raw === cachedRecentRaw && cachedRecentParsed) {
+        return cachedRecentParsed.map((p) => ({ ...p }));
+      }
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
         const filtered = parsed
           .filter((p) => p && typeof p.name === 'string' && !isDemoProject(p.name, p.path));
         if (filtered.length !== parsed.length) {
-          hostSettings.set('tok_recent_projects', JSON.stringify(filtered));
+          const nextRaw = JSON.stringify(filtered);
+          hostSettings.set('tok_recent_projects', nextRaw);
+          cachedRecentRaw = nextRaw;
+        } else {
+          cachedRecentRaw = raw;
         }
-        return filtered.map((p) => {
+        const mapped = filtered.map((p) => {
           const accurateTime = p.lastSavedAt || p.lastClosedAt;
           return {
             ...p,
             time: formatProjectTimestamp(accurateTime || p.time)
           };
         });
+        cachedRecentParsed = mapped;
+        return mapped.map((p) => ({ ...p }));
       }
     }
   } catch (err) {

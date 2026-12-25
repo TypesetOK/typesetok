@@ -63,8 +63,11 @@ pub async fn tok_list_system_fonts() -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
-pub fn tok_get_recent_logs(state: State<'_, AppState>) -> Vec<String> {
-    state.logger.get_recent_logs(100)
+pub async fn tok_get_recent_logs(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let logger = Arc::clone(&state.logger);
+    tauri::async_runtime::spawn_blocking(move || logger.get_recent_logs(100))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -113,9 +116,62 @@ pub fn tok_log_client_error(state: State<'_, AppState>, level: String, message: 
 }
 
 #[tauri::command]
-pub fn tok_get_diagnostic_log_text(state: State<'_, AppState>, limit: Option<usize>) -> String {
+pub async fn tok_get_diagnostic_log_text(
+    state: State<'_, AppState>,
+    limit: Option<usize>,
+) -> Result<String, String> {
     let count = limit.unwrap_or(200).clamp(10, 1000);
-    state
-        .logger
-        .build_diagnostic_log_text(env!("CARGO_PKG_VERSION"), count)
+    let logger = Arc::clone(&state.logger);
+    tauri::async_runtime::spawn_blocking(move || {
+        logger.build_diagnostic_log_text(env!("CARGO_PKG_VERSION"), count)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn tok_get_system_report(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let plugins_count = state
+        .plugins
+        .lock()
+        .map(|p| p.discover_plugins().len())
+        .unwrap_or(0);
+    let safe_mode = state
+        .plugins
+        .lock()
+        .map(|p| p.is_safe_mode())
+        .unwrap_or(false);
+    let page_count = state
+        .session
+        .lock()
+        .map(|s| s.last_pages().len())
+        .unwrap_or(0);
+    let is_dirty = state.is_dirty.load(std::sync::atomic::Ordering::SeqCst);
+    let logger = Arc::clone(&state.logger);
+    let recent_errors = tauri::async_runtime::spawn_blocking(move || {
+        logger
+            .get_recent_logs(60)
+            .into_iter()
+            .filter(|l| {
+                l.contains("[ERROR]")
+                    || l.contains("[WARN]")
+                    || l.contains("[PANIC]")
+                    || l.contains("[UI-ERROR]")
+            })
+            .take(15)
+            .collect::<Vec<_>>()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "family": std::env::consts::FAMILY,
+        "pluginsCount": plugins_count,
+        "safeMode": safe_mode,
+        "activePageCount": page_count,
+        "isDirty": is_dirty,
+        "recentIssues": recent_errors,
+    }))
 }

@@ -1073,30 +1073,37 @@ impl PdfPrePressEngine {
         pages_node.finish();
 
         // 7. Embedded ICC DestOutputProfile Stream (N = 4 CMYK components) & Catalog OutputIntent
-        let icc_profile_id = alloc();
-        let (intent_info, icc_raw) = if options.external_icc_profile.is_some() {
-            (
-                target_icc.description().to_string(),
-                target_icc.raw_bytes().to_vec(),
-            )
+        // For screen/web plain PDFs, skip the heavy CMYK ICC profile and PDF/X OutputIntent so the
+        // exported file is genuinely lighter and optimized for fast on-screen viewing.
+        let icc_profile_id = if matches!(options.standard, PdfXStandard::Plain) {
+            None
         } else {
-            let profile_info = options.color_profile.info();
-            (
-                format!("TypesetOK approximation of {profile_info}"),
-                target_icc.raw_bytes().to_vec(),
-            )
+            let id = alloc();
+            let (intent_info, icc_raw) = if options.external_icc_profile.is_some() {
+                (
+                    target_icc.description().to_string(),
+                    target_icc.raw_bytes().to_vec(),
+                )
+            } else {
+                let profile_info = options.color_profile.info();
+                (
+                    format!("TypesetOK approximation of {profile_info}"),
+                    target_icc.raw_bytes().to_vec(),
+                )
+            };
+            if options.compress_streams {
+                let compressed_icc = miniz_oxide::deflate::compress_to_vec_zlib(&icc_raw, 6);
+                let mut icc_stream = pdf.stream(id, &compressed_icc);
+                icc_stream.filter(Filter::FlateDecode);
+                icc_stream.pair(Name(b"N"), 4i32);
+                icc_stream.finish();
+            } else {
+                let mut icc_stream = pdf.stream(id, &icc_raw);
+                icc_stream.pair(Name(b"N"), 4i32);
+                icc_stream.finish();
+            }
+            Some((id, intent_info))
         };
-        if options.compress_streams {
-            let compressed_icc = miniz_oxide::deflate::compress_to_vec_zlib(&icc_raw, 6);
-            let mut icc_stream = pdf.stream(icc_profile_id, &compressed_icc);
-            icc_stream.filter(Filter::FlateDecode);
-            icc_stream.pair(Name(b"N"), 4i32);
-            icc_stream.finish();
-        } else {
-            let mut icc_stream = pdf.stream(icc_profile_id, &icc_raw);
-            icc_stream.pair(Name(b"N"), 4i32);
-            icc_stream.finish();
-        }
 
         // 8. Deterministic file identifier (required by PDF/X); also the XMP DocumentID.
         id_hash = fnv1a(id_hash, effective_title.as_bytes());
@@ -1170,32 +1177,38 @@ impl PdfPrePressEngine {
         if let Some(id) = xmp_id {
             catalog.pair(Name(b"Metadata"), id);
         }
-        let mut catalog_intents = catalog.output_intents();
-        let mut intent = catalog_intents.push();
-        intent.subtype(OutputIntentSubtype::PDFX);
-        let cond_id: String = if let Some(ref custom_id) = options.output_condition_identifier {
-            custom_id.clone()
-        } else if options.external_icc_profile.is_some() {
-            let desc = target_icc.description().trim();
-            if desc.is_empty() {
-                "Custom".to_string()
+        if let Some((profile_ref, intent_info)) = icc_profile_id {
+            let mut catalog_intents = catalog.output_intents();
+            let mut intent = catalog_intents.push();
+            intent.subtype(OutputIntentSubtype::PDFX);
+            let cond_id: String = if let Some(ref custom_id) = options.output_condition_identifier {
+                custom_id.clone()
+            } else if options.external_icc_profile.is_some() {
+                let desc = target_icc.description().trim();
+                if desc.is_empty() {
+                    "Custom".to_string()
+                } else {
+                    desc.to_string()
+                }
             } else {
-                desc.to_string()
+                options
+                    .color_profile
+                    .output_condition_identifier()
+                    .to_string()
+            };
+            intent.output_condition_identifier(TextStr(&cond_id));
+            if options.external_icc_profile.is_none() && options.output_condition_identifier.is_none() {
+                intent.registry_name(TextStr(options.color_profile.registry_name()));
             }
+            intent.info(TextStr(&intent_info));
+            intent.dest_output_profile(profile_ref);
+            intent.finish();
+            catalog_intents.finish();
         } else {
-            options
-                .color_profile
-                .output_condition_identifier()
-                .to_string()
-        };
-        intent.output_condition_identifier(TextStr(&cond_id));
-        if options.external_icc_profile.is_none() && options.output_condition_identifier.is_none() {
-            intent.registry_name(TextStr(options.color_profile.registry_name()));
+            // Hint viewers to display pages immediately one by one for screen/web reading.
+            catalog.pair(Name(b"PageLayout"), Name(b"SinglePage"));
+            catalog.pair(Name(b"PageMode"), Name(b"UseOutlines"));
         }
-        intent.info(TextStr(&intent_info));
-        intent.dest_output_profile(icc_profile_id);
-        intent.finish();
-        catalog_intents.finish();
         catalog.finish();
 
         // 9. File identifier (computed earlier, it is also the XMP DocumentID).

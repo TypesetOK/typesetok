@@ -51,17 +51,72 @@ pub fn write_atomic(output: &Path, bytes: &[u8]) -> Result<(), EngineServiceErro
     Ok(())
 }
 
-/// Sanitizes an asset filename to ASCII alphanumerics, `-`, `_`, and `.`.
+/// Sanitizes an asset filename while preserving safe Unicode letters (including Hebrew),
+/// digits, `-`, `_`, and `.`, blocking traversal, control chars, and Windows reserved chars/names.
 pub fn sanitize_asset_filename(name: &str) -> String {
-    name.chars()
+    let base = Path::new(name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(name);
+    let mut cleaned: String = base
+        .chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+            if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') {
                 c
+            } else if c.is_whitespace() {
+                '_'
             } else {
                 '_'
             }
         })
-        .collect()
+        .collect();
+    // Prevent hidden dotfiles or empty/all-underscore names
+    while cleaned.starts_with('.') {
+        cleaned.remove(0);
+    }
+    cleaned = cleaned.replace("..", "_");
+    let stem_check = cleaned
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase();
+    if matches!(
+        stem_check.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    ) {
+        cleaned = format!("asset_{cleaned}");
+    }
+    if cleaned.trim_matches(['_', '.']).is_empty() {
+        let ext = Path::new(base)
+            .extension()
+            .and_then(|e| e.to_str())
+            .filter(|e| e.chars().all(|c| c.is_ascii_alphanumeric()))
+            .unwrap_or("bin");
+        return format!("asset.{ext}");
+    }
+    cleaned
 }
 
 /// Lowercase hex encoding helper without extra crate dependencies.
@@ -71,4 +126,17 @@ pub fn format_hex(bytes: impl AsRef<[u8]>) -> String {
         .iter()
         .map(|b| format!("{:02x}", b))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_asset_filename_preserves_hebrew_and_blocks_unsafe_names() {
+        assert_eq!(sanitize_asset_filename("עיטור כתר.png"), "עיטור_כתר.png");
+        assert_eq!(sanitize_asset_filename("ornament-1.svg"), "ornament-1.svg");
+        assert_eq!(sanitize_asset_filename("../evil/שער.svg"), "שער.svg");
+        assert!(sanitize_asset_filename("CON.png").starts_with("asset_"));
+    }
 }

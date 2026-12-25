@@ -116,3 +116,11 @@ pub async fn tok_otzaria_verify_document(
     };
     Ok(crate::otzaria::verify_document_citations(&root, bridge_url.as_deref()).await)
 }
+
+#[tauri::command]
+pub fn tok_zayit_get_status() -> Value {
+    json!({
+        "protocolRegistered": crate::otzaria::is_zayit_protocol_registered(),
+        "scheme": "zayit://",
+    })
+}

@@ -16,6 +16,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
+log = { workspace = true, features = ["std"] }
 regex = { workspace = true }
 rayon = { workspace = true }
 tok-core = { workspace = true }
@@ -43,6 +44,7 @@ windows = { version = "0.62.2", features = [
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
     "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",

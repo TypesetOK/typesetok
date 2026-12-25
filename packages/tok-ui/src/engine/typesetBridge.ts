@@ -455,8 +455,9 @@ export function layoutToPageDescriptors(pages: PageLayoutBox[], lineRuns?: LineR
             gl = Math.min(gl, g.x);
             gr = Math.max(gr, g.x + g.width);
           }
-          const left = boxLeft + gl;
-          const right = boxLeft + gr;
+          // Engine glyph coordinates (g.x) are already frame-relative; do not double-add line.x_offset.
+          const left = gl;
+          const right = gr;
           if (Number.isFinite(left) && Number.isFinite(right) && right > left && widthPt - right > 1) {
             boxLeft = Math.max(0, left);
             boxRight = Math.min(widthPt, right);

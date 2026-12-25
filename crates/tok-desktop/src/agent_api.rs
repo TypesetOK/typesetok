@@ -301,6 +301,7 @@ pub struct AgentApiServer {
     latest_snapshot: Arc<RwLock<Option<Value>>>,
     approvals: Arc<WriteApprovalBroker>,
     audit_log: Arc<AgentAuditLog>,
+    active_doc_path: Arc<Mutex<Option<String>>>,
 }
 
 impl Default for AgentApiServer {
@@ -312,6 +313,15 @@ impl Default for AgentApiServer {
             latest_snapshot: Arc::new(RwLock::new(None)),
             approvals: Arc::new(WriteApprovalBroker::default()),
             audit_log: Arc::new(AgentAuditLog::default()),
+            active_doc_path: Arc::new(Mutex::new(None)),
+        }
+    }
+}
+
+impl AgentApiServer {
+    pub fn set_active_doc_path(&self, path: Option<String>) {
+        if let Ok(mut guard) = self.active_doc_path.lock() {
+            *guard = path;
         }
     }
 }
@@ -2254,6 +2264,11 @@ fn dispatch_mcp_jsonrpc(req: &Value, ctx: &McpDispatchContext<'_>) -> Option<Val
                                     }
                                     audit_log.record("mcp", "tok_import_docx", raw_path, "imported", Some(1), None);
                                     Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "imported": true, "title": doc_title, "pageCount": page_count, "report": out.report })).unwrap_or_default() }] }))
+                                }
+                                Err(e) => {
+                                    let msg = e.to_string();
+                                    audit_log.record("mcp", "tok_import_docx", raw_path, "failed", None, Some(msg.clone()));
+                                    Ok(json!({ "isError": true, "content": [{ "type": "text", "text": msg }] }))
                                 }
                             }
                             Err(e) => Ok(

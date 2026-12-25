@@ -113,6 +113,33 @@ impl TokLogger {
         self.log("ERROR", message);
     }
 
+    /// Registers this logger as the global `log` crate backend so `log::info!`, `log::warn!`,
+    /// `log::error!`, and `log::debug!` from all engine crates are persisted to the daily log.
+    pub fn install_global(self_arc: std::sync::Arc<Self>) {
+        struct GlobalBridge(std::sync::Arc<TokLogger>);
+        impl log::Log for GlobalBridge {
+            fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
+                metadata.level() <= log::Level::Info
+            }
+            fn log(&self, record: &log::Record<'_>) {
+                if !self.enabled(record.metadata()) {
+                    return;
+                }
+                let lvl = match record.level() {
+                    log::Level::Error => "ERROR",
+                    log::Level::Warn => "WARN",
+                    log::Level::Info => "INFO",
+                    log::Level::Debug => "DEBUG",
+                    log::Level::Trace => "TRACE",
+                };
+                self.0.log(lvl, &format!("[{}] {}", record.target(), record.args()));
+            }
+            fn flush(&self) {}
+        }
+        let _ = log::set_boxed_logger(Box::new(GlobalBridge(self_arc)));
+        log::set_max_level(log::LevelFilter::Info);
+    }
+
     fn current_timestamp_string() -> String {
         let (y, mo, d, h, mi, s) = Self::current_date_ymd();
         format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
@@ -219,6 +246,44 @@ impl TokLogger {
         }
     }
 
+    fn read_tail_lines(path: &Path, max_lines: usize) -> Vec<String> {
+        use std::io::{Read, Seek, SeekFrom};
+        const CHUNK_SIZE: u64 = 64 * 1024;
+        let Ok(mut file) = fs::File::open(path) else {
+            return Vec::new();
+        };
+        let Ok(len) = file.metadata().map(|m| m.len()) else {
+            return Vec::new();
+        };
+        if len == 0 || max_lines == 0 {
+            return Vec::new();
+        }
+        let mut pos = len;
+        let mut buf = Vec::new();
+        let mut newline_count = 0usize;
+        while pos > 0 && newline_count <= max_lines {
+            let read_len = CHUNK_SIZE.min(pos);
+            pos -= read_len;
+            if file.seek(SeekFrom::Start(pos)).is_err() {
+                break;
+            }
+            let mut chunk = vec![0u8; read_len as usize];
+            if file.read_exact(&mut chunk).is_err() {
+                break;
+            }
+            newline_count += chunk.iter().filter(|&&b| b == b'\n').count();
+            chunk.extend_from_slice(&buf);
+            buf = chunk;
+        }
+        let text = String::from_utf8_lossy(&buf);
+        let mut lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
+        if lines.len() > max_lines {
+            let skip = lines.len() - max_lines;
+            lines.drain(0..skip);
+        }
+        lines
+    }
+
     pub fn get_recent_logs(&self, limit: usize) -> Vec<String> {
         let mut files: Vec<PathBuf> = fs::read_dir(&self.logs_dir)
             .ok()
@@ -236,15 +301,17 @@ impl TokLogger {
 
         let mut lines = Vec::new();
         for path in files.into_iter().rev() {
-            if let Ok(content) = fs::read_to_string(&path) {
-                let mut file_lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
-                file_lines.reverse();
-                for line in file_lines {
-                    lines.push(line);
-                    if lines.len() >= limit {
-                        lines.reverse();
-                        return lines;
-                    }
+            let remaining = limit.saturating_sub(lines.len());
+            if remaining == 0 {
+                break;
+            }
+            let mut file_lines = Self::read_tail_lines(&path, remaining);
+            file_lines.reverse();
+            for line in file_lines {
+                lines.push(line);
+                if lines.len() >= limit {
+                    lines.reverse();
+                    return lines;
                 }
             }
         }

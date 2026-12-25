@@ -12,7 +12,15 @@ import { getHostBridge } from '../platform/hostBridge.js';
 import { openUpdateAvailableDialog } from '../updates/updatePrompt.js';
 import { hostSettings } from '../platform/hostSettings.js';
 import { otzariaService } from '../services/otzariaService.js';
-import { getAvailableFonts, registerFontFamily, discoverSystemFonts } from '../fonts';
+import {
+  getAvailableFonts,
+  getFontSource,
+  getRecentFonts,
+  recordRecentFont,
+  registerFontFamily,
+  discoverSystemFonts,
+  type FontSource,
+} from '../fonts';
 import { friendlyErrorText } from '../utils/friendlyErrors';
 import { buildCopyableDiagnosticLog } from './ProblemReportModal';
 
@@ -29,7 +37,7 @@ export interface SettingsModalCallbacks {
   onStartTour?: () => void;
 }
 
-type SettingsTab = 'appearance' | 'fonts' | 'accessibility' | 'ai' | 'logs' | 'updates' | 'plugins';
+type SettingsTab = 'appearance' | 'general' | 'fonts' | 'accessibility' | 'ai' | 'logs' | 'updates' | 'plugins';
 
 /**
  * Preset names are stored bilingually as "עברית (English)". Show the half that matches
@@ -79,6 +87,9 @@ export class SettingsModal {
   private logRetentionDays = 14;
   private modal: ModalController;
   private scrollPanel?: HTMLElement;
+  private hasRendered = false;
+  private tabButtonsMap = new Map<SettingsTab, HTMLButtonElement>();
+  private fontSearchTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(callbacks: SettingsModalCallbacks) {
     this.callbacks = callbacks;
@@ -95,25 +106,71 @@ export class SettingsModal {
     this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
 
     i18n.onChange(() => {
+      this.hasRendered = false;
       if (this.isVisible) this.render();
     });
     // Theme changes (also from the palette or the OS) are reflected while open.
     themeManager.onChange(() => {
-      if (this.isVisible && (this.activeTab === 'appearance' || this.activeTab === 'accessibility') && this.scrollPanel) {
+      if (!this.isVisible || !this.scrollPanel) return;
+      if (this.activeTab === 'appearance') {
+        this.syncAppearanceSelections(this.scrollPanel);
+      } else if (this.activeTab === 'accessibility') {
         this.renderTabContent(this.scrollPanel);
       }
     });
   }
 
+  private syncAppearanceSelections(container: HTMLElement): void {
+    const settings = themeManager.getSettings();
+    const lang = i18n.getLanguage();
+    container.querySelectorAll<HTMLButtonElement>('[data-focus-key^="theme-"]').forEach((btn) => {
+      const id = btn.dataset.focusKey?.slice('theme-'.length);
+      btn.setAttribute('aria-checked', String(id === settings.paletteId));
+    });
+    const currentAccent = ACCENT_PRESETS.find((a) => a.value.toLowerCase() === settings.accentColor.toLowerCase());
+    container.querySelectorAll<HTMLButtonElement>('[data-focus-key^="accent-"]').forEach((btn) => {
+      const id = btn.dataset.focusKey?.slice('accent-'.length);
+      btn.setAttribute('aria-checked', String(Boolean(currentAccent && id === currentAccent.id)));
+    });
+    const accentLabel = container.querySelector<HTMLElement>('[data-accent-label]');
+    if (accentLabel) {
+      accentLabel.textContent = currentAccent ? getThemeLabel(currentAccent, lang) : settings.accentColor;
+    }
+    const toneSel = container.querySelector<HTMLSelectElement>('[data-focus-key="canvas-tone"]');
+    if (toneSel) {
+      toneSel.value = CANVAS_TONE_PRESETS.some((p) => p.value === settings.canvasTone) ? settings.canvasTone : '';
+    }
+    container.querySelectorAll<HTMLButtonElement>('[data-focus-key^="density-"]').forEach((btn) => {
+      const id = btn.dataset.focusKey?.slice('density-'.length);
+      btn.setAttribute('aria-pressed', String(id === settings.density));
+    });
+  }
+
   public show(initialTab?: SettingsTab): void {
+    const prevTab = this.activeTab;
     if (initialTab) this.activeTab = initialTab;
     this.isVisible = true;
     this.element.classList.add('tok-open');
-    this.render();
+    if (!this.hasRendered) {
+      this.render();
+    } else if (this.scrollPanel) {
+      for (const [tId, btn] of this.tabButtonsMap) {
+        const isSelected = tId === this.activeTab;
+        btn.setAttribute('aria-selected', String(isSelected));
+        btn.setAttribute('tabindex', isSelected ? '0' : '-1');
+      }
+      if (prevTab !== this.activeTab || this.activeTab === 'plugins' || this.activeTab === 'logs') {
+        this.renderTabContent(this.scrollPanel);
+      }
+    }
     this.modal.opened();
   }
 
   public hide(): void {
+    if (this.fontSearchTimer) {
+      clearTimeout(this.fontSearchTimer);
+      this.fontSearchTimer = null;
+    }
     if (!this.isVisible) return;
     this.isVisible = false;
     this.element.classList.remove('tok-open');
@@ -128,6 +185,8 @@ export class SettingsModal {
   }
 
   private renderContent(): void {
+    this.hasRendered = true;
+    this.tabButtonsMap.clear();
     this.element.innerHTML = '';
     this.element.dir = i18n.getDirection();
 
@@ -153,6 +212,7 @@ export class SettingsModal {
     const isEn = i18n.getLanguage() === 'en';
     const tabs: { id: SettingsTab; label: string; icon: IconName }[] = [
       { id: 'appearance', label: t('settingsTabAppearance'), icon: 'appearance' },
+      { id: 'general', label: isEn ? 'General & Integrations' : 'כללי וחיבורים', icon: 'settings' },
       { id: 'fonts', label: isEn ? 'Fonts' : 'גופנים', icon: 'typography' },
       { id: 'accessibility', label: t('settingsTabAccessibility'), icon: 'accessibility' },
       { id: 'ai', label: t('settingsTabAi'), icon: 'sparkle' },
@@ -183,6 +243,7 @@ export class SettingsModal {
       });
       tabButtons.push(b);
       tabButtonMap.set(b, tab.id);
+      this.tabButtonsMap.set(tab.id, b);
       nav.appendChild(b);
     }
     // Arrow keys move between categories.
@@ -220,6 +281,7 @@ export class SettingsModal {
     scroll.replaceChildren();
     switch (this.activeTab) {
       case 'appearance': this.renderAppearanceTab(scroll); break;
+      case 'general': this.renderGeneralTab(scroll); break;
       case 'fonts': this.renderFontsTab(scroll); break;
       case 'accessibility': this.renderAccessibilityTab(scroll); break;
       case 'ai': this.renderAiTab(scroll); break;
@@ -283,16 +345,29 @@ export class SettingsModal {
 
     const moreDetails = el('details', 'tok-settings-details');
     const isExtraTheme = settings.paletteId !== 'light' && settings.paletteId !== 'dark' && settings.paletteId !== SYSTEM_THEME;
-    if (isExtraTheme) moreDetails.setAttribute('open', '');
     moreDetails.appendChild(el('summary', undefined, undefined, t('appearanceMoreThemes')));
     const moreBody = el('div', 'tok-settings-details-body');
-    const more = el('div', 'tok-theme-grid', { role: 'radiogroup', 'aria-label': t('appearanceMoreThemes'), style: 'grid-template-columns:repeat(auto-fit,minmax(130px,1fr));padding-top:8px;' });
-    for (const p of THEME_PALETTES.filter((x) => x.id !== 'light' && x.id !== 'dark')) {
-      const cardEl = this.themeCard(p.id, getThemeLabel(p, lang), appMiniature(p, 120), settings.paletteId === p.id);
-      cardEl.title = getThemePaletteDesc(p, lang);
-      more.appendChild(cardEl);
+    let extraThemesBuilt = false;
+    const buildExtraThemes = () => {
+      if (extraThemesBuilt) return;
+      extraThemesBuilt = true;
+      const curSettings = themeManager.getSettings();
+      const more = el('div', 'tok-theme-grid', { role: 'radiogroup', 'aria-label': t('appearanceMoreThemes'), style: 'grid-template-columns:repeat(auto-fit,minmax(130px,1fr));padding-top:8px;' });
+      for (const p of THEME_PALETTES.filter((x) => x.id !== 'light' && x.id !== 'dark')) {
+        const cardEl = this.themeCard(p.id, getThemeLabel(p, lang), appMiniature(p, 120), curSettings.paletteId === p.id);
+        cardEl.title = getThemePaletteDesc(p, lang);
+        more.appendChild(cardEl);
+      }
+      moreBody.appendChild(more);
+    };
+    if (isExtraTheme) {
+      moreDetails.setAttribute('open', '');
+      buildExtraThemes();
+    } else {
+      moreDetails.addEventListener('toggle', () => {
+        if (moreDetails.open) buildExtraThemes();
+      });
     }
-    moreBody.appendChild(more);
     moreDetails.appendChild(moreBody);
     container.appendChild(this.sectionCard(t('appearanceTheme'), [themes, moreDetails]));
 
@@ -313,7 +388,7 @@ export class SettingsModal {
       swatches.appendChild(b);
     }
     swRow.appendChild(swatches);
-    swRow.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary)' }, current ? getThemeLabel(current, lang) : settings.accentColor));
+    swRow.appendChild(el('span', undefined, { 'data-accent-label': '', style: 'font-size:12px;color:var(--tok-text-secondary)' }, current ? getThemeLabel(current, lang) : settings.accentColor));
 
     const two = el('div', 'tok-settings-grid-2');
     const toneSelect = selectField(
@@ -367,8 +442,17 @@ export class SettingsModal {
     if (pageViewChildren.length > 0) {
       container.appendChild(this.sectionCard(t('appearancePageView'), pageViewChildren));
     }
+  }
 
-    // 4. Autosave card
+  // --- General & Integrations (Autosave, Otzaria / Zayit, Guided Tour) ---
+  private renderGeneralTab(container: HTMLElement): void {
+    const isEn = i18n.getLanguage() === 'en';
+    container.appendChild(this.tabHeader(
+      isEn ? 'General & Integrations' : 'כללי וחיבורים',
+      isEn ? 'Autosave, external Torah library links (Otzaria & Zayit), and guided tour.' : 'שמירה אוטומטית, חיבורים לספריות תורניות (אוצריא וזית) וסיור מודרך.'
+    ));
+
+    // Autosave card
     const isAutosave = hostSettings.get('tok_autosave_enabled') !== 'false';
     container.appendChild(this.sectionCard(
       t('settingsDocAutosave'),
@@ -479,6 +563,8 @@ export class SettingsModal {
 
   // --- Fonts ---
   private fontInstallStatus: { message: string; isError: boolean } | null = null;
+  private fontFilter: 'all' | FontSource = 'all';
+  private fontSearchQuery = '';
 
   private renderFontsTab(container: HTMLElement): void {
     const isEn = i18n.getLanguage() === 'en';
@@ -503,7 +589,7 @@ export class SettingsModal {
       icon: 'refresh',
       iconSize: 14,
       onClick: async () => {
-        await discoverSystemFonts();
+        await discoverSystemFonts(true);
         if (this.scrollPanel) this.renderTabContent(this.scrollPanel);
         this.callbacks.showToast(isEn ? 'System fonts refreshed' : 'רשימת גופני המערכת רועננה');
       }
@@ -518,20 +604,85 @@ export class SettingsModal {
     container.appendChild(installCard);
 
     const avail = getAvailableFonts();
-    const listWrap = el('div', 'tok-card', { style: 'display:flex;flex-direction:column;gap:8px;' });
-    listWrap.appendChild(el('strong', undefined, { style: 'font-size:13px;' },
-      isEn ? `Available Fonts (${avail.length})` : `גופנים זמינים (${avail.length})`
-    ));
-    const chips = el('div', undefined, { style: 'display:flex;flex-wrap:wrap;gap:6px;max-height:260px;overflow-y:auto;' });
-    for (const f of avail) {
-      const tag = el('span', 'tok-tag', {
-        style: f.isCustom
+    const embeddedCount = avail.filter((f) => getFontSource(f) === 'embedded').length;
+    const systemCount = avail.filter((f) => getFontSource(f) === 'system').length;
+    const userCount = avail.filter((f) => getFontSource(f) === 'user').length;
+
+    const listWrap = el('div', 'tok-card', { style: 'display:flex;flex-direction:column;gap:10px;' });
+    const filterRow = el('div', undefined, { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;' });
+    const chips = el('div', undefined, { style: 'display:flex;flex-wrap:wrap;gap:6px;max-height:300px;overflow-y:auto;' });
+    const countLabel = el('strong', undefined, { style: 'font-size:13px;' });
+
+    const drawChips = () => {
+      const q = this.fontSearchQuery.trim().toLowerCase();
+      const filtered = avail.filter((f) => {
+        if (this.fontFilter !== 'all' && getFontSource(f) !== this.fontFilter) return false;
+        if (!q) return true;
+        return f.family.toLowerCase().includes(q) || f.label.toLowerCase().includes(q);
+      });
+      countLabel.textContent = isEn
+        ? `Available Fonts (${filtered.length}/${avail.length})`
+        : `גופנים זמינים (${filtered.length}/${avail.length})`;
+      const frag = document.createDocumentFragment();
+      for (const f of filtered) {
+        const src = getFontSource(f);
+        const safeFam = f.family.replace(/"/g, '');
+        const applyLiveFont = src === 'user' || src === 'embedded';
+        const baseStyle = src === 'user'
           ? 'background:rgba(16,185,129,0.14);color:#10B981;font-size:12px;padding:4px 10px;'
-          : 'font-size:12px;padding:4px 10px;'
-      }, f.label);
-      chips.appendChild(tag);
+          : src === 'embedded'
+          ? 'background:var(--tok-accent-soft);color:var(--tok-accent-text);font-size:12px;padding:4px 10px;'
+          : 'font-size:12px;padding:4px 10px;';
+        const tag = el('span', 'tok-tag', {
+          title: f.family,
+          style: applyLiveFont ? `${baseStyle}font-family:"${safeFam}",serif;` : baseStyle
+        }, f.label);
+        if (!applyLiveFont) {
+          tag.addEventListener('pointerenter', () => {
+            tag.style.fontFamily = `"${safeFam}", serif`;
+          }, { once: true });
+        }
+        frag.appendChild(tag);
+      }
+      chips.replaceChildren(frag);
+    };
+
+    const filterOpts: Array<{ id: 'all' | FontSource; label: string }> = [
+      { id: 'all', label: isEn ? `All (${avail.length})` : `הכל (${avail.length})` },
+      { id: 'embedded', label: isEn ? `Embedded (${embeddedCount})` : `מוטמעים (${embeddedCount})` },
+      { id: 'system', label: isEn ? `System (${systemCount})` : `מערכת (${systemCount})` },
+      { id: 'user', label: isEn ? `Installed (${userCount})` : `מותקנים אישית (${userCount})` },
+    ];
+    for (const opt of filterOpts) {
+      const btn = el('button', `tok-filter-chip${this.fontFilter === opt.id ? ' tok-filter-chip-active' : ''}`, { type: 'button' }, opt.label);
+      btn.addEventListener('click', () => {
+        this.fontFilter = opt.id;
+        for (const child of Array.from(filterRow.querySelectorAll('.tok-filter-chip'))) {
+          child.classList.remove('tok-filter-chip-active');
+        }
+        btn.classList.add('tok-filter-chip-active');
+        drawChips();
+      });
+      filterRow.appendChild(btn);
     }
-    listWrap.appendChild(chips);
+
+    const searchInput = el('input', 'tok-input', {
+      type: 'search',
+      placeholder: isEn ? 'Search font by name...' : 'חיפוש גופן לפי שם...',
+      value: this.fontSearchQuery,
+      style: 'max-width:260px;height:32px;font-size:12.5px;',
+    }) as HTMLInputElement;
+    searchInput.addEventListener('input', () => {
+      this.fontSearchQuery = searchInput.value;
+      if (this.fontSearchTimer) clearTimeout(this.fontSearchTimer);
+      this.fontSearchTimer = setTimeout(() => {
+        this.fontSearchTimer = null;
+        drawChips();
+      }, 120);
+    });
+
+    listWrap.append(countLabel, filterRow, searchInput, chips);
+    drawChips();
     container.appendChild(listWrap);
   }
 
@@ -726,6 +877,42 @@ export class SettingsModal {
         } else {
           this.callbacks.showToast(t('logsCleaned'));
         }
+      }
+    }));
+    actions.appendChild(button(i18n.getLanguage() === 'en' ? 'Report Issue on GitHub' : 'דיווח תקלה ב-GitHub', {
+      className: 'tok-btn tok-btn-primary',
+      icon: 'link',
+      attrs: { 'data-focus-key': 'logs-github-issue' },
+      onClick: async () => {
+        const isEn = i18n.getLanguage() === 'en';
+        let diag = '';
+        try {
+          diag = await buildCopyableDiagnosticLog();
+          if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(diag);
+        } catch {
+          // Proceed even if clipboard fails
+        }
+        const summaryLines = [
+          `**Version:** ${getAppVersion()}`,
+          `**Platform:** ${navigator.platform || 'unknown'}`,
+          '',
+          '### Description',
+          isEn ? 'Describe the bug and steps to reproduce.' : 'תאר את התקלה ואת הצעדים לשחזור.',
+          '',
+          '### Diagnostic Log Summary',
+          '```',
+          diag.slice(0, 2200),
+          '```',
+          isEn ? '*(Full diagnostic log copied to clipboard — paste if needed)*' : '*(הלוג המלא הועתק ללוח — ניתן להדביק כאן)*',
+        ].join('\n');
+        const url = `https://github.com/TypesetOK/typesetok/issues/new?template=bug_report.yml&body=${encodeURIComponent(summaryLines)}`;
+        const host = getHostBridge();
+        if (host.has('openExternal')) {
+          await host.openExternal(url);
+        } else {
+          window.open(url, '_blank', 'noopener,noreferrer');
+        }
+        this.callbacks.showToast(isEn ? 'Opening GitHub issue (log copied to clipboard)' : 'נפתח דיווח ב-GitHub (הלוג הועתק ללוח)');
       }
     }));
     container.appendChild(actions);

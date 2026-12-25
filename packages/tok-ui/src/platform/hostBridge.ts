@@ -319,6 +319,13 @@ export interface TokHostMethods {
     assetsFrom?: string;
   }) => Promise<{ success: boolean; filePath: string }>;
   openDocument: (filePath: string) => Promise<any>;
+  closeDocument: () => Promise<{ success: boolean }>;
+  printDocument: (payload: { document?: unknown; inputPath?: string; assetsFrom?: string; options?: Record<string, unknown> }) => Promise<{ success: boolean; mode: string; tempPath?: string }>;
+  getPathVolumeInfo: (path: string) => Promise<{ volumeSerial: string | null; relativePath: string | null }>;
+  resolveRecentDocument: (filePath: string, volumeSerial?: string | null, relativePath?: string | null) => Promise<{ resolved: boolean; filePath: string; relocated: boolean }>;
+  importImageAsset: (filePath: string) => Promise<{ assetPath: string; name: string; fileName: string; format: string; sizeBytes: number; previewUrl: string }>;
+  zayitGetStatus: () => Promise<{ protocolRegistered: boolean; scheme: string }>;
+  getSystemReport: () => Promise<Record<string, unknown>>;
   renameDocumentFile: (payload: {
     oldPath: string;
     newPath: string;
@@ -961,6 +968,27 @@ export class WebPreviewAdapter implements TokHostBridge {
   }
   public openDocument(): Promise<any> {
     return this.unavailable('openDocument');
+  }
+  public closeDocument() {
+    return Promise.resolve({ success: true });
+  }
+  public printDocument() {
+    return this.unavailable<{ success: boolean; mode: string; tempPath?: string }>('printDocument');
+  }
+  public getPathVolumeInfo() {
+    return Promise.resolve({ volumeSerial: null, relativePath: null });
+  }
+  public resolveRecentDocument(filePath: string) {
+    return Promise.resolve({ resolved: false, filePath, relocated: false });
+  }
+  public importImageAsset() {
+    return this.unavailable<{ assetPath: string; name: string; fileName: string; format: string; sizeBytes: number; previewUrl: string }>('importImageAsset');
+  }
+  public zayitGetStatus() {
+    return Promise.resolve({ protocolRegistered: false, scheme: 'zayit://' });
+  }
+  public getSystemReport() {
+    return Promise.resolve({} as Record<string, unknown>);
   }
   public renameDocumentFile() {
     return this.unavailable<any>('renameDocumentFile');
