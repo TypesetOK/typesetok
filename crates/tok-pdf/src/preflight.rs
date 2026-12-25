@@ -1596,8 +1596,7 @@ impl PreflightEngine {
                 let low = flow.id.0.to_ascii_lowercase();
                 if low.contains("rashi") || low.contains("tosaf") {
                     let wrong_font_style = doc.paragraph_styles.iter().find(|s| {
-                        s.id == flow.id.0
-                            && s.font_family.eq_ignore_ascii_case("Frank Ruhl Libre")
+                        s.id == flow.id.0 && s.font_family.eq_ignore_ascii_case("Frank Ruhl Libre")
                     });
                     if wrong_font_style.is_some() {
                         if lq_status == PreflightStatus::Pass {
@@ -1620,7 +1619,8 @@ impl PreflightEngine {
                                 flow.id.0
                             ),
                             suggestion: Some(
-                                "Set the commentary style fontFamily to 'Noto Rashi Hebrew'.".to_string(),
+                                "Set the commentary style fontFamily to 'Noto Rashi Hebrew'."
+                                    .to_string(),
                             ),
                             suggestion_he: Some(
                                 "הגדירו את גופן טור הפירוש ל-'Noto Rashi Hebrew'.".to_string(),
