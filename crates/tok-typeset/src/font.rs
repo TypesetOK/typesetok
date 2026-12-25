@@ -99,6 +99,22 @@ pub struct FontInspectionReport {
     pub hebrew_coverage_pct: f32,
     pub niqqud_coverage_pct: f32,
     pub taamim_coverage_pct: f32,
+    #[serde(default)]
+    pub has_jalt: bool,
+    #[serde(default)]
+    pub has_ss06: bool,
+    #[serde(default)]
+    pub has_mark: bool,
+    #[serde(default)]
+    pub has_mkmk: bool,
+    #[serde(default)]
+    pub has_qamats_qatan: bool,
+    #[serde(default)]
+    pub has_sheva_na: bool,
+    #[serde(default)]
+    pub has_dagesh_hazaq: bool,
+    #[serde(default)]
+    pub has_inverted_nun: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,7 +124,36 @@ pub struct MissingFontDiagnostic {
     pub missing_hebrew_coverage: bool,
     pub missing_niqqud_coverage: bool,
     pub missing_taamim_coverage: bool,
+    #[serde(default)]
+    pub missing_special_marks: bool,
     pub affected_paragraphs: usize,
+}
+
+fn table_has_feature_tag(table: Option<&[u8]>, target: [u8; 4]) -> bool {
+    let Some(data) = table else {
+        return false;
+    };
+    if data.len() < 10 {
+        return false;
+    }
+    let feat_list_off = u16::from_be_bytes([data[6], data[7]]) as usize;
+    if feat_list_off + 2 > data.len() {
+        return false;
+    }
+    let count = u16::from_be_bytes([data[feat_list_off], data[feat_list_off + 1]]) as usize;
+    let rec_start = feat_list_off + 2;
+    let max_recs = (data.len().saturating_sub(rec_start)) / 6;
+    for i in 0..count.min(max_recs) {
+        let off = rec_start + i * 6;
+        if data[off..off + 4] == target {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_special_hebrew_mark(c: char) -> bool {
+    matches!(c, '\u{05C6}' | '\u{05C7}' | '\u{05C8}' | '\u{05C9}')
 }
 
 const HEBREW_LETTERS_COUNT: usize = 27; // U+05D0..=U+05EA
@@ -385,6 +430,9 @@ impl FontData {
             }
         }
 
+        let gsub_raw = face.raw_face().table(ttf_parser::Tag::from_bytes(b"GSUB"));
+        let gpos_raw = face.raw_face().table(ttf_parser::Tag::from_bytes(b"GPOS"));
+
         let report = FontInspectionReport {
             family_name: final_family.clone(),
             postscript_name,
@@ -401,6 +449,14 @@ impl FontData {
             hebrew_coverage_pct: (heb_hits as f32 / HEBREW_LETTERS_COUNT as f32) * 100.0,
             niqqud_coverage_pct: (niqqud_hits as f32 / NIQQUD_CODEPOINTS.len() as f32) * 100.0,
             taamim_coverage_pct: (taamim_hits as f32 / taamim_total as f32) * 100.0,
+            has_jalt: table_has_feature_tag(gsub_raw, *b"jalt"),
+            has_ss06: table_has_feature_tag(gsub_raw, *b"ss06"),
+            has_mark: table_has_feature_tag(gpos_raw, *b"mark"),
+            has_mkmk: table_has_feature_tag(gpos_raw, *b"mkmk"),
+            has_qamats_qatan: face.glyph_index('\u{05C7}').is_some(),
+            has_sheva_na: face.glyph_index('\u{05C8}').is_some(),
+            has_dagesh_hazaq: face.glyph_index('\u{05C9}').is_some(),
+            has_inverted_nun: face.glyph_index('\u{05C6}').is_some(),
         };
 
         let bbox = face.global_bounding_box();
@@ -921,6 +977,7 @@ impl FontManager {
             needs_hebrew: bool,
             needs_niqqud: bool,
             needs_taamim: bool,
+            needs_special: bool,
         }
         let mut usage_by_family: BTreeMap<String, Usage> = BTreeMap::new();
         for s in &doc.paragraph_styles {
@@ -932,6 +989,7 @@ impl FontManager {
                         needs_hebrew: false,
                         needs_niqqud: false,
                         needs_taamim: false,
+                        needs_special: false,
                     });
             }
         }
@@ -943,6 +1001,7 @@ impl FontManager {
                         needs_hebrew: false,
                         needs_niqqud: false,
                         needs_taamim: false,
+                        needs_special: false,
                     });
                 }
             }
@@ -961,6 +1020,7 @@ impl FontManager {
                         .text
                         .chars()
                         .any(|c| ('\u{0591}'..='\u{05AF}').contains(&c));
+                    let has_spec = p.text.chars().any(is_special_hebrew_mark);
 
                     if !eff.font_family.trim().is_empty() {
                         let u = usage_by_family
@@ -970,11 +1030,13 @@ impl FontManager {
                                 needs_hebrew: false,
                                 needs_niqqud: false,
                                 needs_taamim: false,
+                                needs_special: false,
                             });
                         u.paras += 1;
                         u.needs_hebrew |= has_heb;
                         u.needs_niqqud |= has_niq;
                         u.needs_taamim |= has_taa;
+                        u.needs_special |= has_spec;
                     }
                     for sp in &p.spans {
                         if let Some(fam) = &sp.format.font_family {
@@ -990,6 +1052,7 @@ impl FontManager {
                                     needs_hebrew: false,
                                     needs_niqqud: false,
                                     needs_taamim: false,
+                                    needs_special: false,
                                 });
                                 u.paras += 1;
                                 u.needs_hebrew |= slice
@@ -1000,6 +1063,7 @@ impl FontManager {
                                 u.needs_taamim |= slice
                                     .chars()
                                     .any(|c| ('\u{0591}'..='\u{05AF}').contains(&c));
+                                u.needs_special |= slice.chars().any(is_special_hebrew_mark);
                             }
                         }
                     }
@@ -1016,6 +1080,7 @@ impl FontManager {
                     missing_hebrew_coverage: u.needs_hebrew,
                     missing_niqqud_coverage: u.needs_niqqud,
                     missing_taamim_coverage: u.needs_taamim,
+                    missing_special_marks: u.needs_special,
                     affected_paragraphs: u.paras,
                 });
                 continue;
@@ -1024,13 +1089,19 @@ impl FontManager {
                 let missing_heb = u.needs_hebrew && !rep.has_hebrew_letters;
                 let missing_niq = u.needs_niqqud && rep.niqqud_coverage_pct < 50.0;
                 let missing_taa = u.needs_taamim && rep.taamim_coverage_pct < 50.0;
-                if missing_heb || missing_niq || missing_taa {
+                let missing_spec = u.needs_special
+                    && !(rep.has_qamats_qatan
+                        && rep.has_sheva_na
+                        && rep.has_dagesh_hazaq
+                        && rep.has_inverted_nun);
+                if missing_heb || missing_niq || missing_taa || missing_spec {
                     out.push(MissingFontDiagnostic {
                         family_name: fam,
                         missing_family: false,
                         missing_hebrew_coverage: missing_heb,
                         missing_niqqud_coverage: missing_niq,
                         missing_taamim_coverage: missing_taa,
+                        missing_special_marks: missing_spec,
                         affected_paragraphs: u.paras,
                     });
                 }

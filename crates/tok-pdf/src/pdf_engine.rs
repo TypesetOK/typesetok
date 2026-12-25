@@ -240,7 +240,7 @@ fn visible_running_header(p: &PageLayoutBox) -> Option<&tok_typeset::geometry::R
 /// Runs of digits and Latin letters keep their order inside right-to-left text.
 fn running_header_visual_chars(text: &str) -> Vec<char> {
     let is_mark = |c: char| {
-        ('\u{0591}'..='\u{05C7}').contains(&c)
+        ('\u{0591}'..='\u{05C9}').contains(&c)
             && !matches!(c, '\u{05BE}' | '\u{05C0}' | '\u{05C3}' | '\u{05C6}')
     };
     let chars: Vec<char> = text

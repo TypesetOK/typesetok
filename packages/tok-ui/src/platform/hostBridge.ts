@@ -473,6 +473,9 @@ export interface TokHostMethods {
       mode?: 'lashonHaKodesh' | 'modernHebrew';
       preserveAcronyms?: boolean;
       qamatsQatan?: boolean;
+      markShevaNa?: boolean;
+      shevaNaMode?: 'ss06' | 'unicode05c8';
+      exceptions?: Record<string, string>;
     }
   ) => Promise<{
     text: string;
@@ -482,9 +485,16 @@ export interface TokHostMethods {
       isHebrewWord: boolean;
       isAmbiguous: boolean;
       candidates: string[];
+      isAcronym?: boolean;
+      confidence?: number;
+      clauseIndex?: number;
+      reason?: string;
+      shevaNaOffsets?: number[];
     }>;
     wordsVocalized: number;
     ambiguousWords: number;
+    acronymsPreserved?: number;
+    clausesCount?: number;
   }>;
   stripNikud?: (text: string) => Promise<string>;
   vocalizeWordCandidates?: (word: string) => Promise<string[]>;

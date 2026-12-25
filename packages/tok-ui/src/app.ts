@@ -34,6 +34,7 @@ import { CharacterStyleEditorModal } from './components/CharacterStyleEditorModa
 import { OrnamentsPickerModal } from './components/OrnamentsPickerModal';
 import { TextCleanupModal } from './components/TextCleanupModal';
 import type { NakdanModal } from './components/NakdanModal';
+import type { NikudTransferModal } from './components/NikudTransferModal';
 import type { TranslateModal, TranslateParagraphUpdate } from './components/TranslateModal';
 import type { AiAssistantModal, AiDisplayMode } from './components/AiAssistantModal';
 import type { AiWorkspacePanel } from './components/AiWorkspacePanel';
@@ -253,6 +254,7 @@ export class TypesetOkApp {
   private characterStyleEditorModalInstance?: CharacterStyleEditorModal;
   private textCleanupModalInstance?: TextCleanupModal;
   private nakdanModalInstance?: NakdanModal;
+  private nikudTransferModalInstance?: NikudTransferModal;
   private translateModalInstance?: TranslateModal;
   private aiAssistantModalInstance?: AiAssistantModal;
   private aiWorkspacePanelInstance?: AiWorkspacePanel;
@@ -2135,6 +2137,9 @@ export class TypesetOkApp {
           }
           this.canvas?.scrollToPage(pageIndex);
         },
+        onOpenNikudTransfer: (fontFamily) => {
+          this.openNikudTransferModal(fontFamily);
+        },
         onWaiveIssue: async (code, reason) => {
           if (!this.preflightWaivers.some((w) => w.code === code)) {
             this.preflightWaivers.push({ code, reason: reason ?? '' });
@@ -2640,6 +2645,25 @@ export class TypesetOkApp {
         void this.ensureNakdanModal().then((m) => m.show(opts));
       },
     };
+  }
+
+  private nikudTransferModalPromise?: Promise<NikudTransferModal>;
+  private async ensureNikudTransferModal(): Promise<NikudTransferModal> {
+    if (this.nikudTransferModalInstance) return this.nikudTransferModalInstance;
+    if (!this.nikudTransferModalPromise) {
+      this.nikudTransferModalPromise = import('./components/NikudTransferModal').then(({ NikudTransferModal: Ctor }) => {
+        this.nikudTransferModalInstance = new Ctor({
+          onToast: (msg) => this.showToast(msg),
+        });
+        this.root.appendChild(this.nikudTransferModalInstance.element);
+        return this.nikudTransferModalInstance;
+      });
+    }
+    return this.nikudTransferModalPromise;
+  }
+
+  public openNikudTransferModal(fontFamily?: string): void {
+    void this.ensureNikudTransferModal().then((m) => m.show(fontFamily));
   }
 
   private translateModalPromise?: Promise<TranslateModal>;
@@ -4766,6 +4790,14 @@ export class TypesetOkApp {
         action: () => this.openNakdanModal()
       },
       {
+        id: 'cmd-nikud-transfer',
+        icon: 'sparkle',
+        category: t('cmdCatTypography'),
+        title: t('cmdNikudTransferTitle'),
+        subtitle: t('cmdNikudTransferSub'),
+        action: () => this.openNikudTransferModal()
+      },
+      {
         id: 'cmd-translate',
         icon: 'sparkle',
         category: t('cmdCatTypography'),
@@ -6614,6 +6646,10 @@ export class TypesetOkApp {
       case 'open-nakdan':
       case 'nakdan':
         this.openNakdanModal();
+        break;
+      case 'open-nikud-transfer':
+      case 'nikud-transfer':
+        this.openNikudTransferModal();
         break;
       case 'open-translate':
       case 'translate':

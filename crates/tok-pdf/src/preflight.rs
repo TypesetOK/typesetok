@@ -237,6 +237,10 @@ impl PreflightEngine {
                 flags.push("missing Taamim");
                 flags_he.push("חסרים טעמי מקרא");
             }
+            if diag.missing_special_marks {
+                flags.push("missing special Hebrew marks (U+05C6-U+05C9)");
+                flags_he.push("חסרים סימנים מיוחדים (קמץ קטן, שווא נע, דגש חזק או נו״ן הפוכה)");
+            }
             font_details.push(format!(
                 "{} ({} paragraphs): {}",
                 diag.family_name,
