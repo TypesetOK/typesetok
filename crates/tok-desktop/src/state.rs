@@ -7,8 +7,8 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tok_engine_service::{write_atomic, WorkspaceSession};
 
 const MAX_SETTING_KEY_LEN: usize = 128;
@@ -248,9 +248,88 @@ fn dpapi_unprotect(ciphertext: &[u8]) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+pub fn extract_covers_from_recent_projects(raw_json: &str, covers_dir: &Path) -> Option<String> {
+    if !raw_json.contains("data:image/") {
+        return None;
+    }
+    let mut val: serde_json::Value = serde_json::from_str(raw_json).ok()?;
+    let arr = val.as_array_mut()?;
+    let mut changed = false;
+
+    for item in arr.iter_mut() {
+        let Some(obj) = item.as_object_mut() else {
+            continue;
+        };
+        let Some(src) = obj
+            .get("coverImage")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+        else {
+            continue;
+        };
+        let Some(rest) = src.strip_prefix("data:image/") else {
+            continue;
+        };
+        let Some((mime_part, b64_part)) = rest.split_once(";base64,") else {
+            continue;
+        };
+        let ext = match mime_part.trim().to_ascii_lowercase().as_str() {
+            "png" => "png",
+            "jpeg" | "jpg" => "jpg",
+            "webp" => "webp",
+            "gif" => "gif",
+            _ => continue,
+        };
+        if b64_part.len() > 6 * 1024 * 1024 {
+            continue;
+        }
+        use base64::Engine as _;
+        let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64_part.trim()) else {
+            continue;
+        };
+        if bytes.is_empty() || bytes.len() > 4 * 1024 * 1024 {
+            continue;
+        }
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(&bytes);
+        let digest = hasher.finalize();
+        let mut hex = String::with_capacity(24);
+        for b in digest.iter().take(12) {
+            use std::fmt::Write as _;
+            let _ = write!(&mut hex, "{b:02x}");
+        }
+        let file_name = format!("{hex}.{ext}");
+        let dest = covers_dir.join(&file_name);
+        if !dest.is_file() {
+            if fs::create_dir_all(covers_dir).is_err() {
+                continue;
+            }
+            if write_atomic(&dest, &bytes).is_err() {
+                continue;
+            }
+        }
+        obj.insert(
+            "coverImage".to_string(),
+            serde_json::Value::String(crate::assets::tok_asset_cover_url(&file_name)),
+        );
+        changed = true;
+    }
+
+    if changed {
+        serde_json::to_string(&val).ok()
+    } else {
+        None
+    }
+}
+
 pub struct SettingsStore {
     path: PathBuf,
+    covers_dir: PathBuf,
     map: BTreeMap<String, String>,
+    dirty: bool,
+    flusher_active: bool,
+    notify: Arc<(Mutex<bool>, Condvar)>,
 }
 
 impl SettingsStore {
@@ -309,17 +388,101 @@ impl SettingsStore {
                 }
             }
         }
-        let store = Self { path, map };
-        #[cfg(windows)]
-        if migrated_from_plaintext {
-            if let Err(err) = store.persist() {
-                eprintln!(
-                    "[TOK-SETTINGS] Failed to migrate plaintext settings.json to DPAPI: {err}"
-                );
+        let covers_dir = path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("covers");
+        let mut extracted_covers = false;
+        if let Some(raw_recent) = map.get("tok_recent_projects").cloned() {
+            if let Some(rewritten) = extract_covers_from_recent_projects(&raw_recent, &covers_dir) {
+                map.insert("tok_recent_projects".to_string(), rewritten);
+                extracted_covers = true;
             }
         }
-        let _ = migrated_from_plaintext;
+        let store = Self {
+            path,
+            covers_dir,
+            map,
+            dirty: false,
+            flusher_active: false,
+            notify: Arc::new((Mutex::new(false), Condvar::new())),
+        };
+        #[cfg(windows)]
+        if migrated_from_plaintext || extracted_covers {
+            if let Err(err) = store.persist_map(&store.map) {
+                eprintln!("[TOK-SETTINGS] Failed to migrate settings.json: {err}");
+            }
+        }
+        #[cfg(not(windows))]
+        if extracted_covers {
+            if let Err(err) = store.persist_map(&store.map) {
+                eprintln!("[TOK-SETTINGS] Failed to persist migrated covers: {err}");
+            }
+        }
+        let _ = (migrated_from_plaintext, extracted_covers);
         store
+    }
+
+    pub fn spawn_flusher(store_arc: Arc<Mutex<Self>>) {
+        let notify = {
+            let Ok(mut g) = store_arc.lock() else {
+                return;
+            };
+            g.flusher_active = true;
+            Arc::clone(&g.notify)
+        };
+        std::thread::Builder::new()
+            .name("tok-settings-flush".to_string())
+            .spawn(move || {
+                let (lock, cvar) = &*notify;
+                loop {
+                    let mut signaled = match lock.lock() {
+                        Ok(g) => g,
+                        Err(_) => return,
+                    };
+                    while !*signaled {
+                        signaled = match cvar.wait(signaled) {
+                            Ok(g) => g,
+                            Err(_) => return,
+                        };
+                    }
+                    *signaled = false;
+                    drop(signaled);
+
+                    // Coalesce rapid updates (e.g. theme/slider/zoom tweaks) into a single write.
+                    std::thread::sleep(Duration::from_millis(250));
+                    if let Ok(mut s) = store_arc.lock() {
+                        let _ = s.flush_if_dirty();
+                    }
+                }
+            })
+            .ok();
+    }
+
+    fn mark_dirty(&mut self) -> Result<(), String> {
+        self.dirty = true;
+        if !self.flusher_active {
+            return self.flush_if_dirty();
+        }
+        let (lock, cvar) = &*self.notify;
+        if let Ok(mut signaled) = lock.lock() {
+            *signaled = true;
+            cvar.notify_one();
+        }
+        Ok(())
+    }
+
+    pub fn flush_if_dirty(&mut self) -> Result<(), String> {
+        if !self.dirty {
+            return Ok(());
+        }
+        let snap = self.map.clone();
+        self.dirty = false;
+        if let Err(e) = self.persist_map(&snap) {
+            self.dirty = true;
+            return Err(e);
+        }
+        Ok(())
     }
 
     pub fn snapshot(&self) -> BTreeMap<String, String> {
@@ -334,15 +497,23 @@ impl SettingsStore {
             .collect()
     }
 
-    pub fn set(&mut self, key: String, value: String) -> Result<(), String> {
+    pub fn set(&mut self, key: String, mut value: String) -> Result<(), String> {
         if !is_valid_setting_key(&key) {
             return Err("Invalid setting key".to_string());
         }
         if !is_valid_setting_value(&value) {
             return Err("Invalid setting value".to_string());
         }
+        if key == "tok_recent_projects" {
+            if let Some(rewritten) = extract_covers_from_recent_projects(&value, &self.covers_dir) {
+                value = rewritten;
+            }
+        }
+        if self.map.get(&key).map(String::as_str) == Some(value.as_str()) {
+            return Ok(());
+        }
         self.map.insert(key, value);
-        self.persist()
+        self.mark_dirty()
     }
 
     pub fn set_many(&mut self, entries: BTreeMap<String, String>) -> Result<(), String> {
@@ -354,10 +525,22 @@ impl SettingsStore {
                 return Err(format!("Invalid setting value for key: {k}"));
             }
         }
-        for (k, v) in entries {
-            self.map.insert(k, v);
+        let mut changed = false;
+        for (k, mut v) in entries {
+            if k == "tok_recent_projects" {
+                if let Some(rewritten) = extract_covers_from_recent_projects(&v, &self.covers_dir) {
+                    v = rewritten;
+                }
+            }
+            if self.map.get(&k).map(String::as_str) != Some(v.as_str()) {
+                self.map.insert(k, v);
+                changed = true;
+            }
         }
-        self.persist()
+        if changed {
+            return self.mark_dirty();
+        }
+        Ok(())
     }
 
     pub fn remove(&mut self, key: &str) -> Result<(), String> {
@@ -365,13 +548,13 @@ impl SettingsStore {
             return Err("Invalid setting key".to_string());
         }
         if self.map.remove(key).is_some() {
-            self.persist()?;
+            return self.mark_dirty();
         }
         Ok(())
     }
 
-    fn persist(&self) -> Result<(), String> {
-        let json = serde_json::to_vec_pretty(&self.map).map_err(|e| e.to_string())?;
+    fn persist_map(&self, map: &BTreeMap<String, String>) -> Result<(), String> {
+        let json = serde_json::to_vec(map).map_err(|e| e.to_string())?;
         #[cfg(windows)]
         {
             use base64::Engine as _;
@@ -380,7 +563,7 @@ impl SettingsStore {
                 "format": SETTINGS_DPAPI_FORMAT,
                 "data": base64::engine::general_purpose::STANDARD.encode(protected),
             });
-            let out = serde_json::to_vec_pretty(&envelope).map_err(|e| e.to_string())?;
+            let out = serde_json::to_vec(&envelope).map_err(|e| e.to_string())?;
             write_atomic(&self.path, &out).map_err(|e| e.to_string())
         }
         #[cfg(not(windows))]
@@ -618,7 +801,7 @@ pub struct AppState {
     pub session: Arc<Mutex<WorkspaceSession>>,
     pub settings: Arc<Mutex<SettingsStore>>,
     pub paths: Mutex<PathPolicy>,
-    pub plugins: Mutex<PluginSystem>,
+    pub plugins: Arc<Mutex<PluginSystem>>,
     pub logger: Arc<TokLogger>,
     pub startup_health: Mutex<Option<crate::logger::StartupHealthReport>>,
     pub agent_api: crate::agent_api::AgentApiServer,

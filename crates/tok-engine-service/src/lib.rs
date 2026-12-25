@@ -139,6 +139,20 @@ mod tests {
     }
 
     #[test]
+    fn parse_document_json_rejects_malformed_document_root() {
+        let bad_root = serde_json::json!({
+            "id": "01HQ0000000000000000000001",
+            "sections": [],
+            "paragraph_styles": []
+        });
+        let err = parse_document_json(&serde_json::to_string(&bad_root).unwrap());
+        assert!(
+            matches!(err, Err(EngineServiceError::Parse(_))),
+            "Malformed DocumentRoot must return an explicit Parse error, not fall back to empty RawMultiFlowState"
+        );
+    }
+
+    #[test]
     fn inspect_font_validates_ttf_and_rejects_woff() {
         let dir = env::temp_dir().join(format!("tok_engine_service_font_{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();

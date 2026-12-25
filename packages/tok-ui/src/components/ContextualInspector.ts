@@ -296,9 +296,12 @@ export class ContextualInspector {
     }
     // Selection changes fire very often (every caret move in the story editor).
     // Rebuilding the whole panel when nothing changed or while interacting can freeze or drop focus.
-    const sig = JSON.stringify([mode, this.selectedFrame, this.typographySettings]);
+    const f = this.selectedFrame;
+    const typo = this.typographySettings;
+    const j = typo.justification;
+    const sig = `${mode}|${f.id}|${f.xMm}|${f.yMm}|${f.widthMm}|${f.heightMm}|${f.rotationDeg}|${f.flowId}|${f.columns}|${f.columnGapMm}|${f.verticalAlign}|${f.isLocked ? 1 : 0}|${typo.fontFamily}|${typo.fontSizePt}|${typo.fontWeight}|${typo.lineHeightPt}|${typo.paragraphSpacingPt}|${typo.firstLineIndentMm}|${typo.alignment}|${typo.styleTokenId}|${typo.isOverride ? 1 : 0}|${typo.dropCap ? 1 : 0}|${typo.hangFirstWordLines ?? 0}|${typo.centerLastLine ? 1 : 0}|${typo.knuthPlassEnabled ? 1 : 0}|${typo.normalizeNiqqud ? 1 : 0}|${typo.shieldDivineNames ? 1 : 0}|${typo.keepLinesTogether}|${j?.tier1WordSpacingMin}|${j?.tier1WordSpacingMax}|${j?.tier2OheltaremEnabled ? 1 : 0}|${j?.tier2OheltaremMaxStretch}|${j?.tier2OheltaremLetters?.join('') ?? ''}|${j?.tier3MicroTrackingRange}`;
     if (sig === this.lastModeSig) return;
-    const structSig = JSON.stringify([this.panelMode, this.activeTab, this.mode, this.isCollapsed, this.wizardStep]);
+    const structSig = `${this.panelMode}|${this.activeTab}|${this.mode}|${this.isCollapsed ? 1 : 0}|${this.wizardStep}`;
     if (structSig === this.renderedStructureSig && this.patchVisibleFieldValues()) {
       this.lastModeSig = sig;
       return;
@@ -332,7 +335,7 @@ export class ContextualInspector {
         settings.coverImage !== undefined ||
         settings.coverBinding !== undefined ||
         settings.coverSubtitle !== undefined;
-      const structSig = JSON.stringify([this.panelMode, this.activeTab, this.mode, this.isCollapsed, this.wizardStep]);
+      const structSig = `${this.panelMode}|${this.activeTab}|${this.mode}|${this.isCollapsed ? 1 : 0}|${this.wizardStep}`;
       if (!hasCoverUpdate && structSig === this.renderedStructureSig && this.patchVisibleFieldValues()) {
         return;
       }
@@ -564,13 +567,7 @@ export class ContextualInspector {
   private render(): void {
     this.lastModeSig = '';
     this.lastNonScrubberSig = this.computeNonScrubberSig();
-    this.renderedStructureSig = JSON.stringify([
-      this.panelMode,
-      this.activeTab,
-      this.mode,
-      this.isCollapsed,
-      this.wizardStep,
-    ]);
+    this.renderedStructureSig = `${this.panelMode}|${this.activeTab}|${this.mode}|${this.isCollapsed ? 1 : 0}|${this.wizardStep}`;
     const prevBody = this.element.querySelector<HTMLElement>('.tok-inspector-body');
     if (prevBody) {
       this.savedScrollTop = prevBody.scrollTop;
@@ -2694,6 +2691,43 @@ export class ContextualInspector {
       const policy = val as 'off' | 'maqaf' | 'morphological';
       this.documentSettings.hyphenationPolicy = policy;
       this.callbacks.onDocumentChange({ hyphenationPolicy: policy });
+    }));
+    const currentLastLineRatio = String(this.documentSettings.lastLineMinWidthRatio ?? 0);
+    toolsCard.appendChild(selectField('אילוץ שורה אחרונה (רוחב מינימלי)', [
+      { value: '0', label: 'כבוי' },
+      { value: '0.25', label: '25%' },
+      { value: '0.4', label: '40%' },
+      { value: '0.55', label: '55%' },
+      { value: '0.7', label: '70%' }
+    ], currentLastLineRatio, (val) => {
+      const ratio = Number(val) || 0;
+      this.documentSettings.lastLineMinWidthRatio = ratio;
+      this.documentSettings.lastLineMinWords = ratio > 0 ? 2 : 0;
+      this.callbacks.onDocumentChange({
+        lastLineMinWidthRatio: ratio,
+        lastLineMinWords: ratio > 0 ? 2 : 0
+      });
+    }));
+    toolsCard.appendChild(switchRow('מנוע עימוד מסונכרן (Co-Pagination)', Boolean(this.documentSettings.useCoPaginationEngine), (enabled) => {
+      this.documentSettings.useCoPaginationEngine = enabled;
+      this.callbacks.onDocumentChange({ useCoPaginationEngine: enabled });
+    }, { focusKey: 'co-pagination-engine' }));
+    toolsCard.appendChild(switchRow('מיקום גליפים מדויק במסך (תואם PDF)', Boolean(this.documentSettings.glyphExactRendering), (enabled) => {
+      this.documentSettings.glyphExactRendering = enabled;
+      this.callbacks.onDocumentChange({ glyphExactRendering: enabled });
+    }, { focusKey: 'glyph-exact-rendering' }));
+    toolsCard.appendChild(switchRow('מעקב שינויים (Track Changes)', Boolean(this.documentSettings.trackChangesEnabled), (enabled) => {
+      this.documentSettings.trackChangesEnabled = enabled;
+      this.callbacks.onDocumentChange({ trackChangesEnabled: enabled });
+    }, { focusKey: 'track-changes-enabled' }));
+    toolsCard.appendChild(selectField('תצוגת מעקב שינויים', [
+      { value: 'Final', label: 'סופי (ללא סימונים)' },
+      { value: 'Markup', label: 'סימון שינויים' },
+      { value: 'Original', label: 'טקסט מקור' }
+    ], this.documentSettings.trackChangesView || 'Final', (val) => {
+      const mode = val as 'Final' | 'Markup' | 'Original';
+      this.documentSettings.trackChangesView = mode;
+      this.callbacks.onDocumentChange({ trackChangesView: mode });
     }));
     toolsCard.appendChild(button(t('inspBuildTorahIndex'), {
       className: 'tok-btn tok-btn-secondary tok-btn-block tok-btn-sm',

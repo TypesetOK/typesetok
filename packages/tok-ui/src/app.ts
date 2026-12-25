@@ -19,20 +19,20 @@ import type { AboutModal } from './components/AboutModal';
 import type { UpdatesDrawer } from './components/UpdatesDrawer';
 import type { MajorUpdateModal } from './components/MajorUpdateModal';
 import type { UserGuideModal } from './components/UserGuideModal';
-import { TextStatsModal } from './components/TextStatsModal';
+import type { TextStatsModal } from './components/TextStatsModal';
 import { PreflightModal } from './components/PreflightModal';
 import { PdfPreviewModal } from './components/PdfPreviewModal';
 import { ImportTemplateModal } from './components/ImportTemplateModal';
 import { analyzePageLayout, SuggestedSectionConfig } from './services/layoutAnalyzerBridge';
 import { BatchImportModal, BatchImportLaunchOptions, createQueuedFileFromPath, createQueuedFileFromWebFile } from './components/BatchImportModal';
 import { BatchQueuedFile, isSupportedImportFileName } from './engine/batchFileOrder';
-import { MissingFontsModal } from './components/MissingFontsModal';
+import type { MissingFontsModal } from './components/MissingFontsModal';
 import { readQueuedImportFile } from './services/importFileReader';
-import { CustomFlowModal, CustomFlowData } from './components/CustomFlowModal';
-import { StyleEditorModal } from './components/StyleEditorModal';
-import { CharacterStyleEditorModal } from './components/CharacterStyleEditorModal';
-import { OrnamentsPickerModal } from './components/OrnamentsPickerModal';
-import { TextCleanupModal } from './components/TextCleanupModal';
+import type { CustomFlowModal, CustomFlowData } from './components/CustomFlowModal';
+import type { StyleEditorModal } from './components/StyleEditorModal';
+import type { CharacterStyleEditorModal } from './components/CharacterStyleEditorModal';
+import type { OrnamentsPickerModal } from './components/OrnamentsPickerModal';
+import type { TextCleanupModal } from './components/TextCleanupModal';
 import type { NakdanModal } from './components/NakdanModal';
 import type { NikudTransferModal } from './components/NikudTransferModal';
 import type { TranslateModal, TranslateParagraphUpdate } from './components/TranslateModal';
@@ -44,13 +44,13 @@ import {
   describeAiIrOp,
   captureActivePageScreenshotBase64
 } from './engine/aiIrExecutor';
-import { TocModal } from './components/TocModal';
-import { TorahIndexModal } from './components/TorahIndexModal';
+import type { TocModal } from './components/TocModal';
+import type { TorahIndexModal } from './components/TorahIndexModal';
 import { SacredPagesModal } from './components/SacredPagesModal';
-import { OtzariaVerifyModal } from './components/OtzariaVerifyModal';
-import { MasterPagesModal } from './components/MasterPagesModal';
-import { ImagePropertiesModal } from './components/ImagePropertiesModal';
-import { TableEditorModal } from './components/TableEditorModal';
+import type { OtzariaVerifyModal } from './components/OtzariaVerifyModal';
+import type { MasterPagesModal } from './components/MasterPagesModal';
+import type { ImagePropertiesModal } from './components/ImagePropertiesModal';
+import type { TableEditorModal } from './components/TableEditorModal';
 import type { VisualDiffModal } from './components/VisualDiffModal';
 import type { OcrImportModal } from './components/OcrImportModal';
 import type { CommunityStoreModal } from './components/CommunityStoreModal';
@@ -342,8 +342,10 @@ export class TypesetOkApp {
     this.syncDensityDefaults(themeManager.getSettings().density);
     themeManager.onChange((settings) => {
       this.syncDensityDefaults(settings.density);
-      this.syncResponsiveChrome();
-      this.updateEditorContrast();
+      if (this.hasOpenDocument) {
+        this.syncResponsiveChrome();
+        this.updateEditorContrast();
+      }
     });
 
     // Purge any legacy sample or demo projects from storage immediately
@@ -358,7 +360,14 @@ export class TypesetOkApp {
       (window as any).appInstance = this;
       (window as any).__tokIsDirty = false;
       window.addEventListener('beforeunload', this.onBeforeUnload);
-      window.addEventListener('resize', () => this.syncResponsiveChrome());
+      let resizeRaf = 0;
+      window.addEventListener('resize', () => {
+        if (resizeRaf) return;
+        resizeRaf = requestAnimationFrame(() => {
+          resizeRaf = 0;
+          this.syncResponsiveChrome();
+        });
+      });
     }
   }
 
@@ -1474,6 +1483,9 @@ export class TypesetOkApp {
     runWhenIdle(() => {
       void hostSettings.syncAndMigrate();
       this.checkStartupUpdatesPrompt();
+      // Prefetch Settings and About chunks while idle so first open is instant.
+      void import('./components/SettingsModal').catch(() => {});
+      void import('./components/AboutModal').catch(() => {});
     });
 
     // 8. Startup file / jump-list action inspection and initial screen state
@@ -2254,99 +2266,142 @@ export class TypesetOkApp {
     }
   }
 
+  private ornamentsPickerModalPromise?: Promise<OrnamentsPickerModal>;
+  private async ensureOrnamentsPickerModal(): Promise<OrnamentsPickerModal> {
+    if (this.ornamentsPickerModalInstance) return this.ornamentsPickerModalInstance;
+    if (!this.ornamentsPickerModalPromise) {
+      this.ornamentsPickerModalPromise = import('./components/OrnamentsPickerModal').then(({ OrnamentsPickerModal: Ctor }) => {
+        this.ornamentsPickerModalInstance = new Ctor((ornamentId, assetPath) => {
+          const isHe = i18n.getLanguage() === 'he';
+          const label = getVectorOrnamentLabel(ornamentId, isHe ? 'he' : 'en');
+          this.insertVectorOrnament(ornamentId, label, assetPath);
+        });
+        this.root.appendChild(this.ornamentsPickerModalInstance.element);
+        return this.ornamentsPickerModalInstance;
+      });
+    }
+    return this.ornamentsPickerModalPromise;
+  }
+
   private openOrnamentsPicker(): void {
-    if (!this.ornamentsPickerModalInstance) {
-      this.ornamentsPickerModalInstance = new OrnamentsPickerModal((ornamentId, assetPath) => {
-        const isHe = i18n.getLanguage() === 'he';
-        const label = getVectorOrnamentLabel(ornamentId, isHe ? 'he' : 'en');
-        this.insertVectorOrnament(ornamentId, label, assetPath);
-      });
-      this.root.appendChild(this.ornamentsPickerModalInstance.element);
-    }
-    void this.ornamentsPickerModalInstance.show();
+    void this.ensureOrnamentsPickerModal().then((m) => m.show());
   }
 
-  private get textStatsModal(): TextStatsModal {
-    if (!this.textStatsModalInstance) {
-      this.textStatsModalInstance = new TextStatsModal({
-        onClose: () => {}
+  private textStatsModalPromise?: Promise<TextStatsModal>;
+  private async ensureTextStatsModal(): Promise<TextStatsModal> {
+    if (this.textStatsModalInstance) return this.textStatsModalInstance;
+    if (!this.textStatsModalPromise) {
+      this.textStatsModalPromise = import('./components/TextStatsModal').then(({ TextStatsModal: Ctor }) => {
+        this.textStatsModalInstance = new Ctor({ onClose: () => {} });
+        this.root.appendChild(this.textStatsModalInstance.element);
+        return this.textStatsModalInstance;
       });
-      this.root.appendChild(this.textStatsModalInstance.element);
     }
-    return this.textStatsModalInstance;
+    return this.textStatsModalPromise;
   }
 
-  private get customFlowModal(): CustomFlowModal {
-    if (!this.customFlowModalInstance) {
-      this.customFlowModalInstance = new CustomFlowModal({
-        onSubmit: (data) => this.handleAddCustomFlow(data),
-        onCancel: () => {}
-      });
-      this.root.appendChild(this.customFlowModalInstance.element);
-    }
-    return this.customFlowModalInstance;
+  private get textStatsModal(): { show: (...args: Parameters<TextStatsModal['show']>) => void } {
+    return { show: (...args) => { void this.ensureTextStatsModal().then((m) => m.show(...args)); } };
   }
 
-  private get styleEditorModal(): StyleEditorModal {
-    if (!this.styleEditorModalInstance) {
-      this.styleEditorModalInstance = new StyleEditorModal({
-        onSave: (style, isNew) => {
-          this.structureBar.updateStyle(style);
-          this.structureBar.setActiveStyleId(style.id);
-          if (!this.documentState.styles) {
-            this.documentState.styles = {};
-          }
-          this.documentState.styles[style.id] = { ...style };
-          if (isNew) {
-            this.applyStyleToActiveParagraph(style.id);
-          } else {
+  private customFlowModalPromise?: Promise<CustomFlowModal>;
+  private async ensureCustomFlowModal(): Promise<CustomFlowModal> {
+    if (this.customFlowModalInstance) return this.customFlowModalInstance;
+    if (!this.customFlowModalPromise) {
+      this.customFlowModalPromise = import('./components/CustomFlowModal').then(({ CustomFlowModal: Ctor }) => {
+        this.customFlowModalInstance = new Ctor({
+          onSubmit: (data) => this.handleAddCustomFlow(data),
+          onCancel: () => {}
+        });
+        this.root.appendChild(this.customFlowModalInstance.element);
+        return this.customFlowModalInstance;
+      });
+    }
+    return this.customFlowModalPromise;
+  }
+
+  private get customFlowModal(): { show: (...args: Parameters<CustomFlowModal['show']>) => void } {
+    return { show: (...args) => { void this.ensureCustomFlowModal().then((m) => m.show(...args)); } };
+  }
+
+  private styleEditorModalPromise?: Promise<StyleEditorModal>;
+  private async ensureStyleEditorModal(): Promise<StyleEditorModal> {
+    if (this.styleEditorModalInstance) return this.styleEditorModalInstance;
+    if (!this.styleEditorModalPromise) {
+      this.styleEditorModalPromise = import('./components/StyleEditorModal').then(({ StyleEditorModal: Ctor }) => {
+        this.styleEditorModalInstance = new Ctor({
+          onSave: (style, isNew) => {
+            this.structureBar.updateStyle(style);
+            this.structureBar.setActiveStyleId(style.id);
+            if (!this.documentState.styles) {
+              this.documentState.styles = {};
+            }
+            this.documentState.styles[style.id] = { ...style };
+            if (isNew) {
+              this.applyStyleToActiveParagraph(style.id);
+            } else {
+              this.setDirty(true);
+              this.updateFormattingToolbarState();
+              this.scheduleRepaginate(0);
+              this.showToast(tf('toastStyleApplied', { name: style.name }));
+            }
+          },
+          onDelete: (styleId) => {
+            this.structureBar.removeStyle(styleId);
+            if (this.documentState.styles) {
+              delete this.documentState.styles[styleId];
+            }
             this.setDirty(true);
-            this.updateFormattingToolbarState();
             this.scheduleRepaginate(0);
-            this.showToast(tf('toastStyleApplied', { name: style.name }));
           }
-        },
-        onDelete: (styleId) => {
-          this.structureBar.removeStyle(styleId);
-          if (this.documentState.styles) {
-            delete this.documentState.styles[styleId];
-          }
-          this.setDirty(true);
-          this.scheduleRepaginate(0);
-        }
+        });
+        this.root.appendChild(this.styleEditorModalInstance.element);
+        return this.styleEditorModalInstance;
       });
-      this.root.appendChild(this.styleEditorModalInstance.element);
     }
-    return this.styleEditorModalInstance;
+    return this.styleEditorModalPromise;
   }
 
-  private get characterStyleEditorModal(): CharacterStyleEditorModal {
-    if (!this.characterStyleEditorModalInstance) {
-      this.characterStyleEditorModalInstance = new CharacterStyleEditorModal({
-        getCharacterStyles: () => ((this.documentState as any)?.characterStyles || []),
-        onSave: (styles) => {
-          if (!this.documentState) return;
-          (this.documentState as any).characterStyles = styles;
-          this.setDirty(true);
-          this.scheduleRepaginate();
-          this.showToast('סגנונות התו נשמרו בהצלחה');
-        },
-        onApplyToSelection: (style) => {
-          this.storyEditor?.formatSelection({
-            fontFamily: style.fontFamily,
-            fontSizePt: style.fontSizePt,
-            fontWeight: style.fontWeight,
-            italic: style.italic,
-            underline: style.underline,
-            color: style.color
-          });
-          this.setDirty(true);
-          this.scheduleRepaginate();
-        }
+  private get styleEditorModal(): { show: (...args: Parameters<StyleEditorModal['show']>) => void } {
+    return { show: (...args) => { void this.ensureStyleEditorModal().then((m) => m.show(...args)); } };
+  }
+
+  private characterStyleEditorModalPromise?: Promise<CharacterStyleEditorModal>;
+  private async ensureCharacterStyleEditorModal(): Promise<CharacterStyleEditorModal> {
+    if (this.characterStyleEditorModalInstance) return this.characterStyleEditorModalInstance;
+    if (!this.characterStyleEditorModalPromise) {
+      this.characterStyleEditorModalPromise = import('./components/CharacterStyleEditorModal').then(({ CharacterStyleEditorModal: Ctor }) => {
+        this.characterStyleEditorModalInstance = new Ctor({
+          getCharacterStyles: () => ((this.documentState as any)?.characterStyles || []),
+          onSave: (styles) => {
+            if (!this.documentState) return;
+            (this.documentState as any).characterStyles = styles;
+            this.setDirty(true);
+            this.scheduleRepaginate();
+            this.showToast('סגנונות התו נשמרו בהצלחה');
+          },
+          onApplyToSelection: (style) => {
+            this.storyEditor?.formatSelection({
+              fontFamily: style.fontFamily,
+              fontSizePt: style.fontSizePt,
+              fontWeight: style.fontWeight,
+              italic: style.italic,
+              underline: style.underline,
+              color: style.color
+            });
+            this.setDirty(true);
+            this.scheduleRepaginate();
+          }
+        });
+        this.root.appendChild(this.characterStyleEditorModalInstance.element);
+        return this.characterStyleEditorModalInstance;
       });
-      this.root.appendChild(this.characterStyleEditorModalInstance.element);
     }
-    return this.characterStyleEditorModalInstance;
+    return this.characterStyleEditorModalPromise;
+  }
+
+  private get characterStyleEditorModal(): { show: (...args: Parameters<CharacterStyleEditorModal['show']>) => void } {
+    return { show: (...args) => { void this.ensureCharacterStyleEditorModal().then((m) => m.show(...args)); } };
   }
 
   private ensureDocumentStyleSynced(styleId: string): StyleToken | undefined {
@@ -2623,39 +2678,48 @@ export class TypesetOkApp {
     return this.batchImportModalInstance;
   }
 
-  private get textCleanupModal(): TextCleanupModal {
-    if (!this.textCleanupModalInstance) {
-      this.textCleanupModalInstance = new TextCleanupModal({
-        onApply: (options) => this.applyTextCleanup(options),
-        onFixParagraph: (paraId, newText) => {
-          const flowId = this.activeFlowId || 'gemara';
-          const story = this.documentState.flows[flowId];
-          const para = story?.find((p) => p.id === paraId);
-          if (para) {
-            para.text = newText;
-            this.storyEditor?.loadStory(story);
-            this.setDirty(true);
-            this.scheduleRepaginate();
+  private textCleanupModalPromise?: Promise<TextCleanupModal>;
+  private async ensureTextCleanupModal(): Promise<TextCleanupModal> {
+    if (this.textCleanupModalInstance) return this.textCleanupModalInstance;
+    if (!this.textCleanupModalPromise) {
+      this.textCleanupModalPromise = import('./components/TextCleanupModal').then(({ TextCleanupModal: Ctor }) => {
+        this.textCleanupModalInstance = new Ctor({
+          onApply: (options) => this.applyTextCleanup(options),
+          onFixParagraph: (paraId, newText) => {
+            const flowId = this.activeFlowId || 'gemara';
+            const story = this.documentState.flows[flowId];
+            const para = story?.find((p) => p.id === paraId);
+            if (para) {
+              para.text = newText;
+              this.storyEditor?.loadStory(story);
+              this.setDirty(true);
+              this.scheduleRepaginate();
+            }
+          },
+          onJumpToParagraph: (paraId) => {
+            if (this.currentWorkspaceMode === 'typesetting' && this.currentViewMode === 'canvas') {
+              this.setViewMode('split');
+            }
+            const elTarget = this.storyEditor?.getElement().querySelector<HTMLElement>(`[data-para-id="${paraId}"]`);
+            elTarget?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            elTarget?.focus();
+          },
+          onOptionsChange: (options) => {
+            if (!this.documentState.settings) {
+              this.documentState.settings = { ...this.inspector.getDocumentSettings() };
+            }
+            this.documentState.settings.cleanupOptions = { ...options };
           }
-        },
-        onJumpToParagraph: (paraId) => {
-          if (this.currentWorkspaceMode === 'typesetting' && this.currentViewMode === 'canvas') {
-            this.setViewMode('split');
-          }
-          const elTarget = this.storyEditor?.getElement().querySelector<HTMLElement>(`[data-para-id="${paraId}"]`);
-          elTarget?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          elTarget?.focus();
-        },
-        onOptionsChange: (options) => {
-          if (!this.documentState.settings) {
-            this.documentState.settings = { ...this.inspector.getDocumentSettings() };
-          }
-          this.documentState.settings.cleanupOptions = { ...options };
-        }
+        });
+        this.root.appendChild(this.textCleanupModalInstance.element);
+        return this.textCleanupModalInstance;
       });
-      this.root.appendChild(this.textCleanupModalInstance.element);
     }
-    return this.textCleanupModalInstance;
+    return this.textCleanupModalPromise;
+  }
+
+  private get textCleanupModal(): { show: (...args: Parameters<TextCleanupModal['show']>) => void } {
+    return { show: (...args) => { void this.ensureTextCleanupModal().then((m) => m.show(...args)); } };
   }
 
   private nakdanModalPromise?: Promise<NakdanModal>;
@@ -2749,44 +2813,62 @@ export class TypesetOkApp {
     };
   }
 
-  private get tocModal(): TocModal {
-    if (!this.tocModalInstance) {
-      this.tocModalInstance = new TocModal({
-        getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
-        getHostBridge: () => getHostBridge(),
-        onApplyDocument: (updatedDoc) => {
-          void this.loadDocumentRoot(
-            updatedDoc as Parameters<typeof documentRootToDocumentState>[0],
-            this.currentFilePath || '',
-            this.documentTitle
-          );
-          this.setDirty(true);
-        },
-        onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
+  private tocModalPromise?: Promise<TocModal>;
+  private async ensureTocModal(): Promise<TocModal> {
+    if (this.tocModalInstance) return this.tocModalInstance;
+    if (!this.tocModalPromise) {
+      this.tocModalPromise = import('./components/TocModal').then(({ TocModal: Ctor }) => {
+        this.tocModalInstance = new Ctor({
+          getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
+          getHostBridge: () => getHostBridge(),
+          onApplyDocument: (updatedDoc) => {
+            void this.loadDocumentRoot(
+              updatedDoc as Parameters<typeof documentRootToDocumentState>[0],
+              this.currentFilePath || '',
+              this.documentTitle
+            );
+            this.setDirty(true);
+          },
+          onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
+        });
+        this.root.appendChild(this.tocModalInstance.element);
+        return this.tocModalInstance;
       });
-      this.root.appendChild(this.tocModalInstance.element);
     }
-    return this.tocModalInstance;
+    return this.tocModalPromise;
   }
 
-  private get torahIndexModal(): TorahIndexModal {
-    if (!this.torahIndexModalInstance) {
-      this.torahIndexModalInstance = new TorahIndexModal({
-        getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
-        getHostBridge: () => getHostBridge(),
-        onApplyDocument: (updatedDoc) => {
-          void this.loadDocumentRoot(
-            updatedDoc as Parameters<typeof documentRootToDocumentState>[0],
-            this.currentFilePath || '',
-            this.documentTitle
-          );
-          this.setDirty(true);
-        },
-        onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
+  private get tocModal(): { show: (...args: Parameters<TocModal['show']>) => void } {
+    return { show: (...args) => { void this.ensureTocModal().then((m) => m.show(...args)); } };
+  }
+
+  private torahIndexModalPromise?: Promise<TorahIndexModal>;
+  private async ensureTorahIndexModal(): Promise<TorahIndexModal> {
+    if (this.torahIndexModalInstance) return this.torahIndexModalInstance;
+    if (!this.torahIndexModalPromise) {
+      this.torahIndexModalPromise = import('./components/TorahIndexModal').then(({ TorahIndexModal: Ctor }) => {
+        this.torahIndexModalInstance = new Ctor({
+          getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
+          getHostBridge: () => getHostBridge(),
+          onApplyDocument: (updatedDoc) => {
+            void this.loadDocumentRoot(
+              updatedDoc as Parameters<typeof documentRootToDocumentState>[0],
+              this.currentFilePath || '',
+              this.documentTitle
+            );
+            this.setDirty(true);
+          },
+          onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
+        });
+        this.root.appendChild(this.torahIndexModalInstance.element);
+        return this.torahIndexModalInstance;
       });
-      this.root.appendChild(this.torahIndexModalInstance.element);
     }
-    return this.torahIndexModalInstance;
+    return this.torahIndexModalPromise;
+  }
+
+  private get torahIndexModal(): { show: (...args: Parameters<TorahIndexModal['show']>) => void } {
+    return { show: (...args) => { void this.ensureTorahIndexModal().then((m) => m.show(...args)); } };
   }
 
   private get sacredPagesModal(): SacredPagesModal {
@@ -2876,75 +2958,97 @@ export class TypesetOkApp {
     return this.sacredPagesModalInstance;
   }
 
-  private get otzariaVerifyModal(): OtzariaVerifyModal {
-    if (!this.otzariaVerifyModalInstance) {
-      this.otzariaVerifyModalInstance = new OtzariaVerifyModal({
-        getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
-        getHostBridge: () => getHostBridge(),
-        onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
+  private otzariaVerifyModalPromise?: Promise<OtzariaVerifyModal>;
+  private async ensureOtzariaVerifyModal(): Promise<OtzariaVerifyModal> {
+    if (this.otzariaVerifyModalInstance) return this.otzariaVerifyModalInstance;
+    if (!this.otzariaVerifyModalPromise) {
+      this.otzariaVerifyModalPromise = import('./components/OtzariaVerifyModal').then(({ OtzariaVerifyModal: Ctor }) => {
+        this.otzariaVerifyModalInstance = new Ctor({
+          getDocumentJson: () => documentStateToDocumentRoot(this.documentState),
+          getHostBridge: () => getHostBridge(),
+          onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
+        });
+        this.root.appendChild(this.otzariaVerifyModalInstance.element);
+        return this.otzariaVerifyModalInstance;
       });
-      this.root.appendChild(this.otzariaVerifyModalInstance.element);
     }
-    return this.otzariaVerifyModalInstance;
+    return this.otzariaVerifyModalPromise;
   }
 
-  private get masterPagesModal(): MasterPagesModal {
-    if (!this.masterPagesModalInstance) {
-      this.masterPagesModalInstance = new MasterPagesModal({
-        getDocumentJson: () => documentStateToDocumentRoot(this.documentState) as unknown as {
-          master_pages?: Array<{
-            id: string;
-            name: string;
-            based_on?: string | null;
-            margin_top_mm?: number | null;
-            columns?: number | null;
-            suppress_running_header: boolean;
-            suppress_page_number: boolean;
-          }>;
-          sections?: Array<{ id: string; title: string; master_page_id?: string }>;
-        },
-        onApplyMasterPages: (masterPages, assignments) => {
-          const root = documentStateToDocumentRoot(this.documentState) as unknown as Record<string, unknown> & {
-            master_pages?: unknown[];
-            sections?: Array<{ master_page_id?: string }>;
-          };
-          root.master_pages = masterPages;
-          if (Array.isArray(root.sections)) {
-            root.sections.forEach((sec, idx) => {
-              if (assignments[idx]) sec.master_page_id = assignments[idx];
-            });
-          }
-          void this.loadDocumentRoot(
-            root as unknown as Parameters<typeof documentRootToDocumentState>[0],
-            this.currentFilePath || '',
-            this.documentTitle
-          );
-          this.setDirty(true);
-        },
-        onNotify: (msg) => this.showToast(msg),
-      });
-      this.root.appendChild(this.masterPagesModalInstance.element);
-    }
-    return this.masterPagesModalInstance;
+  private get otzariaVerifyModal(): { show: (...args: Parameters<OtzariaVerifyModal['show']>) => void } {
+    return { show: (...args) => { void this.ensureOtzariaVerifyModal().then((m) => m.show(...args)); } };
   }
 
-  private get imagePropertiesModal(): ImagePropertiesModal {
-    if (!this.imagePropertiesModalInstance) {
-      this.imagePropertiesModalInstance = new ImagePropertiesModal({
-        getImagesList: () => {
-          const list: Array<{
-            paragraphId: string;
-            assetPath: string;
-            settings: import('./components/ImagePropertiesModal').ImageWrapSettings;
-          }> = [];
-          for (const flowId of Object.keys(this.documentState.flows || {})) {
-            for (const p of this.documentState.flows[flowId] || []) {
-              const img = (p as unknown as { image?: Record<string, unknown> }).image;
-              if (img) {
-                const crop = (img.crop as Record<string, number> | undefined) || {};
-                const border = (img.border as Record<string, unknown> | undefined) || {};
-                list.push({
-                  paragraphId: p.id,
+  private masterPagesModalPromise?: Promise<MasterPagesModal>;
+  private async ensureMasterPagesModal(): Promise<MasterPagesModal> {
+    if (this.masterPagesModalInstance) return this.masterPagesModalInstance;
+    if (!this.masterPagesModalPromise) {
+      this.masterPagesModalPromise = import('./components/MasterPagesModal').then(({ MasterPagesModal: Ctor }) => {
+        this.masterPagesModalInstance = new Ctor({
+          getDocumentJson: () => documentStateToDocumentRoot(this.documentState) as unknown as {
+            master_pages?: Array<{
+              id: string;
+              name: string;
+              based_on?: string | null;
+              margin_top_mm?: number | null;
+              columns?: number | null;
+              suppress_running_header: boolean;
+              suppress_page_number: boolean;
+            }>;
+            sections?: Array<{ id: string; title: string; master_page_id?: string }>;
+          },
+          onApplyMasterPages: (masterPages, assignments) => {
+            this.documentState.masterPages = masterPages as unknown as Array<Record<string, unknown>>;
+            const root = documentStateToDocumentRoot(this.documentState) as unknown as Record<string, unknown> & {
+              master_pages?: unknown[];
+              sections?: Array<{ master_page_id?: string }>;
+            };
+            root.master_pages = masterPages;
+            if (Array.isArray(root.sections)) {
+              root.sections.forEach((sec, idx) => {
+                if (assignments[idx]) sec.master_page_id = assignments[idx];
+              });
+            }
+            void this.loadDocumentRoot(
+              root as unknown as Parameters<typeof documentRootToDocumentState>[0],
+              this.currentFilePath || '',
+              this.documentTitle
+            );
+            this.setDirty(true);
+          },
+          onNotify: (msg) => this.showToast(msg),
+        });
+        this.root.appendChild(this.masterPagesModalInstance.element);
+        return this.masterPagesModalInstance;
+      });
+    }
+    return this.masterPagesModalPromise;
+  }
+
+  private get masterPagesModal(): { show: (...args: Parameters<MasterPagesModal['show']>) => void } {
+    return { show: (...args) => { void this.ensureMasterPagesModal().then((m) => m.show(...args)); } };
+  }
+
+  private imagePropertiesModalPromise?: Promise<ImagePropertiesModal>;
+  private async ensureImagePropertiesModal(): Promise<ImagePropertiesModal> {
+    if (this.imagePropertiesModalInstance) return this.imagePropertiesModalInstance;
+    if (!this.imagePropertiesModalPromise) {
+      this.imagePropertiesModalPromise = import('./components/ImagePropertiesModal').then(({ ImagePropertiesModal: Ctor }) => {
+        this.imagePropertiesModalInstance = new Ctor({
+          getImagesList: () => {
+            const list: Array<{
+              paragraphId: string;
+              assetPath: string;
+              settings: import('./components/ImagePropertiesModal').ImageWrapSettings;
+            }> = [];
+            for (const flowId of Object.keys(this.documentState.flows || {})) {
+              for (const p of this.documentState.flows[flowId] || []) {
+                const img = (p as unknown as { image?: Record<string, unknown> }).image;
+                if (img) {
+                  const crop = (img.crop as Record<string, number> | undefined) || {};
+                  const border = (img.border as Record<string, unknown> | undefined) || {};
+                  list.push({
+                    paragraphId: p.id,
                   assetPath: String(img.asset_path || img.assetPath || 'image'),
                   settings: {
                     wrapMode: (img.wrap_mode as 'Inline') || 'Inline',
@@ -2996,14 +3100,23 @@ export class TypesetOkApp {
         onNotify: (msg) => this.showToast(msg),
       });
       this.root.appendChild(this.imagePropertiesModalInstance.element);
+      return this.imagePropertiesModalInstance;
+      });
     }
-    return this.imagePropertiesModalInstance;
+    return this.imagePropertiesModalPromise;
   }
 
-  private get tableEditorModal(): TableEditorModal {
-    if (!this.tableEditorModalInstance) {
-      this.tableEditorModalInstance = new TableEditorModal({
-        getTables: () => {
+  private get imagePropertiesModal(): { show: (...args: Parameters<ImagePropertiesModal['show']>) => void } {
+    return { show: (...args) => { void this.ensureImagePropertiesModal().then((m) => m.show(...args)); } };
+  }
+
+  private tableEditorModalPromise?: Promise<TableEditorModal>;
+  private async ensureTableEditorModal(): Promise<TableEditorModal> {
+    if (this.tableEditorModalInstance) return this.tableEditorModalInstance;
+    if (!this.tableEditorModalPromise) {
+      this.tableEditorModalPromise = import('./components/TableEditorModal').then(({ TableEditorModal: Ctor }) => {
+        this.tableEditorModalInstance = new Ctor({
+          getTables: () => {
           const out: Array<{
             paragraphId: string;
             label: string;
@@ -3050,8 +3163,14 @@ export class TypesetOkApp {
         onNotify: (msg) => this.showToast(msg),
       });
       this.root.appendChild(this.tableEditorModalInstance.element);
+      return this.tableEditorModalInstance;
+      });
     }
-    return this.tableEditorModalInstance;
+    return this.tableEditorModalPromise;
+  }
+
+  private get tableEditorModal(): { show: (...args: Parameters<TableEditorModal['show']>) => void } {
+    return { show: (...args) => { void this.ensureTableEditorModal().then((m) => m.show(...args)); } };
   }
 
   private visualDiffModalPromise?: Promise<VisualDiffModal>;
@@ -3197,14 +3316,23 @@ export class TypesetOkApp {
     };
   }
 
-  private get missingFontsModal(): MissingFontsModal {
-    if (!this.missingFontsModalInstance) {
-      this.missingFontsModalInstance = new MissingFontsModal({
-        onApplySubstitutions: (mapping) => this.applyFontSubstitutions(mapping)
+  private missingFontsModalPromise?: Promise<MissingFontsModal>;
+  private async ensureMissingFontsModal(): Promise<MissingFontsModal> {
+    if (this.missingFontsModalInstance) return this.missingFontsModalInstance;
+    if (!this.missingFontsModalPromise) {
+      this.missingFontsModalPromise = import('./components/MissingFontsModal').then(({ MissingFontsModal: Ctor }) => {
+        this.missingFontsModalInstance = new Ctor({
+          onApplySubstitutions: (mapping) => this.applyFontSubstitutions(mapping)
+        });
+        this.root.appendChild(this.missingFontsModalInstance.element);
+        return this.missingFontsModalInstance;
       });
-      this.root.appendChild(this.missingFontsModalInstance.element);
     }
-    return this.missingFontsModalInstance;
+    return this.missingFontsModalPromise;
+  }
+
+  private get missingFontsModal(): { show: (...args: Parameters<MissingFontsModal['show']>) => void } {
+    return { show: (...args) => { void this.ensureMissingFontsModal().then((m) => m.show(...args)); } };
   }
 
   private applyFontSubstitutions(mapping: Record<string, string>): void {
@@ -5421,7 +5549,9 @@ export class TypesetOkApp {
             this.statusBar?.setLayoutState('error', 'שגיאת עימוד');
             this.showToast(`עימוד Rust נכשל: ${errMsg}`, true);
           } else if (layout) {
-            newPages = layoutToPageDescriptors(layout.pages, this.buildLineRunLookup());
+            newPages = layoutToPageDescriptors(layout.pages, this.buildLineRunLookup(), {
+              glyphExact: Boolean(this.documentState?.settings?.glyphExactRendering),
+            });
             const pfReport = layout.preflight;
             this.latestPreflightReport = pfReport;
             this.inspector?.setPreflightReport(pfReport);
@@ -5459,7 +5589,7 @@ export class TypesetOkApp {
           newPages = this.pages;
         } else {
           const minPages = Math.max(1, this.pages.length);
-          newPages = FlowPaginator.paginateDocument(this.documentState, minPages, false);
+          newPages = FlowPaginator.paginateDocument(this.documentState, minPages, true);
         }
       }
 

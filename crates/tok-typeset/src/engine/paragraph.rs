@@ -224,13 +224,15 @@ impl TypesettingEngine {
                         }
 
                         let session = self.font_manager.session(font_family);
-                        let body_lines = Self::typeset_with_session_shaped_opts(
+                        let body_lines = Self::typeset_with_session_shaped_full(
                             &session,
                             &rem_node,
                             base_style_no_dc.as_ref(),
                             &notched_profile,
                             font_size_pt,
                             line_height_pt,
+                            Some(&self.config.masoretic_typography),
+                            Some(&self.config.justification),
                         );
 
                         let rem_byte_offset = drop_layout.remaining_byte_offset as u32;
@@ -366,9 +368,16 @@ impl TypesettingEngine {
         let mut col_xs = Vec::with_capacity(num_cols + 1);
         let mut x_acc = 0.0_f32;
         col_xs.push(0.0);
-        for w in &col_widths {
-            x_acc += *w;
-            col_xs.push(x_acc);
+        if is_rtl {
+            for w in col_widths.iter().rev() {
+                x_acc += *w;
+                col_xs.push(x_acc);
+            }
+        } else {
+            for w in &col_widths {
+                x_acc += *w;
+                col_xs.push(x_acc);
+            }
         }
 
         let pad_x = 4.0_f32;
@@ -530,11 +539,13 @@ impl TypesettingEngine {
                         col_xs: col_xs.clone(),
                         is_header,
                         draw_top_rule: r_idx == 0 && slice_idx == 0,
+                        repeat_header: table.repeat_header,
                     };
+                    let prev_base = lines.last().map(|l| l.baseline_y).unwrap_or(0.0);
                     lines.push(LineBox {
                         line_index: lines.len(),
                         paragraph_id: Some(paragraph.id),
-                        baseline_y: slice_h,
+                        baseline_y: prev_base + slice_h,
                         height: slice_h,
                         width: max_width_pt,
                         is_rtl,
@@ -550,11 +561,13 @@ impl TypesettingEngine {
                     col_xs: col_xs.clone(),
                     is_header,
                     draw_top_rule: r_idx == 0,
+                    repeat_header: table.repeat_header,
                 };
+                let prev_base = lines.last().map(|l| l.baseline_y).unwrap_or(0.0);
                 lines.push(LineBox {
                     line_index: lines.len(),
                     paragraph_id: Some(paragraph.id),
-                    baseline_y: row_h,
+                    baseline_y: prev_base + row_h,
                     height: row_h,
                     width: max_width_pt,
                     is_rtl,
@@ -990,7 +1003,7 @@ impl TypesettingEngine {
             .filter_map(|p| p.tracking_em)
             .next_back()
             .unwrap_or(0.0);
-        let base_space = (font_size * SPACE_EM * (1.0 + tracking_em * 10.0)).max(font_size * 0.08);
+        let base_space = (font_size * (SPACE_EM + tracking_em)).max(font_size * 0.08);
 
         // Map byte offsets to active span index in O(chars + spans)
         let span_at_byte: Vec<Option<usize>> = if paragraph.spans.is_empty() {
@@ -1718,6 +1731,23 @@ impl TypesettingEngine {
             };
 
             let mut line_width: f32 = justified.glyphs.iter().map(|g| g.x_advance).sum();
+            if let Some((min_sc, max_sc)) = effective_profile.hz_glyph_scaling {
+                let hz_target = if is_justified_line {
+                    justified_target
+                } else {
+                    target_w
+                };
+                let residual = hz_target - line_width;
+                if residual < -0.05 || (is_justified_line && residual > 0.1) {
+                    HebrewJustifier::apply_hz_glyph_scaling(
+                        &mut justified.glyphs,
+                        hz_target,
+                        min_sc,
+                        max_sc,
+                    );
+                    line_width = justified.glyphs.iter().map(|g| g.x_advance).sum();
+                }
+            }
             if is_justified_line && justified_target - line_width > 0.1 {
                 let remaining = justified_target - line_width;
                 let space_count = justified
@@ -1929,6 +1959,16 @@ impl TypesettingEngine {
             }
         }
 
+        Self::append_table_lines(
+            session,
+            paragraph,
+            base_style,
+            profile.width_for_line(result_lines.len()),
+            font_size_pt,
+            line_height_pt,
+            masoretic_config,
+            &mut result_lines,
+        );
         Self::append_attachment_lines(
             paragraph,
             profile.width_for_line(0),

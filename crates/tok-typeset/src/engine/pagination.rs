@@ -272,15 +272,112 @@ impl TypesettingEngine {
         }
     }
 
-    fn repeat_table_headers_on_pages(pages: &mut [PageLayoutBox]) {
+    fn renumber_pages(pages: &mut [PageLayoutBox]) {
+        for (idx, page) in pages.iter_mut().enumerate() {
+            page.page_index = idx;
+            page.page_number_gematria = GematriaEngine::to_hebrew_numeral(idx + 1);
+        }
+    }
+
+    fn spill_overflow_lines(
+        pages: &mut Vec<PageLayoutBox>,
+        page_idx: usize,
+        flow_id: &str,
+        overflow: Vec<LineBox>,
+    ) {
+        if overflow.is_empty() {
+            return;
+        }
+        // Try to spill into the next non-blank page that has a frame with the same flow_id.
+        let next_idx = (page_idx + 1..pages.len())
+            .find(|&i| !pages[i].is_blank && pages[i].frames.iter().any(|f| f.flow_id == flow_id));
+        if let Some(target_idx) = next_idx {
+            let mut further_overflow = Vec::new();
+            if let Some(frame) = pages[target_idx]
+                .frames
+                .iter_mut()
+                .find(|f| f.flow_id == flow_id)
+            {
+                let mut combined = overflow;
+                combined.append(&mut frame.lines);
+                let frame_h = frame.rect.height.max(1.0);
+                let mut cur_y = 0.0_f32;
+                let mut keep = Vec::with_capacity(combined.len());
+                for (li, mut line) in combined.into_iter().enumerate() {
+                    if cur_y + line.height > frame_h + 0.5 && !keep.is_empty() {
+                        further_overflow.push(line);
+                    } else {
+                        cur_y += line.height;
+                        line.baseline_y = cur_y;
+                        line.line_index = li;
+                        keep.push(line);
+                    }
+                }
+                frame.lines = keep;
+            }
+            if !further_overflow.is_empty() {
+                Self::spill_overflow_lines(pages, target_idx, flow_id, further_overflow);
+            }
+        } else {
+            // Create a continuation page matching the current page's geometry and flow frame.
+            let template_page = &pages[page_idx];
+            let template_frame = template_page
+                .frames
+                .iter()
+                .find(|f| f.flow_id == flow_id)
+                .cloned();
+            if let Some(mut new_frame) = template_frame {
+                let frame_h = new_frame.rect.height.max(1.0);
+                let mut cur_y = 0.0_f32;
+                let mut keep = Vec::new();
+                let mut further_overflow = Vec::new();
+                for (li, mut line) in overflow.into_iter().enumerate() {
+                    if cur_y + line.height > frame_h + 0.5 && !keep.is_empty() {
+                        further_overflow.push(line);
+                    } else {
+                        cur_y += line.height;
+                        line.baseline_y = cur_y;
+                        line.line_index = li;
+                        keep.push(line);
+                    }
+                }
+                new_frame.lines = keep;
+                new_frame.frame_id = format!("frame_cont_{}_{}", page_idx + 2, flow_id);
+                let mut cont_page = PageLayoutBox {
+                    page_index: page_idx + 1,
+                    page_number_gematria: GematriaEngine::to_hebrew_numeral(page_idx + 2),
+                    dimensions: template_page.dimensions,
+                    frames: vec![new_frame],
+                    master_page_id: template_page.master_page_id.clone(),
+                    ..Default::default()
+                };
+                if let Some(rh) = &template_page.running_header {
+                    let mut cont_rh = rh.clone();
+                    cont_rh.is_recto = (page_idx + 1).is_multiple_of(2);
+                    cont_page.running_header = Some(cont_rh);
+                }
+                let insert_at = page_idx + 1;
+                pages.insert(insert_at, cont_page);
+                Self::renumber_pages(pages);
+                if !further_overflow.is_empty() {
+                    Self::spill_overflow_lines(pages, insert_at, flow_id, further_overflow);
+                }
+            }
+        }
+    }
+
+    fn repeat_table_headers_on_pages(pages: &mut Vec<PageLayoutBox>) {
         use std::collections::HashMap;
         let mut table_headers: HashMap<tok_core::id::NodeId, LineBox> = HashMap::new();
+        let mut inserted_any = false;
+        let mut p_idx = 0usize;
 
-        for page in pages.iter_mut() {
-            for frame in &mut page.frames {
+        while p_idx < pages.len() {
+            let mut pending_spills: Vec<(String, Vec<LineBox>)> = Vec::new();
+            for frame in &mut pages[p_idx].frames {
                 for line in &frame.lines {
                     if let (Some(pid), Some(row)) = (line.paragraph_id, &line.table_row) {
-                        if row.is_header {
+                        if row.is_header && row.repeat_header {
                             table_headers.entry(pid).or_insert_with(|| line.clone());
                         }
                     }
@@ -288,7 +385,7 @@ impl TypesettingEngine {
                 if let Some(first_line) = frame.lines.first() {
                     if let (Some(pid), Some(row)) = (first_line.paragraph_id, &first_line.table_row)
                     {
-                        if !row.is_header {
+                        if !row.is_header && row.repeat_header {
                             if let Some(hdr) = table_headers.get(&pid) {
                                 let hdr_h = hdr.height;
                                 let mut cloned = hdr.clone();
@@ -299,11 +396,36 @@ impl TypesettingEngine {
                                     existing.line_index += 1;
                                 }
                                 frame.lines.insert(0, cloned);
+                                inserted_any = true;
+
+                                let frame_h = frame.rect.height.max(1.0);
+                                let mut overflow = Vec::new();
+                                while frame.lines.len() > 2
+                                    && frame
+                                        .lines
+                                        .last()
+                                        .is_some_and(|l| l.baseline_y > frame_h + 0.5)
+                                {
+                                    if let Some(popped) = frame.lines.pop() {
+                                        overflow.push(popped);
+                                    }
+                                }
+                                if !overflow.is_empty() {
+                                    overflow.reverse();
+                                    pending_spills.push((frame.flow_id.clone(), overflow));
+                                }
                             }
                         }
                     }
                 }
             }
+            for (fid, ov) in pending_spills {
+                Self::spill_overflow_lines(pages, p_idx, &fid, ov);
+            }
+            p_idx += 1;
+        }
+        if inserted_any {
+            Self::renumber_pages(pages);
         }
     }
 
@@ -346,7 +468,7 @@ impl TypesettingEngine {
         MeasureProfile::from_widths(widths, true).with_offsets(offsets)
     }
 
-    fn rebreak_around_floating_images(&self, doc: &DocumentRoot, pages: &mut [PageLayoutBox]) {
+    fn rebreak_around_floating_images(&self, doc: &DocumentRoot, pages: &mut Vec<PageLayoutBox>) {
         use std::collections::HashMap;
         use tok_core::model::ImageWrapMode;
 
@@ -360,8 +482,9 @@ impl TypesettingEngine {
             }
         }
 
-        for page in pages.iter_mut() {
-            let zones: Vec<(f32, f32, f32, f32, ImageWrapMode)> = page
+        let mut p_idx = 0usize;
+        while p_idx < pages.len() {
+            let zones: Vec<(f32, f32, f32, f32, ImageWrapMode)> = pages[p_idx]
                 .images
                 .iter()
                 .filter(|img| {
@@ -382,10 +505,12 @@ impl TypesettingEngine {
                 })
                 .collect();
             if zones.is_empty() {
+                p_idx += 1;
                 continue;
             }
 
-            for frame in &mut page.frames {
+            let mut pending_spills: Vec<(String, Vec<LineBox>)> = Vec::new();
+            for frame in &mut pages[p_idx].frames {
                 if frame.lines.is_empty() {
                     continue;
                 }
@@ -395,6 +520,7 @@ impl TypesettingEngine {
                 // Group contiguous line indices belonging to the same paragraph that overlaps a zone.
                 let mut idx = 0usize;
                 let mut new_lines: Vec<LineBox> = Vec::with_capacity(frame.lines.len());
+                let mut modified = false;
                 while idx < frame.lines.len() {
                     let pid_opt = frame.lines[idx].paragraph_id;
                     let mut end = idx + 1;
@@ -479,6 +605,7 @@ impl TypesettingEngine {
                                     cur_base += line_h;
                                     new_lines.push(nl);
                                 }
+                                modified = true;
                                 idx = end;
                                 continue;
                             }
@@ -488,8 +615,34 @@ impl TypesettingEngine {
                     new_lines.extend_from_slice(slice);
                     idx = end;
                 }
-                frame.lines = new_lines;
+                if modified {
+                    // Re-flow baselines sequentially and spill lines overflowing frame bottom.
+                    let frame_h = frame.rect.height.max(1.0);
+                    let mut cur_y = 0.0_f32;
+                    let mut keep = Vec::with_capacity(new_lines.len());
+                    let mut overflow = Vec::new();
+                    for (li, mut line) in new_lines.into_iter().enumerate() {
+                        if cur_y + line.height > frame_h + 0.5 && !keep.is_empty() {
+                            overflow.push(line);
+                        } else {
+                            cur_y += line.height;
+                            line.baseline_y = cur_y;
+                            line.line_index = li;
+                            keep.push(line);
+                        }
+                    }
+                    frame.lines = keep;
+                    if !overflow.is_empty() {
+                        pending_spills.push((frame.flow_id.clone(), overflow));
+                    }
+                } else {
+                    frame.lines = new_lines;
+                }
             }
+            for (fid, ov) in pending_spills {
+                Self::spill_overflow_lines(pages, p_idx, &fid, ov);
+            }
+            p_idx += 1;
         }
     }
 
@@ -575,11 +728,19 @@ impl TypesettingEngine {
     ) -> tok_core::header::RunningHeaderConfig {
         use tok_core::header::{HeaderExtractionRule, HeaderFolioPosition, RunningHeaderConfig};
 
-        if let Some(cfg) = section_idx
-            .and_then(|i| doc.sections.get(i))
-            .and_then(|s| s.running_header.as_ref())
-        {
-            return cfg.clone();
+        if let Some(sec) = section_idx.and_then(|i| doc.sections.get(i)) {
+            if let Some(cfg) = sec.running_header.as_ref() {
+                return cfg.clone();
+            }
+            if let Some(mp_id) = sec.master_page_id.as_deref() {
+                if let Some(mp) =
+                    tok_core::master_page::resolve_master_page(&doc.master_pages, mp_id)
+                {
+                    if let Some(cfg) = mp.running_header {
+                        return cfg;
+                    }
+                }
+            }
         }
         let mut cfg = RunningHeaderConfig::default();
         if let Some(rh) = doc
@@ -770,6 +931,23 @@ impl TypesettingEngine {
             let master_suppress_folio = master_resolved
                 .as_ref()
                 .is_some_and(|m| m.suppress_page_number);
+            if let Some(bg_orn_id) = master_resolved
+                .as_ref()
+                .and_then(|m| m.background_ornament_id.as_deref())
+                .filter(|id| !id.is_empty() && *id != "none")
+            {
+                if !page.is_blank && !page.ornaments.iter().any(|o| o.ornament_id == bg_orn_id) {
+                    page.ornaments.insert(
+                        0,
+                        crate::geometry::PlacedOrnamentBox {
+                            ornament_id: bg_orn_id.to_string(),
+                            asset_path: None,
+                            rect: page.dimensions,
+                            color: tok_core::styles::Color::default(),
+                        },
+                    );
+                }
+            }
             let suppressed = page.is_blank
                 || master_suppress_header
                 || (cfg.suppress_on_first_page_of_section && is_first_of_section);
@@ -1044,6 +1222,60 @@ impl TypesettingEngine {
         }
     }
 
+    /// Applies `TrackChangesViewMode` (`Final`, `Markup`, `Original`) non-destructively
+    /// when a paragraph contains `RevisionMark` entries.
+    fn apply_track_changes_projection(
+        para: &mut ParagraphNode,
+        mode: tok_core::revisions::TrackChangesViewMode,
+    ) {
+        use tok_core::revisions::{RevisionKind, TrackChangesViewMode};
+        if para.revisions.is_empty() || mode == TrackChangesViewMode::Final {
+            return;
+        }
+        match mode {
+            TrackChangesViewMode::Final => {}
+            TrackChangesViewMode::Markup => {
+                for rev in &para.revisions {
+                    let color = match rev.kind {
+                        RevisionKind::Insert => tok_core::styles::Color::Rgb {
+                            r: 0.05,
+                            g: 0.45,
+                            b: 0.25,
+                        },
+                        RevisionKind::Delete => tok_core::styles::Color::Rgb {
+                            r: 0.72,
+                            g: 0.1,
+                            b: 0.1,
+                        },
+                        RevisionKind::Format => tok_core::styles::Color::Rgb {
+                            r: 0.7,
+                            g: 0.45,
+                            b: 0.0,
+                        },
+                    };
+                    para.spans.push(tok_core::spans::TextSpan {
+                        start: rev.start,
+                        end: rev.end,
+                        format: tok_core::styles::CharacterFormat {
+                            color: Some(color),
+                            underline: Some(true),
+                            ..Default::default()
+                        },
+                    });
+                }
+            }
+            TrackChangesViewMode::Original => {
+                let mut revs = para.revisions.clone();
+                revs.sort_by_key(|r| std::cmp::Reverse(r.start));
+                for rev in revs {
+                    let id = rev.id;
+                    let mut tmp = vec![rev];
+                    tok_core::revisions::reject_revision(&mut para.text, &mut tmp, id);
+                }
+            }
+        }
+    }
+
     /// Shapes a batch of paragraphs using the shared `ParagraphLayoutCache` and Rayon pool.
     fn shape_paragraph_jobs<'a>(
         &self,
@@ -1052,6 +1284,7 @@ impl TypesettingEngine {
     ) -> Vec<Vec<LineBox>> {
         let default_style = tok_core::styles::ParagraphStyle::default();
         let has_spans_to_resolve = !doc.grep_rules.is_empty() || !doc.character_styles.is_empty();
+        let tc_mode = doc.track_changes_view;
         let cached_lookup: Vec<(crate::layout_cache::ParagraphCacheKey, Option<Vec<LineBox>>)> = {
             let cache = self
                 .paragraph_cache
@@ -1064,10 +1297,15 @@ impl TypesettingEngine {
                         .iter()
                         .find(|s| s.id == p.style_id)
                         .unwrap_or(&default_style);
-                    let key = if has_spans_to_resolve || !p.inline_notes.is_empty() {
+                    let has_tc = !p.revisions.is_empty()
+                        && tc_mode != tok_core::revisions::TrackChangesViewMode::Final;
+                    let key = if has_spans_to_resolve || !p.inline_notes.is_empty() || has_tc {
                         let mut p_eff = p.clone();
+                        if has_tc {
+                            Self::apply_track_changes_projection(&mut p_eff, tc_mode);
+                        }
                         if has_spans_to_resolve {
-                            p_eff.spans = doc.effective_spans_for_paragraph(p, Some(flow_id));
+                            p_eff.spans = doc.effective_spans_for_paragraph(&p_eff, Some(flow_id));
                         }
                         if !p_eff.inline_notes.is_empty() {
                             let (expanded_text, expanded_spans) =
@@ -1115,10 +1353,15 @@ impl TypesettingEngine {
                 HashMap::<String, ShapingSession<'_>>::new,
                 |sessions, &(idx, p, width_pt, flow_id, ref key)| {
                     let mut p_eff;
-                    let p_ref = if has_spans_to_resolve || !p.inline_notes.is_empty() {
+                    let has_tc = !p.revisions.is_empty()
+                        && tc_mode != tok_core::revisions::TrackChangesViewMode::Final;
+                    let p_ref = if has_spans_to_resolve || !p.inline_notes.is_empty() || has_tc {
                         p_eff = p.clone();
+                        if has_tc {
+                            Self::apply_track_changes_projection(&mut p_eff, tc_mode);
+                        }
                         if has_spans_to_resolve {
-                            p_eff.spans = doc.effective_spans_for_paragraph(p, Some(flow_id));
+                            p_eff.spans = doc.effective_spans_for_paragraph(&p_eff, Some(flow_id));
                         }
                         if !p_eff.inline_notes.is_empty() {
                             let base_sz = p.effective_style(&doc.paragraph_styles).font_size_pt;
@@ -1137,7 +1380,18 @@ impl TypesettingEngine {
                         p
                     };
                     let base_style = doc.paragraph_styles.iter().find(|s| s.id == p.style_id);
-                    let resolved_style = p.effective_style(&doc.paragraph_styles);
+                    let mut resolved_style = p.effective_style(&doc.paragraph_styles);
+                    if resolved_style.last_line_constraint.is_none()
+                        && (self.config.last_line_min_width_ratio > 0.0
+                            || self.config.last_line_min_words > 0)
+                    {
+                        resolved_style.last_line_constraint =
+                            Some(tok_core::styles::LastLineConstraintConfig {
+                                min_width_ratio: self.config.last_line_min_width_ratio,
+                                min_words: usize::from(self.config.last_line_min_words),
+                                ..Default::default()
+                            });
+                    }
                     let (font_family, font_size, line_height) = if base_style.is_some()
                         || !p.style_patches.is_empty()
                     {
@@ -1215,7 +1469,7 @@ impl TypesettingEngine {
 
     /// Attaches [`PlacedImageBox`] and [`PlacedOrnamentBox`] descriptors to single-column pages
     /// at the synthetic reserved lines produced by [`Self::append_attachment_lines`].
-    fn attach_media_to_single_column_page(
+    pub(super) fn attach_media_to_single_column_page(
         page: &mut PageLayoutBox,
         media_paras: &HashMap<tok_core::id::NodeId, &ParagraphNode>,
         is_doc_rtl: bool,
@@ -1539,8 +1793,8 @@ impl TypesettingEngine {
             prev_space_after = space_after;
         }
 
-        let breaker = GlobalPageBreaker::new(content_height);
-        let slices = breaker.break_pages_with_start_num(&pagination_inputs, start_page_num);
+        let breaker = GlobalPageBreaker::new_global(content_height);
+        let slices = breaker.break_pages_global_dp(&pagination_inputs, start_page_num);
 
         let mut pages = Vec::new();
         for (idx, slice) in slices.into_iter().enumerate() {
@@ -1568,16 +1822,256 @@ impl TypesettingEngine {
         pages
     }
 
+    /// Flows a section's paragraphs through an explicit `StoryFrameGraph` (linked free frames).
+    fn paginate_frame_graph_section(
+        &self,
+        doc: &DocumentRoot,
+        sec: &tok_core::model::SectionNode,
+        start_page_num: usize,
+    ) -> Vec<PageLayoutBox> {
+        let graph =
+            match tok_core::frame_graph::StoryFrameGraph::from_nodes(sec.frame_graph.clone()) {
+                Ok(g) => g,
+                Err(err) => {
+                    let mut page =
+                        self.new_page(start_page_num, 0.0, 0.0, Vec::new(), None, "main");
+                    page.diagnostics.push(crate::diagnostics::LayoutDiagnostic {
+                        code: "FRAME_GRAPH_CYCLE".to_string(),
+                        severity: crate::diagnostics::DiagnosticSeverity::Error,
+                        message: format!("Invalid linked frame graph: {}", err),
+                        page_index: page.page_index,
+                        bottom_delta_pt: None,
+                        waiver: None,
+                    });
+                    return vec![page];
+                }
+            };
+
+        let mut max_page_idx = 0usize;
+        for node in &sec.frame_graph {
+            max_page_idx = max_page_idx.max(node.page_index);
+        }
+        let mut pages: Vec<PageLayoutBox> = (0..=max_page_idx)
+            .map(|rel_idx| {
+                let page_num = start_page_num + rel_idx;
+                PageLayoutBox {
+                    page_index: page_num - 1,
+                    page_number_gematria: GematriaEngine::to_hebrew_numeral(page_num),
+                    dimensions: PhysicalRect::new(
+                        0.0,
+                        0.0,
+                        self.config.page_width_pt,
+                        self.config.page_height_pt,
+                    ),
+                    frames: Vec::new(),
+                    break_token: None,
+                    is_blank: false,
+                    master_page_id: sec.master_page_id.clone(),
+                    ..Default::default()
+                }
+            })
+            .collect();
+
+        // Discover thread heads (nodes whose prev_frame_id is None or missing from frame_graph).
+        let id_set: std::collections::HashSet<&str> =
+            sec.frame_graph.iter().map(|n| n.id.as_str()).collect();
+        let mut heads: Vec<&tok_core::frame_graph::LinkedFrameNode> = sec
+            .frame_graph
+            .iter()
+            .filter(|n| {
+                n.prev_frame_id
+                    .as_deref()
+                    .is_none_or(|pid| !id_set.contains(pid))
+            })
+            .collect();
+        heads.sort_by_key(|n| (n.page_index, n.id.as_str()));
+
+        for head in heads {
+            let thread = graph.thread_for_frame(&head.id);
+            if thread.is_empty() {
+                continue;
+            }
+            let flow_opt = sec
+                .flows
+                .iter()
+                .find(|f| f.id == head.flow_id)
+                .or_else(|| sec.main_flow());
+            let Some(flow) = flow_opt else {
+                continue;
+            };
+
+            let mut para_idx = 0usize;
+            let mut line_offset = 0usize;
+            let mut overset = false;
+
+            for node in &thread {
+                let frame_w = node.rect.width.max(24.0);
+                let frame_h = node.rect.height.max(12.0);
+                let mut frame_lines: Vec<LineBox> = Vec::new();
+                let mut cur_y = 0.0_f32;
+
+                while para_idx < flow.paragraphs.len() {
+                    let p = &flow.paragraphs[para_idx];
+                    let eff = p.effective_style(&doc.paragraph_styles);
+                    let font_fam = self
+                        .font_manager
+                        .face_for(&eff.font_family, eff.font_weight);
+                    let session = self.font_manager.session(&font_fam);
+                    let profile = MeasureProfile::uniform(frame_w);
+                    let p_lines = Self::typeset_with_session_shaped_full(
+                        &session,
+                        p,
+                        Some(&eff),
+                        &profile,
+                        eff.font_size_pt,
+                        eff.line_height_pt,
+                        Some(&self.config.masoretic_typography),
+                        Some(&self.config.justification),
+                    );
+                    if line_offset >= p_lines.len() {
+                        para_idx += 1;
+                        line_offset = 0;
+                        continue;
+                    }
+                    let mut filled = false;
+                    while line_offset < p_lines.len() {
+                        let mut line = p_lines[line_offset].clone();
+                        if cur_y + line.height > frame_h + 0.5 && !frame_lines.is_empty() {
+                            filled = true;
+                            break;
+                        }
+                        cur_y += line.height;
+                        line.baseline_y = cur_y;
+                        line.line_index = frame_lines.len();
+                        frame_lines.push(line);
+                        line_offset += 1;
+                    }
+                    if filled {
+                        break;
+                    }
+                    para_idx += 1;
+                    line_offset = 0;
+                }
+
+                if let Some(page) = pages.get_mut(node.page_index) {
+                    page.frames.push(TextFrameBox {
+                        frame_id: node.id.clone(),
+                        flow_id: node.flow_id.0.clone(),
+                        rect: PhysicalRect::new(
+                            node.rect.x,
+                            node.rect.y,
+                            node.rect.width,
+                            node.rect.height,
+                        ),
+                        lines: frame_lines,
+                    });
+                }
+            }
+
+            if para_idx < flow.paragraphs.len() {
+                overset = true;
+            }
+            if overset {
+                if let Some(last_node) = thread.last() {
+                    if let Some(page) = pages.get_mut(last_node.page_index) {
+                        page.diagnostics.push(crate::diagnostics::LayoutDiagnostic {
+                            code: "FRAME_GRAPH_OVERSET".to_string(),
+                            severity: crate::diagnostics::DiagnosticSeverity::Warning,
+                            message: format!(
+                                "Flow '{}' overflowed the last linked frame '{}'.",
+                                head.flow_id.0, last_node.id
+                            ),
+                            page_index: page.page_index,
+                            bottom_delta_pt: None,
+                            waiver: None,
+                        });
+                    }
+                }
+            }
+        }
+        pages
+    }
+
+    /// Routes a `MultiFlow` section through `CoPaginationEngine::co_paginate` when explicitly requested.
+    fn typeset_section_via_co_pagination(
+        &self,
+        doc: &DocumentRoot,
+        sec: &tok_core::model::SectionNode,
+    ) -> Vec<PageLayoutBox> {
+        use crate::co_pagination::{
+            CoPaginatedChunk, CoPaginatedCommentary, CoPaginationDocument, SynchronizerConfig,
+            TemplateConfig,
+        };
+        let mut co_doc = CoPaginationDocument::new();
+        let main_flow = sec.main_flow().or_else(|| sec.flows.first());
+        let anchor_map = doc.multi_flow_anchors.as_ref();
+        if let Some(mf) = main_flow {
+            for p in &mf.paragraphs {
+                let anchors: Vec<(crate::co_pagination::AnchorKey, String)> = anchor_map
+                    .and_then(|am| am.primary_node_to_anchors.get(&p.id).map(|ids| (am, ids)))
+                    .map(|(am, ids)| {
+                        ids.iter()
+                            .filter_map(|id| am.anchors.get(id))
+                            .map(|a| {
+                                let phrase = a.label.clone().unwrap_or_else(|| {
+                                    p.text
+                                        .split_whitespace()
+                                        .take(2)
+                                        .collect::<Vec<_>>()
+                                        .join(" ")
+                                });
+                                (crate::co_pagination::AnchorKey(a.id.0.clone()), phrase)
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                co_doc.main_chunks.push(CoPaginatedChunk {
+                    text: p.text.clone(),
+                    anchors,
+                });
+            }
+        }
+        for flow in &sec.flows {
+            if Some(&flow.id) == main_flow.map(|f| &f.id) {
+                continue;
+            }
+            if flow.flow_type == tok_core::model::FlowType::Footnote {
+                continue;
+            }
+            let items: Vec<CoPaginatedCommentary> = flow
+                .paragraphs
+                .iter()
+                .map(|p| {
+                    let target = anchor_map
+                        .and_then(|am| am.get_anchor_for_commentary(p.id))
+                        .map(|a| a.id.0.clone())
+                        .unwrap_or_default();
+                    CoPaginatedCommentary {
+                        target_anchor: crate::co_pagination::AnchorKey(target),
+                        text: p.text.clone(),
+                    }
+                })
+                .collect();
+            co_doc = co_doc.with_stream(flow.id.0.as_str(), items);
+        }
+        let template = TemplateConfig::default();
+        let sync_cfg = SynchronizerConfig::default();
+        let res = self.typeset_co_paginated_document(&template, &sync_cfg, &co_doc);
+        res.pages.into_iter().map(|p| p.page_layout).collect()
+    }
+
     /// Internal implementation of document typesetting with per-section routing:
-    /// - Multi-flow commentary sections -> `typeset_document_multi_flow`
+    /// - Linked `frame_graph` sections -> `paginate_frame_graph_section`
+    /// - Multi-flow commentary sections -> `typeset_document_multi_flow` (or `CoPaginationEngine`)
     /// - Continuous multi-column or `SpanAllColumns` sections -> `ContinuousColumnPaginator`
-    /// - Standard single-column sections -> `GlobalPageBreaker`
+    /// - Standard single-column sections -> `GlobalPageBreaker` (global chapter DP)
     pub fn typeset_document_internal(&self, doc: &DocumentRoot) -> Vec<PageLayoutBox> {
         #[derive(Clone, Copy, PartialEq, Eq)]
         enum SectionRoute {
             SingleColumn,
             MultiColumn,
             MultiFlow,
+            FrameGraph,
         }
 
         let content = self.content_rect_for_side(SpreadSide::Recto);
@@ -1585,13 +2079,53 @@ impl TypesettingEngine {
         let content_height = content.height;
         let is_doc_rtl = doc.metadata.progression != tok_core::styles::Progression::Ltr;
 
+        let resolve_section_master = |sec: &tok_core::model::SectionNode| {
+            sec.master_page_id
+                .as_deref()
+                .and_then(|id| tok_core::master_page::resolve_master_page(&doc.master_pages, id))
+        };
+
+        let config_for_section = |sec: &tok_core::model::SectionNode| {
+            let mut cfg = self.config.clone();
+            if let Some(mp) = resolve_section_master(sec) {
+                let mm_to_pt = |v: f32| v * 72.0 / 25.4;
+                if let Some(w) = mp.page_width_mm.filter(|&w| w > 10.0) {
+                    cfg.page_width_pt = mm_to_pt(w);
+                }
+                if let Some(h) = mp.page_height_mm.filter(|&h| h > 10.0) {
+                    cfg.page_height_pt = mm_to_pt(h);
+                }
+                if let Some(mt) = mp.margin_top_mm {
+                    cfg.margin_top_pt = mm_to_pt(mt).max(0.0);
+                }
+                if let Some(mb) = mp.margin_bottom_mm {
+                    cfg.margin_bottom_pt = mm_to_pt(mb).max(0.0);
+                }
+                if let Some(mi) = mp.margin_inner_mm {
+                    cfg.margin_inner_pt = mm_to_pt(mi).max(0.0);
+                }
+                if let Some(mo) = mp.margin_outside_mm {
+                    cfg.margin_outer_pt = mm_to_pt(mo).max(0.0);
+                }
+            }
+            cfg
+        };
+
         let classify_section = |sec: &tok_core::model::SectionNode| {
+            if !sec.frame_graph.is_empty() {
+                return (SectionRoute::FrameGraph, 1u8);
+            }
+            let mp = resolve_section_master(sec);
             let non_fn_flows = sec
                 .flows
                 .iter()
                 .filter(|f| f.flow_type != tok_core::model::FlowType::Footnote)
                 .count();
-            let col_req = sec.column_count.unwrap_or(1).clamp(1, 6);
+            let col_req = sec
+                .column_count
+                .or_else(|| mp.as_ref().and_then(|m| m.columns.map(|c| c as usize)))
+                .unwrap_or(1)
+                .clamp(1, 6);
             let has_span_all = sec
                 .main_flow()
                 .or_else(|| sec.flows.first())
@@ -1612,15 +2146,32 @@ impl TypesettingEngine {
             (route, col_req as u8)
         };
 
+        let sec_configs: Vec<TypesettingEngineConfig> =
+            doc.sections.iter().map(config_for_section).collect();
+
         // Fast path for legacy single-section multi-flow documents (preserves 100% existing behavior)
         if doc.sections.len() == 1
             && classify_section(&doc.sections[0]).0 == SectionRoute::MultiFlow
         {
+            let sec_cfg = &sec_configs[0];
+            if *sec_cfg != self.config {
+                let sec_engine = TypesettingEngine::with_font_manager(
+                    sec_cfg.clone(),
+                    self.font_manager.clone(),
+                );
+                let mut mp_pages = sec_engine.typeset_document_multi_flow(doc);
+                if let Some(mp_id) = doc.sections[0].master_page_id.as_deref() {
+                    for p in &mut mp_pages {
+                        p.master_page_id = Some(mp_id.to_string());
+                    }
+                }
+                return mp_pages;
+            }
             return self.typeset_document_multi_flow(doc);
         }
 
         let sec_routes: Vec<(SectionRoute, u8)> =
-            doc.sections.iter().map(&classify_section).collect();
+            doc.sections.iter().map(classify_section).collect();
 
         // Collect all shaping jobs across SingleColumn and MultiColumn main flows
         // and any MultiColumn footnote flows in one batch for Rayon + cache sharing.
@@ -1630,14 +2181,26 @@ impl TypesettingEngine {
 
         for (sec_idx, sec) in doc.sections.iter().enumerate() {
             let (route, col_req) = sec_routes[sec_idx];
-            if route == SectionRoute::MultiFlow {
+            if matches!(route, SectionRoute::MultiFlow | SectionRoute::FrameGraph) {
                 continue;
             }
-            let gutter_pt = sec.column_gutter_pt.unwrap_or(12.0);
-            let col_w = if col_req > 1 {
-                ColumnGeometry::compute(content, col_req, gutter_pt, is_doc_rtl)[0].width
+            let mp = resolve_section_master(sec);
+            let sec_cfg = &sec_configs[sec_idx];
+            let sec_content = if *sec_cfg != self.config {
+                TypesettingEngine::with_font_manager(sec_cfg.clone(), self.font_manager.clone())
+                    .content_rect_for_side(SpreadSide::Recto)
             } else {
-                content_width
+                content
+            };
+            let sec_content_width = sec_content.width;
+            let gutter_pt = sec
+                .column_gutter_pt
+                .or_else(|| mp.as_ref().and_then(|m| m.column_gap_pt))
+                .unwrap_or(12.0);
+            let col_w = if col_req > 1 {
+                ColumnGeometry::compute(sec_content, col_req, gutter_pt, is_doc_rtl)[0].width
+            } else {
+                sec_content_width
             };
 
             if let Some(main_flow) = sec.main_flow().or_else(|| sec.flows.first()) {
@@ -1652,7 +2215,7 @@ impl TypesettingEngine {
                     {
                         col_w
                     } else {
-                        content_width
+                        sec_content_width
                     };
                     main_jobs.push((sec_idx, p_idx, p, w, flow_id));
                 }
@@ -1663,7 +2226,7 @@ impl TypesettingEngine {
                     if flow.flow_type == tok_core::model::FlowType::Footnote {
                         let fn_id = flow.id.0.as_str();
                         for (p_idx, p) in flow.paragraphs.iter().enumerate() {
-                            fn_jobs.push((sec_idx, p_idx, p, content_width, fn_id));
+                            fn_jobs.push((sec_idx, p_idx, p, sec_content_width, fn_id));
                         }
                     }
                 }
@@ -1708,30 +2271,84 @@ impl TypesettingEngine {
         let mut pages: Vec<PageLayoutBox> = Vec::new();
         let mut pending_single: Vec<(usize, usize, &ParagraphNode, Vec<LineBox>, &str)> =
             Vec::new();
+        let mut pending_single_cfg: Option<TypesettingEngineConfig> = None;
+        let mut pending_single_mp: Option<String> = None;
+
+        let flush_pending_single =
+            |pages: &mut Vec<PageLayoutBox>,
+             pending: &mut Vec<(usize, usize, &ParagraphNode, Vec<LineBox>, &str)>,
+             cfg_opt: &mut Option<TypesettingEngineConfig>,
+             mp_opt: &mut Option<String>| {
+                if pending.is_empty() {
+                    return;
+                }
+                let start_num = pages.len() + 1;
+                let batch_cfg = cfg_opt.take().unwrap_or_else(|| self.config.clone());
+                let mp_id = mp_opt.take();
+                let mut batch = if batch_cfg != self.config {
+                    let eng =
+                        TypesettingEngine::with_font_manager(batch_cfg, self.font_manager.clone());
+                    eng.paginate_single_column_sections(
+                        doc,
+                        pending,
+                        start_num,
+                        doc_forces_odd_sections,
+                        &media_paras,
+                        is_doc_rtl,
+                    )
+                } else {
+                    self.paginate_single_column_sections(
+                        doc,
+                        pending,
+                        start_num,
+                        doc_forces_odd_sections,
+                        &media_paras,
+                        is_doc_rtl,
+                    )
+                };
+                if let Some(id) = mp_id {
+                    for p in &mut batch {
+                        p.master_page_id = Some(id.clone());
+                    }
+                }
+                pages.extend(batch);
+                pending.clear();
+            };
 
         for (sec_idx, sec) in doc.sections.iter().enumerate() {
             let (route, col_req) = sec_routes[sec_idx];
+            let sec_cfg = &sec_configs[sec_idx];
+            let sec_mp_id = sec.master_page_id.clone();
             match route {
                 SectionRoute::SingleColumn => {
+                    if !pending_single.is_empty()
+                        && (pending_single_cfg.as_ref() != Some(sec_cfg)
+                            || pending_single_mp != sec_mp_id)
+                    {
+                        flush_pending_single(
+                            &mut pages,
+                            &mut pending_single,
+                            &mut pending_single_cfg,
+                            &mut pending_single_mp,
+                        );
+                    }
+                    if pending_single.is_empty() {
+                        pending_single_cfg = Some(sec_cfg.clone());
+                        pending_single_mp = sec_mp_id;
+                    }
                     if let Some(entries) = sec_main_entries.remove(&sec_idx) {
                         pending_single.extend(entries);
                     }
                 }
                 SectionRoute::MultiColumn => {
-                    if !pending_single.is_empty() {
-                        let start_num = pages.len() + 1;
-                        let batch = self.paginate_single_column_sections(
-                            doc,
-                            &pending_single,
-                            start_num,
-                            doc_forces_odd_sections,
-                            &media_paras,
-                            is_doc_rtl,
-                        );
-                        pages.extend(batch);
-                        pending_single.clear();
-                    }
+                    flush_pending_single(
+                        &mut pages,
+                        &mut pending_single,
+                        &mut pending_single_cfg,
+                        &mut pending_single_mp,
+                    );
 
+                    let mp = resolve_section_master(sec);
                     let entries = sec_main_entries.remove(&sec_idx).unwrap_or_default();
                     let sec_starts_odd = sec_idx > 0
                         && (sec.start_on_odd_page
@@ -1798,6 +2415,10 @@ impl TypesettingEngine {
                     let (fn_flow_id, fn_lines) = sec_fn_lines
                         .remove(&sec_idx)
                         .unwrap_or_else(|| ("notes".to_string(), Vec::new()));
+                    let sec_engine = TypesettingEngine::with_font_manager(
+                        sec_cfg.clone(),
+                        self.font_manager.clone(),
+                    );
                     let cfg = ColumnFlowConfig {
                         section_idx: sec_idx,
                         start_page_num: pages.len() + 1,
@@ -1805,43 +2426,44 @@ impl TypesettingEngine {
                         page_dimensions: PhysicalRect::new(
                             0.0,
                             0.0,
-                            self.config.page_width_pt,
-                            self.config.page_height_pt,
+                            sec_cfg.page_width_pt,
+                            sec_cfg.page_height_pt,
                         ),
                         column_count: col_req,
-                        column_gutter_pt: sec.column_gutter_pt.unwrap_or(12.0),
+                        column_gutter_pt: sec
+                            .column_gutter_pt
+                            .or_else(|| mp.as_ref().and_then(|m| m.column_gap_pt))
+                            .unwrap_or(12.0),
                         column_distribution: sec.column_distribution,
                         draw_column_rule: sec.draw_column_rule,
                         is_rtl: is_doc_rtl,
                         footnote_flow_id: fn_flow_id,
                         footnote_config: FootnotePaginatorConfig {
-                            separator_gap_pt: self.config.footnote_gap_pt,
-                            para_gap_pt: self.config.footnote_para_gap_pt,
+                            separator_gap_pt: sec_cfg.footnote_gap_pt,
+                            para_gap_pt: sec_cfg.footnote_para_gap_pt,
                             ..FootnotePaginatorConfig::default()
                         },
                     };
-                    let col_pages = ContinuousColumnPaginator::paginate_section(
+                    let mut col_pages = ContinuousColumnPaginator::paginate_section(
                         &col_inputs,
                         &fn_lines,
                         &cfg,
-                        |side| self.content_rect_for_side(side),
+                        |side| sec_engine.content_rect_for_side(side),
                     );
+                    if let Some(id) = sec_mp_id {
+                        for p in &mut col_pages {
+                            p.master_page_id = Some(id.clone());
+                        }
+                    }
                     pages.extend(col_pages);
                 }
                 SectionRoute::MultiFlow => {
-                    if !pending_single.is_empty() {
-                        let start_num = pages.len() + 1;
-                        let batch = self.paginate_single_column_sections(
-                            doc,
-                            &pending_single,
-                            start_num,
-                            doc_forces_odd_sections,
-                            &media_paras,
-                            is_doc_rtl,
-                        );
-                        pages.extend(batch);
-                        pending_single.clear();
-                    }
+                    flush_pending_single(
+                        &mut pages,
+                        &mut pending_single,
+                        &mut pending_single_cfg,
+                        &mut pending_single_mp,
+                    );
 
                     if sec_idx > 0
                         && (sec.start_on_odd_page
@@ -1855,28 +2477,65 @@ impl TypesettingEngine {
                     let mut sub_doc = doc.clone();
                     sub_doc.sections = vec![sec.clone()];
                     let offset = pages.len();
-                    for mut p in self.typeset_document_multi_flow(&sub_doc) {
+                    let use_co_pag = sec.layout_kind.as_deref() == Some("co_paginated")
+                        || doc.metadata.document_settings.as_ref().is_some_and(|s| {
+                            s.get("useCoPaginationEngine")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false)
+                        });
+                    let mf_pages = if *sec_cfg != self.config {
+                        let eng = TypesettingEngine::with_font_manager(
+                            sec_cfg.clone(),
+                            self.font_manager.clone(),
+                        );
+                        if use_co_pag {
+                            eng.typeset_section_via_co_pagination(&sub_doc, sec)
+                        } else {
+                            eng.typeset_document_multi_flow(&sub_doc)
+                        }
+                    } else if use_co_pag {
+                        self.typeset_section_via_co_pagination(&sub_doc, sec)
+                    } else {
+                        self.typeset_document_multi_flow(&sub_doc)
+                    };
+                    for mut p in mf_pages {
                         p.page_index += offset;
                         p.page_number_gematria =
                             GematriaEngine::to_hebrew_numeral(p.page_index + 1);
+                        if let Some(ref id) = sec_mp_id {
+                            p.master_page_id = Some(id.clone());
+                        }
                         pages.push(p);
                     }
+                }
+                SectionRoute::FrameGraph => {
+                    flush_pending_single(
+                        &mut pages,
+                        &mut pending_single,
+                        &mut pending_single_cfg,
+                        &mut pending_single_mp,
+                    );
+                    let start_num = pages.len() + 1;
+                    let fg_pages = if *sec_cfg != self.config {
+                        let eng = TypesettingEngine::with_font_manager(
+                            sec_cfg.clone(),
+                            self.font_manager.clone(),
+                        );
+                        eng.paginate_frame_graph_section(doc, sec, start_num)
+                    } else {
+                        self.paginate_frame_graph_section(doc, sec, start_num)
+                    };
+                    pages.extend(fg_pages);
                 }
             }
         }
 
-        if !pending_single.is_empty() {
-            let start_num = pages.len() + 1;
-            let batch = self.paginate_single_column_sections(
-                doc,
-                &pending_single,
-                start_num,
-                doc_forces_odd_sections,
-                &media_paras,
-                is_doc_rtl,
-            );
-            pages.extend(batch);
-        }
+        flush_pending_single(
+            &mut pages,
+            &mut pending_single,
+            &mut pending_single_cfg,
+            &mut pending_single_mp,
+        );
 
         if pages.is_empty() {
             let fallback_flow = doc

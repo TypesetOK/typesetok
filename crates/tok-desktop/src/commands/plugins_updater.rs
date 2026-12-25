@@ -24,11 +24,15 @@ use zip::ZipArchive;
 
 #[tauri::command]
 pub async fn tok_get_plugins(state: State<'_, AppState>) -> Result<Vec<LoadedPlugin>, String> {
-    let guard = state
-        .plugins
-        .lock()
-        .map_err(|_| "PluginSystem lock poisoned".to_string())?;
-    Ok(guard.discover_plugins())
+    let plugins = Arc::clone(&state.plugins);
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = plugins
+            .lock()
+            .map_err(|_| "PluginSystem lock poisoned".to_string())?;
+        Ok(guard.discover_plugins())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -65,11 +69,15 @@ pub async fn tok_run_prepress_plugins(
 
 #[tauri::command]
 pub async fn tok_reload_plugins(state: State<'_, AppState>) -> Result<Vec<LoadedPlugin>, String> {
-    let guard = state
-        .plugins
-        .lock()
-        .map_err(|_| "PluginSystem lock poisoned".to_string())?;
-    Ok(guard.discover_plugins())
+    let plugins = Arc::clone(&state.plugins);
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = plugins
+            .lock()
+            .map_err(|_| "PluginSystem lock poisoned".to_string())?;
+        Ok(guard.reload_plugins())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

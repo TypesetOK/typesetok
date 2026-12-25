@@ -14,6 +14,20 @@ const defaultRootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 
 const TAURI_ASSET_REF_RE = /\.\.\/\.\.\/\.\.\/assets\/([^'")\s]+)/g;
 const CSP_META_RE = /(<meta\s+http-equiv=(["'])Content-Security-Policy\2\s+content=(["']))([\s\S]*?)(\3[^>]*>)/i;
+const INLINE_STYLE_RE = /(<style[^>]*>)([\s\S]*?)(<\/style>)/i;
+
+function minifyInlineCss(css) {
+  return css
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s*([{}:;,>~])\s*/g, '$1')
+    .replace(/;}/g, '}')
+    .trim();
+}
+
+function minifyHtmlStyles(html) {
+  return html.replace(INLINE_STYLE_RE, (_m, open, css, close) => `${open}${minifyInlineCss(css)}${close}`);
+}
 
 function replaceCspDirective(csp, directiveName, nextValue) {
   const re = new RegExp(`(^|;\\s*)${directiveName}\\s+[^;]+`, 'i');
@@ -113,7 +127,15 @@ export function buildTauriFrontendDist(
     copiedAssets.push(rel);
   }
 
-  fs.writeFileSync(path.join(tauriDistDir, 'index.html'), html, 'utf-8');
+  const srcUiIcon = path.join(rootDir, 'assets', 'icon-ui.png');
+  if (fs.existsSync(srcUiIcon)) {
+    const destUiIcon = path.join(tauriDistDir, 'assets', 'icon-ui.png');
+    fs.mkdirSync(path.dirname(destUiIcon), { recursive: true });
+    fs.copyFileSync(srcUiIcon, destUiIcon);
+    copiedAssets.push('icon-ui.png');
+  }
+
+  fs.writeFileSync(path.join(tauriDistDir, 'index.html'), minifyHtmlStyles(html), 'utf-8');
   return { tauriDistDir, copiedAssets };
 }
 
@@ -153,7 +175,14 @@ export async function runBundleUi({
     banner: { js: "performance.mark('tok-script-start');" },
     logLevel: 'info',
   });
-  fs.copyFileSync(path.join(uiDir, 'src/index.html'), path.join(uiDir, 'dist/index.html'));
+  const srcIndexHtml = fs.readFileSync(path.join(uiDir, 'src/index.html'), 'utf-8');
+  fs.writeFileSync(path.join(uiDir, 'dist/index.html'), dev ? srcIndexHtml : minifyHtmlStyles(srcIndexHtml), 'utf-8');
+  const srcUiIcon = path.join(rootDir, 'assets', 'icon-ui.png');
+  if (fs.existsSync(srcUiIcon)) {
+    const destDistUiIcon = path.join(uiDir, 'dist/assets/icon-ui.png');
+    fs.mkdirSync(path.dirname(destDistUiIcon), { recursive: true });
+    fs.copyFileSync(srcUiIcon, destDistUiIcon);
+  }
   await esbuild.build({
     entryPoints: [path.join(uiDir, 'src/updaterWindow.ts')],
     outfile: path.join(uiDir, 'dist/updater.js'),

@@ -169,9 +169,27 @@ export class StructureBar {
   }
 
   public setPages(pages: PageThumbnailItem[], activeIndex = 0): void {
+    const samePages =
+      this.pages.length === pages.length &&
+      this.pages.every((prev, i) => {
+        const next = pages[i];
+        return (
+          prev.pageIndex === next.pageIndex &&
+          prev.gematria === next.gematria &&
+          prev.widthPt === next.widthPt &&
+          prev.heightPt === next.heightPt &&
+          prev.htmlContent === next.htmlContent
+        );
+      });
     this.pages = pages;
     this.activePageIndex = activeIndex;
-    if (this.activeTab === 'pages') this.renderPanel();
+    if (this.activeTab === 'pages') {
+      if (samePages) {
+        this.highlightActivePage();
+      } else {
+        this.renderPanel();
+      }
+    }
   }
 
   public setActivePage(pageIndex: number): void {

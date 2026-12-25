@@ -56,59 +56,74 @@ fn validate_setting_entry(key: &str, value: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn tok_set_setting(
+pub async fn tok_set_setting(
     state: State<'_, AppState>,
     key: String,
     value: String,
 ) -> Result<SuccessResponse, String> {
     validate_setting_entry(&key, &value)?;
-    let mut guard = state
-        .settings
-        .lock()
-        .map_err(|_| "Settings lock poisoned".to_string())?;
-    let should_refresh = should_refresh_jumplist_key(&key);
-    guard.set(key, value)?;
-    if should_refresh {
-        trigger_jumplist_refresh(guard.snapshot(), state.install_language.clone());
-    }
-    Ok(SuccessResponse { success: true })
+    let settings = Arc::clone(&state.settings);
+    let install_lang = state.install_language.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = settings
+            .lock()
+            .map_err(|_| "Settings lock poisoned".to_string())?;
+        let should_refresh = should_refresh_jumplist_key(&key);
+        guard.set(key, value)?;
+        if should_refresh {
+            trigger_jumplist_refresh(guard.snapshot(), install_lang);
+        }
+        Ok(SuccessResponse { success: true })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn tok_set_settings(
+pub async fn tok_set_settings(
     state: State<'_, AppState>,
     entries: BTreeMap<String, String>,
 ) -> Result<SuccessResponse, String> {
     for (k, v) in &entries {
         validate_setting_entry(k, v)?;
     }
-    let mut guard = state
-        .settings
-        .lock()
-        .map_err(|_| "Settings lock poisoned".to_string())?;
-    let should_refresh = entries.keys().any(|k| should_refresh_jumplist_key(k));
-    guard.set_many(entries)?;
-    if should_refresh {
-        trigger_jumplist_refresh(guard.snapshot(), state.install_language.clone());
-    }
-    Ok(SuccessResponse { success: true })
+    let settings = Arc::clone(&state.settings);
+    let install_lang = state.install_language.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = settings
+            .lock()
+            .map_err(|_| "Settings lock poisoned".to_string())?;
+        let should_refresh = entries.keys().any(|k| should_refresh_jumplist_key(k));
+        guard.set_many(entries)?;
+        if should_refresh {
+            trigger_jumplist_refresh(guard.snapshot(), install_lang);
+        }
+        Ok(SuccessResponse { success: true })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn tok_remove_setting(
+pub async fn tok_remove_setting(
     state: State<'_, AppState>,
     key: String,
 ) -> Result<SuccessResponse, String> {
-    let mut guard = state
-        .settings
-        .lock()
-        .map_err(|_| "Settings lock poisoned".to_string())?;
-    let should_refresh = should_refresh_jumplist_key(&key);
-    guard.remove(&key)?;
-    if should_refresh {
-        trigger_jumplist_refresh(guard.snapshot(), state.install_language.clone());
-    }
-    Ok(SuccessResponse { success: true })
+    let settings = Arc::clone(&state.settings);
+    let install_lang = state.install_language.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = settings
+            .lock()
+            .map_err(|_| "Settings lock poisoned".to_string())?;
+        let should_refresh = should_refresh_jumplist_key(&key);
+        guard.remove(&key)?;
+        if should_refresh {
+            trigger_jumplist_refresh(guard.snapshot(), install_lang);
+        }
+        Ok(SuccessResponse { success: true })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

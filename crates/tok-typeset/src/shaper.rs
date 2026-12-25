@@ -274,6 +274,59 @@ impl TextShaper {
         }
     }
 
+    /// Shapes a single logical line with full UAX #9 BiDi reordering and rustybuzz shaping
+    /// (preserving niqqud, dagesh, te'amim, GPOS `mark`/`mkmk` offsets, and GSUB ligatures).
+    pub fn shape_bidi_line_bytes(
+        font_bytes: &[u8],
+        face_index: u32,
+        text: &str,
+        font_size_pt: f32,
+    ) -> ShapedRun {
+        let normalized = text.replace(crate::engine::LINE_BREAK, " ");
+        let trimmed = normalized.as_str();
+        if trimmed.is_empty() {
+            return ShapedRun {
+                glyphs: Vec::new(),
+                total_width_pt: 0.0,
+                font_size_pt,
+                is_rtl: false,
+            };
+        }
+        let Some(face) = Face::from_slice(font_bytes, face_index) else {
+            return Self::shape_fallback(trimmed, font_size_pt, true);
+        };
+        let bidi = unicode_bidi::BidiInfo::new(trimmed, None);
+        let Some(para) = bidi.paragraphs.first() else {
+            return Self::shape_with_face(&face, trimmed, font_size_pt, false);
+        };
+        let is_rtl = para.level.is_rtl();
+        let line_range = para.range.clone();
+        let (levels, runs) = bidi.visual_runs(para, line_range);
+
+        let mut all_glyphs = Vec::new();
+        let mut total_width_pt = 0.0_f32;
+        for run in runs {
+            let run_text = &trimmed[run.clone()];
+            if run_text.is_empty() {
+                continue;
+            }
+            let run_rtl = levels[run.start].is_rtl();
+            let mut shaped = Self::shape_with_face(&face, run_text, font_size_pt, run_rtl);
+            for g in &mut shaped.glyphs {
+                g.cluster += run.start as u32;
+            }
+            total_width_pt += shaped.total_width_pt;
+            all_glyphs.extend(shaped.glyphs);
+        }
+
+        ShapedRun {
+            glyphs: all_glyphs,
+            total_width_pt,
+            font_size_pt,
+            is_rtl,
+        }
+    }
+
     /// Built-in fallback shaper based on standard typographic metric proportions.
     /// Used for headless testing and when external font files are loading.
     pub fn shape_fallback(text: &str, font_size_pt: f32, is_rtl: bool) -> ShapedRun {

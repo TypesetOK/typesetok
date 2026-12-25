@@ -695,6 +695,7 @@ export class UserGuideModal {
   private activeSectionId = 'start';
   private searchQuery = '';
   private isVisible = false;
+  private hasRendered = false;
   private modal: ModalController;
   private navContainer!: HTMLElement;
   private contentPanel!: HTMLElement;
@@ -707,11 +708,13 @@ export class UserGuideModal {
     this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
 
     i18n.onChange(() => {
+      this.hasRendered = false;
       if (this.isVisible) this.render();
     });
   }
 
   public show(sectionId?: string): void {
+    const prevSection = this.activeSectionId;
     if (sectionId && GUIDE_SECTIONS.some((s) => s.id === sectionId)) {
       this.activeSectionId = sectionId;
     } else if (!GUIDE_SECTIONS.some((s) => s.id === this.activeSectionId)) {
@@ -719,7 +722,12 @@ export class UserGuideModal {
     }
     this.isVisible = true;
     this.element.classList.add('tok-open');
-    this.render();
+    if (!this.hasRendered) {
+      this.render();
+    } else if (prevSection !== this.activeSectionId) {
+      this.renderNav();
+      this.renderSectionContent();
+    }
     this.modal.opened();
   }
 
@@ -738,6 +746,7 @@ export class UserGuideModal {
   }
 
   private renderContent(): void {
+    this.hasRendered = true;
     this.element.innerHTML = '';
     const isEn = i18n.getLanguage() === 'en';
     this.element.dir = isEn ? 'ltr' : 'rtl';

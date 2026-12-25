@@ -34,6 +34,7 @@ export class AboutModal {
   public element: HTMLElement;
   private callbacks: AboutModalCallbacks;
   private isVisible = false;
+  private hasRendered = false;
   private modal: ModalController;
 
   constructor(callbacks: AboutModalCallbacks) {
@@ -43,6 +44,7 @@ export class AboutModal {
     this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
 
     i18n.onChange(() => {
+      this.hasRendered = false;
       if (this.isVisible) this.render();
     });
   }
@@ -50,7 +52,9 @@ export class AboutModal {
   public show(): void {
     this.isVisible = true;
     this.element.classList.add('tok-open');
-    this.render();
+    if (!this.hasRendered) {
+      this.render();
+    }
     this.modal.opened();
   }
 
@@ -69,6 +73,7 @@ export class AboutModal {
   }
 
   private renderContent(): void {
+    this.hasRendered = true;
     this.element.innerHTML = '';
     this.element.dir = i18n.getDirection();
 

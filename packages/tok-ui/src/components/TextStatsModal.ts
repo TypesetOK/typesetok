@@ -22,6 +22,9 @@ export class TextStatsModal {
   public element: HTMLElement;
   private callbacks: TextStatsModalCallbacks;
   private isVisible = false;
+  private hasRendered = false;
+  private statValueEls: Record<string, HTMLElement> = {};
+  private pageSubEl: HTMLElement | null = null;
   private modal: ModalController;
   private currentData: TextStatsData | null = null;
 
@@ -32,6 +35,7 @@ export class TextStatsModal {
     this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
 
     i18n.onChange(() => {
+      this.hasRendered = false;
       if (this.isVisible) this.render();
     });
   }
@@ -40,8 +44,31 @@ export class TextStatsModal {
     this.currentData = data;
     this.isVisible = true;
     this.element.classList.add('tok-open');
-    this.render();
+    if (!this.hasRendered) {
+      this.render();
+    } else {
+      this.patchValues(data);
+    }
     this.modal.opened();
+  }
+
+  private patchValues(d: TextStatsData): void {
+    const isEn = i18n.getLanguage() === 'en';
+    const setNum = (k: string, v: number) => {
+      const node = this.statValueEls[k];
+      if (node) node.textContent = v.toLocaleString();
+    };
+    setNum('pageWords', d.pageWords);
+    setNum('totalWords', d.totalWords);
+    setNum('charsWithSpaces', d.charsWithSpaces);
+    setNum('charsWithoutSpaces', d.charsWithoutSpaces);
+    setNum('paragraphs', d.paragraphs);
+    setNum('linesEstimate', d.linesEstimate);
+    setNum('hebrewChars', d.hebrewChars);
+    setNum('niqqudCount', d.niqqudCount);
+    if (this.pageSubEl) {
+      this.pageSubEl.textContent = `${isEn ? 'Page' : 'דף'} ${d.pageNumber}`;
+    }
   }
 
   public hide(): void {
@@ -59,6 +86,9 @@ export class TextStatsModal {
   }
 
   private renderContent(): void {
+    this.hasRendered = true;
+    this.statValueEls = {};
+    this.pageSubEl = null;
     this.element.innerHTML = '';
     const isEn = i18n.getLanguage() === 'en';
     this.element.dir = isEn ? 'ltr' : 'rtl';
@@ -101,26 +131,30 @@ export class TextStatsModal {
       style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px;'
     });
 
-    const statBox = (label: string, value: number | string, sub?: string) => {
+    const statBox = (key: string, label: string, value: number | string, sub?: string) => {
       const b = el('div', undefined, {
         style: 'background:var(--tok-bg-surface-1);border:1px solid var(--tok-border-subtle);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:4px;'
       });
       b.appendChild(el('span', undefined, { style: 'font-size:11px;color:var(--tok-text-muted);font-weight:500' }, label));
-      b.appendChild(el('strong', undefined, { style: 'font-size:20px;font-weight:700;color:var(--tok-accent-text)' }, typeof value === 'number' ? value.toLocaleString() : value));
+      const strong = el('strong', undefined, { style: 'font-size:20px;font-weight:700;color:var(--tok-accent-text)' }, typeof value === 'number' ? value.toLocaleString() : value);
+      this.statValueEls[key] = strong;
+      b.appendChild(strong);
       if (sub) {
-        b.appendChild(el('span', undefined, { style: 'font-size:11px;color:var(--tok-text-secondary)' }, sub));
+        const subEl = el('span', undefined, { style: 'font-size:11px;color:var(--tok-text-secondary)' }, sub);
+        if (key === 'pageWords') this.pageSubEl = subEl;
+        b.appendChild(subEl);
       }
       return b;
     };
 
-    grid.appendChild(statBox(isEn ? 'Words on current page' : 'מילים בעמוד הנוכחי', d.pageWords, `${isEn ? 'Page' : 'דף'} ${d.pageNumber}`));
-    grid.appendChild(statBox(isEn ? 'Total document words' : 'סה״כ מילים במסמך', d.totalWords));
-    grid.appendChild(statBox(isEn ? 'Characters (with spaces)' : 'תווים כולל רווחים', d.charsWithSpaces));
-    grid.appendChild(statBox(isEn ? 'Characters (no spaces)' : 'תווים ללא רווחים', d.charsWithoutSpaces));
-    grid.appendChild(statBox(isEn ? 'Paragraphs' : 'מספר פסקאות', d.paragraphs));
-    grid.appendChild(statBox(isEn ? 'Estimated lines' : 'מספר שורות משוער', d.linesEstimate));
-    grid.appendChild(statBox(isEn ? 'Hebrew letters' : 'אותיות עבריות', d.hebrewChars));
-    grid.appendChild(statBox(isEn ? 'Niqqud & Cantillation' : 'סימני ניקוד וטעמים', d.niqqudCount));
+    grid.appendChild(statBox('pageWords', isEn ? 'Words on current page' : 'מילים בעמוד הנוכחי', d.pageWords, `${isEn ? 'Page' : 'דף'} ${d.pageNumber}`));
+    grid.appendChild(statBox('totalWords', isEn ? 'Total document words' : 'סה״כ מילים במסמך', d.totalWords));
+    grid.appendChild(statBox('charsWithSpaces', isEn ? 'Characters (with spaces)' : 'תווים כולל רווחים', d.charsWithSpaces));
+    grid.appendChild(statBox('charsWithoutSpaces', isEn ? 'Characters (no spaces)' : 'תווים ללא רווחים', d.charsWithoutSpaces));
+    grid.appendChild(statBox('paragraphs', isEn ? 'Paragraphs' : 'מספר פסקאות', d.paragraphs));
+    grid.appendChild(statBox('linesEstimate', isEn ? 'Estimated lines' : 'מספר שורות משוער', d.linesEstimate));
+    grid.appendChild(statBox('hebrewChars', isEn ? 'Hebrew letters' : 'אותיות עבריות', d.hebrewChars));
+    grid.appendChild(statBox('niqqudCount', isEn ? 'Niqqud & Cantillation' : 'סימני ניקוד וטעמים', d.niqqudCount));
 
     body.appendChild(grid);
     card.appendChild(body);

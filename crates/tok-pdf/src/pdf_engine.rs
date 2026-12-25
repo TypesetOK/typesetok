@@ -230,58 +230,39 @@ fn visible_running_header(p: &PageLayoutBox) -> Option<&tok_typeset::geometry::R
     if p.is_blank {
         return None;
     }
-    p.running_header
-        .as_ref()
-        .filter(|rh| !rh.suppressed && !rh.text.trim().is_empty())
+    p.running_header.as_ref().filter(|rh| {
+        !rh.suppressed
+            && (!rh.text.trim().is_empty()
+                || (!rh.folio_text.trim().is_empty()
+                    && rh.folio_position != tok_core::header::HeaderFolioPosition::Omit))
+    })
 }
 
-/// Running header text in visual (left-to-right) order. Points are left out: the header is
-/// placed character by character, without shaping, so marks would not sit on their letters.
-/// Runs of digits and Latin letters keep their order inside right-to-left text.
-fn running_header_visual_chars(text: &str) -> Vec<char> {
-    let is_mark = |c: char| {
-        ('\u{0591}'..='\u{05C9}').contains(&c)
-            && !matches!(c, '\u{05BE}' | '\u{05C0}' | '\u{05C3}' | '\u{05C6}')
-    };
-    let chars: Vec<char> = text
-        .chars()
-        .map(|c| {
-            if c == tok_typeset::engine::LINE_BREAK {
-                ' '
-            } else {
-                c
-            }
-        })
-        .filter(|c| !is_mark(*c))
-        .collect();
-    let rtl = chars.iter().any(|c| ('\u{0590}'..='\u{05FF}').contains(c));
-    if !rtl {
-        return chars;
+fn parse_hex_rgb(hex: &str) -> (f32, f32, f32) {
+    let s = hex.trim().trim_start_matches('#');
+    if s.len() == 6 {
+        let r = u8::from_str_radix(&s[0..2], 16).unwrap_or(0) as f32 / 255.0;
+        let g = u8::from_str_radix(&s[2..4], 16).unwrap_or(0) as f32 / 255.0;
+        let b = u8::from_str_radix(&s[4..6], 16).unwrap_or(0) as f32 / 255.0;
+        (r, g, b)
+    } else if s.len() == 3 {
+        let r = u8::from_str_radix(&s[0..1], 16).unwrap_or(0) as f32 / 15.0;
+        let g = u8::from_str_radix(&s[1..2], 16).unwrap_or(0) as f32 / 15.0;
+        let b = u8::from_str_radix(&s[2..3], 16).unwrap_or(0) as f32 / 15.0;
+        (r, g, b)
+    } else {
+        (0.0, 0.0, 0.0)
     }
-    let is_ltr = |c: char| c.is_ascii_alphanumeric();
-    let mut runs: Vec<(bool, Vec<char>)> = Vec::new();
-    for c in chars {
-        let ltr = is_ltr(c);
-        match runs.last_mut() {
-            Some((run_ltr, run)) if *run_ltr == ltr => run.push(c),
-            _ => runs.push((ltr, vec![c])),
-        }
-    }
-    let mut out = Vec::new();
-    for (ltr, run) in runs.into_iter().rev() {
-        if ltr {
-            out.extend(run);
-        } else {
-            out.extend(run.into_iter().rev().map(|c| match c {
-                '(' => ')',
-                ')' => '(',
-                '[' => ']',
-                ']' => '[',
-                other => other,
-            }));
-        }
-    }
-    out
+}
+
+/// Shapes running header text using `rustybuzz` + UAX #9 BiDi so niqqud, taamim,
+/// and mixed RTL/LTR runs render faithfully in the PDF.
+fn shape_running_header(
+    font_bytes: &[u8],
+    text: &str,
+    font_size_pt: f32,
+) -> tok_typeset::shaper::ShapedRun {
+    tok_typeset::shaper::TextShaper::shape_bidi_line_bytes(font_bytes, 0, text, font_size_pt)
 }
 
 struct EmbeddedFont {
@@ -663,10 +644,28 @@ impl PdfPrePressEngine {
                         Err(_) => registry.legacy(),
                     }
                 };
-                if let Ok(face) = ttf_parser::Face::parse(registry.slots[slot].data, 0) {
-                    for ch in running_header_visual_chars(&rh.text) {
-                        if let Some(gid) = face.glyph_index(ch) {
-                            registry.slots[slot].mark(gid.0, Some(ch));
+                let font_bytes = registry.slots[slot].data;
+                let rh_size = if rh.font_size_pt > 0.0 {
+                    rh.font_size_pt
+                } else {
+                    10.0
+                };
+                if !rh.text.trim().is_empty() {
+                    let shaped = shape_running_header(font_bytes, rh.text.trim(), rh_size);
+                    for g in shaped.glyphs {
+                        if let Ok(gid) = u16::try_from(g.glyph_id) {
+                            registry.slots[slot].mark(gid, g.character);
+                        }
+                    }
+                }
+                if rh.folio_position != tok_core::header::HeaderFolioPosition::Omit
+                    && !rh.folio_text.trim().is_empty()
+                {
+                    let folio_shaped =
+                        shape_running_header(font_bytes, rh.folio_text.trim(), rh_size);
+                    for g in folio_shaped.glyphs {
+                        if let Ok(gid) = u16::try_from(g.glyph_id) {
+                            registry.slots[slot].mark(gid, g.character);
                         }
                     }
                 }
@@ -1446,11 +1445,76 @@ impl PdfPrePressEngine {
                 let h = placed_img.rect.height.max(1.0);
                 let pdf_x = origin_x + placed_img.rect.x;
                 let pdf_y = origin_y + (page_h - (placed_img.rect.y + h));
-                content
-                    .save_state()
-                    .transform([w, 0.0, 0.0, h, pdf_x, pdf_y])
-                    .x_object(Name(res_name.as_bytes()))
-                    .restore_state();
+                let cx = pdf_x + w * 0.5;
+                let cy = pdf_y + h * 0.5;
+                content.save_state();
+                if placed_img.rotation_deg.abs() > 0.01 {
+                    let rad = -(placed_img.rotation_deg.to_radians());
+                    let cos = rad.cos();
+                    let sin = rad.sin();
+                    // Rotate around image center `(cx, cy)`.
+                    content.transform([
+                        cos,
+                        sin,
+                        -sin,
+                        cos,
+                        cx - cos * cx + sin * cy,
+                        cy - sin * cx - cos * cy,
+                    ]);
+                }
+                if let Some(crop) = placed_img.crop {
+                    let ct = crop.top.clamp(0.0, 0.45);
+                    let cr = crop.right.clamp(0.0, 0.45);
+                    let cb = crop.bottom.clamp(0.0, 0.45);
+                    let cl = crop.left.clamp(0.0, 0.45);
+                    let vis_w = (1.0 - cl - cr).max(0.1);
+                    let vis_h = (1.0 - ct - cb).max(0.1);
+                    let full_w = w / vis_w;
+                    let full_h = h / vis_h;
+                    let img_x = pdf_x - cl * full_w;
+                    let img_y = pdf_y - cb * full_h;
+                    content
+                        .rect(pdf_x, pdf_y, w, h)
+                        .clip_nonzero()
+                        .end_path()
+                        .transform([full_w, 0.0, 0.0, full_h, img_x, img_y])
+                        .x_object(Name(res_name.as_bytes()));
+                } else {
+                    content
+                        .transform([w, 0.0, 0.0, h, pdf_x, pdf_y])
+                        .x_object(Name(res_name.as_bytes()));
+                }
+                content.restore_state();
+
+                if let Some(ref border) = placed_img.border {
+                    if border.width_pt > 0.0 {
+                        let (r, g, b) = parse_hex_rgb(&border.color);
+                        content.save_state();
+                        if placed_img.rotation_deg.abs() > 0.01 {
+                            let rad = -(placed_img.rotation_deg.to_radians());
+                            let cos = rad.cos();
+                            let sin = rad.sin();
+                            content.transform([
+                                cos,
+                                sin,
+                                -sin,
+                                cos,
+                                cx - cos * cx + sin * cy,
+                                cy - sin * cx - cos * cy,
+                            ]);
+                        }
+                        let border_color = tok_core::styles::Color::Rgb { r, g, b };
+                        content.set_line_width(border.width_pt);
+                        Self::apply_stroke_color(
+                            &mut content,
+                            &border_color,
+                            color_profile,
+                            spot_colors,
+                        );
+                        content.rect(pdf_x, pdf_y, w, h).stroke();
+                        content.restore_state();
+                    }
+                }
             }
         }
 
@@ -1826,48 +1890,84 @@ impl PdfPrePressEngine {
                 .or(registry.legacy);
             let font = slot.and_then(|s| embedded.get(s).map(|f| (s, f)));
             if let Some((slot, font)) = font {
-                if let Ok(face) = ttf_parser::Face::parse(registry.slots[slot].data, 0) {
-                    let size = if rh.font_size_pt > 0.0 {
-                        rh.font_size_pt
-                    } else {
-                        10.0
-                    };
-                    let glyphs: Vec<(u16, f32)> = running_header_visual_chars(&rh.text)
-                        .into_iter()
-                        .filter_map(|ch| face.glyph_index(ch))
-                        .filter_map(|gid| font.cid(gid.0))
-                        .map(|cid| {
-                            let adv = font
-                                .subset
-                                .cid_widths_1000
-                                .get(usize::from(cid))
-                                .copied()
-                                .unwrap_or(500.0);
-                            (cid, adv / 1000.0 * size)
-                        })
-                        .collect();
-                    if !glyphs.is_empty() {
-                        if active_fill != default_black {
-                            content.set_fill_cmyk(0.0, 0.0, 0.0, 1.0);
-                            active_fill = default_black.clone();
+                let font_bytes = registry.slots[slot].data;
+                let size = if rh.font_size_pt > 0.0 {
+                    rh.font_size_pt
+                } else {
+                    10.0
+                };
+                let folio = if rh.folio_position != tok_core::header::HeaderFolioPosition::Omit {
+                    rh.folio_text.trim()
+                } else {
+                    ""
+                };
+                let header_text = rh.text.trim();
+                let (left, right) = if rh.right_x > rh.left_x {
+                    (origin_x + rh.left_x, origin_x + rh.right_x)
+                } else {
+                    (origin_x, origin_x + p_box.dimensions.width)
+                };
+                let y = origin_y + page_h - rh.baseline_y;
+
+                let draw_shaped = |content: &mut Content,
+                                   run: &tok_typeset::shaper::ShapedRun,
+                                   start_x: f32,
+                                   base_y: f32| {
+                    let mut pen_x = start_x;
+                    content.begin_text();
+                    content.set_font(Name(font.resource.as_bytes()), size);
+                    for g in &run.glyphs {
+                        if let Ok(gid) = u16::try_from(g.glyph_id) {
+                            if let Some(cid) = font.cid(gid) {
+                                let gx = pen_x + g.x_offset;
+                                let gy = base_y + g.y_offset;
+                                content.set_text_matrix([1.0, 0.0, 0.0, 1.0, gx, gy]);
+                                content.show(Str(&cid.to_be_bytes()));
+                            }
                         }
-                        let total: f32 = glyphs.iter().map(|(_, a)| *a).sum();
-                        let (left, right) = if rh.right_x > rh.left_x {
-                            (rh.left_x, rh.right_x)
-                        } else {
-                            (0.0, p_box.dimensions.width)
-                        };
-                        let mut pen_x = origin_x + (left + right - total) / 2.0;
-                        let y = origin_y + page_h - rh.baseline_y;
-                        content.begin_text();
-                        content.set_font(Name(font.resource.as_bytes()), size);
-                        for (cid, adv) in &glyphs {
-                            content.set_text_matrix([1.0, 0.0, 0.0, 1.0, pen_x, y]);
-                            content.show(Str(&cid.to_be_bytes()));
-                            pen_x += *adv;
-                        }
-                        content.end_text();
+                        pen_x += g.x_advance;
                     }
+                    content.end_text();
+                };
+
+                if active_fill != default_black {
+                    content.set_fill_cmyk(0.0, 0.0, 0.0, 1.0);
+                    active_fill = default_black.clone();
+                }
+
+                if folio.is_empty()
+                    || rh.folio_position == tok_core::header::HeaderFolioPosition::Centered
+                {
+                    let combined = if !folio.is_empty() && !header_text.is_empty() {
+                        format!("{header_text} · {folio}")
+                    } else if !header_text.is_empty() {
+                        header_text.to_string()
+                    } else {
+                        folio.to_string()
+                    };
+                    if !combined.is_empty() {
+                        let run = shape_running_header(font_bytes, &combined, size);
+                        let start_x = (left + right - run.total_width_pt) * 0.5;
+                        draw_shaped(&mut content, &run, start_x, y);
+                    }
+                } else {
+                    if !header_text.is_empty() {
+                        let run = shape_running_header(font_bytes, header_text, size);
+                        let start_x = (left + right - run.total_width_pt) * 0.5;
+                        draw_shaped(&mut content, &run, start_x, y);
+                    }
+                    let folio_run = shape_running_header(font_bytes, folio, size);
+                    let folio_on_left = (rh.folio_position
+                        == tok_core::header::HeaderFolioPosition::OuterMargin
+                        && rh.is_recto)
+                        || (rh.folio_position == tok_core::header::HeaderFolioPosition::InnerSpine
+                            && !rh.is_recto);
+                    let folio_x = if folio_on_left {
+                        left
+                    } else {
+                        (right - folio_run.total_width_pt).max(left)
+                    };
+                    draw_shaped(&mut content, &folio_run, folio_x, y);
                 }
             }
         }
@@ -2791,6 +2891,85 @@ mod tests {
         assert!(
             s_x4.contains("/SMask"),
             "PDF/X-4 should keep alpha as /SMask"
+        );
+    }
+
+    #[test]
+    fn test_pdf_renders_niqqud_running_header_folio_and_transformed_image() {
+        use tok_typeset::geometry::{PlacedImageBox, RunningHeaderBox};
+        let png: Vec<u8> = vec![
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00,
+            0x00, 0x90, 0x77, 0x53, 0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x08,
+            0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xdd, 0x8d,
+            0xb0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+        ];
+        let mut page = PageLayoutBox::new(
+            0,
+            "א׳".to_string(),
+            PhysicalRect::a4_portrait(),
+            Vec::new(),
+            None,
+        );
+        page.running_header = Some(RunningHeaderBox {
+            text: "בְּרֵאשִׁית".to_string(),
+            folio_text: "א׳".to_string(),
+            is_recto: true,
+            folio_position: tok_core::header::HeaderFolioPosition::OuterMargin,
+            suppressed: false,
+            height_pt: 14.0,
+            baseline_y: 42.0,
+            left_x: 56.0,
+            right_x: 539.0,
+            font_size_pt: 10.0,
+            font_family: "Frank Ruhl Libre".to_string(),
+        });
+        page.images.push(PlacedImageBox {
+            asset_path: "images/rot.png".to_string(),
+            rect: PhysicalRect::new(100.0, 200.0, 120.0, 80.0),
+            intrinsic_width_px: 1,
+            intrinsic_height_px: 1,
+            effective_dpi_x: 10.0,
+            effective_dpi_y: 10.0,
+            paragraph_id: None,
+            wrap_mode: tok_core::model::ImageWrapMode::Inline,
+            standoff_pt: 0.0,
+            rotation_deg: 30.0,
+            crop: Some(tok_core::model::ImageCropRect {
+                top: 0.1,
+                right: 0.1,
+                bottom: 0.1,
+                left: 0.1,
+            }),
+            border: Some(tok_core::model::ImageBorderStyle {
+                width_pt: 1.5,
+                color: "#336699".to_string(),
+                radius_pt: 0.0,
+            }),
+        });
+        let mut assets = BTreeMap::new();
+        assets.insert("images/rot.png".to_string(), png);
+        let opts = PdfExportOptions {
+            standard: PdfXStandard::PdfX4,
+            compress_streams: false,
+            image_assets: assets,
+            ..Default::default()
+        };
+        let bytes = PdfPrePressEngine::export_pdf(&[page], &opts).unwrap();
+        let s = String::from_utf8_lossy(&bytes);
+        // Clip path from crop + stroke from border + multiple text blocks (header + folio)
+        assert!(
+            s.contains("\nW\nn") || s.contains(" W\nn") || s.contains(" W n"),
+            "Image crop must emit clip path"
+        );
+        assert!(s.contains("1.5 w"), "Image border width must be emitted");
+        assert!(
+            s.contains("\nS\n") || s.contains(" S\n"),
+            "Image border stroke must be emitted"
+        );
+        assert!(
+            s.matches("BT\n").count() >= 2,
+            "Both running header text and folio must render as BT..ET blocks"
         );
     }
 }
