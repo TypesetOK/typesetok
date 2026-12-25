@@ -51,6 +51,26 @@ export interface WelcomeModalCallbacks {
 
 const SHELF_LIMIT = 12;
 
+let cachedWeekdayFormatter: Intl.DateTimeFormat | null = null;
+let cachedHebrewDateFormatter: Intl.DateTimeFormat | null = null;
+function getClockFormatters(): { weekday: Intl.DateTimeFormat; hebrew: Intl.DateTimeFormat } | null {
+  try {
+    if (!cachedWeekdayFormatter) {
+      cachedWeekdayFormatter = new Intl.DateTimeFormat('he-IL', { weekday: 'long' });
+    }
+    if (!cachedHebrewDateFormatter) {
+      cachedHebrewDateFormatter = new Intl.DateTimeFormat('he-IL-u-ca-hebrew', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      });
+    }
+    return { weekday: cachedWeekdayFormatter, hebrew: cachedHebrewDateFormatter };
+  } catch {
+    return null;
+  }
+}
+
 /** Deterministic hash value per book title (kept exported for deterministic cover selection & tests). */
 export function coverHue(title: string): number {
   return [...title].reduce((a, c) => (a * 31 + (c.codePointAt(0) || 0)) % 360, 20);
@@ -129,6 +149,10 @@ export class WelcomeModal {
     if (this.isVisible) this.render();
   }
 
+  public isOpen(): boolean {
+    return this.isVisible;
+  }
+
   public show(): void {
     this.isVisible = true;
     this.element.classList.add('tok-open');
@@ -180,19 +204,18 @@ export class WelcomeModal {
     this.clockTimeEl.textContent = `${hh}:${mm}`;
     let dateText = now.toLocaleDateString('he-IL');
     try {
-      const weekday = new Intl.DateTimeFormat('he-IL', { weekday: 'long' }).format(now);
-      const parts = new Intl.DateTimeFormat('he-IL-u-ca-hebrew', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      }).formatToParts(now);
-      const dayNum = Number(parts.find((p) => p.type === 'day')?.value || 0);
-      const monthName = parts.find((p) => p.type === 'month')?.value || '';
-      const yearNum = Number(parts.find((p) => p.type === 'year')?.value || 0);
-      if (dayNum > 0 && monthName && yearNum > 0) {
-        const dayHeb = toHebrewGematria(dayNum);
-        const yearHeb = toHebrewGematria(yearNum % 1000);
-        dateText = `${weekday}, ${dayHeb} ב${monthName} ${yearHeb}`;
+      const fmts = getClockFormatters();
+      if (fmts) {
+        const weekday = fmts.weekday.format(now);
+        const parts = fmts.hebrew.formatToParts(now);
+        const dayNum = Number(parts.find((p) => p.type === 'day')?.value || 0);
+        const monthName = parts.find((p) => p.type === 'month')?.value || '';
+        const yearNum = Number(parts.find((p) => p.type === 'year')?.value || 0);
+        if (dayNum > 0 && monthName && yearNum > 0) {
+          const dayHeb = toHebrewGematria(dayNum);
+          const yearHeb = toHebrewGematria(yearNum % 1000);
+          dateText = `${weekday}, ${dayHeb} ב${monthName} ${yearHeb}`;
+        }
       }
     } catch {
       // Fallback to standard locale date
@@ -420,20 +443,24 @@ export class WelcomeModal {
     }
 
     open.appendChild(cover);
-    const nameSpan = el('span', 'tok-book-name', undefined, title);
-    open.appendChild(nameSpan);
-    const pagesText = typeof rec.pages === 'number' && Number.isFinite(rec.pages)
-      ? tf('welcomePagesCount', { n: rec.pages })
-      : '';
-    const metaText = [pagesText, rec.time].filter(Boolean).join(' · ');
-    if (metaText) {
-      open.appendChild(el('span', 'tok-book-meta', undefined, metaText));
-    }
     open.addEventListener('click', () => {
       this.hide();
       this.callbacks.onOpenProject(rec.path || rec.name);
     });
     item.appendChild(open);
+
+    // Keep title and metadata outside the <button> so inline rename clicks and Space key never open the book.
+    const metaWrap = el('div', 'tok-book-meta-wrap');
+    const nameSpan = el('span', 'tok-book-name', { title: rec.path || title }, title);
+    metaWrap.appendChild(nameSpan);
+    const pagesText = typeof rec.pages === 'number' && Number.isFinite(rec.pages)
+      ? tf('welcomePagesCount', { n: rec.pages })
+      : '';
+    const metaText = [pagesText, rec.time].filter(Boolean).join(' · ');
+    if (metaText) {
+      metaWrap.appendChild(el('span', 'tok-book-meta', undefined, metaText));
+    }
+    item.appendChild(metaWrap);
 
     const actions = el('div', 'tok-book-actions');
     const startInlineRename = () => {
@@ -446,7 +473,11 @@ export class WelcomeModal {
         if (save && trimmed && trimmed !== title) renameRecentProject(rec.name, `${trimmed}.tok`);
         this.drawShelf();
       };
+      for (const evt of ['click', 'mousedown', 'pointerdown', 'dblclick'] as const) {
+        input.addEventListener(evt, (e) => e.stopPropagation());
+      }
       input.addEventListener('keydown', (e) => {
+        e.stopPropagation();
         if (e.key === 'Enter') {
           e.preventDefault();
           finish(true);

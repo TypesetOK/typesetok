@@ -23,7 +23,23 @@ export interface OtzariaResolutionResult {
   error?: string | null;
 }
 
+export function isValidZayitUri(uri: string): boolean {
+  const trimmed = uri.trim();
+  if (!trimmed || /[\r\n\0]/.test(trimmed)) return false;
+  const lower = trimmed.toLowerCase();
+  if (!lower.startsWith('zayit://')) return false;
+  const rest = lower.slice('zayit://'.length);
+  return rest.startsWith('book/') || rest.startsWith('search');
+}
+
+export function buildZayitBookLineUri(bookId: number, line?: number | null): string {
+  const base = `zayit://book/${Math.max(1, Math.floor(bookId))}`;
+  if (line == null) return base;
+  return `${base}/line/${Math.max(1, Math.floor(line))}`;
+}
+
 export function isValidOtzariaUri(uri: string): boolean {
+  if (isValidZayitUri(uri)) return true;
   const trimmed = uri.trim();
   if (!trimmed || /[\r\n\0]/.test(trimmed)) return false;
   const lower = trimmed.toLowerCase();

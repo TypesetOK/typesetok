@@ -112,6 +112,8 @@ pub struct TypesetPayload {
     pub viewport_page: Option<usize>,
     /// Number of pages around `viewport_page` to keep full glyph arrays for (default 3).
     pub viewport_radius: Option<usize>,
+    /// Reuse the document already loaded inside `WorkspaceSession` instead of re-sending JSON.
+    pub use_active_session: Option<bool>,
     /// Export format id (`pdfx1a`, `pdfx4`, `pdf`) the print check is evaluated against.
     pub preflight_standard: Option<String>,
     /// Whether the print check assumes bleed (the export dialog's bleed switch).

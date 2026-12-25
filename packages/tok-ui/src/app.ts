@@ -498,11 +498,17 @@ export class TypesetOkApp {
     // 2. Top System Bar (Modern, seamless, no grey toolbar)
     this.topBar = new TopSystemBar({
       onMenuAction: (action, data) => this.handleSystemAction(action, data),
-      onOpenCommandPalette: () => this.commandPalette.show(),
+      onOpenCommandPalette: (anchorEl) => this.commandPalette.show(anchorEl),
       onViewModeChange: (mode) => this.setViewMode(mode),
       onWorkspaceModeChange: (mode) => this.setWorkspaceMode(mode),
       onExportPdf: () => this.handleSystemAction('export-pdf'),
-      onOpenProjects: () => this.welcomeModal.show(),
+      onOpenProjects: () => {
+        if (this.hasOpenDocument) {
+          this.closeDocument();
+        } else {
+          this.welcomeModal.show();
+        }
+      },
       onOpenSettings: () => this.settingsModal.show(),
       onOpenAbout: () => this.aboutModal.show(),
       onOpenWhatsNew: () => this.openWhatsNew(),
@@ -2023,7 +2029,7 @@ export class TypesetOkApp {
       this.settingsModalPromise = import('./components/SettingsModal').then(({ SettingsModal: Ctor }) => {
         this.settingsModalInstance = new Ctor({
           onClose: () => {
-            if (!this.hasOpenDocument) this.welcomeModal.show();
+            if (!this.hasOpenDocument && !this.welcomeModalInstance?.isOpen()) this.welcomeModal.show();
           },
           pluginEngine: this.pluginEngine,
           showToast: (msg) => this.showToast(msg),
@@ -2063,7 +2069,7 @@ export class TypesetOkApp {
       this.aboutModalPromise = import('./components/AboutModal').then(({ AboutModal: Ctor }) => {
         this.aboutModalInstance = new Ctor({
           onClose: () => {
-            if (!this.hasOpenDocument) this.welcomeModal.show();
+            if (!this.hasOpenDocument && !this.welcomeModalInstance?.isOpen()) this.welcomeModal.show();
           },
           onCheckUpdates: () => this.settingsModal.show('updates'),
           onOpenWhatsNew: () => this.openWhatsNew()
@@ -2090,7 +2096,7 @@ export class TypesetOkApp {
       this.userGuideModalPromise = import('./components/UserGuideModal').then(({ UserGuideModal: Ctor }) => {
         this.userGuideModalInstance = new Ctor({
           onClose: () => {
-            if (!this.hasOpenDocument) this.welcomeModal.show();
+            if (!this.hasOpenDocument && !this.welcomeModalInstance?.isOpen()) this.welcomeModal.show();
           }
         });
         this.root.appendChild(this.userGuideModalInstance.element);
@@ -2217,6 +2223,35 @@ export class TypesetOkApp {
   private openPreflightDialog(fromExportDialog = false): void {
     this.preflightReturnToExport = fromExportDialog;
     this.preflightModal.show(this.latestPreflightReport);
+    // Always run fresh preflight when opening the dialog if none has run yet.
+    if (!this.latestPreflightReport && this.hasOpenDocument) {
+      const host = getHostBridge();
+      if (host.has('runPreflight')) {
+        const docRoot = documentStateToDocumentRoot(this.documentState);
+        host.runPreflight({
+          document: docRoot,
+          assetsFrom: this.currentFilePath || undefined,
+          standard: this.exportPreflight.standard,
+          bleed: this.exportPreflight.bleed,
+        }).then((res: any) => {
+          const report = res?.report ?? (res?.overall_status ? res : null);
+          if (report) {
+            this.latestPreflightReport = report;
+            this.inspector?.setPreflightReport(report);
+            this.preflightModalInstance?.update(report);
+            const uiPfStatus: 'clean' | 'warning' | 'error' =
+              report.overall_status === 'Fail'
+                ? 'error'
+                : report.overall_status === 'Warning'
+                ? 'warning'
+                : 'clean';
+            this.statusBar?.updateStats({ preflightStatus: uiPfStatus });
+          }
+        }).catch((err: any) => {
+          console.warn('[TOK] On-demand preflight failed:', err);
+        });
+      }
+    }
   }
 
   private openOrnamentsPicker(): void {
@@ -2763,9 +2798,16 @@ export class TypesetOkApp {
           if (host.has('insertDedicationSection')) {
             try {
               const docRoot = documentStateToDocumentRoot(this.documentState);
-              await host.insertDedicationSection(docRoot, spec, 0);
-            } catch {
-              // Fallback to local flow insertion below if backend document payload fails.
+              const updated = await host.insertDedicationSection(docRoot, spec, 0);
+              const nextRoot = (updated as any)?.document ?? ((updated as any)?.sections ? updated : null);
+              if (nextRoot && Array.isArray(nextRoot.sections)) {
+                await this.loadDocumentRoot(nextRoot, this.currentFilePath || '', this.documentTitle);
+                this.setDirty(true);
+                this.showToast(`נוסף דף הקדשה: ${spec.heading}`);
+                return;
+              }
+            } catch (err) {
+              console.warn('[TOK] insertDedicationSection failed, using local fallback:', err);
             }
           }
           const lines = [spec.heading, spec.honoree, spec.parents_line, spec.date_line, ...spec.body_lines]
@@ -2774,10 +2816,16 @@ export class TypesetOkApp {
           if (!this.documentState.flows[flowId]) {
             this.documentState.flows[flowId] = [];
           }
-          const paras = lines.map((line) =>
-            createStoryParagraph(line, 'default-body', undefined, { alignment: 'Center' })
+          const paras = lines.map((line, i) =>
+            createStoryParagraph(line, i === 0 ? 'heading-1' : 'default-body', undefined, {
+              alignment: 'Center',
+              ...(i === 0 && spec.ornament_id ? {} : {}),
+            })
           );
           if (paras.length > 0) {
+            if (this.documentState.flows[flowId].length > 0) {
+              this.documentState.flows[flowId][0].pageBreakBefore = true;
+            }
             this.documentState.flows[flowId] = [...paras, ...this.documentState.flows[flowId]];
             this.storyEditor.loadStory(this.documentState.flows[flowId]);
             this.setDirty(true);
@@ -2791,21 +2839,29 @@ export class TypesetOkApp {
           if (host.has('insertDividerSection')) {
             try {
               const docRoot = documentStateToDocumentRoot(this.documentState);
-              await host.insertDividerSection(docRoot, spec, undefined);
-            } catch {
-              // Fallback to local flow insertion below if backend document payload fails.
+              const updated = await host.insertDividerSection(docRoot, spec, undefined);
+              const nextRoot = (updated as any)?.document ?? ((updated as any)?.sections ? updated : null);
+              if (nextRoot && Array.isArray(nextRoot.sections)) {
+                await this.loadDocumentRoot(nextRoot, this.currentFilePath || '', this.documentTitle);
+                this.setDirty(true);
+                this.showToast(`נוסף דף חוצץ: ${spec.title}`);
+                return;
+              }
+            } catch (err) {
+              console.warn('[TOK] insertDividerSection failed, using local fallback:', err);
             }
           }
           const lines = [spec.title, spec.subtitle].map((l) => l.trim()).filter(Boolean);
           if (!this.documentState.flows[flowId]) {
             this.documentState.flows[flowId] = [];
           }
-          const paras = lines.map((line, i) =>
-            createStoryParagraph(line, i === 0 ? 'heading-1' : 'default-body', undefined, {
+          const paras = lines.map((line, i) => {
+            const para = createStoryParagraph(line, i === 0 ? 'heading-1' : 'default-body', undefined, {
               alignment: 'Center',
-              breakBefore: i === 0 ? 'NextPage' : undefined,
-            } as any)
-          );
+            });
+            if (i === 0) para.pageBreakBefore = true;
+            return para;
+          });
           if (paras.length > 0) {
             this.documentState.flows[flowId] = [...this.documentState.flows[flowId], ...paras];
             this.storyEditor.loadStory(this.documentState.flows[flowId]);
@@ -3421,11 +3477,18 @@ export class TypesetOkApp {
     });
   }
 
+  private agentSnapshotTimer: ReturnType<typeof setTimeout> | null = null;
   private syncAgentApiSnapshot(): void {
     const host = getHostBridge();
-    if (host.has('agentApiUpdateSnapshot') && host.agentApiUpdateSnapshot) {
-      void host.agentApiUpdateSnapshot(this.buildCurrentAiSnapshot()).catch(() => {});
-    }
+    if (!host.has('agentApiUpdateSnapshot') || !host.agentApiUpdateSnapshot) return;
+    if (this.agentSnapshotTimer) clearTimeout(this.agentSnapshotTimer);
+    this.agentSnapshotTimer = setTimeout(() => {
+      this.agentSnapshotTimer = null;
+      const h = getHostBridge();
+      if (h.has('agentApiUpdateSnapshot') && h.agentApiUpdateSnapshot) {
+        void h.agentApiUpdateSnapshot(this.buildCurrentAiSnapshot()).catch(() => {});
+      }
+    }, 300);
   }
 
   private cloneDocumentStateForAiUndo(): MultiFlowDocumentState {
@@ -4655,7 +4718,7 @@ export class TypesetOkApp {
     if (!this.updatesDrawerPromise) {
       this.updatesDrawerPromise = import('./components/UpdatesDrawer').then(({ UpdatesDrawer: Ctor }) => {
         this.updatesDrawerInstance = new Ctor({
-          onClose: () => { if (!this.hasOpenDocument) { this.welcomeModal.setHasOpenDocument(false); this.welcomeModal.show(); } },
+          onClose: () => { if (!this.hasOpenDocument && !this.welcomeModalInstance?.isOpen()) { this.welcomeModal.setHasOpenDocument(false); this.welcomeModal.show(); } },
           onCheckUpdates: () => this.settingsModal.show('updates'),
           onOpenSettings: () => this.settingsModal.show('updates')
         });
@@ -5485,8 +5548,8 @@ export class TypesetOkApp {
   /**
    * Closes the active document after confirming unsaved changes, completely unloading document state.
    */
-  public closeDocument(): boolean {
-    if (!this.confirmDiscardUnsaved()) return false;
+  public closeDocument(options?: { skipConfirm?: boolean }): boolean {
+    if (!options?.skipConfirm && !this.confirmDiscardUnsaved()) return false;
     if (this.documentTitle) {
       updateProjectClosedTime(this.documentTitle);
     }
@@ -5526,6 +5589,11 @@ export class TypesetOkApp {
     }
     this.welcomeModal.setHasOpenDocument(false);
     this.welcomeModal.show();
+    // Explicitly release active document state in the Rust backend as well.
+    const host = getHostBridge();
+    if (host.isDesktop && (host as any).closeDocument) {
+      Promise.resolve((host as any).closeDocument()).catch(() => {});
+    }
     return true;
   }
 
@@ -5708,6 +5776,7 @@ export class TypesetOkApp {
       this.structureBar.setStyles(Object.values(newState.styles) as StyleToken[]);
     }
     this.inspector.setFlows(getFlowsForTemplate(newState.templateType));
+    this.inspector.setActiveTemplate(newState.templateType);
     this.inspector.setMultiFlowContext(newState.flows, newState.multiFlowAnchors || []);
     this.structureBar.setActiveFlow(activeKey);
     this.syncStatusBarFlow();
@@ -5765,14 +5834,37 @@ export class TypesetOkApp {
     const baseName = filePath.split(/[\\/]/).pop() || filePath;
 
     if (host.has('openDocument')) {
+      // Unload previous document before starting the next load so a slow or failed open never leaves it active.
+      if (this.hasOpenDocument) {
+        this.closeDocument({ skipConfirm: true });
+        this.welcomeModal.hide();
+      }
       host.openDocument(filePath)
         .then((docRoot: any) => {
           return this.loadDocumentRoot(docRoot, filePath, docRoot.metadata?.title || baseName);
         })
-        .catch((err: any) => {
+        .catch(async (err: any) => {
           console.error('[TOK] Failed to open document:', err);
           const rawMsg = err?.message ?? String(err);
-          if (/does not exist|os error 2|ENOENT/i.test(rawMsg) && getRecentProjects().some((p) => p.path === filePath)) {
+          // Attempt automatic USB / external drive-letter recovery before reporting missing/denied.
+          const recentEntry = getRecentProjects().find((p) => p.path === filePath);
+          if (recentEntry && host.has('resolveRecentDocument') && /does not exist|os error 2|ENOENT|Access denied/i.test(rawMsg)) {
+            try {
+              const resolved = await host.resolveRecentDocument(
+                filePath,
+                recentEntry.volumeSerial,
+                recentEntry.relativePath
+              );
+              if (resolved?.resolved && resolved.filePath) {
+                const docRoot = await host.openDocument(resolved.filePath);
+                await this.loadDocumentRoot(docRoot, resolved.filePath, docRoot.metadata?.title || baseName);
+                return;
+              }
+            } catch {
+              // Fall through to standard error handling
+            }
+          }
+          if (/does not exist|os error 2|ENOENT/i.test(rawMsg) && recentEntry) {
             this.welcomeModal.showMissingFile(filePath);
             return;
           }
@@ -5783,7 +5875,7 @@ export class TypesetOkApp {
               : 'הקובץ אינו חבילת פרויקט (.tok) תקינה. אם זהו מסמך Word או Markdown, השתמש ב"ייבוא מסמך".')
             : friendlyErrorText(err);
           this.showToast(tf('toastOpenError', { error: errorMsg }), true);
-          if (!this.hasOpenDocument) this.welcomeModal.show();
+          this.welcomeModal.show();
         });
       return;
     }
@@ -6523,10 +6615,14 @@ export class TypesetOkApp {
         break;
       case 'open-projects':
       case 'open-welcome':
-        if (this.documentTitle) {
-          updateProjectClosedTime(this.documentTitle);
+        if (this.hasOpenDocument) {
+          this.closeDocument();
+        } else {
+          if (this.documentTitle) {
+            updateProjectClosedTime(this.documentTitle);
+          }
+          this.welcomeModal.show();
         }
-        this.welcomeModal.show();
         break;
       case 'open-settings':
         this.settingsModal.show();
@@ -6630,6 +6726,33 @@ export class TypesetOkApp {
           });
         } else {
           return this.saveDocumentToFile(defaultName);
+        }
+        break;
+      }
+      case 'print-document': {
+        if (!this.hasOpenDocument) {
+          this.showToast(i18n.getLanguage() === 'en' ? 'Open a document first to print.' : 'פתח מסמך לפני הדפסה.', true);
+          break;
+        }
+        const host = getHostBridge();
+        if (host.has('printDocument')) {
+          const docRoot = documentStateToDocumentRoot(this.documentState);
+          this.showToast(i18n.getLanguage() === 'en' ? 'Preparing print...' : 'מכין מסמך להדפסה...');
+          host.printDocument({
+            document: docRoot,
+            assetsFrom: this.currentFilePath || undefined,
+            options: { format: 'pdf' },
+          }).then((res) => {
+            if (res.mode === 'viewer_fallback') {
+              this.showToast(i18n.getLanguage() === 'en' ? 'Opened PDF viewer for printing' : 'הקובץ נפתח במציג PDF להדפסה');
+            } else {
+              this.showToast(i18n.getLanguage() === 'en' ? 'Sent to system printer' : 'נשלח להדפסה במערכת');
+            }
+          }).catch((err: any) => {
+            this.showToast(`${i18n.getLanguage() === 'en' ? 'Print failed' : 'ההדפסה נכשלה'}: ${friendlyErrorText(err)}`, true);
+          });
+        } else {
+          window.print();
         }
         break;
       }
@@ -7267,14 +7390,55 @@ export class TypesetOkApp {
         void this.showAgentConsentDialog(requestId, source, count, detailSummary, timeoutSecs);
         return;
       }
-      if (payload.type === 'agent-ir-sync-from-rust' && (payload as any).document) {
+      if (payload.type === 'agent-doc-saved') {
+        const savedPath = typeof (payload as any).filePath === 'string' ? (payload as any).filePath : '';
+        if (savedPath) {
+          this.currentFilePath = savedPath;
+        }
+        this.setDirty(false);
+        this.showToast(
+          i18n.getLanguage() === 'en' ? 'Document saved by agent.' : 'המסמך נשמר על ידי האייג׳נט.'
+        );
+        return;
+      }
+      if (payload.type === 'agent-doc-closed') {
         this.actionHud.hide();
-        void this.loadDocumentRoot((payload as any).document, this.currentFilePath || '', this.documentTitle)
+        this.closeDocument({ skipConfirm: true });
+        return;
+      }
+      if (payload.type === 'agent-ir-sync-from-rust' && (payload as any).document) {
+        const p = payload as any;
+        const kind = typeof p.kind === 'string' ? p.kind : 'ir_apply';
+        if (kind === 'ir_apply' && this.hasOpenDocument) {
+          this.aiUndoStack.push({
+            documentState: this.cloneDocumentStateForAiUndo(),
+            documentTitle: this.documentTitle,
+            activeFlowId: this.activeFlowId || 'gemara'
+          });
+          if (this.aiUndoStack.length > 10) {
+            this.aiUndoStack.shift();
+          }
+        }
+        const nextFilePath = typeof p.filePath === 'string' ? p.filePath : (this.currentFilePath || '');
+        const nextTitle = typeof p.title === 'string' && p.title.trim() ? p.title.trim() : this.documentTitle;
+        const nextDirty = typeof p.dirty === 'boolean' ? p.dirty : true;
+        this.actionHud.hide();
+        void this.loadDocumentRoot(p.document, nextFilePath, nextTitle)
           .then(() => {
-            this.setDirty(true);
+            this.setDirty(nextDirty);
             this.syncAgentApiSnapshot();
+            if (kind === 'ir_apply') {
+              const summaryText = typeof p.summary === 'string' && p.summary.trim() ? p.summary.trim() : '';
+              this.showToast(
+                summaryText
+                  ? (i18n.getLanguage() === 'en' ? `Agent applied: ${summaryText}` : `האייג׳נט החיל: ${summaryText}`)
+                  : (i18n.getLanguage() === 'en' ? 'Agent updated the document.' : 'האייג׳נט עדכן את המסמך.')
+              );
+            }
           })
-          .catch(() => {});
+          .catch((err) => {
+            console.warn('[TOK] Failed to sync document from agent:', err);
+          });
         return;
       }
       if (payload.type === 'agent-ir-apply') {
@@ -7286,7 +7450,17 @@ export class TypesetOkApp {
         // Keep page 1 clear of stale floating edit toolbar during automated IR updates
         this.actionHud.hide();
         const res = this.runAiIrActions(actions);
-        this.showToast(tf('agentApiAppliedToast', { count: res.appliedCount }));
+        this.syncAgentApiSnapshot();
+        if (res.failed.length > 0) {
+          this.showToast(
+            i18n.getLanguage() === 'en'
+              ? `Applied ${res.appliedCount}, failed ${res.failed.length}: ${res.failed[0].reason}`
+              : `הוחלו ${res.appliedCount}, נכשלו ${res.failed.length}: ${res.failed[0].reason}`,
+            true
+          );
+        } else {
+          this.showToast(tf('agentApiAppliedToast', { count: res.appliedCount }));
+        }
         return;
       }
       if (payload.type !== 'close-requested') return;

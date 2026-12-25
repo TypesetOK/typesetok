@@ -67,6 +67,10 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'setPluginSafeMode',
   'saveDocument',
   'openDocument',
+  'closeDocument',
+  'printDocument',
+  'getPathVolumeInfo',
+  'resolveRecentDocument',
   'renameDocumentFile',
   'getProjectsDir',
   'saveDraftRecovery',
@@ -96,6 +100,9 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'scanImportFolder',
   'listLocalOrnaments',
   'importLocalOrnament',
+  'importImageAsset',
+  'zayitGetStatus',
+  'getSystemReport',
   'getStartupFile',
   'getStartupAction',
   'readImportFile',
@@ -981,6 +988,38 @@ export class TauriHostAdapter implements TokHostBridge {
       footnotesCount: number;
       bytesWritten: number;
     }>('tok_export_epub3', { docJson, outputPath, options });
+  }
+
+  public closeDocument() {
+    return this.invokeCmd<{ success: boolean }>('tok_close_document');
+  }
+
+  public printDocument(payload: { document?: unknown; inputPath?: string; assetsFrom?: string; options?: Record<string, unknown> }) {
+    return this.invokeCmd<{ success: boolean; mode: string; tempPath?: string }>('tok_print_document', { payload });
+  }
+
+  public getPathVolumeInfo(path: string) {
+    return this.invokeCmd<{ volumeSerial: string | null; relativePath: string | null }>('tok_get_path_volume_info', { path });
+  }
+
+  public resolveRecentDocument(filePath: string, volumeSerial?: string | null, relativePath?: string | null) {
+    return this.invokeCmd<{ resolved: boolean; filePath: string; relocated: boolean }>('tok_resolve_recent_document', {
+      filePath,
+      volumeSerial: volumeSerial ?? null,
+      relativePath: relativePath ?? null,
+    });
+  }
+
+  public importImageAsset(filePath: string) {
+    return this.invokeCmd<{ assetPath: string; name: string; fileName: string; format: string; sizeBytes: number; previewUrl: string }>('tok_import_image_asset', { filePath });
+  }
+
+  public zayitGetStatus() {
+    return this.invokeCmd<{ protocolRegistered: boolean; scheme: string }>('tok_zayit_get_status');
+  }
+
+  public getSystemReport() {
+    return this.invokeCmd<Record<string, unknown>>('tok_get_system_report');
   }
 
   public runOfflineOcr(

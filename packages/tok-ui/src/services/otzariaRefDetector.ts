@@ -246,6 +246,28 @@ function detectShulchanAruch(trimmed: string, originalText: string): DetectedRef
 
 function detectRambam(trimmed: string, originalText: string): DetectedReferenceCandidate | null {
   const norm = normalizeQuotes(trimmed);
+  // Support chapter-first Chidushei Torah style: פ"א מהלכות שכנים ה"י (with optional רמב"ם prefix)
+  const chFirstRe = /^(?:(?:רמב"ם|משנה תורה)\s+)?(?:פרק|פ"?)\s*([^\s,:]+)\s+(?:מ?הלכות|מ?הל'?)\s+(.+?)(?:\s*(?:[:,]\s*|\s+(?:הלכה|הל'?|ה"?)\s*)([^\s,:]+))?$/;
+  const cf = norm.match(chFirstRe);
+  if (cf) {
+    const perek = parseHebrewNumeral(cf[1]);
+    const hilchot = cf[2].trim();
+    const halacha = cf[3] ? parseHebrewNumeral(cf[3]) : null;
+    if (perek && hilchot && (!cf[3] || halacha)) {
+      const bookName = `רמב"ם הלכות ${hilchot}`;
+      return {
+        originalText,
+        normalizedQuery: `${bookName} פרק ${cf[1].replace(GERESH_CHARS, '')}${cf[3] ? ' הלכה ' + cf[3].replace(GERESH_CHARS, '') : ''}`,
+        sourceType: 'rambam',
+        bookName,
+        chapterOrDaf: perek,
+        subSection: halacha ?? undefined,
+        confidence: 0.94,
+        isIncomplete: !halacha,
+        isAmbiguous: false,
+      };
+    }
+  }
   const re = /^(?:רמב"ם|משנה תורה)\s+(?:(?:הלכות|הל'?)\s+)?(.+?)\s+(?:(?:פרק|פ"?)\s*([^\s,:]+))(?:\s*(?:[:,]\s*|\s+(?:הלכה|הל'?|ה"?)\s*)([^\s,:]+))?$/;
   const m = norm.match(re);
   if (!m) {

@@ -1600,11 +1600,24 @@ export function documentStateToDocumentRoot(
           }
         : undefined;
 
+      const sidLower = styleId.toLowerCase();
+      const inferredHeadingLevel: HierarchyLevelJson | undefined =
+        sidLower === 'heading-1' || sidLower === 'heading1' || sidLower === 'h1' || sidLower === 'chapter' || sidLower === 'siman' || sidLower === 'perek'
+          ? 'Chapter'
+          : sidLower === 'heading-2' || sidLower === 'heading2' || sidLower === 'h2' || sidLower === 'seif' || sidLower === 'section'
+          ? 'Section'
+          : sidLower === 'heading-3' || sidLower === 'heading3' || sidLower === 'h3' || sidLower === 'subsection'
+          ? 'Subsection'
+          : sidLower === 'heading-4' || sidLower === 'heading4' || sidLower === 'h4'
+          ? 'Clause'
+          : undefined;
+
       return {
         id: pid,
         index: fractionalIndexFor(idx),
         style_id: styleId,
         text: stripHtmlTags(p.text || ''),
+        ...(inferredHeadingLevel ? { heading_level: inferredHeadingLevel } : {}),
         style_patches: stylePatches,
         spans: spansJson.length > 0 ? spansJson : undefined,
         ...(p.pageBreakBefore || p.isBlankPage
@@ -1818,7 +1831,7 @@ export function documentStateToDocumentRoot(
         page_style: 'chapter-first',
         ...(layoutKind ? { layout_kind: layoutKind } : {}),
         flows,
-        ...(isProse || state.templateType === 'notes' || state.templateType === 'bulletin'
+        ...(isProse || state.templateType === 'notes' || state.templateType === 'bulletin' || (state.settings?.columns ?? 0) > 1
           ? {
               column_count: state.settings?.columns ? Math.max(1, Math.min(6, Math.round(state.settings.columns))) : undefined,
               column_gutter_pt:
@@ -1847,8 +1860,7 @@ export function documentStateToDocumentRoot(
  */
 export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDocumentState {
   const title = root.metadata?.title || 'מסמך ללא שם';
-  const sec = root.sections?.[0];
-  const flows = sec?.flows || [];
+  const sections = Array.isArray(root.sections) ? root.sections : [];
 
   const flowMap: MultiFlowDocumentState['flows'] = {
     gemara: [],
@@ -1858,13 +1870,18 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
   };
 
   let hasCommentary = false;
-  for (const flow of flows) {
-    const key = flow.id === 'main' ? 'gemara' : flow.id;
-    if (key === 'rashi' || key === 'tosafot') {
-      hasCommentary = true;
-    }
+  // Preserve paragraphs from ALL sections (e.g. Dedication / TOC inserted at index 0 + body in sections[1..])
+  // so loading multi-section backend responses never drops the rest of the book.
+  for (let secIdx = 0; secIdx < sections.length; secIdx++) {
+    const sec = sections[secIdx];
+    const flows = sec?.flows || [];
+    for (const flow of flows) {
+      const key = flow.id === 'main' ? 'gemara' : flow.id;
+      if (key === 'rashi' || key === 'tosafot') {
+        hasCommentary = true;
+      }
 
-    const storyParas: StoryParagraph[] = (flow.paragraphs || []).map((p) => {
+      const storyParas: StoryParagraph[] = (flow.paragraphs || []).map((p, pIdx) => {
       let patch: ParagraphStylePatch | undefined;
       if (p.style_patches && p.style_patches.length > 0) {
         patch = {};
@@ -1902,8 +1919,8 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
           }
         : undefined;
 
-      const isPageBreak = Boolean(p.overrides?.force_page_break_before);
-      const isBlankPage = isPageBreak && (!p.text || p.text.trim() === '');
+      const isPageBreak = Boolean(p.overrides?.force_page_break_before) || (secIdx > 0 && pIdx === 0);
+      const isBlankPage = Boolean(p.overrides?.force_page_break_before) && (!p.text || p.text.trim() === '');
 
       const table: TableBlockData | undefined = p.table
         ? {
@@ -1943,7 +1960,12 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
       };
     });
 
-    flowMap[key] = storyParas;
+      if (!flowMap[key]) {
+        flowMap[key] = storyParas;
+      } else {
+        flowMap[key] = [...flowMap[key], ...storyParas];
+      }
+    }
   }
 
   const savedTemplate = root.metadata?.document_settings?.templateType;
@@ -1995,6 +2017,7 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
     }
   }
 
+  const sec = sections.find((s) => s?.column_count != null) ?? sections[sections.length - 1] ?? sections[0];
   const settings: DocumentSettings | undefined = root.metadata?.document_settings
     ? {
         ...root.metadata.document_settings,

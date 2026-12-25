@@ -18,8 +18,10 @@ import { createIconElement, type IconName } from '../icons.js';
 import {
   DOCUMENT_FONTS,
   getAvailableFonts,
+  getRecentFonts,
   getSafeFontStack,
   onFontsChanged,
+  recordRecentFont,
   type FontEntry
 } from '../fonts.js';
 import {
@@ -860,13 +862,20 @@ export class StoryToolbar {
     const drawList = (query: string) => {
       listEl.replaceChildren();
       const q = query.trim().toLowerCase();
-      const all = getAvailableFonts().filter((f) => {
-        if (!q) return true;
-        return f.family.toLowerCase().includes(q) || f.label.toLowerCase().includes(q);
-      });
+      const allFonts = getAvailableFonts();
+      const all = q
+        ? allFonts.filter((f) => f.family.toLowerCase().includes(q) || f.label.toLowerCase().includes(q))
+        : allFonts;
       if (all.length === 0) {
         listEl.appendChild(mk('div', 'tok-st-pop-empty', undefined, t('storyFontNoMatch')));
         return;
+      }
+
+      const recentNames = q ? [] : getRecentFonts();
+      const recent: FontEntry[] = [];
+      for (const name of recentNames) {
+        const match = allFonts.find((f) => f.family.toLowerCase() === name.toLowerCase());
+        if (match) recent.push(match);
       }
 
       const embedded: FontEntry[] = [];
@@ -883,7 +892,8 @@ export class StoryToolbar {
           const active = font.family.toLowerCase() === this.formatState.fontFamily.toLowerCase();
           const row = mk('button', `tok-st-pop-item tok-st-font-item${active ? ' is-active' : ''}`, {
             type: 'button',
-            'aria-pressed': String(active)
+            'aria-pressed': String(active),
+            style: 'content-visibility:auto;contain-intrinsic-size:auto 32px;'
           });
           const labelSpan = mk('span', 'tok-st-font-sample', undefined, font.label || font.family);
           labelSpan.style.fontFamily = getSafeFontStack(font.family);
@@ -895,6 +905,7 @@ export class StoryToolbar {
           if (active) checkWrap.appendChild(createIconElement('check', 14));
           row.appendChild(checkWrap);
           row.addEventListener('click', () => {
+            recordRecentFont(font.family);
             this.callbacks.onSelectFontFamily(font.family);
             this.closePopover();
           });
@@ -902,6 +913,9 @@ export class StoryToolbar {
         }
       };
 
+      if (recent.length > 0) {
+        addGroup(i18n.getLanguage() === 'en' ? 'Recent' : 'בשימוש לאחרונה', recent, false);
+      }
       addGroup(t('storyFontsEmbedded'), embedded, true);
       addGroup(t('storyFontsSystem'), system, false);
     };

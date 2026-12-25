@@ -571,7 +571,6 @@
       padding: 0 !important;
       border: 0 !important;
       box-sizing: border-box !important;
-      text-rendering: optimizeLegibility;
       font-feature-settings: "kern" 1, "mark" 1, "mkmk" 1;
       -webkit-font-smoothing: antialiased;
     }
@@ -1355,13 +1354,12 @@
        ========================================================================== */
     .tok-overlay {
       position: fixed; inset: 0; z-index: 9000; display: none; align-items: center; justify-content: center;
-      background: var(--tok-scrim); backdrop-filter: blur(3px);
-      opacity: 0; transition: opacity 0.22s ease, display 0.22s allow-discrete;
+      background: var(--tok-scrim);
+      opacity: 0;
     }
     .tok-overlay.tok-open { display: flex; opacity: 1; }
-    .tok-docked-overlay { pointer-events: none; background: transparent; backdrop-filter: none; justify-content: flex-end; align-items: stretch; padding: 0; }
+    .tok-docked-overlay { pointer-events: none; background: transparent; justify-content: flex-end; align-items: stretch; padding: 0; }
     .tok-docked-overlay > .tok-dialog { pointer-events: auto; height: 100%; max-height: 100vh; width: min(400px, 92vw); max-width: 92vw; margin: 0; border-radius: 0; overflow-y: auto; box-shadow: var(--tok-shadow-modal); }
-    @starting-style { .tok-overlay.tok-open { opacity: 0; } }
     .tok-dialog {
       max-width: calc(100vw - 48px); max-height: calc(100vh - 48px);
       display: flex; flex-direction: column; overflow: hidden;
@@ -1369,10 +1367,9 @@
       border: 1px solid var(--tok-border-subtle); border-top: 3px solid var(--tok-accent-primary);
       border-radius: 16px; box-shadow: var(--tok-shadow-modal);
     }
-    /* Enter and exit: the overlay fades while the dialog rises in and sinks out (also plays when the dialog closes). */
-    .tok-overlay .tok-dialog { opacity: 0; transform: translateY(14px) scale(0.96); transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.16, 1, 0.3, 1); }
+    /* Enter and exit: animate the overlay once on open; do not re-trigger @starting-style on inner .tok-dialog updates (prevents flicker). */
+    .tok-overlay .tok-dialog { opacity: 1; transform: none; }
     .tok-overlay.tok-open .tok-dialog { opacity: 1; transform: none; }
-    @starting-style { .tok-overlay.tok-open .tok-dialog { opacity: 0; transform: translateY(14px) scale(0.96); } }
     .tok-dialog-head { height: 68px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 28px; border-bottom: 1px solid var(--tok-border-subtle); background: color-mix(in srgb, var(--tok-accent-soft) 55%, transparent); }
     [dir="rtl"] .tok-dialog-head { padding: 0 28px 0 16px; }
     .tok-dialog-head-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -1392,7 +1389,7 @@
     /* Update available dialog & floating download progress card */
     .tok-overlay.tok-update-overlay {
       z-index: 10000; padding: 20px;
-      background: var(--tok-scrim); backdrop-filter: blur(4px);
+      background: var(--tok-scrim);
       opacity: 1;
     }
     .tok-overlay.tok-update-overlay .tok-update-dialog {
@@ -1528,12 +1525,12 @@
     .tok-tag { font-family: var(--tok-font-mono); font-size: 10.5px; font-weight: 500; padding: 1px 6px; border-radius: 4px; background: var(--tok-kbd-bg); color: var(--tok-text-secondary); }
     .tok-tag-warning { background: var(--tok-warning-soft); color: var(--tok-status-warning); }
 
-    /* Command palette */
-    .tok-palette-overlay { position: fixed; inset: 0; z-index: 9500; display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; background: var(--tok-scrim); animation: tokFade 0.12s ease-out; }
+    /* Command palette — anchored dropdown curtain under the search pill */
+    .tok-palette-overlay { position: fixed; inset: 0; z-index: 9500; display: flex; align-items: flex-start; justify-content: center; background: transparent; }
     .tok-palette-modal {
-      width: 640px; max-width: calc(100vw - 48px); display: flex; flex-direction: column; overflow: hidden;
-      background: var(--tok-bg-surface-1); border: 1px solid var(--tok-border-subtle); border-radius: 14px; box-shadow: var(--tok-shadow-modal);
-      animation: tokRise 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+      width: min(520px, calc(100vw - 24px)); max-width: calc(100vw - 24px); display: flex; flex-direction: column; overflow: hidden;
+      background: var(--tok-bg-surface-1); border: 1px solid var(--tok-border-strong); border-radius: 12px; box-shadow: var(--tok-shadow-modal);
+      animation: tokPop 0.14s cubic-bezier(0.16, 1, 0.3, 1);
     }
     .tok-palette-input-wrap { height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 18px; border-bottom: 1px solid var(--tok-border-subtle); color: var(--tok-text-secondary); }
     .tok-palette-input { flex: 1; height: 40px; border: none; outline: none; background: transparent; color: var(--tok-text-primary); font-size: 16px; }
@@ -2084,17 +2081,17 @@
       pointer-events: auto;
     }
     .tok-updates-drawer {
-      width: 390px;
+      width: min(680px, 92vw);
       max-width: 92vw;
-      max-height: 74vh;
-      border-radius: 12px;
+      max-height: min(84vh, 820px);
+      border-radius: 14px;
       border: 1px solid var(--tok-border-subtle);
       background: var(--tok-bg-surface-1);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.24);
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      transform: scale(0.97);
+      transform: scale(0.985);
       transition: transform 0.12s ease;
     }
     .tok-updates-overlay.tok-open .tok-updates-drawer {
@@ -2324,10 +2321,10 @@
     }
     .tok-changelog-change-item {
       display: flex;
-      align-items: baseline;
-      gap: 12px;
-      font-size: 12px;
-      line-height: 1.5;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 12.5px;
+      line-height: 1.55;
     }
     .tok-changelog-change-text {
       flex: 1;
@@ -2343,13 +2340,16 @@
       align-items: center;
       justify-content: center;
       gap: 4px;
-      padding: 2px 8px;
+      padding: 2px 10px;
       border-radius: 10px;
       font-size: 11px;
       font-weight: 600;
-      width: 82px;
-      min-width: 82px;
-      max-width: 82px;
+      width: auto;
+      min-width: 78px;
+      max-width: 170px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
       flex-shrink: 0;
       text-align: center;
       box-sizing: border-box;
@@ -2430,13 +2430,13 @@
     }
     .tok-major-dialog {
       pointer-events: auto;
-      width: 310px;
+      width: min(440px, calc(100vw - 32px));
       max-width: calc(100vw - 32px);
-      max-height: 320px;
+      max-height: min(480px, 75vh);
       background: var(--tok-bg-surface-1);
       border: 1px solid var(--tok-border-strong);
-      border-radius: 10px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -3100,9 +3100,9 @@
       position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
       z-index: 25; display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
       gap: 4px; padding: 3px 8px; max-width: calc(100% - 24px);
-      background: var(--tok-bg-surface-1); border: 1px solid var(--tok-border-strong);
+      background: var(--tok-bg-elevated); border: 1px solid var(--tok-border-strong);
       border-radius: 18px; box-shadow: var(--tok-shadow-float);
-      backdrop-filter: blur(8px); user-select: none;
+      user-select: none;
     }
     .tok-stage-bar > * { flex-shrink: 0; }
     .tok-stage-drag-handle {
@@ -3199,9 +3199,9 @@
       position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
       z-index: 25; display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
       gap: 2px; padding: 3px 6px; max-width: calc(100% - 24px);
-      background: var(--tok-bg-surface-1); border: 1px solid var(--tok-border-strong);
+      background: var(--tok-bg-elevated); border: 1px solid var(--tok-border-strong);
       border-radius: 999px; box-shadow: var(--tok-shadow-float);
-      backdrop-filter: blur(10px); user-select: none; white-space: nowrap;
+      user-select: none; white-space: nowrap;
     }
     .tok-capsule-btn {
       display: inline-flex; align-items: center; gap: 5px;

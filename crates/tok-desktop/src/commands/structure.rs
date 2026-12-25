@@ -380,8 +380,76 @@ pub fn tok_import_local_ornament(
         .parent()
         .unwrap_or(&state.fonts_dir)
         .join("ornaments");
-    tok_engine_service::ornaments_lib::import_local_ornament(&resolved, &ornaments_dir)
-        .map_err(|e| e.to_string())
+    let entry = tok_engine_service::ornaments_lib::import_local_ornament(&resolved, &ornaments_dir)
+        .map_err(|e| e.to_string())?;
+    // Embed bytes into the active package so PDF export and WebView asset protocol can both serve it.
+    if let Ok(bytes) = std::fs::read(&entry.path) {
+        if let Some(file_name) = Path::new(&entry.path).file_name().and_then(|n| n.to_str()) {
+            let pkg_key = format!("ornaments/{file_name}");
+            if let Ok(mut sess) = state.session.lock() {
+                sess.add_package_asset(pkg_key, bytes);
+            }
+        }
+    }
+    Ok(entry)
+}
+
+#[tauri::command]
+pub fn tok_import_image_asset(
+    state: State<'_, AppState>,
+    file_path: String,
+) -> Result<Value, String> {
+    let resolved = authorize_read_path(&state, &file_path)?;
+    let ext = resolved
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "svg" | "webp" | "gif"))
+        .ok_or_else(|| {
+            "Unsupported image format; expected PNG, JPEG, SVG, WebP, or GIF".to_string()
+        })?;
+    let bytes = std::fs::read(&resolved).map_err(|e| e.to_string())?;
+    let raw_name = resolved
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("image.png");
+    let safe_name = tok_engine_service::io::sanitize_asset_filename(raw_name);
+    let images_dir = state.user_data_dir.join("images");
+    let _ = std::fs::create_dir_all(&images_dir);
+    let local_copy = images_dir.join(&safe_name);
+    std::fs::write(&local_copy, &bytes).map_err(|e| e.to_string())?;
+
+    let asset_path = format!("images/{safe_name}");
+    if let Ok(mut sess) = state.session.lock() {
+        sess.add_package_asset(asset_path.clone(), bytes.clone());
+    }
+    let display_name = resolved
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("image")
+        .to_string();
+    let encoded: String = safe_name
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    let preview_url = if cfg!(windows) {
+        format!("http://tok-asset.localhost/images/{encoded}")
+    } else {
+        format!("tok-asset://localhost/images/{encoded}")
+    };
+    Ok(json!({
+        "assetPath": asset_path,
+        "name": display_name,
+        "fileName": safe_name,
+        "format": ext,
+        "sizeBytes": bytes.len(),
+        "previewUrl": preview_url,
+    }))
 }
 
 #[tauri::command]

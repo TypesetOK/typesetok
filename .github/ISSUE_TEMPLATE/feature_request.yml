@@ -1,0 +1,17 @@
+name: Feature Request
+description: Suggest an improvement or new feature for TypesetOK
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Summary
+      description: Describe the feature or workflow improvement.
+    validations:
+      required: true
+  - type: textarea
+    id: rationale
+    attributes:
+      label: Use Case
+      description: How would this help with Torah typesetting or document editing?

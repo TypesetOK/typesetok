@@ -119,10 +119,26 @@ impl TypesettingEngine {
             .unwrap_or(tok_core::styles::HyphenationPolicy::Off);
 
         let mut effective_profile = profile.clone();
+        let align_for_llc = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.alignment)
+            .next_back()
+            .or_else(|| base_style.map(|s| s.alignment))
+            .unwrap_or(tok_core::styles::TextAlignment::Justified);
         if !effective_profile.last_line_constraint.is_active() {
             if let Some(ref llc_cfg) = llc_opt {
                 effective_profile.last_line_constraint =
                     crate::knuth_plass::LastLineConstraint::from(llc_cfg);
+            } else if align_for_llc == tok_core::styles::TextAlignment::JustifiedAll {
+                // Rebalance the paragraph so the forced-justified last line isn't left sparse or cramped.
+                effective_profile.last_line_constraint = crate::knuth_plass::LastLineConstraint {
+                    min_width_pt: 0.0,
+                    min_width_ratio: 0.65,
+                    min_words: 2,
+                    balance_slack: true,
+                    max_width_ratio: 0.98,
+                };
             }
         }
         let _center_last_line = paragraph
@@ -878,10 +894,26 @@ impl TypesettingEngine {
             .unwrap_or(tok_core::styles::HyphenationPolicy::Off);
 
         let mut effective_profile = profile.clone();
+        let align_for_llc = paragraph
+            .style_patches
+            .iter()
+            .filter_map(|p| p.alignment)
+            .next_back()
+            .or_else(|| base_style.map(|s| s.alignment))
+            .unwrap_or(tok_core::styles::TextAlignment::Justified);
         if !effective_profile.last_line_constraint.is_active() {
             if let Some(ref llc_cfg) = llc_opt {
                 effective_profile.last_line_constraint =
                     crate::knuth_plass::LastLineConstraint::from(llc_cfg);
+            } else if align_for_llc == tok_core::styles::TextAlignment::JustifiedAll {
+                // Rebalance the paragraph so the forced-justified last line isn't left sparse or cramped.
+                effective_profile.last_line_constraint = crate::knuth_plass::LastLineConstraint {
+                    min_width_pt: 0.0,
+                    min_width_ratio: 0.65,
+                    min_words: 2,
+                    balance_slack: true,
+                    max_width_ratio: 0.98,
+                };
             }
         }
         let center_last_line = paragraph
@@ -1441,38 +1473,43 @@ impl TypesettingEngine {
             LINE_BREAK_TOLERANCE,
         );
 
-        // Inverted goblet (גביע הפוך): taper the final lines progressively inward and center them.
+        // Inverted goblet (גביע הפוך): taper lines progressively inward down to a single-letter/short-word tip.
         if align == tok_core::styles::TextAlignment::InvertedGoblet && spans.len() >= 2 {
             let n = spans.len();
-            let taper_count = n.min(4);
-            let taper_start = n - taper_count;
+            let min_tip_w = (font_size * 1.15).max(8.0);
             let mut goblet_profile = effective_profile.clone();
             goblet_profile.widths.clear();
             goblet_profile.offsets.clear();
             goblet_profile.repeat_last = true;
+            // Distribute width smoothly from full measure at line 0 down toward min_tip_w at the final line.
+            // Use up to 12 tapered lines (or all lines if the paragraph is shorter).
+            let taper_count = n.min(12);
+            let taper_start = n - taper_count;
+            let denom = (taper_count.saturating_sub(1)).max(1) as f32;
             for i in 0..=n {
-                let factor = if i < taper_start {
-                    1.0
-                } else {
-                    let k = (i - taper_start).min(taper_count - 1);
-                    match taper_count {
-                        2 => [0.86_f32, 0.50][k],
-                        3 => [0.88_f32, 0.64, 0.38][k],
-                        _ => [0.86_f32, 0.68, 0.50, 0.34][k],
-                    }
-                };
                 let base_w = effective_profile.width_for_line(i);
                 let base_off = effective_profile.offset_for_line(i);
-                let w = (base_w * factor).max(40.0).min(base_w);
+                let w = if i < taper_start {
+                    base_w
+                } else {
+                    let progress = ((i - taper_start) as f32 / denom).clamp(0.0, 1.0);
+                    let target_tip = min_tip_w.min(base_w * 0.25);
+                    (base_w - (base_w - target_tip) * progress)
+                        .max(min_tip_w)
+                        .min(base_w)
+                };
                 let off = base_off + (base_w - w) * 0.5;
                 goblet_profile.widths.push(w);
                 goblet_profile.offsets.push(off);
             }
-            spans = KnuthPlassBreaker::break_paragraph_spans_with_profile(
+            let tapered = KnuthPlassBreaker::break_paragraph_spans_with_profile(
                 &items,
                 &goblet_profile,
-                LINE_BREAK_TOLERANCE,
+                LINE_BREAK_TOLERANCE * 1.5,
             );
+            if !tapered.is_empty() {
+                spans = tapered;
+            }
         }
 
         // 4. Reorder, justify and position each line.
@@ -1632,7 +1669,8 @@ impl TypesettingEngine {
             }
 
             let target_w = span.target_width;
-            let is_justified_line = align == tok_core::styles::TextAlignment::JustifiedAll
+            let is_justified_line = (align == tok_core::styles::TextAlignment::JustifiedAll
+                && (total_lines > 1 || line_glyphs.iter().any(|g| g.character == Some(' '))))
                 || (!is_last
                     && !ends_at_line_break
                     && matches!(
@@ -1688,7 +1726,14 @@ impl TypesettingEngine {
                     .filter(|g| g.character == Some(' '))
                     .count();
                 if space_count > 0 {
-                    let extra_space = remaining / (space_count as f32);
+                    // For JustifiedAll last line, cap extreme per-space expansion so a sparse line never looks torn apart.
+                    let raw_extra = remaining / (space_count as f32);
+                    let extra_space =
+                        if is_last && align == tok_core::styles::TextAlignment::JustifiedAll {
+                            raw_extra.min(font_size * 1.6)
+                        } else {
+                            raw_extra
+                        };
                     for g in justified
                         .glyphs
                         .iter_mut()

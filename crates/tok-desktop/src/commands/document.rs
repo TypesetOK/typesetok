@@ -29,12 +29,15 @@ pub async fn tok_open_document(
 ) -> Result<Value, String> {
     let resolved = authorize_read_path(&state, &file_path)?;
     if !resolved.exists() {
+        log::warn!("tok_open_document: missing file {}", resolved.display());
         return Err(format!("File does not exist: {}", resolved.display()));
     }
     let session = Arc::clone(&state.session);
     let fonts_dir = optional_fonts_dir(&state.fonts_dir);
 
-    tauri::async_runtime::spawn_blocking(move || {
+    let resolved_str = resolved.to_string_lossy().into_owned();
+    let t0 = std::time::Instant::now();
+    let res = tauri::async_runtime::spawn_blocking(move || {
         let mut guard = session
             .lock()
             .map_err(|_| "WorkspaceSession lock poisoned".to_string())?;
@@ -44,7 +47,14 @@ pub async fn tok_open_document(
         serde_json::to_value(model.root()).map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    log::info!(
+        "tok_open_document: opened {} in {}ms",
+        resolved_str,
+        t0.elapsed().as_millis()
+    );
+    state.agent_api.set_active_doc_path(Some(resolved_str));
+    Ok(res)
 }
 
 #[tauri::command]
@@ -61,7 +71,8 @@ pub async fn tok_save_document(
     let session = Arc::clone(&state.session);
     let fonts_dir = optional_fonts_dir(&state.fonts_dir);
 
-    tauri::async_runtime::spawn_blocking(move || {
+    let target_str = target_path.to_string_lossy().into_owned();
+    let res = tauri::async_runtime::spawn_blocking(move || {
         let mut guard = session
             .lock()
             .map_err(|_| "WorkspaceSession lock poisoned".to_string())?;
@@ -73,13 +84,15 @@ pub async fn tok_save_document(
                 assets_from.as_deref(),
             )
             .map_err(|e| e.to_string())?;
-        Ok(SaveDocumentResponse {
+        Ok::<SaveDocumentResponse, String>(SaveDocumentResponse {
             success: true,
             file_path: target_path.to_string_lossy().into_owned(),
         })
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    state.agent_api.set_active_doc_path(Some(target_str));
+    Ok(res)
 }
 
 #[tauri::command]
@@ -95,11 +108,16 @@ pub async fn tok_typeset_document(
         Some(raw) => Some(authorize_read_path(&state, raw)?),
         None => None,
     };
-    let doc_json = match payload.document.as_ref() {
-        Some(v) => Some(json_value_to_string(v)?),
-        None => None,
+    let use_active_session = payload.use_active_session.unwrap_or(false);
+    let doc_json = if use_active_session {
+        None
+    } else {
+        match payload.document.as_ref() {
+            Some(v) => Some(json_value_to_string(v)?),
+            None => None,
+        }
     };
-    if doc_json.is_none() && input_path.is_none() {
+    if !use_active_session && doc_json.is_none() && input_path.is_none() {
         return Err("Either document or inputPath must be provided for typesetting".to_string());
     }
     let with_preflight = payload.with_preflight.unwrap_or(true);
@@ -115,21 +133,33 @@ pub async fn tok_typeset_document(
     let fonts_dir = optional_fonts_dir(&state.fonts_dir);
 
     tauri::async_runtime::spawn_blocking(move || {
+        let t0 = std::time::Instant::now();
         let mut guard = session
             .lock()
             .map_err(|_| "WorkspaceSession lock poisoned".to_string())?;
         guard.set_preflight_request(pf_req);
-        let mut out = guard
-            .typeset_json_or_path_with_mode(
-                doc_json.as_deref(),
-                input_path.as_deref(),
-                fonts_dir.as_deref(),
-                assets_from.as_deref(),
-                with_preflight,
-                incremental,
-                modified_node_id,
-            )
-            .map_err(|e| e.to_string())?;
+        let mut out = if use_active_session && guard.document().is_some() {
+            guard
+                .retypeset_active(with_preflight)
+                .map_err(|e| e.to_string())?
+        } else {
+            guard
+                .typeset_json_or_path_with_mode(
+                    doc_json.as_deref(),
+                    input_path.as_deref(),
+                    fonts_dir.as_deref(),
+                    assets_from.as_deref(),
+                    with_preflight,
+                    incremental,
+                    modified_node_id,
+                )
+                .map_err(|e| e.to_string())?
+        };
+        let page_count = out.pages.len();
+        log::info!(
+            "tok_typeset_document: pages={page_count} active_session={use_active_session} incremental={incremental} preflight={with_preflight} ms={}",
+            t0.elapsed().as_millis()
+        );
         if let Some(center) = viewport_page {
             let min_p = center.saturating_sub(viewport_radius);
             let max_p = center.saturating_add(viewport_radius);
@@ -457,23 +487,370 @@ pub async fn tok_rename_document_file(
         .and_then(|v| v.as_str())
         .ok_or_else(|| "Missing newPath".to_string())?;
     let resolved_old = authorize_read_path(&state, old_raw)?;
-    let resolved_new = authorize_read_path(&state, new_raw)?;
 
-    tauri::async_runtime::spawn_blocking(move || {
-        if !resolved_old.exists() {
-            return Ok(json!({ "success": false, "error": "Source file does not exist" }));
+    // Validate target stays strictly inside the same directory as the authorized source `.tok` file
+    // so renaming files opened outside `projects_dir` (e.g., USB or Desktop) succeeds safely.
+    let candidate_new = PathBuf::from(new_raw.trim());
+    if new_raw.trim().is_empty()
+        || new_raw.contains('\0')
+        || new_raw.starts_with(r"\\")
+        || new_raw.starts_with("//")
+        || candidate_new
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("Invalid rename target path".to_string());
+    }
+    let old_parent = resolved_old
+        .parent()
+        .ok_or_else(|| "Source file has no parent directory".to_string())?;
+    let new_parent = candidate_new
+        .parent()
+        .ok_or_else(|| "Target file has no parent directory".to_string())?;
+    let same_dir = match (fs::canonicalize(old_parent), fs::canonicalize(new_parent)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => old_parent == new_parent,
+    };
+    if !same_dir {
+        // Fallback: allow if target itself is explicitly authorized
+        let _ = authorize_read_path(&state, new_raw)?;
+    }
+    let is_tok = candidate_new
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("tok"));
+    if !is_tok {
+        return Err("Target file must have a .tok extension".to_string());
+    }
+    let resolved_new = if same_dir {
+        let fname = candidate_new
+            .file_name()
+            .ok_or_else(|| "Missing target filename".to_string())?;
+        old_parent.join(fname)
+    } else {
+        authorize_read_path(&state, new_raw)?
+    };
+
+    let old_clone = resolved_old.clone();
+    let new_clone = resolved_new.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        if !old_clone.exists() {
+            return Ok::<Value, String>(
+                json!({ "success": false, "error": "Source file does not exist" }),
+            );
         }
-        if resolved_new.exists() && resolved_old != resolved_new {
+        if new_clone.exists() && old_clone != new_clone {
             return Ok(json!({ "success": false, "error": "TARGET_EXISTS" }));
         }
-        fs::rename(&resolved_old, &resolved_new).map_err(|e| e.to_string())?;
+        fs::rename(&old_clone, &new_clone).map_err(|e| e.to_string())?;
+        log::info!(
+            "tok_rename_document_file: {} -> {}",
+            old_clone.display(),
+            new_clone.display()
+        );
         Ok(json!({
             "success": true,
-            "filePath": resolved_new.to_string_lossy().into_owned()
+            "filePath": new_clone.to_string_lossy().into_owned()
         }))
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+
+    if res.get("success").and_then(|v| v.as_bool()) == Some(true) {
+        if let Ok(mut policy) = state.paths.lock() {
+            policy.authorize_path(&resolved_new);
+        }
+        state
+            .agent_api
+            .set_active_doc_path(Some(resolved_new.to_string_lossy().into_owned()));
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn tok_close_document(state: State<'_, AppState>) -> Result<SuccessResponse, String> {
+    let session = Arc::clone(&state.session);
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Ok(mut guard) = session.lock() {
+            guard.clear_document();
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if let Ok(mut preview) = state.latest_pdf_preview.lock() {
+        *preview = None;
+    }
+    state.is_dirty.store(false, Ordering::SeqCst);
+    state.agent_api.set_active_doc_path(None);
+    log::info!("tok_close_document: active document cleared");
+    Ok(SuccessResponse { success: true })
+}
+
+/// Prints the active document (full or page range for quick test print) directly through the OS print spooler.
+#[tauri::command]
+pub async fn tok_print_document(
+    state: State<'_, AppState>,
+    payload: RenderPayload,
+) -> Result<Value, String> {
+    let input_path = match payload.input_path.as_deref().filter(|s| !s.is_empty()) {
+        Some(raw) => Some(authorize_read_path(&state, raw)?),
+        None => None,
+    };
+    let assets_from = match payload.assets_from.as_deref().filter(|s| !s.is_empty()) {
+        Some(raw) => Some(authorize_read_path(&state, raw)?),
+        None => None,
+    };
+    let doc_json = match payload.document.as_ref() {
+        Some(v) => Some(json_value_to_string(v)?),
+        None => None,
+    };
+    let opts = payload.options.unwrap_or_default();
+    let req = PdfRenderRequest::from_ui_options(
+        opts.format.as_deref().or(Some("pdf")),
+        opts.color_profile.as_deref(),
+        Some(false),
+        Some(false),
+        Some(false),
+    )
+    .with_page_range(opts.page_from, opts.page_to);
+    let session = Arc::clone(&state.session);
+    let fonts_dir = optional_fonts_dir(&state.fonts_dir);
+
+    let temp_path = tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = session
+            .lock()
+            .map_err(|_| "WorkspaceSession lock poisoned".to_string())?;
+        let bytes = guard
+            .render_pdf_bytes_from_json_or_path(
+                doc_json.as_deref(),
+                input_path.as_deref(),
+                fonts_dir.as_deref(),
+                assets_from.as_deref(),
+                &req,
+            )
+            .map_err(|e| e.to_string())?;
+        let print_dir = std::env::temp_dir().join("TypesetOK_Print");
+        let _ = fs::create_dir_all(&print_dir);
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let tmp_pdf = print_dir.join(format!("print_{stamp}.pdf"));
+        fs::write(&tmp_pdf, &bytes).map_err(|e| e.to_string())?;
+        log::info!(
+            "tok_print_document: prepared {} ({} bytes)",
+            tmp_pdf.display(),
+            bytes.len()
+        );
+        Ok::<PathBuf, String>(tmp_pdf)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+        let verb: Vec<u16> = std::ffi::OsStr::new("print")
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        let file_w: Vec<u16> = temp_path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let res = unsafe {
+            ShellExecuteW(
+                None,
+                PCWSTR(verb.as_ptr()),
+                PCWSTR(file_w.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_HIDE,
+            )
+        };
+        if (res.0 as isize) <= 32 {
+            // Fallback: open with default PDF handler so the user can print immediately.
+            let open_verb: Vec<u16> = std::ffi::OsStr::new("open")
+                .encode_wide()
+                .chain(Some(0))
+                .collect();
+            let res_open = unsafe {
+                ShellExecuteW(
+                    None,
+                    PCWSTR(open_verb.as_ptr()),
+                    PCWSTR(file_w.as_ptr()),
+                    PCWSTR::null(),
+                    PCWSTR::null(),
+                    windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
+                )
+            };
+            if (res_open.0 as isize) <= 32 {
+                return Err(
+                    "Could not dispatch document to system printer or PDF viewer".to_string(),
+                );
+            }
+            return Ok(json!({
+                "success": true,
+                "mode": "viewer_fallback",
+                "tempPath": temp_path.to_string_lossy().into_owned()
+            }));
+        }
+        Ok(json!({
+            "success": true,
+            "mode": "spooler",
+            "tempPath": temp_path.to_string_lossy().into_owned()
+        }))
+    }
+
+    #[cfg(not(windows))]
+    {
+        Ok(json!({
+            "success": true,
+            "mode": "temp_pdf",
+            "tempPath": temp_path.to_string_lossy().into_owned()
+        }))
+    }
+}
+
+/// Computes volume serial + drive-relative path on Windows for USB drive-letter resilience.
+#[cfg(windows)]
+fn get_windows_volume_serial(path: &Path) -> Option<u32> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationW;
+    let s = path.to_string_lossy();
+    let bytes = s.as_bytes();
+    if bytes.len() < 2 || bytes[1] != b':' {
+        return None;
+    }
+    let root = format!("{}:\\", (bytes[0] as char).to_ascii_uppercase());
+    let root_w: Vec<u16> = std::ffi::OsStr::new(&root)
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    let mut serial: u32 = 0;
+    let ok = unsafe {
+        GetVolumeInformationW(
+            root_w.as_ptr(),
+            std::ptr::null_mut(),
+            0,
+            &mut serial,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if ok != 0 {
+        Some(serial)
+    } else {
+        None
+    }
+}
+
+#[tauri::command]
+pub fn tok_get_path_volume_info(path: String) -> Value {
+    let p = PathBuf::from(path.trim());
+    #[cfg(windows)]
+    {
+        let s = p.to_string_lossy();
+        let bytes = s.as_bytes();
+        if bytes.len() >= 3 && bytes[1] == b':' && (bytes[2] == b'\\' || bytes[2] == b'/') {
+            let rel = s[3..].to_string();
+            let serial = get_windows_volume_serial(&p).map(|v| format!("{v:08X}"));
+            return json!({ "volumeSerial": serial, "relativePath": rel });
+        }
+    }
+    json!({ "volumeSerial": null, "relativePath": null })
+}
+
+/// Resolves a recent project path (including USB drives whose drive letter changed) and authorizes it
+/// if it exists and is listed in `tok_recent_projects` or matches a stored volume serial.
+#[tauri::command]
+pub fn tok_resolve_recent_document(
+    state: State<'_, AppState>,
+    file_path: String,
+    volume_serial: Option<String>,
+    relative_path: Option<String>,
+) -> Result<Value, String> {
+    let raw = file_path.trim();
+    if raw.is_empty() || raw.contains('\0') || raw.starts_with(r"\\") || raw.starts_with("//") {
+        return Err("Invalid recent document path".to_string());
+    }
+    let direct = PathBuf::from(raw);
+    let is_tok = direct
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("tok"));
+    if !is_tok {
+        return Err("Only .tok documents can be resolved".to_string());
+    }
+    // Check if the path is registered in settings `tok_recent_projects`
+    let is_known_recent = state
+        .settings
+        .lock()
+        .ok()
+        .and_then(|s| s.snapshot().get("tok_recent_projects").cloned())
+        .and_then(|raw_json| serde_json::from_str::<Vec<Value>>(&raw_json).ok())
+        .is_some_and(|list| {
+            list.iter().any(|item| {
+                item.get("path")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|p| p.eq_ignore_ascii_case(raw))
+            })
+        });
+
+    if direct.is_file() && is_known_recent {
+        if let Ok(mut policy) = state.paths.lock() {
+            policy.authorize_path(&direct);
+        }
+        return Ok(json!({
+            "resolved": true,
+            "filePath": direct.to_string_lossy().into_owned(),
+            "relocated": false
+        }));
+    }
+
+    #[cfg(windows)]
+    if is_known_recent {
+        if let (Some(target_serial_hex), Some(rel)) = (
+            volume_serial.as_deref().filter(|s| !s.is_empty()),
+            relative_path.as_deref().filter(|s| !s.is_empty()),
+        ) {
+            if !rel.contains("..") && !rel.starts_with('\\') && !rel.starts_with('/') {
+                if let Ok(target_serial) = u32::from_str_radix(target_serial_hex, 16) {
+                    use windows_sys::Win32::Storage::FileSystem::GetLogicalDrives;
+                    let mask = unsafe { GetLogicalDrives() };
+                    for i in 0..26u32 {
+                        if (mask & (1 << i)) == 0 {
+                            continue;
+                        }
+                        let letter = (b'A' + i as u8) as char;
+                        let candidate_root = PathBuf::from(format!("{letter}:\\"));
+                        if get_windows_volume_serial(&candidate_root) == Some(target_serial) {
+                            let relocated = candidate_root.join(rel);
+                            if relocated.is_file() {
+                                if let Ok(mut policy) = state.paths.lock() {
+                                    policy.authorize_path(&relocated);
+                                }
+                                log::info!(
+                                    "tok_resolve_recent_document: relocated USB doc {} -> {}",
+                                    raw,
+                                    relocated.display()
+                                );
+                                return Ok(json!({
+                                    "resolved": true,
+                                    "filePath": relocated.to_string_lossy().into_owned(),
+                                    "relocated": true
+                                }));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(json!({ "resolved": false, "filePath": raw, "relocated": false }))
 }
 
 #[derive(Debug, Deserialize)]

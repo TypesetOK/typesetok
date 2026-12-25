@@ -81,44 +81,61 @@ pub fn parse_hebrew_or_arabic_num(token: &str) -> Option<u16> {
     }
 }
 
-fn bavli_tractates() -> &'static [(&'static str, u16)] {
+fn bavli_tractates() -> &'static [(&'static str, &'static str, u16)] {
     &[
-        ("ברכות", 1),
-        ("שבת", 2),
-        ("עירובין", 3),
-        ("פסחים", 4),
-        ("ראש השנה", 5),
-        ("יומא", 6),
-        ("סוכה", 7),
-        ("ביצה", 8),
-        ("תענית", 9),
-        ("מגילה", 10),
-        ("מועד קטן", 11),
-        ("חגיגה", 12),
-        ("יבמות", 13),
-        ("כתובות", 14),
-        ("נדרים", 15),
-        ("נזיר", 16),
-        ("סוטה", 17),
-        ("גיטין", 18),
-        ("קידושין", 19),
-        ("בבא קמא", 20),
-        ("בבא מציעא", 21),
-        ("בבא בתרא", 22),
-        ("סנהדרין", 23),
-        ("מכות", 24),
-        ("שבועות", 25),
-        ("עבודה זרה", 26),
-        ("הוריות", 27),
-        ("זבחים", 28),
-        ("מנחות", 29),
-        ("חולין", 30),
-        ("בכורות", 31),
-        ("ערכין", 32),
-        ("תמורה", 33),
-        ("כריתות", 34),
-        ("מעילה", 35),
-        ("נדה", 36),
+        ("ברכות", "ברכות", 1),
+        ("שבת", "שבת", 2),
+        ("עירובין", "עירובין", 3),
+        ("פסחים", "פסחים", 4),
+        ("שקלים", "שקלים", 5),
+        ("יומא", "יומא", 6),
+        ("סוכה", "סוכה", 7),
+        ("ביצה", "ביצה", 8),
+        ("ראש השנה", "ראש השנה", 9),
+        ("ר\"ה", "ראש השנה", 9),
+        ("ר״ה", "ראש השנה", 9),
+        ("תענית", "תענית", 10),
+        ("מגילה", "מגילה", 11),
+        ("מועד קטן", "מועד קטן", 12),
+        ("מו\"ק", "מועד קטן", 12),
+        ("מו״ק", "מועד קטן", 12),
+        ("חגיגה", "חגיגה", 13),
+        ("יבמות", "יבמות", 14),
+        ("כתובות", "כתובות", 15),
+        ("נדרים", "נדרים", 16),
+        ("נזיר", "נזיר", 17),
+        ("סוטה", "סוטה", 18),
+        ("גיטין", "גיטין", 19),
+        ("קידושין", "קידושין", 20),
+        ("בבא קמא", "בבא קמא", 21),
+        ("ב\"ק", "בבא קמא", 21),
+        ("ב״ק", "בבא קמא", 21),
+        ("בבא מציעא", "בבא מציעא", 22),
+        ("ב\"מ", "בבא מציעא", 22),
+        ("ב״מ", "בבא מציעא", 22),
+        ("בבא בתרא", "בבא בתרא", 23),
+        ("ב\"ב", "בבא בתרא", 23),
+        ("ב״ב", "בבא בתרא", 23),
+        ("סנהדרין", "סנהדרין", 24),
+        ("מכות", "מכות", 25),
+        ("שבועות", "שבועות", 26),
+        ("עבודה זרה", "עבודה זרה", 27),
+        ("ע\"ז", "עבודה זרה", 27),
+        ("ע״ז", "עבודה זרה", 27),
+        ("הוריות", "הוריות", 28),
+        ("זבחים", "זבחים", 29),
+        ("מנחות", "מנחות", 30),
+        ("חולין", "חולין", 31),
+        ("בכורות", "בכורות", 32),
+        ("ערכין", "ערכין", 33),
+        ("תמורה", "תמורה", 34),
+        ("כריתות", "כריתות", 35),
+        ("מעילה", "מעילה", 36),
+        ("תמיד", "תמיד", 37),
+        ("מידות", "מידות", 38),
+        ("קינים", "קינים", 39),
+        ("נידה", "נידה", 40),
+        ("נדה", "נידה", 40),
     ]
 }
 
@@ -175,14 +192,17 @@ struct CitationRegexes {
     shulchan_aruch: Regex,
     tanakh: Regex,
     rambam: Regex,
+    rambam_ch_first: Regex,
 }
 
 fn citation_regexes() -> &'static CitationRegexes {
     static RE: OnceLock<CitationRegexes> = OnceLock::new();
     RE.get_or_init(|| {
-        let tractate_alt = bavli_tractates()
+        let mut tractates_sorted: Vec<_> = bavli_tractates().iter().map(|(n, _, _)| *n).collect();
+        tractates_sorted.sort_by_key(|s| std::cmp::Reverse(s.len()));
+        let tractate_alt = tractates_sorted
             .iter()
-            .map(|(n, _)| regex::escape(n))
+            .map(|n| regex::escape(n))
             .collect::<Vec<_>>()
             .join("|");
         let bavli = Regex::new(&format!(
@@ -214,15 +234,21 @@ fn citation_regexes() -> &'static CitationRegexes {
         .expect("valid tanakh regex");
 
         let rambam = Regex::new(
-            r#"רמב["״']ם\s+(?:הל['׳]?\s*|הלכות\s+)([^\s,]+)\s+פ["״']?([א-ת0-9'׳"״]{1,4})\s+ה["״']?([א-ת0-9'׳"״]{1,4})"#,
+            r#"רמב["״']ם\s+(?:מ?הלכות\s+|מ?הל['׳]\s*)([א-ת][א-ת\s'׳"״]{0,36}?)\s+פ["״']?([א-ת0-9'׳"״]{1,4})\s+ה["״']?([א-ת0-9'׳"״]{1,4})"#,
         )
         .expect("valid rambam regex");
+
+        let rambam_ch_first = Regex::new(
+            r#"(?:רמב["״']ם\s+)?פ["״']?([א-ת0-9'׳"״]{1,4})\s+מ?הל(?:כות|['׳])\s*([א-ת][א-ת\s'׳"״]{0,36}?)\s+ה["״']?([א-ת0-9'׳"״]{1,4})"#,
+        )
+        .expect("valid rambam_ch_first regex");
 
         CitationRegexes {
             bavli,
             shulchan_aruch,
             tanakh,
             rambam,
+            rambam_ch_first,
         }
     })
 }
@@ -233,18 +259,18 @@ pub fn extract_torah_citations(text: &str) -> Vec<TorahCitation> {
     let mut out = Vec::new();
 
     for cap in re.bavli.captures_iter(text) {
-        let tractate = cap.get(1).map_or("", |m| m.as_str());
+        let tractate_raw = cap.get(1).map_or("", |m| m.as_str());
         let daf_str = cap.get(2).map_or("", |m| m.as_str());
         let amud = cap.get(3).map(|m| format!("ע\"{}", m.as_str()));
         if let Some(daf) = parse_hebrew_or_arabic_num(daf_str) {
-            let order = bavli_tractates()
+            let (canon_tractate, order) = bavli_tractates()
                 .iter()
-                .find(|(n, _)| *n == tractate)
-                .map_or(999, |(_, o)| *o);
+                .find(|(n, _, _)| *n == tractate_raw)
+                .map_or((tractate_raw, 999), |(_, c, o)| (*c, *o));
             let amud_key = amud.as_deref().unwrap_or("");
             out.push(TorahCitation {
                 kind: TorahCorpusKind::TalmudBavli,
-                book_or_tractate: tractate.to_string(),
+                book_or_tractate: canon_tractate.to_string(),
                 chapter_or_daf: daf,
                 verse_or_amud: amud.clone(),
                 raw_match: cap[0].to_string(),
@@ -301,7 +327,7 @@ pub fn extract_torah_citations(text: &str) -> Vec<TorahCitation> {
     }
 
     for cap in re.rambam.captures_iter(text) {
-        let hilchot = cap.get(1).map_or("", |m| m.as_str());
+        let hilchot = cap.get(1).map_or("", |m| m.as_str()).trim();
         let ch_str = cap.get(2).map_or("", |m| m.as_str());
         let hal_str = cap.get(3).map_or("", |m| m.as_str());
         if let (Some(ch), Some(hal)) = (
@@ -314,6 +340,32 @@ pub fn extract_torah_citations(text: &str) -> Vec<TorahCitation> {
                 chapter_or_daf: ch,
                 verse_or_amud: Some(hal_str.to_string()),
                 raw_match: cap[0].to_string(),
+                canonical_key: format!("3_{}_{:04}_{:04}", hilchot, ch, hal),
+            });
+        }
+    }
+
+    for cap in re.rambam_ch_first.captures_iter(text) {
+        let raw = cap[0].to_string();
+        if out
+            .iter()
+            .any(|c| c.kind == TorahCorpusKind::Rambam && c.raw_match.contains(&raw))
+        {
+            continue;
+        }
+        let ch_str = cap.get(1).map_or("", |m| m.as_str());
+        let hilchot = cap.get(2).map_or("", |m| m.as_str()).trim();
+        let hal_str = cap.get(3).map_or("", |m| m.as_str());
+        if let (Some(ch), Some(hal)) = (
+            parse_hebrew_or_arabic_num(ch_str),
+            parse_hebrew_or_arabic_num(hal_str),
+        ) {
+            out.push(TorahCitation {
+                kind: TorahCorpusKind::Rambam,
+                book_or_tractate: format!("הלכות {}", hilchot),
+                chapter_or_daf: ch,
+                verse_or_amud: Some(hal_str.to_string()),
+                raw_match: raw,
                 canonical_key: format!("3_{}_{:04}_{:04}", hilchot, ch, hal),
             });
         }
@@ -531,5 +583,41 @@ mod tests {
         assert_eq!(index[2].citation.kind, TorahCorpusKind::Rambam);
         assert_eq!(index[3].citation.kind, TorahCorpusKind::ShulchanAruch);
         assert_eq!(index[3].citation.chapter_or_daf, 235);
+    }
+
+    #[test]
+    fn test_extract_chidushei_torah_abbreviations_and_chapter_first_rambam() {
+        let text = "עי׳ ב״ב ע״ג ע״א וכן פ״א מהלכות שכנים ה״י ורמב״ם הלכות קידוש החודש פ״א ה״ב.";
+        let citations = extract_torah_citations(text);
+
+        assert!(
+            citations.iter().any(|c| {
+                c.kind == TorahCorpusKind::TalmudBavli
+                    && c.book_or_tractate == "בבא בתרא"
+                    && c.chapter_or_daf == 73
+            }),
+            "Expected בבא בתרא ע״ג in {:?}",
+            citations
+        );
+
+        assert!(
+            citations.iter().any(|c| {
+                c.kind == TorahCorpusKind::Rambam
+                    && c.book_or_tractate == "הלכות שכנים"
+                    && c.chapter_or_daf == 1
+            }),
+            "Expected הלכות שכנים פ״א in {:?}",
+            citations
+        );
+
+        assert!(
+            citations.iter().any(|c| {
+                c.kind == TorahCorpusKind::Rambam
+                    && c.book_or_tractate == "הלכות קידוש החודש"
+                    && c.chapter_or_daf == 1
+            }),
+            "Expected multi-word הלכות קידוש החודש פ״א in {:?}",
+            citations
+        );
     }
 }

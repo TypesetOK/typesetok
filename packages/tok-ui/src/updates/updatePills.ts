@@ -40,7 +40,7 @@ export function getCategoryLabel(category: ChangeCategory): string {
 export function createCategoryPill(category: ChangeCategory, customTag?: LocalizedString): HTMLElement {
   const lang: Language = i18n.getLanguage();
   const label = customTag ? (customTag[lang] || customTag.en) : getCategoryLabel(category);
-  const pill = el('span', `tok-update-pill tok-update-pill-${category}`);
+  const pill = el('span', `tok-update-pill tok-update-pill-${category}`, { title: label });
   pill.appendChild(icon(getCategoryIcon(category), 12));
   pill.appendChild(el('span', undefined, undefined, label));
   return pill;

@@ -4578,6 +4578,7 @@ dependencies = [
  "ed25519-dalek",
  "flate2",
  "futures-util",
+ "log",
  "rayon",
  "regex",
  "reqwest",
@@ -4605,7 +4606,9 @@ dependencies = [
 name = "tok-engine-service"
 version = "0.72.2"
 dependencies = [
+ "base64 0.23.1",
  "flate2",
+ "png",
  "quick-xml",
  "rayon",
  "regex",
@@ -4619,6 +4622,7 @@ dependencies = [
  "tok-plugin-host",
  "tok-storage",
  "tok-typeset",
+ "ttf-parser",
  "zip",
 ]
 

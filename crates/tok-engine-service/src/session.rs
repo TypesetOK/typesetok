@@ -346,6 +346,20 @@ impl WorkspaceSession {
         self.assets_package.as_ref()
     }
 
+    /// Reads raw bytes for an embedded package asset (e.g. `"images/photo.png"` or `"ornaments/flourish.svg"`).
+    pub fn get_asset_bytes(&self, asset_path: &str) -> Option<Vec<u8>> {
+        self.assets_package
+            .as_ref()
+            .and_then(|pkg| pkg.assets.get(asset_path).cloned())
+    }
+
+    /// Adds or replaces an embedded asset inside the active package so it is served in preview,
+    /// included in PDF export, and persisted on next `.tok` save.
+    pub fn add_package_asset(&mut self, asset_path: String, bytes: Vec<u8>) {
+        let pkg = self.assets_package.get_or_insert_with(TokPackage::new);
+        pkg.add_asset(asset_path, bytes);
+    }
+
     /// Synchronizes external fonts and `.tok` package assets only when fingerprints change,
     /// avoiding redundant font parsing and preserving the warm paragraph layout cache across edits.
     pub fn sync_fonts_and_assets(

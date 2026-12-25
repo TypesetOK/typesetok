@@ -8,7 +8,7 @@ export type WorkspaceMode = 'writing' | 'typesetting';
 
 export interface TopSystemBarCallbacks {
   onMenuAction: (action: string, data?: unknown) => void;
-  onOpenCommandPalette: () => void;
+  onOpenCommandPalette: (anchorEl?: HTMLElement | null) => void;
   onViewModeChange: (mode: ViewMode) => void;
   onWorkspaceModeChange?: (mode: WorkspaceMode) => void;
   onExportPdf?: () => void;
@@ -76,6 +76,7 @@ const MENU_ITEMS: MenuItem[] = [
     ]
   },
   { type: 'separator' },
+  { labelHe: 'הדפסה מהירה', labelEn: 'Print', shortcut: 'Ctrl+P', action: 'print-document' } as any,
   { labelKey: 'menuExportPdf', shortcut: 'Ctrl+E', action: 'export-pdf' },
   { labelKey: 'menuExportEpub3', action: 'export-epub3' },
   { type: 'separator' },
@@ -235,14 +236,14 @@ export class TopSystemBar {
       if (next && next !== currentTitle) {
         this.callbacks.onRenameDocument?.(next);
       } else {
-        titleEl.textContent = this.isDirty ? `• ${currentTitle}` : currentTitle;
+        titleEl.textContent = currentTitle;
       }
     };
 
     const cancel = () => {
       if (committed) return;
       committed = true;
-      titleEl.textContent = this.isDirty ? `• ${currentTitle}` : currentTitle;
+      titleEl.textContent = currentTitle;
     };
 
     input.addEventListener('keydown', (e) => {
@@ -362,7 +363,7 @@ export class TopSystemBar {
     const search = el('button', 'tok-search-pill', { type: 'button', 'data-tour': 'command-palette', 'aria-keyshortcuts': 'Control+K' });
     search.appendChild(icon('search', 14));
     search.appendChild(el('span', undefined, undefined, t('topBarSearchPlaceholder')));
-    search.addEventListener('click', () => this.callbacks.onOpenCommandPalette());
+    search.addEventListener('click', () => this.callbacks.onOpenCommandPalette(search));
     start.appendChild(search);
 
     const undo = iconButton('undo', t('topBarUndo'), () => this.callbacks.onUndo?.(), { attrs: { 'aria-keyshortcuts': 'Control+Z', style: 'width:28px;height:28px;padding:0;' }, size: 14, className: 'tok-btn tok-btn-ghost tok-btn-sm' });
@@ -569,7 +570,8 @@ export class TopSystemBar {
       }
 
       const row = el('button', 'tok-quick-menu-item', { type: 'button', role: 'menuitem', tabindex: '-1' });
-      row.appendChild(el('span', undefined, undefined, t(item.labelKey)));
+      const leafLabel = item.labelKey ? t(item.labelKey) : (i18n.getLanguage() === 'en' ? (item as any).labelEn : (item as any).labelHe);
+      row.appendChild(el('span', undefined, undefined, leafLabel));
       if (item.shortcut) row.appendChild(kbd(item.shortcut));
       row.addEventListener('mouseenter', () => {
         closeSubmenu();

@@ -26,7 +26,7 @@ export class SacredPagesModal {
   private modal: ModalController;
   private callbacks: SacredPagesCallbacks;
   private isVisible = false;
-  private mode: 'dedication' | 'divider' = 'dedication';
+  private mode: 'dedication' | 'divider' | 'approbation' = 'dedication';
 
   private dedKind: 'ilui_nishmat' | 'refuah_shleima' | 'hatzlacha' | 'general_dedication' = 'ilui_nishmat';
   private heading = 'לעילוי נשמת';
@@ -36,6 +36,9 @@ export class SacredPagesModal {
   private bodyText = 'ת.נ.צ.ב.ה';
   private divTitle = 'חלק ראשון';
   private divSubtitle = '';
+  private approbTitle = 'הסכמת הרב';
+  private approbAuthor = '';
+  private approbBody = '';
   private ornamentId = 'menorah_divider';
   private startOnOdd = true;
 
@@ -81,12 +84,13 @@ export class SacredPagesModal {
     const body = el('div', 'tok-modal-form', { dir: i18n.getDirection(), style: 'padding:16px 20px;display:flex;flex-direction:column;gap:12px;' });
 
     const tabs = el('div', 'tok-seg tok-seg-compact');
-    const bDed = el('button', 'tok-seg-btn', { type: 'button', 'aria-pressed': String(this.mode === 'dedication') }, 'דף הקדשה / עילוי נשמת');
-    const bDiv = el('button', 'tok-seg-btn', { type: 'button', 'aria-pressed': String(this.mode === 'divider') }, 'דף חוצץ / שער');
+    const bDed = el('button', 'tok-seg-btn', { type: 'button', 'aria-pressed': String(this.mode === 'dedication') }, 'הקדשה / עילוי נשמת');
+    const bDiv = el('button', 'tok-seg-btn', { type: 'button', 'aria-pressed': String(this.mode === 'divider') }, 'חוצץ / שער');
+    const bApprob = el('button', 'tok-seg-btn', { type: 'button', 'aria-pressed': String(this.mode === 'approbation') }, 'הסכמות');
     bDed.addEventListener('click', () => { this.mode = 'dedication'; this.render(); });
     bDiv.addEventListener('click', () => { this.mode = 'divider'; this.render(); });
-    tabs.appendChild(bDed);
-    tabs.appendChild(bDiv);
+    bApprob.addEventListener('click', () => { this.mode = 'approbation'; this.render(); });
+    tabs.append(bDed, bDiv, bApprob);
     body.appendChild(tabs);
 
     if (this.mode === 'dedication') {
@@ -109,6 +113,16 @@ export class SacredPagesModal {
       body.appendChild(this.textField('שורת הורים / משפחה', this.parentsLine, (v) => { this.parentsLine = v; }));
       body.appendChild(this.textField('תאריך עברי / פטירה', this.dateLine, (v) => { this.dateLine = v; }, 'למשל: נלב״ע י״ד באדר תשפ״ד'));
       body.appendChild(this.textField('שורות סיום / פסוק', this.bodyText, (v) => { this.bodyText = v; }));
+    } else if (this.mode === 'approbation') {
+      body.appendChild(this.textField('כותרת ההסכמה', this.approbTitle, (v) => { this.approbTitle = v; }, 'למשל: הסכמת הגאון שליט״א'));
+      body.appendChild(this.textField('שם המסכים / התואר', this.approbAuthor, (v) => { this.approbAuthor = v; }));
+      const wrap = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:4px;' });
+      wrap.appendChild(el('label', 'tok-field-label', undefined, 'נוסח ההסכמה'));
+      const ta = el('textarea', 'tok-input', { rows: '5', placeholder: 'הדביקו או כתבו את נוסח ההסכמה...', style: 'resize:vertical;min-height:96px;' }) as HTMLTextAreaElement;
+      ta.value = this.approbBody;
+      ta.addEventListener('input', () => { this.approbBody = ta.value; });
+      wrap.appendChild(ta);
+      body.appendChild(wrap);
     } else {
       body.appendChild(this.textField('כותרת השער / החוצץ', this.divTitle, (v) => { this.divTitle = v; }));
       body.appendChild(this.textField('כותרת משנה', this.divSubtitle, (v) => { this.divSubtitle = v; }));
@@ -116,9 +130,13 @@ export class SacredPagesModal {
 
     body.appendChild(selectField('עיטור מרכזי', [
       { value: '', label: 'ללא עיטור' },
-      { value: 'menorah_divider', label: 'עיטור אמצעי קלאסי' },
+      { value: 'menorah_divider', label: 'עיטור מנורה קלאסי' },
       { value: 'crown_torah', label: 'כתר תורה' },
-      { value: 'floral_parasha', label: 'עיטור פרחים' }
+      { value: 'floral_parasha', label: 'עיטור פרחים' },
+      { value: 'star_tailpiece', label: 'עיטור סיום כוכב' },
+      { value: 'scroll_branch_classic', label: 'ענפי גלילה קלאסיים' },
+      { value: 'olive_laurel_wreath', label: 'ענפי זית ודפנה' },
+      { value: 'arabesque_diamond', label: 'ערבסקה יהלום' },
     ], this.ornamentId, (v) => { this.ornamentId = v; }));
 
     body.appendChild(switchRow('פתיחה בעמוד אי־זוגי (ימני בספר עברי)', this.startOnOdd, (v) => { this.startOnOdd = v; }));
@@ -136,6 +154,17 @@ export class SacredPagesModal {
             parents_line: this.parentsLine,
             date_line: this.dateLine,
             body_lines: this.bodyText.split('\n').map((s) => s.trim()).filter(Boolean),
+            ornament_id: this.ornamentId || undefined,
+            start_on_odd_page: this.startOnOdd,
+          });
+        } else if (this.mode === 'approbation') {
+          this.callbacks.onInsertDedication({
+            kind: 'general_dedication',
+            heading: this.approbTitle || 'הסכמה',
+            honoree: this.approbAuthor,
+            parents_line: '',
+            date_line: '',
+            body_lines: this.approbBody.split('\n').map((s) => s.trim()).filter(Boolean),
             ornament_id: this.ornamentId || undefined,
             start_on_odd_page: this.startOnOdd,
           });

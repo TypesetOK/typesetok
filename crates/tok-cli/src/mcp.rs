@@ -10,15 +10,16 @@ use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 use tok_core::hebrew::{vocalize_text, NikudOptions};
 use tok_engine_service::ai_ir::{
-    apply_ir_to_document_root, snapshot_document_root, validate_ir_plan, AI_CAPABILITIES_JSON,
+    apply_ir_to_document_root, create_document_root_from_template, snapshot_document_root,
+    validate_ir_plan, AI_CAPABILITIES_JSON,
 };
 use tok_engine_service::index_service::{generate_indexes_report, IndexAppendixConfig};
 use tok_engine_service::proof::proofread_sacred_text;
 use tok_engine_service::toc_service::generate_toc_preview;
 use tok_engine_service::{
     build_layout_diagnostics, evaluate_preflight, load_package_or_doc, manifest_for_root,
-    render_html_string, render_page_svg_preview, render_pdf_bytes, save_package, write_atomic,
-    PdfRenderRequest, PreflightRequest,
+    render_html_string, render_page_png_preview, render_page_svg_preview, render_pdf_bytes,
+    save_package, write_atomic, PdfRenderRequest, PreflightRequest,
 };
 use tok_typeset::engine::{TypesettingEngine, TypesettingEngineConfig};
 use tok_typeset::toc::TocConfig;
@@ -27,7 +28,7 @@ fn tools_schema() -> Value {
     json!([
         {
             "name": "tok_get_capabilities",
-            "description": "Return the full TypesetOK AI Action IR capability manifest JSON (48 typed operations).",
+            "description": "Return the full TypesetOK AI Action IR capability manifest JSON (55 typed operations).",
             "inputSchema": { "type": "object", "properties": {} }
         },
         {
@@ -149,7 +150,9 @@ fn tools_schema() -> Value {
                 "properties": {
                     "outputPath": { "type": "string" },
                     "title": { "type": "string" },
-                    "templateType": { "type": "string", "enum": ["gemara", "prose", "notes", "mikraot", "bulletin", "blank"] }
+                    "author": { "type": "string" },
+                    "templateType": { "type": "string", "enum": ["gemara", "prose", "notes", "mikraot", "bulletin", "blank"] },
+                    "pageSize": { "type": "string" }
                 }
             }
         },
@@ -167,13 +170,15 @@ fn tools_schema() -> Value {
         },
         {
             "name": "tok_render_page_preview",
-            "description": "Render an SVG preview of a specific page (0-based pageIndex) from a .tok or .json document.",
+            "description": "Render a visual preview of a specific page (0-based pageIndex) as rasterized PNG (default) or SVG from a .tok or .json document.",
             "inputSchema": {
                 "type": "object",
                 "required": ["inputPath"],
                 "properties": {
                     "inputPath": { "type": "string" },
                     "pageIndex": { "type": "integer", "minimum": 0 },
+                    "format": { "type": "string", "enum": ["png", "svg"] },
+                    "scale": { "type": "number", "minimum": 0.5, "maximum": 3.0 },
                     "outputPath": { "type": "string" }
                 }
             }
@@ -413,63 +418,13 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
                 .get("title")
                 .and_then(|v| v.as_str())
                 .unwrap_or("מסמך חדש");
+            let author = args.get("author").and_then(|v| v.as_str());
             let tpl = args
                 .get("templateType")
                 .and_then(|v| v.as_str())
                 .unwrap_or("gemara");
-            let mut root = tok_core::model::DocumentRoot::new(title);
-            root.commentary_sync_mode = Some("continuous".to_string());
-            root.metadata.document_settings = Some(json!({
-                "templateType": tpl,
-                "commentarySyncMode": "continuous"
-            }));
-            if tpl == "gemara" {
-                root.paragraph_styles = vec![
-                    tok_core::styles::ParagraphStyle {
-                        id: "gemara".into(),
-                        name: "גמרא".into(),
-                        font_family: "Frank Ruhl Libre".into(),
-                        font_size_pt: 13.0,
-                        line_height_pt: 18.0,
-                        font_weight: 700,
-                        ..Default::default()
-                    },
-                    tok_core::styles::ParagraphStyle {
-                        id: "rashi".into(),
-                        name: "רש״י".into(),
-                        font_family: "Noto Rashi Hebrew".into(),
-                        font_size_pt: 10.5,
-                        line_height_pt: 14.5,
-                        font_weight: 400,
-                        ..Default::default()
-                    },
-                    tok_core::styles::ParagraphStyle {
-                        id: "tosafot".into(),
-                        name: "תוספות".into(),
-                        font_family: "Noto Rashi Hebrew".into(),
-                        font_size_pt: 10.0,
-                        line_height_pt: 14.0,
-                        font_weight: 400,
-                        ..Default::default()
-                    },
-                ];
-                if let Some(sec) = root.sections.first_mut() {
-                    sec.layout_kind = Some("tzurat_hadaf".to_string());
-                    sec.flows.clear();
-                    sec.flows.push(tok_core::model::Flow::new(
-                        tok_core::model::FlowId::new("gemara"),
-                        tok_core::model::FlowType::Main,
-                    ));
-                    sec.flows.push(tok_core::model::Flow::new(
-                        tok_core::model::FlowId::new("rashi"),
-                        tok_core::model::FlowType::CommentA,
-                    ));
-                    sec.flows.push(tok_core::model::Flow::new(
-                        tok_core::model::FlowId::new("tosafot"),
-                        tok_core::model::FlowType::CommentB,
-                    ));
-                }
-            }
+            let page_size = args.get("pageSize").and_then(|v| v.as_str());
+            let root = create_document_root_from_template(title, author, tpl, page_size);
             let model = tok_core::model::DocumentModel::new(root);
             if out_path
                 .extension()
@@ -496,32 +451,63 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
             write_atomic(&out_path, html.as_bytes()).map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&json!({ "exported": true, "outputPath": out_path.to_string_lossy(), "bytes": html.len() })).map_err(|e| e.to_string())
         })(),
-        "tok_render_page_preview" => (|| {
-            let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
-            let page_idx = args.get("pageIndex").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-            let (model, _, _) =
-                load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
-            let engine =
-                TypesettingEngine::new(TypesettingEngineConfig::from_document_root(model.root()));
-            let pages = engine.typeset_document(model.root());
-            let page = pages.get(page_idx).ok_or_else(|| {
-                format!(
-                    "Page index {page_idx} out of range (pageCount={})",
-                    pages.len()
-                )
-            })?;
-            let svg = render_page_svg_preview(page, page_idx);
-            if let Some(raw_out) = args
-                .get("outputPath")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.trim().is_empty())
-            {
-                let out_path = validate_mcp_path(raw_out, false)?;
-                write_atomic(&out_path, svg.as_bytes()).map_err(|e| e.to_string())?;
-                return serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "format": "svg", "outputPath": out_path.to_string_lossy(), "bytes": svg.len() })).map_err(|e| e.to_string());
-            }
-            serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "svg", "svg": svg })).map_err(|e| e.to_string())
-        })(),
+        "tok_render_page_preview" => {
+            let outcome: Result<Value, String> = (|| {
+                let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
+                let page_idx = args.get("pageIndex").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                let fmt = args
+                    .get("format")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("png")
+                    .to_ascii_lowercase();
+                let scale = args.get("scale").and_then(|v| v.as_f64()).map(|s| s as f32);
+                let (model, _, _) =
+                    load_package_or_doc(&input.to_string_lossy(), 12).map_err(|e| e.to_string())?;
+                let engine = TypesettingEngine::new(TypesettingEngineConfig::from_document_root(
+                    model.root(),
+                ));
+                let pages = engine.typeset_document(model.root());
+                let page = pages.get(page_idx).ok_or_else(|| {
+                    format!(
+                        "Page index {page_idx} out of range (pageCount={})",
+                        pages.len()
+                    )
+                })?;
+                if fmt == "svg" {
+                    let svg = render_page_svg_preview(page, page_idx);
+                    if let Some(raw_out) = args
+                        .get("outputPath")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.trim().is_empty())
+                    {
+                        let out_path = validate_mcp_path(raw_out, false)?;
+                        write_atomic(&out_path, svg.as_bytes()).map_err(|e| e.to_string())?;
+                        return Ok(text_result(serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "format": "svg", "outputPath": out_path.to_string_lossy(), "bytes": svg.len() })).map_err(|e| e.to_string())?, false));
+                    }
+                    return Ok(text_result(serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "svg", "svg": svg })).map_err(|e| e.to_string())?, false));
+                }
+                let png = render_page_png_preview(page, &engine.font_manager, scale)?;
+                if let Some(raw_out) = args
+                    .get("outputPath")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    let out_path = validate_mcp_path(raw_out, false)?;
+                    write_atomic(&out_path, &png.bytes).map_err(|e| e.to_string())?;
+                    return Ok(text_result(serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "png", "mimeType": "image/png", "widthPx": png.width_px, "heightPx": png.height_px, "bytes": png.bytes.len(), "outputPath": out_path.to_string_lossy() })).map_err(|e| e.to_string())?, false));
+                }
+                Ok(json!({
+                    "content": [
+                        { "type": "image", "data": png.to_base64(), "mimeType": "image/png" },
+                        { "type": "text", "text": serde_json::to_string_pretty(&json!({ "pageIndex": page_idx, "pageCount": pages.len(), "format": "png", "mimeType": "image/png", "widthPx": png.width_px, "heightPx": png.height_px, "bytes": png.bytes.len() })).map_err(|e| e.to_string())? }
+                    ]
+                }))
+            })();
+            return match outcome {
+                Ok(val) => Ok(val),
+                Err(e) => Ok(text_result(e, true)),
+            };
+        }
         "tok_get_layout_diagnostics" => (|| {
             let input = validate_mcp_path(req_str(args, "inputPath")?, true)?;
             let target_page = args

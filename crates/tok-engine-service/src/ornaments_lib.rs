@@ -84,14 +84,26 @@ pub fn import_local_ornament(
     fs::copy(src_path, &dest_path)?;
 
     let meta = fs::metadata(&dest_path)?;
-    let stem = dest_path
+    let raw_stem = src_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let stem = raw_stem.map(str::to_string).unwrap_or_else(|| {
+        dest_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("ornament")
+            .to_string()
+    });
+    let safe_id = dest_path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("ornament")
         .to_string();
 
     Ok(LocalOrnamentEntry {
-        id: stem.clone(),
+        id: safe_id,
         name: stem,
         path: dest_path.to_string_lossy().into_owned(),
         format: ext.to_ascii_lowercase(),

@@ -177,6 +177,75 @@ pub fn handle_tok_asset_protocol<R: tauri::Runtime>(
             }
             return;
         }
+        if uri_path.starts_with("/ornaments/") || uri_path.starts_with("/images/") {
+            let is_ornament = uri_path.starts_with("/ornaments/");
+            let prefix = if is_ornament {
+                "/ornaments/"
+            } else {
+                "/images/"
+            };
+            let raw_rel = uri_path.strip_prefix(prefix).unwrap_or("");
+            let decoded = percent_decode(raw_rel);
+            let rel_name = match decoded {
+                Some(name)
+                    if !name.is_empty()
+                        && !name.contains('/')
+                        && !name.contains('\\')
+                        && !name.contains("..")
+                        && !name.contains('\0') =>
+                {
+                    name
+                }
+                _ => {
+                    responder.respond(empty_response(StatusCode::BAD_REQUEST));
+                    return;
+                }
+            };
+            let ext = Path::new(&rel_name)
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase())
+                .unwrap_or_default();
+            let mime = match ext.as_str() {
+                "png" => "image/png",
+                "jpg" | "jpeg" => "image/jpeg",
+                "svg" => "image/svg+xml",
+                "webp" => "image/webp",
+                "gif" => "image/gif",
+                _ => {
+                    responder.respond(empty_response(StatusCode::UNSUPPORTED_MEDIA_TYPE));
+                    return;
+                }
+            };
+            let subdir = if is_ornament { "ornaments" } else { "images" };
+            let local_path = state.user_data_dir.join(subdir).join(&rel_name);
+            let bytes_opt = if local_path.is_file() {
+                fs::read(&local_path).ok()
+            } else {
+                // Also allow reading embedded assets directly from the active .tok package.
+                let pkg_key = format!("{subdir}/{rel_name}");
+                state
+                    .session
+                    .lock()
+                    .ok()
+                    .and_then(|sess| sess.get_asset_bytes(&pkg_key))
+            };
+            match bytes_opt {
+                Some(bytes) => {
+                    let resp = Response::builder()
+                        .status(StatusCode::OK)
+                        .header(CONTENT_TYPE, mime)
+                        .header("X-Content-Type-Options", "nosniff")
+                        .header("Cache-Control", "private, max-age=3600")
+                        .header("Access-Control-Allow-Origin", &allow_origin)
+                        .body(bytes)
+                        .unwrap_or_else(|_| empty_response(StatusCode::INTERNAL_SERVER_ERROR));
+                    responder.respond(resp);
+                }
+                None => responder.respond(empty_response(StatusCode::NOT_FOUND)),
+            }
+            return;
+        }
         let fonts_dir = state.fonts_dir.clone();
         match resolve_authorized_font_file(&fonts_dir, &uri_path) {
             Ok((file_path, mime)) => match fs::read(&file_path) {

@@ -63,18 +63,29 @@ pub struct ValidatedOtzariaUri {
     pub route: String,
 }
 
-/// Validates an `otzaria://` deep link before launching.
+/// Validates an `otzaria://` or `zayit://` deep link before launching.
 pub fn validate_otzaria_uri(raw: &str) -> Result<ValidatedOtzariaUri, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("Empty Otzaria URI".to_string());
+        return Err("Empty deep-link URI".to_string());
     }
     if trimmed.chars().any(|c| c.is_control()) {
-        return Err("Otzaria URI contains control characters".to_string());
+        return Err("Deep-link URI contains control characters".to_string());
     }
     let lower = trimmed.to_ascii_lowercase();
+    if let Some(rest_lower) = lower.strip_prefix("zayit://") {
+        let rest = &trimmed["zayit://".len()..];
+        let allowed_zayit = rest_lower.starts_with("book/") || rest_lower.starts_with("search");
+        if !allowed_zayit {
+            return Err(format!("Unsupported Zayit deep-link route: {}", rest));
+        }
+        return Ok(ValidatedOtzariaUri {
+            uri: trimmed.to_string(),
+            route: format!("zayit:{rest}"),
+        });
+    }
     if !lower.starts_with("otzaria://") {
-        return Err("Unsupported URI scheme: expected otzaria://".to_string());
+        return Err("Unsupported URI scheme: expected otzaria:// or zayit://".to_string());
     }
     let rest = &trimmed["otzaria://".len()..];
     let rest_lower = &lower["otzaria://".len()..];
@@ -89,6 +100,32 @@ pub fn validate_otzaria_uri(raw: &str) -> Result<ValidatedOtzariaUri, String> {
         uri: trimmed.to_string(),
         route: rest.to_string(),
     })
+}
+
+/// Checks whether the `zayit://` protocol handler is registered in the Windows registry.
+#[cfg(windows)]
+pub fn is_zayit_protocol_registered() -> bool {
+    use winreg::enums::{HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+    let candidates = [
+        (
+            HKEY_CURRENT_USER,
+            "Software\\Classes\\zayit\\shell\\open\\command",
+        ),
+        (
+            HKEY_LOCAL_MACHINE,
+            "Software\\Classes\\zayit\\shell\\open\\command",
+        ),
+        (HKEY_CLASSES_ROOT, "zayit\\shell\\open\\command"),
+    ];
+    candidates
+        .iter()
+        .any(|(root, sub)| RegKey::predef(*root).open_subkey(sub).is_ok())
+}
+
+#[cfg(not(windows))]
+pub fn is_zayit_protocol_registered() -> bool {
+    false
 }
 
 /// Extracts the executable path from a Windows `shell\open\command` registry value.
@@ -479,13 +516,19 @@ pub async fn probe_bridge_async(base_url: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Launches an `otzaria://` deep link using the OS protocol handler or portable executable fallback.
+/// Launches an `otzaria://` or `zayit://` deep link using the OS protocol handler or portable executable fallback.
 pub fn launch_otzaria_deep_link(
     app: &AppHandle,
     raw_uri: &str,
     portable_path: Option<&str>,
 ) -> Result<(), String> {
     let validated = validate_otzaria_uri(raw_uri)?;
+    if validated.uri.to_ascii_lowercase().starts_with("zayit://") {
+        return app
+            .opener()
+            .open_url(&validated.uri, None::<&str>)
+            .map_err(|e| format!("Failed to open Zayit deep link: {}", e));
+    }
     let report = detect_otzaria_status(portable_path, None);
 
     match report.status {
@@ -894,6 +937,10 @@ mod tests {
         )
         .is_ok());
         assert!(validate_otzaria_uri("otzaria://open/search?q=test").is_ok());
+        assert!(validate_otzaria_uri("zayit://book/104/line/31965").is_ok());
+        assert!(validate_otzaria_uri("zayit://book/104").is_ok());
+        assert!(validate_otzaria_uri("zayit://search?q=shabbat").is_ok());
+        assert!(validate_otzaria_uri("zayit://exec/bad").is_err());
     }
 
     #[test]

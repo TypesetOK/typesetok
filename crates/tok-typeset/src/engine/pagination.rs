@@ -955,12 +955,10 @@ impl TypesettingEngine {
             .and_then(|pn| pn.get("ornamentId"))
             .and_then(|v| v.as_str())
             .unwrap_or("none");
-        // A numbering ornament always frames the number (it is not a separate decoration).
-        let embed_in_ornament = ornament_id != "none"
-            || pn_opt
-                .and_then(|pn| pn.get("ornamentEmbedNumber"))
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
+        let embed_in_ornament = pn_opt
+            .and_then(|pn| pn.get("ornamentEmbedNumber"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(ornament_id != "none");
         let orn_w = pn_opt
             .and_then(|pn| pn.get("ornamentWidthPt"))
             .and_then(|v| v.as_f64())
