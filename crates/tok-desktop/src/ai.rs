@@ -640,7 +640,10 @@ fn apply_auth_headers(
     api_key: Option<&str>,
 ) -> reqwest::RequestBuilder {
     match provider {
-        AiProvider::Ollama | AiProvider::LmStudio | AiProvider::Openai | AiProvider::OpenaiCompatible => {
+        AiProvider::Ollama
+        | AiProvider::LmStudio
+        | AiProvider::Openai
+        | AiProvider::OpenaiCompatible => {
             if let Some(key) = api_key {
                 req = req.bearer_auth(key);
             }
@@ -1141,7 +1144,10 @@ pub async fn test_connection(
 
     let models = match provider {
         AiProvider::Ollama => parse_ollama_models(&json_val),
-        AiProvider::LmStudio | AiProvider::Openai | AiProvider::OpenaiCompatible | AiProvider::Anthropic => parse_openai_models(&json_val),
+        AiProvider::LmStudio
+        | AiProvider::Openai
+        | AiProvider::OpenaiCompatible
+        | AiProvider::Anthropic => parse_openai_models(&json_val),
         AiProvider::Gemini => parse_gemini_models(&json_val),
     };
 
@@ -1631,7 +1637,9 @@ pub(crate) fn extract_chat_content(
         serde_json::from_str(raw_body).map_err(|e| format!("Invalid AI response JSON: {e}"))?;
     match provider {
         AiProvider::Ollama => parse_ollama_chat_content(&json_val),
-        AiProvider::OpenaiCompatible => parse_openai_chat_content(&json_val),
+        AiProvider::LmStudio | AiProvider::Openai | AiProvider::OpenaiCompatible => {
+            parse_openai_chat_content(&json_val)
+        }
         AiProvider::Anthropic => parse_anthropic_chat_content(&json_val),
         AiProvider::Gemini => parse_gemini_chat_content(&json_val),
     }
@@ -1978,7 +1986,10 @@ fn is_tools_rejected(status: u16, body: &str) -> bool {
 
 fn attach_tools_to_payload(provider: AiProvider, payload: &mut Value) {
     match provider {
-        AiProvider::Ollama | AiProvider::LmStudio | AiProvider::Openai | AiProvider::OpenaiCompatible => {
+        AiProvider::Ollama
+        | AiProvider::LmStudio
+        | AiProvider::Openai
+        | AiProvider::OpenaiCompatible => {
             payload["tools"] = crate::ai_tools::openai_tool_definitions();
         }
         AiProvider::Anthropic => {
@@ -2082,7 +2093,11 @@ async fn run_command_plan_impl(
             }
             turns.push(user_msg);
         }
-        AiProvider::LmStudio | AiProvider::Openai | AiProvider::OpenaiCompatible | AiProvider::Anthropic | AiProvider::Gemini => {
+        AiProvider::LmStudio
+        | AiProvider::Openai
+        | AiProvider::OpenaiCompatible
+        | AiProvider::Anthropic
+        | AiProvider::Gemini => {
             let user_content = if let Some((ref mime, ref b64)) = screenshot {
                 json!([
                     { "type": "text", "text": user_message },
