@@ -10,7 +10,8 @@ use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 use tok_core::hebrew::{vocalize_text, NikudOptions};
 use tok_engine_service::ai_ir::{
-    apply_ir_to_document_root, snapshot_document_root, validate_ir_plan, AI_CAPABILITIES_JSON,
+    apply_ir_to_document_root, create_document_root_from_template, snapshot_document_root,
+    validate_ir_plan, AI_CAPABILITIES_JSON,
 };
 use tok_engine_service::index_service::{generate_indexes_report, IndexAppendixConfig};
 use tok_engine_service::proof::proofread_sacred_text;
@@ -27,7 +28,7 @@ fn tools_schema() -> Value {
     json!([
         {
             "name": "tok_get_capabilities",
-            "description": "Return the full TypesetOK AI Action IR capability manifest JSON (48 typed operations).",
+            "description": "Return the full TypesetOK AI Action IR capability manifest JSON (55 typed operations).",
             "inputSchema": { "type": "object", "properties": {} }
         },
         {
@@ -149,7 +150,9 @@ fn tools_schema() -> Value {
                 "properties": {
                     "outputPath": { "type": "string" },
                     "title": { "type": "string" },
-                    "templateType": { "type": "string", "enum": ["gemara", "prose", "notes", "mikraot", "bulletin", "blank"] }
+                    "author": { "type": "string" },
+                    "templateType": { "type": "string", "enum": ["gemara", "prose", "notes", "mikraot", "bulletin", "blank"] },
+                    "pageSize": { "type": "string" }
                 }
             }
         },
@@ -410,27 +413,10 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i64, String)> {
         "tok_create_document" => (|| {
             let out_path = validate_mcp_path(req_str(args, "outputPath")?, false)?;
             let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("מסמך חדש");
+            let author = args.get("author").and_then(|v| v.as_str());
             let tpl = args.get("templateType").and_then(|v| v.as_str()).unwrap_or("gemara");
-            let mut root = tok_core::model::DocumentRoot::new(title);
-            root.commentary_sync_mode = Some("continuous".to_string());
-            root.metadata.document_settings = Some(json!({
-                "templateType": tpl,
-                "commentarySyncMode": "continuous"
-            }));
-            if tpl == "gemara" {
-                root.paragraph_styles = vec![
-                    tok_core::styles::ParagraphStyle { id: "gemara".into(), name: "גמרא".into(), font_family: "Frank Ruhl Libre".into(), font_size_pt: 13.0, line_height_pt: 18.0, font_weight: 700, ..Default::default() },
-                    tok_core::styles::ParagraphStyle { id: "rashi".into(), name: "רש״י".into(), font_family: "Noto Rashi Hebrew".into(), font_size_pt: 10.5, line_height_pt: 14.5, font_weight: 400, ..Default::default() },
-                    tok_core::styles::ParagraphStyle { id: "tosafot".into(), name: "תוספות".into(), font_family: "Noto Rashi Hebrew".into(), font_size_pt: 10.0, line_height_pt: 14.0, font_weight: 400, ..Default::default() },
-                ];
-                if let Some(sec) = root.sections.first_mut() {
-                    sec.layout_kind = Some("tzurat_hadaf".to_string());
-                    sec.flows.clear();
-                    sec.flows.push(tok_core::model::Flow::new(tok_core::model::FlowId::new("gemara"), tok_core::model::FlowType::Main));
-                    sec.flows.push(tok_core::model::Flow::new(tok_core::model::FlowId::new("rashi"), tok_core::model::FlowType::CommentA));
-                    sec.flows.push(tok_core::model::Flow::new(tok_core::model::FlowId::new("tosafot"), tok_core::model::FlowType::CommentB));
-                }
-            }
+            let page_size = args.get("pageSize").and_then(|v| v.as_str());
+            let root = create_document_root_from_template(title, author, tpl, page_size);
             let model = tok_core::model::DocumentModel::new(root);
             if out_path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("tok")) {
                 let manifest = manifest_for_root(model.root());

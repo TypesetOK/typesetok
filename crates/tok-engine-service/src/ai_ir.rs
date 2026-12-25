@@ -2435,6 +2435,167 @@ fn shield_divine_names_in_text(input: &str) -> String {
     out
 }
 
+/// Applies template defaults (settings, optional margins, flows, and commentary fonts) onto a `DocumentRoot`.
+/// Shared by `SetTemplate`, `SetLayoutTemplatePreset`, and headless document creation.
+pub fn apply_template_preset_to_root(
+    root: &mut DocumentRoot,
+    template_type: &str,
+    page_preset: Option<&str>,
+    apply_default_fonts: bool,
+    apply_default_margins: bool,
+) {
+    let obj = ensure_doc_settings_obj(root);
+    obj.insert("templateType".into(), json!(template_type));
+    if let Some(pp) = page_preset {
+        obj.insert("pageSize".into(), json!(pp));
+    }
+    if apply_default_margins {
+        let (top, bot, ins, out) = match template_type {
+            "gemara" | "mikraot" => (18.0, 20.0, 20.0, 16.0),
+            _ => (22.0, 22.0, 24.0, 18.0),
+        };
+        obj.insert("marginTopMm".into(), json!(top));
+        obj.insert("marginBottomMm".into(), json!(bot));
+        obj.insert("marginInsideMm".into(), json!(ins));
+        obj.insert("marginOutsideMm".into(), json!(out));
+    }
+    if apply_default_fonts && (template_type == "gemara" || template_type == "mikraot") {
+        let ensure_style = |styles: &mut Vec<ParagraphStyle>,
+                            id: &str,
+                            name: &str,
+                            font: &str,
+                            sz: f32,
+                            lh: f32,
+                            wt: u16| {
+            if let Some(s) = styles.iter_mut().find(|s| s.id == id) {
+                s.font_family = font.to_string();
+                s.font_size_pt = sz;
+                s.line_height_pt = lh;
+                s.font_weight = wt;
+            } else {
+                styles.push(ParagraphStyle {
+                    id: id.to_string(),
+                    name: name.to_string(),
+                    font_family: font.to_string(),
+                    font_size_pt: sz,
+                    line_height_pt: lh,
+                    font_weight: wt,
+                    ..Default::default()
+                });
+            }
+        };
+        if template_type == "gemara" {
+            ensure_style(
+                &mut root.paragraph_styles,
+                "gemara",
+                "גמרא",
+                "Frank Ruhl Libre",
+                13.0,
+                18.0,
+                700,
+            );
+            ensure_style(
+                &mut root.paragraph_styles,
+                "rashi",
+                "רש״י",
+                "Noto Rashi Hebrew",
+                10.5,
+                14.5,
+                400,
+            );
+            ensure_style(
+                &mut root.paragraph_styles,
+                "tosafot",
+                "תוספות",
+                "Noto Rashi Hebrew",
+                10.0,
+                14.0,
+                400,
+            );
+            if let Some(sec) = root.sections.first_mut() {
+                sec.layout_kind = Some("tzurat_hadaf".to_string());
+                for req in [
+                    ("gemara", FlowType::Main),
+                    ("rashi", FlowType::CommentA),
+                    ("tosafot", FlowType::CommentB),
+                ] {
+                    if !sec.flows.iter().any(|f| f.id.0 == req.0) {
+                        sec.flows.push(Flow::new(FlowId::new(req.0), req.1));
+                    }
+                }
+            }
+        } else {
+            ensure_style(
+                &mut root.paragraph_styles,
+                "mikra",
+                "מקרא",
+                "Frank Ruhl Libre",
+                13.5,
+                19.0,
+                700,
+            );
+            ensure_style(
+                &mut root.paragraph_styles,
+                "rashi",
+                "רש״י",
+                "Noto Rashi Hebrew",
+                10.0,
+                13.5,
+                400,
+            );
+            ensure_style(
+                &mut root.paragraph_styles,
+                "ramban",
+                "רמב״ן",
+                "Noto Rashi Hebrew",
+                10.0,
+                13.5,
+                400,
+            );
+            if let Some(sec) = root.sections.first_mut() {
+                for req in [
+                    ("mikra", FlowType::Main),
+                    ("rashi", FlowType::CommentA),
+                    ("ramban", FlowType::CommentB),
+                ] {
+                    if !sec.flows.iter().any(|f| f.id.0 == req.0) {
+                        sec.flows.push(Flow::new(FlowId::new(req.0), req.1));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Creates a new canonical `DocumentRoot` initialized from a template preset.
+/// Used by both `tok-desktop` and `tok-cli` MCP `tok_create_document` tools.
+pub fn create_document_root_from_template(
+    title: &str,
+    author: Option<&str>,
+    template_type: &str,
+    page_size: Option<&str>,
+) -> DocumentRoot {
+    let mut root = DocumentRoot::new(title);
+    if let Some(a) = author.filter(|s| !s.trim().is_empty()) {
+        root.metadata.author = Some(a.trim().to_string());
+    }
+    root.commentary_sync_mode = Some("continuous".to_string());
+    if template_type == "gemara" || template_type == "mikraot" {
+        if let Some(sec) = root.sections.first_mut() {
+            sec.flows.clear();
+        }
+    }
+    apply_template_preset_to_root(
+        &mut root,
+        template_type,
+        page_size,
+        true,
+        template_type == "gemara" || template_type == "mikraot",
+    );
+    ensure_doc_settings_obj(&mut root).insert("commentarySyncMode".into(), json!("continuous"));
+    root
+}
+
 fn reindex_flow(flow: &mut Flow) {
     for (i, p) in flow.paragraphs.iter_mut().enumerate() {
         p.index = FractionalIndex::new(format!("a{i:05}"));
@@ -2558,7 +2719,7 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                 Ok(())
             }
             AiIrOp::SetTemplate { template_type } => {
-                ensure_doc_settings_obj(root).insert("templateType".into(), json!(template_type));
+                apply_template_preset_to_root(root, template_type, None, true, false);
                 Ok(())
             }
             AiIrOp::SetTypographyPolicy {
@@ -4036,54 +4197,13 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                 apply_default_fonts,
                 apply_default_margins,
             } => {
-                let obj = ensure_doc_settings_obj(root);
-                obj.insert("templateType".into(), json!(template_type));
-                if let Some(pp) = page_preset {
-                    obj.insert("pageSize".into(), json!(pp));
-                }
-                if apply_default_margins.unwrap_or(true) {
-                    let (top, bot, ins, out) = match template_type.as_str() {
-                        "gemara" | "mikraot" => (18.0, 20.0, 20.0, 16.0),
-                        _ => (22.0, 22.0, 24.0, 18.0),
-                    };
-                    obj.insert("marginTopMm".into(), json!(top));
-                    obj.insert("marginBottomMm".into(), json!(bot));
-                    obj.insert("marginInsideMm".into(), json!(ins));
-                    obj.insert("marginOutsideMm".into(), json!(out));
-                }
-                if apply_default_fonts.unwrap_or(true) && (template_type == "gemara" || template_type == "mikraot") {
-                    let ensure_style = |styles: &mut Vec<ParagraphStyle>, id: &str, name: &str, font: &str, sz: f32, lh: f32, wt: u16| {
-                        if let Some(s) = styles.iter_mut().find(|s| s.id == id) {
-                            s.font_family = font.to_string();
-                            s.font_size_pt = sz;
-                            s.line_height_pt = lh;
-                            s.font_weight = wt;
-                        } else {
-                            styles.push(ParagraphStyle {
-                                id: id.to_string(),
-                                name: name.to_string(),
-                                font_family: font.to_string(),
-                                font_size_pt: sz,
-                                line_height_pt: lh,
-                                font_weight: wt,
-                                ..Default::default()
-                            });
-                        }
-                    };
-                    ensure_style(&mut root.paragraph_styles, "gemara", "גמרא", "Frank Ruhl Libre", 13.0, 18.0, 700);
-                    ensure_style(&mut root.paragraph_styles, "rashi", "רש״י", "Noto Rashi Hebrew", 10.5, 14.5, 400);
-                    ensure_style(&mut root.paragraph_styles, "tosafot", "תוספות", "Noto Rashi Hebrew", 10.0, 14.0, 400);
-                    if template_type == "gemara" {
-                        if let Some(sec) = root.sections.first_mut() {
-                            sec.layout_kind = Some("tzurat_hadaf".to_string());
-                            for req in [("gemara", FlowType::Main), ("rashi", FlowType::CommentA), ("tosafot", FlowType::CommentB)] {
-                                if !sec.flows.iter().any(|f| f.id.0 == req.0) {
-                                    sec.flows.push(Flow::new(FlowId::new(req.0), req.1));
-                                }
-                            }
-                        }
-                    }
-                }
+                apply_template_preset_to_root(
+                    root,
+                    template_type,
+                    page_preset.as_deref(),
+                    apply_default_fonts.unwrap_or(true),
+                    apply_default_margins.unwrap_or(true),
+                );
                 Ok(())
             }
             AiIrOp::ApplySpanStyle {
