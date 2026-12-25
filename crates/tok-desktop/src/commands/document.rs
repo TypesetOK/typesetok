@@ -34,7 +34,8 @@ pub async fn tok_open_document(
     let session = Arc::clone(&state.session);
     let fonts_dir = optional_fonts_dir(&state.fonts_dir);
 
-    tauri::async_runtime::spawn_blocking(move || {
+    let resolved_str = resolved.to_string_lossy().into_owned();
+    let res = tauri::async_runtime::spawn_blocking(move || {
         let mut guard = session
             .lock()
             .map_err(|_| "WorkspaceSession lock poisoned".to_string())?;
@@ -44,7 +45,9 @@ pub async fn tok_open_document(
         serde_json::to_value(model.root()).map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    state.agent_api.set_active_doc_path(Some(resolved_str));
+    Ok(res)
 }
 
 #[tauri::command]
@@ -61,7 +64,8 @@ pub async fn tok_save_document(
     let session = Arc::clone(&state.session);
     let fonts_dir = optional_fonts_dir(&state.fonts_dir);
 
-    tauri::async_runtime::spawn_blocking(move || {
+    let target_str = target_path.to_string_lossy().into_owned();
+    let res = tauri::async_runtime::spawn_blocking(move || {
         let mut guard = session
             .lock()
             .map_err(|_| "WorkspaceSession lock poisoned".to_string())?;
@@ -73,13 +77,15 @@ pub async fn tok_save_document(
                 assets_from.as_deref(),
             )
             .map_err(|e| e.to_string())?;
-        Ok(SaveDocumentResponse {
+        Ok::<SaveDocumentResponse, String>(SaveDocumentResponse {
             success: true,
             file_path: target_path.to_string_lossy().into_owned(),
         })
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    state.agent_api.set_active_doc_path(Some(target_str));
+    Ok(res)
 }
 
 #[tauri::command]
