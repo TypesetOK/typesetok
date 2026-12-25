@@ -2577,7 +2577,7 @@ pub fn create_document_root_from_template(
 ) -> DocumentRoot {
     let mut root = DocumentRoot::new(title);
     if let Some(a) = author.filter(|s| !s.trim().is_empty()) {
-        root.metadata.author = Some(a.trim().to_string());
+        root.metadata.author = a.trim().to_string();
     }
     root.commentary_sync_mode = Some("continuous".to_string());
     if template_type == "gemara" || template_type == "mikraot" {
@@ -4135,7 +4135,7 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                         .clone()
                         .unwrap_or_else(|| default_sid.clone());
                     let mut node =
-                        ParagraphNode::new(FractionalIndex::new("z0000"), sid, spec.text.clone());
+                        ParagraphNode::new(FractionalIndex::new("z0000"), sid, &spec.text);
                     if spec.drop_cap == Some(true) {
                         node = node.with_drop_cap(DropCapConfig {
                             enabled: true,
@@ -4172,7 +4172,7 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                         .clone()
                         .unwrap_or_else(|| default_sid.clone());
                     let mut node =
-                        ParagraphNode::new(FractionalIndex::new("z0000"), sid, spec.text.clone());
+                        ParagraphNode::new(FractionalIndex::new("z0000"), sid, &spec.text);
                     if spec.drop_cap == Some(true) {
                         node = node.with_drop_cap(DropCapConfig {
                             enabled: true,
@@ -4289,10 +4289,10 @@ mod tests {
     use crate::create_sample_hebrew_document;
 
     #[test]
-    fn capability_manifest_v2_parses_and_every_example_validates() {
+    fn capability_manifest_v3_parses_and_every_example_validates() {
         let manifest = get_capabilities_manifest().unwrap();
         let ops = manifest["ops"].as_array().unwrap();
-        assert_eq!(ops.len(), 48);
+        assert_eq!(ops.len(), 55);
         let compact = build_compact_capabilities_json();
         assert!(compact.len() < AI_CAPABILITIES_JSON.len());
 

@@ -1631,7 +1631,9 @@ pub(crate) fn extract_chat_content(
         serde_json::from_str(raw_body).map_err(|e| format!("Invalid AI response JSON: {e}"))?;
     match provider {
         AiProvider::Ollama => parse_ollama_chat_content(&json_val),
-        AiProvider::OpenaiCompatible => parse_openai_chat_content(&json_val),
+        AiProvider::LmStudio | AiProvider::Openai | AiProvider::OpenaiCompatible => {
+            parse_openai_chat_content(&json_val)
+        }
         AiProvider::Anthropic => parse_anthropic_chat_content(&json_val),
         AiProvider::Gemini => parse_gemini_chat_content(&json_val),
     }
