@@ -71,6 +71,14 @@ import { otzariaService, buildLinkMetaFromMatch } from './services/otzariaServic
 import { detectPrimaryTorahReference } from './services/otzariaRefDetector.js';
 import { showOtzariaMatchModal } from './components/OtzariaMatchModal.js';
 import { showOtzariaContextMenu, closeOtzariaContextMenu, ensureOtzariaStyles } from './components/OtzariaContextMenu.js';
+import { installGlobalContextMenuGuard, closeAllContextMenus } from './components/ContextMenu.js';
+import {
+  resolvePageParagraphRange,
+  insertBlankPageParagraphs,
+  duplicatePageParagraphs,
+  deletePageParagraphs,
+  swapAdjacentPageRanges,
+} from './utils/pageOps.js';
 import { PageDescriptor } from 'tok-viewer';
 import { ViewMode, MultiFlowItem, StyleToken, DocumentSettings, TypographySettings } from './types';
 import { StoryToolbar, type StoryAlignmentValue, type StoryDirectionValue } from './components/StoryToolbar';
@@ -286,6 +294,7 @@ export class TypesetOkApp {
   private activeTypesetAbortController: AbortController | null = null;
   private pendingModifiedNodeId: string | null | undefined = undefined;
   private latestPreflightReport: PreflightReport | null = null;
+  private cleanupContextMenuGuard: (() => void) | null = null;
   private documentState: MultiFlowDocumentState = {
     title: 'ספר קריאה וטקסט רציף.tok',
     templateType: 'prose',
@@ -391,6 +400,10 @@ export class TypesetOkApp {
     this.topBar.setHasOpenDocument(false);
     this.setWorkspaceMode(this.currentWorkspaceMode);
     this.initStartupState();
+    this.cleanupContextMenuGuard?.();
+    this.cleanupContextMenuGuard = installGlobalContextMenuGuard({
+      onClipboardUnavailable: () => this.showToast(t('toastClipboardUnavailable'), true),
+    });
   }
 
   private initPluginEngine(): void {
@@ -516,6 +529,11 @@ export class TypesetOkApp {
         this.updatePageStats(idx);
       },
       onAddPage: () => this.addNewPage(),
+      onInsertBlankPageBefore: (idx) => this.insertBlankPageAt(idx, 'before'),
+      onInsertBlankPageAfter: (idx) => this.insertBlankPageAt(idx, 'after'),
+      onDuplicatePage: (idx) => this.duplicatePage(idx),
+      onMovePage: (idx, dir) => this.movePage(idx, dir),
+      onDeletePage: (idx) => this.deletePage(idx),
       onAddFlow: () => this.customFlowModal.show(),
       onSelectFlow: (flowId) => {
         this.switchActiveFlow(flowId);
@@ -1890,6 +1908,9 @@ export class TypesetOkApp {
     if (typeof document !== 'undefined') {
       document.removeEventListener('selectionchange', this.onDocumentSelectionChange);
     }
+    this.cleanupContextMenuGuard?.();
+    this.cleanupContextMenuGuard = null;
+    closeAllContextMenus();
     this.storyToolbar?.destroy();
     this.storyEditor?.destroy();
     this.canvas?.destroy();
@@ -4166,6 +4187,8 @@ export class TypesetOkApp {
         selectedText,
         existingLinkUrl,
         status,
+        editTarget: editorEl,
+        onClipboardUnavailable: () => this.showToast(t('toastClipboardUnavailable'), true),
         onSearch: () => {
           void this.handleOtzariaSearch(selectedText);
         },
@@ -5419,6 +5442,7 @@ export class TypesetOkApp {
     }
     this.endInlinePageEdit(false);
     closeOtzariaContextMenu();
+    closeAllContextMenus();
     if (this.findBar) {
       this.toggleFindReplaceBar(false);
     }
@@ -6316,6 +6340,111 @@ export class TypesetOkApp {
       const newGematria = this.pages[newIdx]?.gematriaNumber
         || (isGemara ? formatGemaraDafAmud(newIdx) : toHebrewGematria(newIdx + 1));
       this.showToast(tf('toastPageAdded', { page: newGematria, index: newIdx + 1 }));
+    });
+  }
+
+  private getActiveFlowForPageOps(): { flowId: string; paras: StoryParagraph[]; defaultStyleId: string } {
+    if (this.storyEditor && this.activeFlowId) {
+      this.documentState.flows[this.activeFlowId] = this.storyEditor.getStory(true);
+    }
+    const flowId = this.activeFlowId || 'gemara';
+    const paras = this.documentState.flows[flowId] || [];
+    const defaultStyleId = flowId === 'gemara' ? 'style-gemara-main' : 'style-rashi-body';
+    return { flowId, paras, defaultStyleId };
+  }
+
+  private applyPageOpResult(flowId: string, updated: StoryParagraph[], focusPageIndex: number, allowShrink = false): Promise<void> {
+    this.documentState.flows[flowId] = updated;
+    if (this.storyEditor) {
+      this.storyEditor.loadStory(updated);
+    }
+    if (allowShrink && this.pages.length > 1) {
+      this.pages = this.pages.slice(0, this.pages.length - 1);
+    }
+    this.setDirty(true);
+    return this.repaginateAndSync(false).then(() => {
+      const targetIdx = Math.min(Math.max(0, focusPageIndex), Math.max(0, this.pages.length - 1));
+      this.canvas.scrollToPage(targetIdx);
+      this.updatePageStats(targetIdx);
+    });
+  }
+
+  private insertBlankPageAt(pageIndex: number, position: 'before' | 'after'): void {
+    const { flowId, paras, defaultStyleId } = this.getActiveFlowForPageOps();
+    const pagesHtml = this.pages.map((p) => p.htmlContent);
+    const range = resolvePageParagraphRange(paras, pageIndex, pagesHtml) ?? {
+      start: position === 'before' ? 0 : paras.length,
+      end: position === 'before' ? 0 : paras.length,
+      isBlank: true,
+    };
+    const newId = `p-blank-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const { paragraphs: updated } = insertBlankPageParagraphs(paras, range, position, defaultStyleId, newId);
+    const targetIdx = position === 'before' ? pageIndex : pageIndex + 1;
+    void this.applyPageOpResult(flowId, updated, targetIdx).then(() => {
+      const clampedIdx = Math.min(Math.max(0, targetIdx), Math.max(0, this.pages.length - 1));
+      const isGemara = this.documentState.templateType === 'gemara'
+        || this.documentState.settings?.pageNumbering?.method === 'gemara-daf-amud';
+      const label = this.pages[clampedIdx]?.gematriaNumber
+        || (isGemara ? formatGemaraDafAmud(clampedIdx) : toHebrewGematria(clampedIdx + 1));
+      this.showToast(tf('toastPageInsertedBlank', { page: label }));
+    });
+  }
+
+  private duplicatePage(pageIndex: number): void {
+    const { flowId, paras, defaultStyleId } = this.getActiveFlowForPageOps();
+    const pagesHtml = this.pages.map((p) => p.htmlContent);
+    const range = resolvePageParagraphRange(paras, pageIndex, pagesHtml);
+    if (!range) {
+      this.addNewPage();
+      return;
+    }
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const { paragraphs: updated } = duplicatePageParagraphs(
+      paras,
+      range,
+      (suffix) => `p-dup-${stamp}-${suffix}`,
+      defaultStyleId
+    );
+    void this.applyPageOpResult(flowId, updated, pageIndex + 1).then(() => {
+      this.showToast(t('toastPageDuplicated'));
+    });
+  }
+
+  private movePage(pageIndex: number, direction: 'up' | 'down'): void {
+    const neighborIndex = direction === 'up' ? pageIndex - 1 : pageIndex + 1;
+    if (neighborIndex < 0 || neighborIndex >= this.pages.length) return;
+    const { flowId, paras } = this.getActiveFlowForPageOps();
+    const pagesHtml = this.pages.map((p) => p.htmlContent);
+    const firstIdx = Math.min(pageIndex, neighborIndex);
+    const secondIdx = Math.max(pageIndex, neighborIndex);
+    const firstRange = resolvePageParagraphRange(paras, firstIdx, pagesHtml);
+    const secondRange = resolvePageParagraphRange(paras, secondIdx, pagesHtml);
+    if (!firstRange || !secondRange) return;
+    const updated = swapAdjacentPageRanges(paras, firstRange, secondRange);
+    if (!updated) return;
+    void this.applyPageOpResult(flowId, updated, neighborIndex).then(() => {
+      this.showToast(t('toastPageMoved'));
+    });
+  }
+
+  private deletePage(pageIndex: number): void {
+    if (this.pages.length <= 1) {
+      this.showToast(t('toastPageDeleteLastError'), true);
+      return;
+    }
+    const { flowId, paras, defaultStyleId } = this.getActiveFlowForPageOps();
+    const pagesHtml = this.pages.map((p) => p.htmlContent);
+    const range = resolvePageParagraphRange(paras, pageIndex, pagesHtml);
+    if (!range) return;
+    const updated = deletePageParagraphs(
+      paras,
+      range,
+      `p-${Date.now()}`,
+      defaultStyleId
+    );
+    const nextIdx = Math.min(pageIndex, Math.max(0, this.pages.length - 2));
+    void this.applyPageOpResult(flowId, updated, nextIdx, true).then(() => {
+      this.showToast(t('toastPageDeleted'));
     });
   }
 
