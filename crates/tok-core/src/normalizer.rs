@@ -37,11 +37,11 @@ impl HebrewNormalizer {
             // Shin / Sin Dots
             0x05C1 | 0x05C2 => Some(HebrewMarkCategory::ShinSinDot),
 
-            // Dagesh / Mapiq / Rafe
-            0x05BC | 0x05BF => Some(HebrewMarkCategory::DageshRafe),
+            // Dagesh / Mapiq / Rafe / Dagesh Hazaq (U+05C9)
+            0x05BC | 0x05BF | 0x05C9 => Some(HebrewMarkCategory::DageshRafe),
 
-            // Niqqud: Sheva .. Qubuts, Qamats Qatan
-            0x05B0..=0x05BB | 0x05C7 => Some(HebrewMarkCategory::Niqqud),
+            // Niqqud: Sheva .. Qubuts, Qamats Qatan (U+05C7), Sheva Na (U+05C8)
+            0x05B0..=0x05BB | 0x05C7 | 0x05C8 => Some(HebrewMarkCategory::Niqqud),
 
             // Meteg
             0x05BD => Some(HebrewMarkCategory::Meteg),
@@ -156,7 +156,10 @@ impl HebrewNormalizer {
             .chars()
             .filter(|&c| {
                 let code = c as u32;
-                !matches!(code, 0x05B0..=0x05BC | 0x05BF | 0x05C1 | 0x05C2 | 0x05C7)
+                !matches!(
+                    code,
+                    0x05B0..=0x05BC | 0x05BF | 0x05C1 | 0x05C2 | 0x05C7..=0x05C9
+                )
             })
             .collect()
     }
@@ -456,5 +459,21 @@ mod tests {
 
         let clean = HebrewNormalizer::sanitize_plain_text(text_with_nun_hafukha);
         assert_eq!(clean, text_with_nun_hafukha);
+    }
+
+    #[test]
+    fn test_special_marks_sheva_na_dagesh_hazaq_qamats_qatan() {
+        // Out-of-order: Bet + Sheva Na (05C8) + Dagesh Hazaq (05C9) + Etnahta (0591)
+        let input = "\u{05D1}\u{05C8}\u{05C9}\u{0591}";
+        let normalized = HebrewNormalizer::normalize(input);
+        // Canonical order: Base -> DageshHazaq -> ShevaNa -> Etnahta
+        assert_eq!(normalized, "\u{05D1}\u{05C9}\u{05C8}\u{0591}");
+        assert_eq!(HebrewNormalizer::normalize(&normalized), normalized);
+
+        // Qamats Qatan (05C7) + Sheva Na (05C8) + Dagesh Hazaq (05C9) are stripped by strip_niqqud
+        // while cantillation (0591) is preserved.
+        let with_qatan = "\u{05DB}\u{05C9}\u{05C7}\u{05DC}\u{05C8}\u{0591}";
+        assert_eq!(HebrewNormalizer::strip_niqqud(with_qatan), "\u{05DB}\u{05DC}\u{0591}");
+        assert_eq!(HebrewNormalizer::strip_all_marks(with_qatan), "\u{05DB}\u{05DC}");
     }
 }

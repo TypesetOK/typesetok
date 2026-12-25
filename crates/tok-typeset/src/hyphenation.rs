@@ -31,7 +31,7 @@ pub fn is_combining_mark(ch: char) -> bool {
             | 0x05BF
             | 0x05C1..=0x05C2
             | 0x05C4..=0x05C5
-            | 0x05C7
+            | 0x05C7..=0x05C9
             | 0xFE20..=0xFE2F
     )
 }

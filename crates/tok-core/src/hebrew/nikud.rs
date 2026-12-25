@@ -23,6 +23,14 @@ pub enum NikudMode {
     ModernHebrew,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ShevaNaMode {
+    #[default]
+    Ss06,
+    Unicode05c8,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NikudOptions {
@@ -35,6 +43,15 @@ pub struct NikudOptions {
     /// Emit qamats qatan (`U+05C7`) instead of a plain qamats where the word calls for it.
     #[serde(default = "default_true")]
     pub qamats_qatan: bool,
+    /// Detect classical sheva na positions (returned as offsets for `ss06` or encoded as `U+05C8`).
+    #[serde(default)]
+    pub mark_sheva_na: bool,
+    /// Representation used when `mark_sheva_na` is enabled (`ss06` preserves standard `U+05B0`).
+    #[serde(default)]
+    pub sheva_na_mode: ShevaNaMode,
+    /// User-defined override lexicon: bare word -> vocalized form (empty string skips vocalization).
+    #[serde(default)]
+    pub exceptions: HashMap<String, String>,
 }
 
 fn default_true() -> bool {
@@ -48,6 +65,9 @@ impl Default for NikudOptions {
             mode: NikudMode::LashonHaKodesh,
             preserve_acronyms: true,
             qamats_qatan: true,
+            mark_sheva_na: false,
+            sheva_na_mode: ShevaNaMode::Ss06,
+            exceptions: HashMap::new(),
         }
     }
 }
@@ -60,6 +80,16 @@ pub struct VocalizedToken {
     pub is_hebrew_word: bool,
     pub is_ambiguous: bool,
     pub candidates: Vec<String>,
+    #[serde(default)]
+    pub is_acronym: bool,
+    #[serde(default)]
+    pub confidence: f32,
+    #[serde(default)]
+    pub clause_index: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sheva_na_offsets: Vec<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -69,6 +99,10 @@ pub struct VocalizeResult {
     pub tokens: Vec<VocalizedToken>,
     pub words_vocalized: usize,
     pub ambiguous_words: usize,
+    #[serde(default)]
+    pub acronyms_preserved: usize,
+    #[serde(default)]
+    pub clauses_count: usize,
 }
 
 type LexiconMap = HashMap<String, Vec<(String, u32)>>;
@@ -416,21 +450,21 @@ pub fn is_hebrew_letter(c: char) -> bool {
 #[inline]
 pub fn is_hebrew_mark(c: char) -> bool {
     let u = c as u32;
-    (0x0591..=0x05C7).contains(&u) && u != 0x05BE && u != 0x05C0 && u != 0x05C3 && u != 0x05C6
+    (0x0591..=0x05C9).contains(&u) && u != 0x05BE && u != 0x05C0 && u != 0x05C3 && u != 0x05C6
 }
 
 /// Returns true if `c` is a Hebrew niqqud vowel or shva mark (excluding dagesh/ta'amim).
 #[inline]
 fn is_vowel_or_shva(c: char) -> bool {
     let u = c as u32;
-    (0x05B0..=0x05BB).contains(&u) || u == 0x05C7
+    (0x05B0..=0x05BB).contains(&u) || u == 0x05C7 || u == 0x05C8
 }
 
 /// Returns true if `word` already contains at least one niqqud vowel or dagesh mark.
 pub fn has_nikud(word: &str) -> bool {
     word.chars().any(|c| {
         let u = c as u32;
-        (0x05B0..=0x05BC).contains(&u) || u == 0x05C7
+        (0x05B0..=0x05BC).contains(&u) || matches!(u, 0x05C7..=0x05C9)
     })
 }
 
@@ -1935,19 +1969,172 @@ fn is_clause_boundary_segment(seg: &str) -> bool {
     if seg.contains(" - ") || seg.contains('\n') || seg.contains('\r') {
         return true;
     }
-    seg.chars()
-        .any(|c| !c.is_whitespace() && c != '\u{05BE}' && c != '-')
+    seg.chars().any(|c| {
+        matches!(
+            c,
+            ',' | '.' | ';' | ':' | '!' | '?' | '\u{05C3}' | '\u{2013}' | '\u{2014}' | '(' | ')' | '[' | ']'
+        )
+    })
+}
+
+/// Discourse / conjunction markers that open a new logical clause inside a sentence.
+fn is_clause_starter_word(cons: &str) -> bool {
+    matches!(
+        cons,
+        "ואז"
+            | "וכן"
+            | "ולכן"
+            | "אבל"
+            | "אך"
+            | "אלא"
+            | "כלומר"
+            | "משום"
+            | "היות"
+            | "שכן"
+            | "מפני"
+            | "לאחר"
+            | "לפני"
+            | "כאשר"
+            | "אשר"
+            | "וכולי"
+            | "וכו"
+    )
+}
+
+/// Known Hebrew/Torah abbreviations commonly written without geresh/gershayim or with a dot.
+fn is_known_abbreviation(cons: &str) -> bool {
+    matches!(cons, "וכו" | "וגו" | "עמ" | "סי" | "הל" | "תל" | "דף")
+}
+
+/// Returns true when `seg` is an acronym, abbreviation, or dotted initial sequence
+/// (geresh, ASCII/curly apostrophe, gershayim, ASCII quote, or internal/trailing abbreviation dot).
+fn is_acronym_or_abbreviation(seg: &str, next_seg: Option<&str>) -> bool {
+    if seg.contains('\u{05F4}')
+        || seg.contains('"')
+        || seg.contains('\u{05F3}')
+        || seg.contains('\'')
+        || seg.contains('\u{2019}')
+    {
+        return true;
+    }
+    // Internal dot between Hebrew letters (e.g. א.ב., ש.ס., ר.ח.)
+    let chars: Vec<char> = seg.chars().collect();
+    for (i, &c) in chars.iter().enumerate() {
+        if c == '.' && i > 0 && is_hebrew_letter(chars[i - 1]) {
+            if i + 1 < chars.len() && is_hebrew_letter(chars[i + 1]) {
+                return true;
+            }
+        }
+    }
+    // Trailing ASCII/curly apostrophe or geresh directly after a word segment
+    if let Some(next) = next_seg {
+        let first = next.chars().next();
+        if matches!(first, Some('\'' | '\u{2019}' | '\u{05F3}')) {
+            return true;
+        }
+        if first == Some('.') {
+            let cons = extract_consonants(seg);
+            let cons_len = cons.chars().count();
+            if cons_len <= 1 || is_known_abbreviation(&cons) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Detects classical sheva na positions inside a vocalized word.
+/// Covers: (1) word-initial shva, (2) second of two consecutive shvas,
+/// (3) shva after a dagesh hazaq, (4) shva after a long vowel, (5) shva between identical consonants.
+fn detect_sheva_na_offsets(vocalized: &str) -> Vec<usize> {
+    let clusters = split_clusters(vocalized);
+    let mut offsets = Vec::new();
+    let mut char_pos = 0usize;
+    let mut cluster_starts = Vec::with_capacity(clusters.len());
+    for (base, marks) in &clusters {
+        cluster_starts.push(char_pos);
+        char_pos += 1 + marks.chars().count();
+        let _ = base;
+    }
+
+    for (i, (base, marks)) in clusters.iter().enumerate() {
+        let Some(shva_rel) = marks.chars().position(|c| c == '\u{05B0}' || c == '\u{05C8}') else {
+            continue;
+        };
+        let mut is_na = false;
+        if i == 0 {
+            is_na = true;
+        } else {
+            let (prev_base, prev_marks) = &clusters[i - 1];
+            let prev_has_shva = prev_marks.contains('\u{05B0}') || prev_marks.contains('\u{05C8}');
+            let prev_has_long_vowel = prev_marks
+                .chars()
+                .any(|c| matches!(c, '\u{05B8}' | '\u{05B5}' | '\u{05B9}' | '\u{05BA}'));
+            let cur_has_dagesh = marks.contains('\u{05BC}') || marks.contains('\u{05C9}');
+            let same_as_next = clusters
+                .get(i + 1)
+                .is_some_and(|(next_base, _)| next_base == base);
+            if prev_has_shva
+                || (cur_has_dagesh && i > 0 && !prev_has_shva)
+                || prev_has_long_vowel
+                || same_as_next
+            {
+                is_na = true;
+            }
+            let _ = prev_base;
+        }
+        if is_na {
+            offsets.push(cluster_starts[i] + 1 + shva_rel);
+        }
+    }
+    offsets
+}
+
+/// Replaces shva (`U+05B0`) at the provided character indices with sheva na (`U+05C8`).
+fn apply_unicode_sheva_na(vocalized: &str, offsets: &[usize]) -> String {
+    if offsets.is_empty() {
+        return vocalized.to_string();
+    }
+    let set: HashSet<usize> = offsets.iter().copied().collect();
+    vocalized
+        .chars()
+        .enumerate()
+        .map(|(idx, ch)| {
+            if set.contains(&idx) && ch == '\u{05B0}' {
+                '\u{05C8}'
+            } else {
+                ch
+            }
+        })
+        .collect()
 }
 
 /// Tokenizes text into alternating word/non-word segments preserving all whitespace & punctuation.
-/// Tokenizes text into alternating word/non-word segments preserving all whitespace & punctuation.
+/// Keeps internal abbreviation markers (gershayim, geresh, apostrophe, internal dots between letters)
+/// attached to the word segment so acronyms are never broken up and mistakenly vocalized.
 fn tokenize_preserving_layout(input: &str) -> Vec<(String, bool)> {
+    let chars: Vec<char> = input.chars().collect();
     let mut segments = Vec::new();
     let mut current = String::new();
     let mut in_word = false;
 
-    for ch in input.chars() {
-        let is_word_char = is_hebrew_letter(ch) || is_hebrew_mark(ch) || ch == '״' || ch == '׳';
+    for (idx, &ch) in chars.iter().enumerate() {
+        let prev = if idx > 0 { Some(chars[idx - 1]) } else { None };
+        let next = chars.get(idx + 1).copied();
+        let is_internal_abbrev_dot =
+            ch == '.' && prev.is_some_and(is_hebrew_letter) && next.is_some_and(is_hebrew_letter);
+        let is_internal_double_quote = ch == '"'
+            && prev.is_some_and(|p| is_hebrew_letter(p) || is_hebrew_mark(p))
+            && next.is_some_and(is_hebrew_letter);
+        let is_attached_apostrophe = (ch == '\'' || ch == '\u{2019}')
+            && prev.is_some_and(|p| is_hebrew_letter(p) || is_hebrew_mark(p));
+        let is_word_char = is_hebrew_letter(ch)
+            || is_hebrew_mark(ch)
+            || ch == '\u{05F4}'
+            || ch == '\u{05F3}'
+            || is_internal_abbrev_dot
+            || is_internal_double_quote
+            || is_attached_apostrophe;
         if current.is_empty() {
             in_word = is_word_char;
             current.push(ch);
@@ -1965,8 +2152,34 @@ fn tokenize_preserving_layout(input: &str) -> Vec<(String, bool)> {
     segments
 }
 
-/// Vocalizes Hebrew text without AI, returning the full result plus per-token candidates
-/// for interactive disambiguation in the UI.
+/// Builds a concise Hebrew rationale describing how the token was vocalized.
+fn classify_vocalization_reason(
+    cons: &str,
+    prev_cons: Option<&str>,
+    next_cons: Option<&str>,
+    is_ambiguous: bool,
+) -> String {
+    if cons.chars().count() >= 3 && matches!(cons.chars().next(), Some('ו' | 'ה' | 'ב' | 'כ' | 'ל' | 'מ' | 'ש')) {
+        if is_ambiguous {
+            return "ניתוח תחילית והקשר משפט".to_string();
+        }
+        return "ניתוח תחילית ומורפולוגיה".to_string();
+    }
+    if prev_cons.is_some() || next_cons.is_some() {
+        if is_ambiguous {
+            return "הכרעת הקשר פסוקית (חלופות)".to_string();
+        }
+        return "מילון + הקשר פסוקית".to_string();
+    }
+    if is_ambiguous {
+        "מילון (מילה דו-משמעית)".to_string()
+    } else {
+        "מילון".to_string()
+    }
+}
+
+/// Vocalizes Hebrew text without AI, returning the full result plus per-token candidates,
+/// clause boundaries, abbreviation preservation, sheva na offsets, and decision reasons.
 pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
     let raw_segments = tokenize_preserving_layout(input);
 
@@ -1986,12 +2199,48 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
         })
         .collect();
 
+    // Precompute clause indices across the paragraph using punctuation and discourse starters.
+    let mut clause_indices: Vec<usize> = Vec::with_capacity(raw_segments.len());
+    let mut current_clause = 0usize;
+    let mut saw_word_in_clause = false;
+    for (idx, (seg, is_word)) in raw_segments.iter().enumerate() {
+        if !*is_word && is_clause_boundary_segment(seg) {
+            clause_indices.push(current_clause);
+            if saw_word_in_clause {
+                current_clause += 1;
+                saw_word_in_clause = false;
+            }
+            continue;
+        }
+        if *is_word {
+            if saw_word_in_clause
+                && word_cons[idx]
+                    .as_deref()
+                    .is_some_and(is_clause_starter_word)
+            {
+                current_clause += 1;
+                saw_word_in_clause = false;
+            }
+            if word_cons[idx].is_some() {
+                saw_word_in_clause = true;
+            }
+        }
+        clause_indices.push(current_clause);
+    }
+    let clauses_count = if word_cons.iter().any(|c| c.is_some()) {
+        current_clause + 1
+    } else {
+        0
+    };
+
     let mut tokens = Vec::with_capacity(raw_segments.len());
     let mut output = String::with_capacity(input.len() * 2);
     let mut words_vocalized = 0usize;
     let mut ambiguous_words = 0usize;
+    let mut acronyms_preserved = 0usize;
 
     for (idx, (seg, is_word)) in raw_segments.iter().enumerate() {
+        let clause_idx = clause_indices[idx];
         if !*is_word || word_cons[idx].is_none() {
             output.push_str(seg);
             tokens.push(VocalizedToken {
@@ -2000,15 +2249,55 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
                 is_hebrew_word: false,
                 is_ambiguous: false,
                 candidates: Vec::new(),
+                is_acronym: false,
+                confidence: 1.0,
+                clause_index: clause_idx,
+                reason: None,
+                sheva_na_offsets: Vec::new(),
             });
             continue;
         }
 
         let cons = word_cons[idx].as_deref().unwrap();
+        let next_raw_seg = raw_segments.get(idx + 1).map(|(s, _)| s.as_str());
 
-        if options.preserve_acronyms
-            && (seg.contains('״') || seg.contains('"') || seg.contains('׳'))
-        {
+        // 1. User-defined personal exception dictionary takes highest priority.
+        if let Some(custom) = options.exceptions.get(cons).or_else(|| options.exceptions.get(seg)) {
+            let chosen = if custom.is_empty() {
+                seg.clone()
+            } else {
+                canonicalize_hebrew(custom)
+            };
+            let sheva_na_offsets = if options.mark_sheva_na {
+                detect_sheva_na_offsets(&chosen)
+            } else {
+                Vec::new()
+            };
+            let final_chosen = if options.mark_sheva_na && options.sheva_na_mode == ShevaNaMode::Unicode05c8 {
+                apply_unicode_sheva_na(&chosen, &sheva_na_offsets)
+            } else {
+                chosen
+            };
+            words_vocalized += 1;
+            output.push_str(&final_chosen);
+            tokens.push(VocalizedToken {
+                original: seg.clone(),
+                vocalized: final_chosen.clone(),
+                is_hebrew_word: true,
+                is_ambiguous: false,
+                candidates: vec![final_chosen],
+                is_acronym: false,
+                confidence: 1.0,
+                clause_index: clause_idx,
+                reason: Some("מילון חריגים אישי".to_string()),
+                sheva_na_offsets,
+            });
+            continue;
+        }
+
+        // 2. Strict acronym / abbreviation / dotted initials guard (Issue #75 1.(1))
+        if options.preserve_acronyms && is_acronym_or_abbreviation(seg, next_raw_seg) {
+            acronyms_preserved += 1;
             output.push_str(seg);
             tokens.push(VocalizedToken {
                 original: seg.clone(),
@@ -2016,6 +2305,11 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
                 is_hebrew_word: true,
                 is_ambiguous: false,
                 candidates: vec![seg.clone()],
+                is_acronym: true,
+                confidence: 1.0,
+                clause_index: clause_idx,
+                reason: Some("קיצור / ראשי תיבות".to_string()),
+                sheva_na_offsets: Vec::new(),
             });
             continue;
         }
@@ -2028,12 +2322,21 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
                 is_hebrew_word: true,
                 is_ambiguous: false,
                 candidates: vec![seg.clone()],
+                is_acronym: false,
+                confidence: 1.0,
+                clause_index: clause_idx,
+                reason: Some("ניקוד קיים נשמר".to_string()),
+                sheva_na_offsets: Vec::new(),
             });
             continue;
         }
 
+        // Gather immediate previous and next words strictly inside the same clause.
         let mut prev_cons = None;
         for j in (0..idx).rev() {
+            if clause_indices[j] != clause_idx {
+                break;
+            }
             if !raw_segments[j].1 && is_clause_boundary_segment(&raw_segments[j].0) {
                 break;
             }
@@ -2044,6 +2347,9 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
         }
         let mut next_cons = None;
         for j in (idx + 1)..word_cons.len() {
+            if clause_indices[j] != clause_idx {
+                break;
+            }
             if !raw_segments[j].1 && is_clause_boundary_segment(&raw_segments[j].0) {
                 break;
             }
@@ -2106,14 +2412,37 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
                 .collect();
         }
 
-        let chosen = ranked.first().cloned().unwrap_or_else(|| seg.clone());
+        let mut chosen = ranked.first().cloned().unwrap_or_else(|| seg.clone());
         if ranked.is_empty() {
             ranked.push(seg.clone());
         }
+        let sheva_na_offsets = if options.mark_sheva_na {
+            detect_sheva_na_offsets(&chosen)
+        } else {
+            Vec::new()
+        };
+        if options.mark_sheva_na && options.sheva_na_mode == ShevaNaMode::Unicode05c8 {
+            chosen = apply_unicode_sheva_na(&chosen, &sheva_na_offsets);
+            ranked = ranked
+                .into_iter()
+                .map(|cand| {
+                    let offs = detect_sheva_na_offsets(&cand);
+                    apply_unicode_sheva_na(&cand, &offs)
+                })
+                .collect();
+        }
+
         let is_ambiguous = ranked.len() > 1;
         if is_ambiguous {
             ambiguous_words += 1;
         }
+        let confidence = if is_ambiguous { 0.72 } else { 0.96 };
+        let reason = Some(classify_vocalization_reason(
+            cons,
+            prev_cons,
+            next_cons,
+            is_ambiguous,
+        ));
         words_vocalized += 1;
 
         output.push_str(&chosen);
@@ -2123,6 +2452,11 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
             is_hebrew_word: true,
             is_ambiguous,
             candidates: ranked,
+            is_acronym: false,
+            confidence,
+            clause_index: clause_idx,
+            reason,
+            sheva_na_offsets,
         });
     }
 
@@ -2131,6 +2465,8 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
         tokens,
         words_vocalized,
         ambiguous_words,
+        acronyms_preserved,
+        clauses_count,
     }
 }
 
@@ -2388,5 +2724,48 @@ mod tests {
         let abs4 = vocalize_text("יום שני ואל חי", &opts);
         assert!(abs4.text.contains(&canonicalize_hebrew("שֵׁנִי")));
         assert!(abs4.text.contains(&canonicalize_hebrew("חַי")));
+    }
+
+    #[test]
+    fn test_acronyms_dotted_and_torah_citations_preserved() {
+        let opts = NikudOptions::default();
+        let input = "עיין ב״ב ע״ג ע״א, פ״א מהלכות שכנים ה״י, וכו' או א.ב. ור' משה.";
+        let res = vocalize_text(input, &opts);
+        assert!(res.text.contains("ב״ב"));
+        assert!(res.text.contains("ע״ג"));
+        assert!(res.text.contains("ע״א"));
+        assert!(res.text.contains("פ״א"));
+        assert!(res.text.contains("ה״י"));
+        assert!(res.text.contains("וכו'"));
+        assert!(res.text.contains("א.ב"));
+        assert!(res.text.contains("ר'"));
+        assert!(res.acronyms_preserved >= 6);
+        assert!(res.clauses_count >= 2);
+    }
+
+    #[test]
+    fn test_discourse_clause_splitting_and_sheva_na_modes() {
+        let mut exceptions = HashMap::new();
+        exceptions.insert("תורני".to_string(), "תּוֹרָנִי".to_string());
+        let opts = NikudOptions {
+            mark_sheva_na: true,
+            sheva_na_mode: ShevaNaMode::Ss06,
+            exceptions,
+            ..NikudOptions::default()
+        };
+        let res = vocalize_text("שלום בית ואז בראשית תורני", &opts);
+        assert!(res.clauses_count >= 2);
+        assert!(res.text.contains(&canonicalize_hebrew("תּוֹרָנִי")));
+        let bereishit = res.tokens.iter().find(|t| t.original == "בראשית").unwrap();
+        assert!(!bereishit.sheva_na_offsets.is_empty());
+        assert!(!bereishit.vocalized.contains('\u{05C8}'));
+
+        let opts_uni = NikudOptions {
+            mark_sheva_na: true,
+            sheva_na_mode: ShevaNaMode::Unicode05c8,
+            ..NikudOptions::default()
+        };
+        let res_uni = vocalize_text("בראשית", &opts_uni);
+        assert!(res_uni.text.contains('\u{05C8}'));
     }
 }
