@@ -371,11 +371,8 @@ impl GlobalPageBreaker {
 
     fn break_single_slice(&self, remaining: &[PaginationLineInput]) -> (PageSlice, usize) {
         let (end_idx, total_height) = self.find_best_page_break(remaining);
-        let slice = self.materialize_slice(
-            &remaining[..end_idx],
-            total_height,
-            remaining.get(end_idx),
-        );
+        let slice =
+            self.materialize_slice(&remaining[..end_idx], total_height, remaining.get(end_idx));
         (slice, end_idx)
     }
 
@@ -409,7 +406,11 @@ impl GlobalPageBreaker {
                 let effective_h;
                 let inside_dc_window;
                 if item.line.is_drop_cap {
-                    let margin = if local_idx > 0 { item.space_before } else { 0.0 };
+                    let margin = if local_idx > 0 {
+                        item.space_before
+                    } else {
+                        0.0
+                    };
                     let dc_top = curr_h.max(active_dc_bottom) + margin;
                     let dc_bottom = dc_top + item.line.height;
                     if dc_bottom > self.target_height && local_idx > 0 {
@@ -423,14 +424,12 @@ impl GlobalPageBreaker {
                 } else {
                     let is_first_after_dc = prev_was_dc_for_para == Some(item.paragraph_idx);
                     prev_was_dc_for_para = None;
-                    let margin = if item.line_in_paragraph == 0
-                        && local_idx > 0
-                        && !is_first_after_dc
-                    {
-                        item.space_before
-                    } else {
-                        0.0
-                    };
+                    let margin =
+                        if item.line_in_paragraph == 0 && local_idx > 0 && !is_first_after_dc {
+                            item.space_before
+                        } else {
+                            0.0
+                        };
                     let base_h = if item.line_in_paragraph == 0 && !is_first_after_dc {
                         curr_h.max(active_dc_bottom)
                     } else {
@@ -485,7 +484,7 @@ impl GlobalPageBreaker {
                 }
             }
 
-            if !any_edge && i + 1 <= n {
+            if !any_edge && i < n {
                 // Emergency single-line step if one line alone exceeds target height.
                 let cand = dp[i] + 50_000.0;
                 if cand < dp[i + 1] {
@@ -552,9 +551,7 @@ impl GlobalPageBreaker {
                 {
                     break;
                 }
-                if seg_end - seg_start >= 2000
-                    && next_item.line_in_paragraph == 0
-                {
+                if seg_end - seg_start >= 2000 && next_item.line_in_paragraph == 0 {
                     break;
                 }
                 seg_end += 1;

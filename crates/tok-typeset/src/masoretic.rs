@@ -15,6 +15,27 @@ use tok_core::styles::{MasoreticLetterVariant, OpenTypeFeatureSetting};
 /// Codepoint for Inverted Nun (נו"ן הפוכה).
 pub const NUN_HAFUKHA: char = '\u{05C6}';
 
+/// OpenType stylistic set reserved for Sheva Na rendering (e.g. IvriType `ss06`).
+/// Does not conflict with `ss01`/`ss04` (rare cantillation), `ss02` (Sifrei Emet), or `ss05` (Inverted Nun).
+pub const SHEVA_NA_FEATURE_TAG: [u8; 4] = *b"ss06";
+
+/// OpenType justification alternates feature tag (levels 1..=3 for Ahalterm + Dalet/Final Kaf).
+pub const JALT_FEATURE_TAG: [u8; 4] = *b"jalt";
+
+/// Builds a `rustybuzz::Feature` enabling Sheva Na stylistic set (`ss06`).
+pub fn sheva_na_feature() -> Feature {
+    Feature::new(Tag::from_bytes(&SHEVA_NA_FEATURE_TAG), 1, ..)
+}
+
+/// Builds a `rustybuzz::Feature` selecting a `jalt` extension level (`1..=3`).
+pub fn jalt_feature(level: u8) -> Feature {
+    Feature::new(
+        Tag::from_bytes(&JALT_FEATURE_TAG),
+        u32::from(level.clamp(1, 3)),
+        ..,
+    )
+}
+
 /// Checks if character is a rare or specialized Biblical cantillation mark.
 pub fn is_rare_cantillation_mark(c: char) -> bool {
     matches!(

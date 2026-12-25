@@ -186,7 +186,10 @@ pub fn handle_tok_asset_protocol<R: tauri::Runtime>(
             }
             return;
         }
-        if uri_path.starts_with("/ornaments/") || uri_path.starts_with("/images/") || uri_path.starts_with("/covers/") {
+        if uri_path.starts_with("/ornaments/")
+            || uri_path.starts_with("/images/")
+            || uri_path.starts_with("/covers/")
+        {
             let is_ornament = uri_path.starts_with("/ornaments/");
             let is_cover = uri_path.starts_with("/covers/");
             let prefix = if is_ornament {
@@ -199,7 +202,15 @@ pub fn handle_tok_asset_protocol<R: tauri::Runtime>(
             let raw_rel = uri_path.strip_prefix(prefix).unwrap_or("");
             let decoded = percent_decode(raw_rel);
             let rel_name = match decoded {
-                Some(name) if !name.is_empty() && !name.contains('/') && !name.contains('\\') && !name.contains("..") && !name.contains('\0') => name,
+                Some(name)
+                    if !name.is_empty()
+                        && !name.contains('/')
+                        && !name.contains('\\')
+                        && !name.contains("..")
+                        && !name.contains('\0') =>
+                {
+                    name
+                }
                 _ => {
                     responder.respond(empty_response(StatusCode::BAD_REQUEST));
                     return;

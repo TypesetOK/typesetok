@@ -3354,27 +3354,33 @@
     /* Nakdan (Auto-Vocalizer) Modal & Manual Word Editor Popover */
     .tok-nakdan-card { width: 740px; max-width: 94vw; max-height: 90vh; display: flex; flex-direction: column; }
     .tok-nakdan-body { padding: 16px 22px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; flex: 1; }
-    .tok-nakdan-controls { background: var(--tok-bg-surface-2); border: 1px solid var(--tok-border-subtle); border-radius: 8px; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
+    .tok-nakdan-controls { background: var(--tok-bg-surface-2); border: 1px solid var(--tok-border-subtle); border-radius: 8px; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+    .tok-nakdan-controls .tok-switch-row, .tok-transfer-body .tok-switch-row { flex-direction: row-reverse; justify-content: flex-end; gap: 10px; }
+    .tok-nakdan-controls .tok-switch-text, .tok-transfer-body .tok-switch-text { flex: 1; text-align: start; align-items: flex-start; }
+    .tok-nakdan-controls > .tok-btn-ghost { align-self: flex-start; }
     .tok-nakdan-row { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; align-items: center; }
     .tok-nakdan-row-label { font-weight: 600; color: var(--tok-text-primary); }
     .tok-nakdan-radio-label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
     .tok-nakdan-scratchpad {
-      width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 6px;
+      width: 100%; min-height: 76px; flex-shrink: 0; box-sizing: border-box; padding: 8px 10px; border-radius: 6px;
       border: 1px solid var(--tok-border-strong); background: var(--tok-bg-surface-2); color: var(--tok-text-primary);
       font-family: inherit; font-size: 14px; resize: vertical;
     }
-    .tok-nakdan-action-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .tok-nakdan-action-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; flex-shrink: 0; }
     .tok-nakdan-stats { font-size: 12px; color: var(--tok-text-muted); margin-inline-start: auto; }
-    .tok-nakdan-hint-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .tok-nakdan-hint-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; flex-shrink: 0; }
     .tok-nakdan-hint { font-size: 11.5px; color: var(--tok-text-secondary); }
     .tok-nakdan-legend { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--tok-text-secondary); }
     .tok-nakdan-legend-item { display: inline-flex; align-items: center; gap: 5px; }
     .tok-nakdan-legend-swatch { display: inline-block; width: 14px; height: 10px; border-radius: 3px; }
     .tok-nakdan-legend-swatch.is-ambiguous { border-bottom: 1.5px dashed var(--tok-accent-primary); background: var(--tok-accent-soft); }
     .tok-nakdan-legend-swatch.is-edited { border-bottom: 2px solid var(--tok-status-success); background: var(--tok-success-soft); }
+    .tok-nakdan-legend-swatch.is-acronym { border-bottom: 1.5px dotted var(--tok-text-muted); background: var(--tok-bg-surface-3, rgba(120,120,120,0.12)); }
+    .tok-nakdan-exceptions { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; flex-shrink: 0; }
+    .tok-nakdan-reason-chip { font-size: 11px; color: var(--tok-text-secondary); background: var(--tok-bg-surface-2); border: 1px solid var(--tok-border-subtle); border-radius: 6px; padding: 3px 8px; }
     .tok-nakdan-stats-edited { color: var(--tok-status-success); font-weight: 600; margin-inline-start: 6px; }
     .tok-nakdan-preview {
-      min-height: 180px; max-height: 320px; overflow-y: auto; padding: 14px 16px;
+      min-height: 160px; max-height: 320px; flex-shrink: 0; overflow-y: auto; padding: 14px 16px;
       border-radius: 8px; border: 1px solid var(--tok-border-subtle); background: var(--tok-bg-surface-2);
       font-family: var(--tok-font-hebrew-body); font-size: 20px; line-height: 1.95; color: var(--tok-text-primary);
       white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text;
@@ -3386,6 +3392,33 @@
     .tok-nakdan-word:hover, .tok-nakdan-word:focus-visible { background: var(--tok-bg-surface-hover); }
     .tok-nakdan-word-ambiguous { border-bottom: 1.5px dashed var(--tok-accent-primary); background: var(--tok-accent-soft); }
     .tok-nakdan-word-edited { border-bottom: 2px solid var(--tok-status-success); background: var(--tok-success-soft); }
+    .tok-nakdan-word-acronym { border-bottom: 1.5px dotted var(--tok-text-muted); background: var(--tok-bg-surface-3, rgba(120,120,120,0.12)); }
+    .tok-transfer-card { width: min(860px, 94vw); max-height: 90vh; display: flex; flex-direction: column; }
+    .tok-transfer-body { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding: 16px 22px; }
+    .tok-transfer-license { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--tok-status-warning, #f59e0b); background: var(--tok-warning-soft, rgba(245,158,11,0.1)); font-size: 12.5px; color: var(--tok-text-primary); }
+    .tok-transfer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    .tok-transfer-picker { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--tok-border-subtle); background: var(--tok-bg-surface-2); }
+    .tok-transfer-label { font-size: 12px; font-weight: 600; color: var(--tok-text-primary); }
+    .tok-transfer-file-name { font-size: 11.5px; color: var(--tok-accent-text); }
+    .tok-transfer-cap-card { border: 1px solid var(--tok-border-subtle); border-radius: 8px; padding: 10px 12px; background: var(--tok-bg-surface-1); display: flex; flex-direction: column; gap: 4px; }
+    .tok-transfer-cap-title { font-size: 12.5px; font-weight: 600; color: var(--tok-text-primary); margin-bottom: 2px; }
+    .tok-transfer-cap-empty { font-size: 11.5px; color: var(--tok-text-muted); }
+    .tok-transfer-cap-row { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; border-bottom: 1px solid var(--tok-border-subtle); padding: 2px 0; }
+    .tok-transfer-cap-row:last-child { border-bottom: none; }
+    .tok-transfer-cap-key { color: var(--tok-text-secondary); }
+    .tok-transfer-cap-val { color: var(--tok-text-primary); font-weight: 500; }
+    .tok-transfer-anchors { border: 1px solid var(--tok-border-subtle); border-radius: 8px; padding: 10px 12px; background: var(--tok-bg-surface-2); display: flex; flex-direction: column; gap: 8px; }
+    .tok-transfer-anchor-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .tok-transfer-anchor-row select, .tok-transfer-anchor-row input { padding: 4px 8px; border-radius: 6px; border: 1px solid var(--tok-border-subtle); background: var(--tok-bg-surface-1); color: var(--tok-text-primary); font-size: 12px; }
+    .tok-transfer-anchor-row input[type="number"] { width: 78px; }
+    .tok-transfer-ov-list { display: flex; flex-direction: column; gap: 4px; }
+    .tok-transfer-ov-item { display: flex; align-items: center; gap: 10px; font-size: 12px; padding: 4px 8px; border-radius: 6px; background: var(--tok-bg-surface-1); }
+    .tok-transfer-sample { font-family: var(--tok-font-hebrew-body); font-size: 18px; min-width: 24px; text-align: center; }
+    .tok-transfer-preview-strip { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
+    .tok-transfer-sample-chip { font-family: var(--tok-font-hebrew-body); font-size: 18px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--tok-border-subtle); background: var(--tok-bg-surface-1); }
+    .tok-transfer-report { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--tok-border-subtle); border-radius: 8px; padding: 10px 12px; background: var(--tok-bg-surface-1); }
+    .tok-transfer-error { font-size: 12px; color: var(--tok-status-error, #ef4444); background: var(--tok-error-soft, rgba(239,68,68,0.1)); padding: 6px 10px; border-radius: 6px; }
+    .tok-transfer-warn { font-size: 12px; color: var(--tok-status-warning, #d97706); background: var(--tok-warning-soft, rgba(245,158,11,0.1)); padding: 6px 10px; border-radius: 6px; }
     .tok-nakdan-word-active { outline: 2px solid var(--tok-accent-primary); outline-offset: 1px; background: var(--tok-accent-soft); }
     .tok-nakdan-foot { padding: 12px 22px; border-top: 1px solid var(--tok-border-subtle); display: flex; justify-content: flex-end; gap: 10px; }
     .tok-nakdan-popover {

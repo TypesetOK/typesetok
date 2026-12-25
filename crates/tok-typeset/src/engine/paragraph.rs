@@ -1758,11 +1758,12 @@ impl TypesettingEngine {
                 if space_count > 0 {
                     // For JustifiedAll last line, cap extreme per-space expansion so a sparse line never looks torn apart.
                     let raw_extra = remaining / (space_count as f32);
-                    let extra_space = if is_last && align == tok_core::styles::TextAlignment::JustifiedAll {
-                        raw_extra.min(font_size * 1.6)
-                    } else {
-                        raw_extra
-                    };
+                    let extra_space =
+                        if is_last && align == tok_core::styles::TextAlignment::JustifiedAll {
+                            raw_extra.min(font_size * 1.6)
+                        } else {
+                            raw_extra
+                        };
                     for g in justified
                         .glyphs
                         .iter_mut()

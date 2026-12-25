@@ -632,6 +632,9 @@ export class TauriHostAdapter implements TokHostBridge {
       mode?: 'lashonHaKodesh' | 'modernHebrew';
       preserveAcronyms?: boolean;
       qamatsQatan?: boolean;
+      markShevaNa?: boolean;
+      shevaNaMode?: 'ss06' | 'unicode05c8';
+      exceptions?: Record<string, string>;
     }
   ) {
     return this.invokeCmd<{
@@ -642,9 +645,16 @@ export class TauriHostAdapter implements TokHostBridge {
         isHebrewWord: boolean;
         isAmbiguous: boolean;
         candidates: string[];
+        isAcronym?: boolean;
+        confidence?: number;
+        clauseIndex?: number;
+        reason?: string;
+        shevaNaOffsets?: number[];
       }>;
       wordsVocalized: number;
       ambiguousWords: number;
+      acronymsPreserved?: number;
+      clausesCount?: number;
     }>('tok_vocalize_text', { text, options });
   }
 

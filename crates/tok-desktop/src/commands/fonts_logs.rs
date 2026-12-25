@@ -130,7 +130,9 @@ pub async fn tok_get_diagnostic_log_text(
 }
 
 #[tauri::command]
-pub async fn tok_get_system_report(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+pub async fn tok_get_system_report(
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
     let plugins_count = state
         .plugins
         .lock()

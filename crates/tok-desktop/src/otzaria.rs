@@ -73,11 +73,9 @@ pub fn validate_otzaria_uri(raw: &str) -> Result<ValidatedOtzariaUri, String> {
         return Err("Deep-link URI contains control characters".to_string());
     }
     let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("zayit://") {
+    if let Some(rest_lower) = lower.strip_prefix("zayit://") {
         let rest = &trimmed["zayit://".len()..];
-        let rest_lower = &lower["zayit://".len()..];
-        let allowed_zayit = rest_lower.starts_with("book/")
-            || rest_lower.starts_with("search");
+        let allowed_zayit = rest_lower.starts_with("book/") || rest_lower.starts_with("search");
         if !allowed_zayit {
             return Err(format!("Unsupported Zayit deep-link route: {}", rest));
         }

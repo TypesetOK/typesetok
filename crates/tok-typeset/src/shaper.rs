@@ -340,8 +340,8 @@ impl TextShaper {
                 0x05BE => 0.40,          // Maqaf (מקף)
                 0x05C0 => 0.25,          // Paseq (פסק)
                 0x05C3 => 0.40,          // Sof Pasuq (סוף פסוק)
-                0x0591..=0x05C7 => 0.0,  // Combining marks: zero width
-                0x0020 => 0.28,          // Space
+                0x0591..=0x05C9 => 0.0, // Combining marks incl. qamats qatan, sheva na, dagesh hazaq
+                0x0020 => 0.28,         // Space
                 0x05D0..=0x05EA => 0.55, // Standard Hebrew letter
                 0x0061..=0x007A => 0.45, // 'a'..='z'
                 0x0041..=0x005A => 0.60, // 'A'..='Z'

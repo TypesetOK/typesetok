@@ -8,6 +8,7 @@ export interface PreflightModalCallbacks {
   onWaiveIssue?: (code: string, reason?: string) => void;
   onJumpToPage?: (pageIndex: number) => void;
   onAutoFixIssue?: (issue: PreflightIssue) => void;
+  onOpenNikudTransfer?: (fontFamily?: string) => void;
 }
 
 interface CheckCopy {
@@ -143,7 +144,11 @@ const FLAG_TEXT: Record<string, [string, string]> = {
   'font not installed/embedded': ['הגופן אינו מותקן', 'font is not installed'],
   'missing Hebrew letters': ['חסרות אותיות עבריות', 'missing Hebrew letters'],
   'missing Niqqud': ['חסר ניקוד', 'missing niqqud'],
-  'missing Taamim': ['חסרים טעמי מקרא', 'missing cantillation marks']
+  'missing Taamim': ['חסרים טעמי מקרא', 'missing cantillation marks'],
+  'missing special Hebrew marks (U+05C6-U+05C9)': [
+    'חסרים סימנים מיוחדים (קמץ קטן, שווא נע, דגש חזק או נו״ן הפוכה)',
+    'missing special Hebrew marks (U+05C6-U+05C9)'
+  ]
 };
 
 /** Turns the engine's English diagnostics into the UI language. Unknown messages are shown as-is. */
@@ -449,6 +454,15 @@ export class PreflightModal {
         onClick: () => {
           this.callbacks.onJumpToPage?.(issue.page_number! - 1);
           this.hide();
+        }
+      }));
+    }
+    if (issue.check_id === 'fonts' && this.callbacks.onOpenNikudTransfer) {
+      actions.appendChild(button(isEn ? 'Font Nikud Transfer' : 'פתח כלי העברת ניקוד', {
+        className: 'tok-btn tok-btn-xs tok-btn-secondary',
+        onClick: () => {
+          this.hide();
+          this.callbacks.onOpenNikudTransfer?.(issue.location ?? undefined);
         }
       }));
     }

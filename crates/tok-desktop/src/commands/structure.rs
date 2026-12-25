@@ -405,7 +405,9 @@ pub fn tok_import_image_asset(
         .and_then(|e| e.to_str())
         .map(|e| e.to_ascii_lowercase())
         .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "svg" | "webp" | "gif"))
-        .ok_or_else(|| "Unsupported image format; expected PNG, JPEG, SVG, WebP, or GIF".to_string())?;
+        .ok_or_else(|| {
+            "Unsupported image format; expected PNG, JPEG, SVG, WebP, or GIF".to_string()
+        })?;
     let bytes = std::fs::read(&resolved).map_err(|e| e.to_string())?;
     let raw_name = resolved
         .file_name()
@@ -429,7 +431,9 @@ pub fn tok_import_image_asset(
     let encoded: String = safe_name
         .bytes()
         .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
             _ => format!("%{b:02X}"),
         })
         .collect();

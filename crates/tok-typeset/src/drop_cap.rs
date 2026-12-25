@@ -42,7 +42,7 @@ impl HebrewDropCapShaper {
     #[inline]
     fn is_hebrew_or_unicode_combining(c: char) -> bool {
         ('\u{0591}'..='\u{05BD}').contains(&c)
-            || ('\u{05BF}'..='\u{05C7}').contains(&c)
+            || ('\u{05BF}'..='\u{05C9}').contains(&c)
             || c == '\u{FB1E}'
             || ('\u{0300}'..='\u{036F}').contains(&c)
     }

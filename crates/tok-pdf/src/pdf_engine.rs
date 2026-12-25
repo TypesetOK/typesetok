@@ -1196,7 +1196,9 @@ impl PdfPrePressEngine {
                     .to_string()
             };
             intent.output_condition_identifier(TextStr(&cond_id));
-            if options.external_icc_profile.is_none() && options.output_condition_identifier.is_none() {
+            if options.external_icc_profile.is_none()
+                && options.output_condition_identifier.is_none()
+            {
                 intent.registry_name(TextStr(options.color_profile.registry_name()));
             }
             intent.info(TextStr(&intent_info));
@@ -1894,9 +1896,7 @@ impl PdfPrePressEngine {
                 } else {
                     10.0
                 };
-                let folio = if rh.folio_position
-                    != tok_core::header::HeaderFolioPosition::Omit
-                {
+                let folio = if rh.folio_position != tok_core::header::HeaderFolioPosition::Omit {
                     rh.folio_text.trim()
                 } else {
                     ""
@@ -1960,8 +1960,7 @@ impl PdfPrePressEngine {
                     let folio_on_left = (rh.folio_position
                         == tok_core::header::HeaderFolioPosition::OuterMargin
                         && rh.is_recto)
-                        || (rh.folio_position
-                            == tok_core::header::HeaderFolioPosition::InnerSpine
+                        || (rh.folio_position == tok_core::header::HeaderFolioPosition::InnerSpine
                             && !rh.is_recto);
                     let folio_x = if folio_on_left {
                         left
@@ -2963,10 +2962,7 @@ mod tests {
             s.contains("\nW\nn") || s.contains(" W\nn") || s.contains(" W n"),
             "Image crop must emit clip path"
         );
-        assert!(
-            s.contains("1.5 w"),
-            "Image border width must be emitted"
-        );
+        assert!(s.contains("1.5 w"), "Image border width must be emitted");
         assert!(
             s.contains("\nS\n") || s.contains(" S\n"),
             "Image border stroke must be emitted"

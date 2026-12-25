@@ -4,14 +4,19 @@ import { ModalController } from './ModalController';
 import { getHostBridge } from '../platform/hostBridge.js';
 import type { StoryParagraph } from 'tok-story-editor';
 
+import { vocalizeTextLocal } from '../engine/nakdanLocal';
+
 export type NakdanScope = 'activeFlow' | 'allFlows' | 'scratchpad';
 export type NakdanMode = 'lashonHaKodesh' | 'modernHebrew';
+export type NakdanShevaNaMode = 'ss06' | 'unicode05c8';
 
 export interface NakdanOptions {
   scope: NakdanScope;
   onlyUnvocalized: boolean;
   preserveAcronyms: boolean;
   qamatsQatan: boolean;
+  markShevaNa: boolean;
+  shevaNaMode: NakdanShevaNaMode;
   mode: NakdanMode;
 }
 
@@ -21,6 +26,11 @@ export interface NakdanToken {
   isHebrewWord: boolean;
   isAmbiguous: boolean;
   candidates: string[];
+  isAcronym?: boolean;
+  confidence?: number;
+  clauseIndex?: number;
+  reason?: string;
+  shevaNaOffsets?: number[];
   initialVocalized?: string;
   manuallyEdited?: boolean;
 }
@@ -44,7 +54,8 @@ export interface NakdanModalCallbacks {
   onClose?: () => void;
 }
 
-const HEBREW_MARKS_RE = /[\u0591-\u05BD\u05BF\u05C1-\u05C2\u05C4-\u05C5\u05C7]/g;
+const EXCEPTIONS_STORAGE_KEY = 'tok_nakdan_exceptions_v1';
+const HEBREW_MARKS_RE = /[\u0591-\u05BD\u05BF\u05C1-\u05C2\u05C4-\u05C5\u05C7-\u05C9]/g;
 
 const NIKUD_BUTTONS: Array<{ label: string; mark: string; title: string }> = [
   { label: 'אָ', mark: '\u05B8', title: 'קמץ' },
@@ -56,13 +67,16 @@ const NIKUD_BUTTONS: Array<{ label: string; mark: string; title: string }> = [
   { label: 'אֹ', mark: '\u05B9', title: 'חולם' },
   { label: 'אֻ', mark: '\u05BB', title: 'קובוץ' },
   { label: 'אְ', mark: '\u05B0', title: 'שווא' },
+  { label: 'נע', mark: '\u05C8', title: 'שווא נע (U+05C8 — מוסכמת IvriType לא תקנית)' },
   { label: 'אֲ', mark: '\u05B2', title: 'חטף פתח' },
   { label: 'אֱ', mark: '\u05B1', title: 'חטף סגול' },
   { label: 'אֳ', mark: '\u05B3', title: 'חטף קמץ' },
   { label: 'אּ', mark: '\u05BC', title: 'דגש / שורוק' },
+  { label: 'חז', mark: '\u05C9', title: 'דגש חזק (U+05C9 — מוסכמת IvriType לא תקנית)' },
   { label: 'שׁ', mark: '\u{05C1}', title: 'שי״ן ימנית' },
   { label: 'שׂ', mark: '\u{05C2}', title: 'שי״ן שמאלית' },
   { label: 'אֽ', mark: '\u05BD', title: 'מתג' },
+  { label: '׆', mark: '\u05C6', title: 'נו״ן הפוכה (U+05C6)' },
 ];
 
 const POPOVER_FOCUSABLE =
@@ -83,12 +97,19 @@ export class NakdanModal {
     onlyUnvocalized: true,
     preserveAcronyms: true,
     qamatsQatan: true,
+    markShevaNa: false,
+    shevaNaMode: 'ss06',
     mode: 'lashonHaKodesh',
   };
-  private scratchpadText = 'בראשית ברא אלהים את השמים ואת הארץ. והארץ היתה תהו ובהו.';
+  private scratchpadText = 'בראשית ברא אלהים את השמים ואת הארץ, עיין ב״ב ע״ג וכו\' ואז שלום בית.';
   private previews: NakdanParagraphPreview[] = [];
   private totalWords = 0;
   private totalAmbiguous = 0;
+  private totalAcronyms = 0;
+  private totalClauses = 0;
+  private exceptionsMap: Record<string, string> = {};
+  private exceptionsText = '';
+  private showExceptions = false;
   private isBusy = false;
   private previewContainer: HTMLElement | null = null;
   private statsEl: HTMLElement | null = null;
@@ -101,6 +122,7 @@ export class NakdanModal {
 
   constructor(callbacks: NakdanModalCallbacks) {
     this.callbacks = callbacks;
+    this.loadExceptions();
     this.element = el('div', 'tok-overlay tok-nakdan-overlay');
 
     // Capture-phase guard:
@@ -238,6 +260,59 @@ export class NakdanModal {
     }
   }
 
+  private loadExceptions(): void {
+    try {
+      const raw = localStorage.getItem(EXCEPTIONS_STORAGE_KEY);
+      if (raw) {
+        this.exceptionsMap = JSON.parse(raw) as Record<string, string>;
+        this.exceptionsText = Object.entries(this.exceptionsMap)
+          .map(([k, v]) => (v ? `${k} = ${v}` : k))
+          .join('\n');
+      }
+    } catch {
+      this.exceptionsMap = {};
+      this.exceptionsText = '';
+    }
+  }
+
+  private saveExceptionsFromText(text: string): void {
+    this.exceptionsText = text;
+    const next: Record<string, string> = {};
+    for (const line of text.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const eq = trimmed.indexOf('=');
+      if (eq === -1) {
+        next[trimmed] = '';
+      } else {
+        const key = trimmed.slice(0, eq).trim();
+        const val = trimmed.slice(eq + 1).trim();
+        if (key) next[key] = val;
+      }
+    }
+    this.exceptionsMap = next;
+    try {
+      localStorage.setItem(EXCEPTIONS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  private addWordException(bareWord: string, vocalized: string): void {
+    const cleanKey = stripNikudForCompare(bareWord).trim();
+    if (!cleanKey) return;
+    this.exceptionsMap[cleanKey] = vocalized;
+    this.exceptionsText = Object.entries(this.exceptionsMap)
+      .map(([k, v]) => (v ? `${k} = ${v}` : k))
+      .join('\n');
+    try {
+      localStorage.setItem(EXCEPTIONS_STORAGE_KEY, JSON.stringify(this.exceptionsMap));
+    } catch {
+      // Ignore storage quota errors
+    }
+    this.callbacks.onToast?.(tf('nakdanExceptionSavedToast', { word: cleanKey }));
+  }
+
   private getManualEditCount(): number {
     let edited = 0;
     for (const p of this.previews) {
@@ -343,6 +418,60 @@ export class NakdanModal {
       this.options.qamatsQatan = v;
       void this.runVocalize();
     }));
+    controlsBox.appendChild(switchRow(t('nakdanMarkShevaNa'), this.options.markShevaNa, (v) => {
+      this.options.markShevaNa = v;
+      this.render();
+      void this.runVocalize();
+    }));
+    if (this.options.markShevaNa) {
+      const snRow = el('div', 'tok-nakdan-row');
+      for (const sn of [
+        { id: 'ss06' as const, label: t('nakdanShevaNaSs06') },
+        { id: 'unicode05c8' as const, label: t('nakdanShevaNaUnicode') },
+      ]) {
+        const lbl = el('label', 'tok-nakdan-radio-label');
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'tok-nakdan-shevana';
+        radio.checked = this.options.shevaNaMode === sn.id;
+        radio.addEventListener('change', () => {
+          if (radio.checked) {
+            this.options.shevaNaMode = sn.id;
+            void this.runVocalize();
+          }
+        });
+        lbl.append(radio, document.createTextNode(sn.label));
+        snRow.appendChild(lbl);
+      }
+      controlsBox.appendChild(snRow);
+    }
+
+    const excToggle = button(
+      `${this.showExceptions ? 'הסתר' : 'הצג'} מילון חריגים אישי (${Object.keys(this.exceptionsMap).length})`,
+      {
+        className: 'tok-btn tok-btn-ghost tok-btn-sm',
+        onClick: () => {
+          this.showExceptions = !this.showExceptions;
+          this.render();
+        },
+      }
+    );
+    controlsBox.appendChild(excToggle);
+    if (this.showExceptions) {
+      const excWrap = el('div', 'tok-nakdan-exceptions');
+      excWrap.appendChild(el('div', 'tok-nakdan-hint', undefined, t('nakdanExceptionsLabel')));
+      const excArea = document.createElement('textarea');
+      excArea.className = 'tok-nakdan-scratchpad';
+      excArea.rows = 3;
+      excArea.dir = 'rtl';
+      excArea.value = this.exceptionsText;
+      excArea.placeholder = 'תורני = תּוֹרָנִי\nקיצורלדילוג';
+      excArea.addEventListener('input', () => {
+        this.saveExceptionsFromText(excArea.value);
+      });
+      excWrap.appendChild(excArea);
+      controlsBox.appendChild(excWrap);
+    }
 
     body.appendChild(controlsBox);
 
@@ -391,7 +520,10 @@ export class NakdanModal {
     const edItem = el('span', 'tok-nakdan-legend-item');
     edItem.appendChild(el('span', 'tok-nakdan-legend-swatch is-edited'));
     edItem.appendChild(document.createTextNode(t('nakdanLegendEdited')));
-    legend.append(ambItem, edItem);
+    const acrItem = el('span', 'tok-nakdan-legend-item');
+    acrItem.appendChild(el('span', 'tok-nakdan-legend-swatch is-acronym'));
+    acrItem.appendChild(document.createTextNode(t('nakdanLegendAcronym')));
+    legend.append(ambItem, edItem, acrItem);
     hintRow.appendChild(legend);
     body.appendChild(hintRow);
 
@@ -438,8 +570,10 @@ export class NakdanModal {
     this.statsEl.innerHTML = '';
     this.statsEl.appendChild(
       document.createTextNode(
-        tf('nakdanStats', {
+        tf('nakdanStatsV2', {
           words: this.totalWords,
+          clauses: this.totalClauses,
+          acronyms: this.totalAcronyms,
           ambiguous: this.totalAmbiguous,
         })
       )
@@ -474,6 +608,8 @@ export class NakdanModal {
       const nextPreviews: NakdanParagraphPreview[] = [];
       let words = 0;
       let ambiguous = 0;
+      let acronyms = 0;
+      let clauses = 0;
 
       for (const item of sourceItems) {
         if (!item.text.trim()) {
@@ -486,39 +622,46 @@ export class NakdanModal {
           continue;
         }
 
-        if (bridge.vocalizeText) {
-          const res = await bridge.vocalizeText(item.text, {
-            onlyUnvocalized: this.options.onlyUnvocalized,
-            mode: this.options.mode,
-            preserveAcronyms: this.options.preserveAcronyms,
-            qamatsQatan: this.options.qamatsQatan,
-          });
-          words += res.wordsVocalized;
-          ambiguous += res.ambiguousWords;
-          nextPreviews.push({
-            flowId: item.flowId,
-            paragraphIndex: item.index,
-            originalText: item.text,
-            tokens: res.tokens.map((tok) => ({
-              ...tok,
-              initialVocalized: tok.vocalized,
-              manuallyEdited: false,
-            })),
-          });
-        } else {
-          // Graceful non-Tauri web preview fallback
-          nextPreviews.push({
-            flowId: item.flowId,
-            paragraphIndex: item.index,
-            originalText: item.text,
-            tokens: [{ original: item.text, vocalized: item.text, isHebrewWord: false, isAmbiguous: false, candidates: [] }],
-          });
-        }
+        const res = bridge.vocalizeText
+          ? await bridge.vocalizeText(item.text, {
+              onlyUnvocalized: this.options.onlyUnvocalized,
+              mode: this.options.mode,
+              preserveAcronyms: this.options.preserveAcronyms,
+              qamatsQatan: this.options.qamatsQatan,
+              markShevaNa: this.options.markShevaNa,
+              shevaNaMode: this.options.shevaNaMode,
+              exceptions: this.exceptionsMap,
+            })
+          : vocalizeTextLocal(item.text, {
+              onlyUnvocalized: this.options.onlyUnvocalized,
+              mode: this.options.mode,
+              preserveAcronyms: this.options.preserveAcronyms,
+              qamatsQatan: this.options.qamatsQatan,
+              markShevaNa: this.options.markShevaNa,
+              shevaNaMode: this.options.shevaNaMode,
+              exceptions: this.exceptionsMap,
+            });
+        words += res.wordsVocalized;
+        ambiguous += res.ambiguousWords;
+        acronyms += res.acronymsPreserved ?? 0;
+        clauses += res.clausesCount ?? 0;
+        nextPreviews.push({
+          flowId: item.flowId,
+          paragraphIndex: item.index,
+          originalText: item.text,
+          tokens: res.tokens.map((tok) => ({
+            ...tok,
+            initialVocalized: tok.vocalized,
+            manuallyEdited: false,
+          })),
+        });
       }
 
       this.previews = nextPreviews;
       this.totalWords = words;
       this.totalAmbiguous = ambiguous;
+      this.totalAcronyms = acronyms;
+      this.totalClauses = clauses;
       this.updateStatsLabel();
       this.renderPreviewTokens();
     } catch (err) {
@@ -571,7 +714,11 @@ export class NakdanModal {
 
   private applyWordStateClasses(span: HTMLElement, tok: NakdanToken): void {
     span.classList.toggle('tok-nakdan-word-edited', Boolean(tok.manuallyEdited));
-    span.classList.toggle('tok-nakdan-word-ambiguous', !tok.manuallyEdited && tok.isAmbiguous);
+    span.classList.toggle('tok-nakdan-word-acronym', !tok.manuallyEdited && Boolean(tok.isAcronym));
+    span.classList.toggle('tok-nakdan-word-ambiguous', !tok.manuallyEdited && !tok.isAcronym && tok.isAmbiguous);
+    if (tok.reason) {
+      span.title = tok.reason;
+    }
   }
 
   private renderPreviewTokens(): void {
@@ -695,6 +842,11 @@ export class NakdanModal {
     }, { size: 14, className: 'tok-icon-btn tok-btn-sm' });
     popHead.appendChild(popCloseBtn);
     pop.appendChild(popHead);
+    if (tok.reason) {
+      pop.appendChild(
+        el('div', 'tok-nakdan-reason-chip', undefined, tf('nakdanReasonLabel', { reason: tok.reason }))
+      );
+    }
 
     const candButtons: Array<{ btn: HTMLButtonElement; value: string }> = [];
     const input = document.createElement('input');
@@ -827,7 +979,13 @@ export class NakdanModal {
         input.setSelectionRange(initial.length, initial.length);
       },
     });
-    leftActions.append(clearWordBtn, resetWordBtn);
+    const saveExcBtn = button(t('nakdanAddExceptionBtn'), {
+      className: 'tok-btn tok-btn-ghost tok-btn-sm',
+      onClick: () => {
+        this.addWordException(tok.original, input.value);
+      },
+    });
+    leftActions.append(clearWordBtn, resetWordBtn, saveExcBtn);
 
     const confirmBtn = button(t('nakdanConfirmWord'), {
       className: 'tok-btn tok-btn-primary tok-btn-sm',

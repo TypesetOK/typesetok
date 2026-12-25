@@ -96,6 +96,57 @@ impl HebrewJustifier {
         AHALTERM_LETTERS.contains(&c)
     }
 
+    /// Selects the widest OpenType `jalt` extension level (`1..=3`) whose extra advance
+    /// does not exceed `slack_pt`, returning `0` when no variant fits.
+    pub fn select_jalt_level(slack_pt: f32, level_deltas_pt: &[f32; 3]) -> u8 {
+        if !slack_pt.is_finite() || slack_pt <= 0.0 {
+            return 0;
+        }
+        let mut chosen = 0u8;
+        for (idx, &delta) in level_deltas_pt.iter().enumerate() {
+            if delta.is_finite() && delta > 0.0 && delta <= slack_pt + 0.05 {
+                chosen = (idx + 1) as u8;
+            }
+        }
+        chosen
+    }
+
+    /// Plans native `jalt` levels (`0..=3`) across eligible stretchable glyphs inside a line,
+    /// returning `(levels_per_glyph, remaining_slack_pt)` for space redistribution fallback.
+    pub fn plan_jalt_levels(
+        glyphs: &[PositionedGlyph],
+        slack_pt: f32,
+        level_deltas_pt: &[f32; 3],
+        allowed_letters: Option<&[char]>,
+    ) -> (Vec<u8>, f32) {
+        let mut levels = vec![0u8; glyphs.len()];
+        let mut remaining = slack_pt.max(0.0);
+        if !remaining.is_finite() || remaining <= 0.0 {
+            return (levels, 0.0);
+        }
+        for (idx, g) in glyphs.iter().enumerate() {
+            if g.x_advance <= 0.0 {
+                continue;
+            }
+            let eligible = g.character.is_some_and(|ch| match allowed_letters {
+                Some(list) => list.contains(&ch),
+                None => Self::is_ahalterm_letter(ch),
+            });
+            if !eligible {
+                continue;
+            }
+            let lvl = Self::select_jalt_level(remaining, level_deltas_pt);
+            if lvl > 0 {
+                levels[idx] = lvl;
+                remaining = (remaining - level_deltas_pt[(lvl - 1) as usize]).max(0.0);
+                if remaining <= 0.05 {
+                    break;
+                }
+            }
+        }
+        (levels, remaining)
+    }
+
     /// Horizontal widening (fraction of the natural width) with which a glyph of a
     /// line justified with `tier` / `stretch_per_ahalterm_pt` must be drawn.
     /// `g` is the glyph as returned by [`Self::justify_line`], after its advance grew.

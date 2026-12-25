@@ -22,7 +22,7 @@ const PT_TO_PX = 96 / 72;
 /** Residual tracking limit, as a fraction of the font size (engine Tier 3 allows 2%). */
 const MAX_RESIDUAL_EM = 0.06;
 const AHALTERM = new Set(['א', 'ה', 'ל', 'ת', 'ר', 'ם', 'ד', 'ך']);
-const IS_MARK = /[\u0591-\u05C7]/;
+const IS_MARK = /[\u0591-\u05C9]/;
 
 function resetLine(line: HTMLElement): void {
   line.style.letterSpacing = '';
@@ -105,9 +105,10 @@ function applyLetters(line: HTMLElement, letters: number[][]): void {
         frag.appendChild(document.createTextNode(plain));
         plain = '';
       }
-      const [widthPt, stretch] = letters[i++];
+      const [widthPt, stretch, jaltLevel] = letters[i++];
       // The outer box is as wide as the engine's advance; the glyph sits at its left origin
-      // (the engine lays glyphs out left to right) and is widened from there.
+      // (the engine lays glyphs out left to right) and uses native `jalt` when available,
+      // falling back to horizontal scaleX otherwise.
       const outer = document.createElement('span');
       outer.className = 'tok-ah';
       outer.style.display = 'inline-block';
@@ -118,8 +119,14 @@ function applyLetters(line: HTMLElement, letters: number[][]): void {
       outer.style.letterSpacing = '0';
       const inner = document.createElement('span');
       inner.style.display = 'inline-block';
-      inner.style.transformOrigin = '0 50%';
-      inner.style.transform = `scaleX(${(1 + stretch).toFixed(4)})`;
+      if (Number.isFinite(jaltLevel) && jaltLevel >= 1 && jaltLevel <= 3) {
+        const lvl = Math.round(jaltLevel);
+        inner.dataset.jalt = String(lvl);
+        inner.style.fontFeatureSettings = `"jalt" ${lvl}`;
+      } else {
+        inner.style.transformOrigin = '0 50%';
+        inner.style.transform = `scaleX(${(1 + stretch).toFixed(4)})`;
+      }
       inner.textContent = cluster;
       outer.appendChild(inner);
       frag.appendChild(outer);
