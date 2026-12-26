@@ -737,6 +737,7 @@ impl FontManager {
     pub fn new() -> Self {
         Self {
             fonts: BTreeMap::new(),
+            lazy_system_fonts: BTreeMap::new(),
             weights: BTreeMap::new(),
             default_hebrew_family: String::new(),
             fallback_families: Vec::new(),
@@ -812,14 +813,19 @@ impl FontManager {
         results
     }
 
-    /// Registers installed, embeddable system fonts (.ttf, .otf) once per process and
-    /// merges them into this manager without overriding embedded or user-installed fonts.
+    /// Indexes installed, embeddable system fonts (.ttf, .otf, .ttc) once per process and
+    /// registers their metadata without keeping raw font bytes in RAM until a face is used.
     pub fn load_system_fonts(&mut self) {
-        type CachedSystemFont = (String, String, u16, Arc<FontData>, FontInspectionReport);
-        static SYSTEM_FONTS_CACHE: std::sync::OnceLock<Vec<CachedSystemFont>> =
+        struct IndexedSystemFont {
+            base_family: String,
+            weight: u16,
+            is_italic: bool,
+            entry: LazySystemFont,
+        }
+        static SYSTEM_FONTS_INDEX: std::sync::OnceLock<Vec<IndexedSystemFont>> =
             std::sync::OnceLock::new();
 
-        let cached = SYSTEM_FONTS_CACHE.get_or_init(|| {
+        let cached = SYSTEM_FONTS_INDEX.get_or_init(|| {
             let mut dirs: Vec<PathBuf> = Vec::new();
             #[cfg(windows)]
             {
@@ -887,9 +893,11 @@ impl FontManager {
                         .file_stem()
                         .and_then(|s| s.to_str())
                         .unwrap_or("SystemFont");
+                    // Validate and extract metadata only; `font_data` (and its raw bytes)
+                    // is dropped immediately after this closure returns.
                     FontData::validate_collection(&bytes, fallback)
                         .into_iter()
-                        .map(|(mut font_data, report)| {
+                        .map(|(font_data, report)| {
                             let base_family = report.family_name.clone();
                             let mut face_key = base_family.clone();
                             if report.is_bold && !face_key.ends_with(BOLD_SUFFIX) {
@@ -898,33 +906,42 @@ impl FontManager {
                             if report.is_italic && !face_key.ends_with(" Italic") {
                                 face_key.push_str(" Italic");
                             }
-                            font_data.family_name = face_key.clone();
-                            (
+                            IndexedSystemFont {
                                 base_family,
-                                face_key,
-                                report.weight,
-                                Arc::new(font_data),
-                                report,
-                            )
+                                weight: report.weight,
+                                is_italic: report.is_italic,
+                                entry: LazySystemFont {
+                                    path: path.clone(),
+                                    face_index: font_data.face_index,
+                                    face_key,
+                                    report,
+                                    loaded: std::sync::OnceLock::new(),
+                                },
+                            }
                         })
                         .collect::<Vec<_>>()
                 })
                 .collect::<Vec<_>>()
         });
 
-        for (base_family, face_key, weight, font_arc, report) in cached {
-            if !self.fonts.contains_key(face_key) {
-                self.fonts.insert(face_key.clone(), Arc::clone(font_arc));
+        for item in cached {
+            let face_key = &item.entry.face_key;
+            if !self.fonts.contains_key(face_key) && !self.lazy_system_fonts.contains_key(face_key)
+            {
+                self.lazy_system_fonts.insert(face_key.clone(), &item.entry);
                 self.inspection_reports
                     .entry(face_key.clone())
-                    .or_insert_with(|| report.clone());
+                    .or_insert_with(|| item.entry.report.clone());
             }
-            self.register_face(base_family, *weight, report.is_italic, face_key);
-            if !self.fonts.contains_key(base_family) {
-                self.fonts.insert(base_family.clone(), Arc::clone(font_arc));
+            self.register_face(&item.base_family, item.weight, item.is_italic, face_key);
+            if !self.fonts.contains_key(&item.base_family)
+                && !self.lazy_system_fonts.contains_key(&item.base_family)
+            {
+                self.lazy_system_fonts
+                    .insert(item.base_family.clone(), &item.entry);
                 self.inspection_reports
-                    .entry(base_family.clone())
-                    .or_insert_with(|| report.clone());
+                    .entry(item.base_family.clone())
+                    .or_insert_with(|| item.entry.report.clone());
             }
         }
     }
@@ -942,6 +959,7 @@ impl FontManager {
         let mut names: BTreeSet<String> = self
             .fonts
             .keys()
+            .chain(self.lazy_system_fonts.keys())
             .filter(|k| !k.ends_with(BOLD_SUFFIX))
             .cloned()
             .collect();
@@ -953,7 +971,14 @@ impl FontManager {
 
     /// Returns true if `family` (exact, alias, or case-insensitive) exists in the manager without falling back blindly.
     pub fn is_family_available(&self, family: &str) -> bool {
-        self.font_exact(family).is_some()
+        if self.fonts.contains_key(family) || self.lazy_system_fonts.contains_key(family) {
+            return true;
+        }
+        let trimmed = family.trim();
+        self.fonts
+            .keys()
+            .chain(self.lazy_system_fonts.keys())
+            .any(|k| k.eq_ignore_ascii_case(trimmed))
     }
 
     /// Returns inspection report for `family` (computing lazily from loaded font bytes if needed).
@@ -1195,14 +1220,26 @@ impl FontManager {
     }
 
     /// Exact lookup of a registered family or alias (with case-insensitive fallback), without default fallback.
+    /// Lazily reads system font bytes from disk on first use.
     pub fn font_exact(&self, family: &str) -> Option<&Arc<FontData>> {
-        self.fonts.get(family).or_else(|| {
-            let trimmed = family.trim();
-            self.fonts
-                .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case(trimmed))
-                .map(|(_, v)| v)
-        })
+        if let Some(f) = self.fonts.get(family) {
+            return Some(f);
+        }
+        if let Some(lazy) = self.lazy_system_fonts.get(family) {
+            return lazy.get_or_load();
+        }
+        let trimmed = family.trim();
+        if let Some((_, v)) = self
+            .fonts
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(trimmed))
+        {
+            return Some(v);
+        }
+        self.lazy_system_fonts
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(trimmed))
+            .and_then(|(_, lazy)| lazy.get_or_load())
     }
 
     pub fn get_font(&self, family: &str) -> Option<Arc<FontData>> {
