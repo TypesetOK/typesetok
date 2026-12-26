@@ -46,4 +46,4 @@ fn accuracy_does_not_regress() {
     assert!(correct >= BASELINE, "accuracy fell: {correct}/{all}");
 }
 
-const BASELINE: usize = 50;
+const BASELINE: usize = 55;

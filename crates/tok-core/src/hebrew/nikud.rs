@@ -1197,6 +1197,18 @@ fn rule_based_fallback(cons: &str) -> String {
 
 /// Generates ranked vocalized candidates for a single unvocalized consonant string.
 /// Guarantees every returned candidate preserves the exact consonant sequence `cons`.
+/// A word read on its own takes dagesh lene in an initial begadkefat letter.
+fn with_initial_dagesh(voc: &str) -> String {
+    let mut clusters = split_clusters(voc);
+    match clusters.first_mut() {
+        Some((letter, marks)) if is_begadkefat(*letter) && !marks.is_empty() => {
+            add_dagesh(marks);
+            canonicalize_hebrew(&join_clusters(&clusters))
+        }
+        _ => voc.to_string(),
+    }
+}
+
 fn generate_candidates(cons: &str) -> Vec<(String, u32)> {
     let filter_preserving = |cands: Vec<(String, u32)>| -> Vec<(String, u32)> {
         cands
@@ -1207,9 +1219,22 @@ fn generate_candidates(cons: &str) -> Vec<(String, u32)> {
 
     // 1. Direct, Ktiv-Male aligned, or suffixed stem lookup
     if let Some(entries) = lookup_with_suffix(cons) {
-        let valid = filter_preserving(entries);
+        let mut valid = filter_preserving(entries);
+        for (voc, _) in valid.iter_mut() {
+            *voc = with_initial_dagesh(voc);
+        }
         if !valid.is_empty() {
             return valid;
+        }
+    }
+
+    // A whole-word pattern beats reading its first letters as prefixes.
+    if let Some(voc) = grammar::analyze_distinctive(cons) {
+        return vec![(voc, 2)];
+    }
+    if let Some(rest) = cons.strip_prefix('ו') {
+        if let Some(voc) = grammar::analyze_distinctive(rest) {
+            return vec![(attach_prefix('ו', &voc, true), 2)];
         }
     }
 

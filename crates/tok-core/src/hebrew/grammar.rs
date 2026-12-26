@@ -49,7 +49,7 @@ fn is_letter(c: char) -> bool {
 }
 
 fn strong_root(root: [char; 3]) -> bool {
-    !"אהוחינער".contains(root[0]) && !"אהוחיער".contains(root[1]) && !"אהוחיע".contains(root[2])
+    !"אהוחינע".contains(root[0]) && !"אהוחיער".contains(root[1]) && !"אהוחיע".contains(root[2])
 }
 
 /// In hitpa'el a leading sibilant swaps places with the prefix tav
@@ -165,6 +165,14 @@ pub fn analyze(consonants: &str) -> Option<String> {
     found
 }
 
+/// Like [`analyze`], but only for openings that are very unlikely to be a stack of
+/// proclitics (hitpa'el, `לה`), so the result may outrank prefix stripping.
+pub fn analyze_distinctive(consonants: &str) -> Option<String> {
+    let long = consonants.chars().count() >= 5;
+    let opens = ["הת", "מת", "לה"].iter().any(|p| consonants.starts_with(p));
+    (long && opens).then(|| analyze(consonants)).flatten()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +184,7 @@ mod tests {
     #[test]
     fn vocalizes_by_pattern() {
         check("התלבש", "הִתְלַבֵּשׁ");
+        check("מתרגשים", "מִתְרַגְּשִׁים");
         check("מתקדמים", "מִתְקַדְּמִים");
         check("הסתפק", "הִסְתַּפֵּק");
         check("הצטדק", "הִצְטַדֵּק");
