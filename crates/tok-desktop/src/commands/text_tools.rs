@@ -33,6 +33,37 @@ pub fn tok_proofread_sacred_text(
     Ok(tok_engine_service::proof::proofread_sacred_text_with_options(&root, &opts))
 }
 
+/// Builds a font with the donor's Hebrew marks and installs it as a user font.
+#[tauri::command]
+pub async fn tok_build_nikud_font(
+    state: State<'_, AppState>,
+    source_base64: String,
+    target_base64: String,
+    target_name: String,
+    options: tok_typeset::nikud_transfer::NikudTransferOptions,
+) -> Result<Value, String> {
+    let fonts_dir = state.fonts_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let decode = |data: &str| {
+            base64::engine::general_purpose::STANDARD
+                .decode(data)
+                .map_err(|e| e.to_string())
+        };
+        let built = tok_typeset::nikud_build::build_nikud_font(
+            &decode(&source_base64)?,
+            &decode(&target_base64)?,
+            &options,
+        )?;
+        let mut report = fonts::install_font_bytes(&built.bytes, &target_name, &fonts_dir)?;
+        report["added"] = json!(built.added);
+        report["unavailable"] = json!(built.unavailable);
+        report["originalFamily"] = json!(built.original_family);
+        Ok(report)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub fn tok_vocalize_text(
     text: String,

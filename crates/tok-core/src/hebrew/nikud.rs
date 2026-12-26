@@ -7,6 +7,7 @@
 //! 4. Composable prefix (`מש"ה וכל"ב` + `ד'`) + suffix + feminine `-ה` -> `-וֹת`/`-ַת` analyzer
 //! 5. Deterministic context disambiguation & syllabic phonological fallback
 
+use super::grammar;
 use crate::normalizer::canonicalize_hebrew;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -116,6 +117,89 @@ static LEXICON: OnceLock<LexiconMap> = OnceLock::new();
 type QatanForms = HashMap<String, usize>;
 
 static QATAN_FORMS: OnceLock<QatanForms> = OnceLock::new();
+
+/// Everyday and rabbinic words that the Tanakh-derived lexicon gets wrong or lacks.
+const COMMON_WORDS: &[(&str, &[(&str, u32)])] = &[
+    ("אבא", &[("אַבָּא", 90_000)]),
+    ("אמא", &[("אִמָּא", 90_000)]),
+    ("סבא", &[("סַבָּא", 90_000)]),
+    ("סבתא", &[("סַבְתָּא", 90_000)]),
+    ("תינוק", &[("תִּינוֹק", 90_000)]),
+    ("חבר", &[("חָבֵר", 90_000)]),
+    ("מורה", &[("מוֹרֶה", 90_000)]),
+    ("תלמיד", &[("תַּלְמִיד", 90_000)]),
+    ("לחם", &[("לֶחֶם", 90_000)]),
+    ("חלה", &[("חַלָּה", 90_000)]),
+    ("חלות", &[("חַלּוֹת", 90_000)]),
+    ("שלחן", &[("שֻׁלְחָן", 90_000)]),
+    ("כסא", &[("כִּסֵּא", 90_000)]),
+    ("חלון", &[("חַלּוֹן", 90_000)]),
+    ("דלת", &[("דֶּלֶת", 90_000)]),
+    ("חנות", &[("חֲנוּת", 90_000)]),
+    ("חצר", &[("חָצֵר", 90_000)]),
+    ("רחוב", &[("רְחוֹב", 90_000)]),
+    ("מדף", &[("מַדָּף", 90_000)]),
+    ("מחברת", &[("מַחְבֶּרֶת", 90_000)]),
+    ("גשם", &[("גֶּשֶׁם", 90_000)]),
+    ("שמש", &[("שֶׁמֶשׁ", 90_000)]),
+    ("קלף", &[("קְלָף", 90_000)]),
+    ("מזוזה", &[("מְזוּזָה", 90_000)]),
+    ("תפלין", &[("תְּפִלִּין", 90_000)]),
+    ("טלית", &[("טַלִּית", 90_000)]),
+    ("נרות", &[("נֵרוֹת", 90_000)]),
+    ("שקיעה", &[("שְׁקִיעָה", 90_000)]),
+    ("זריחה", &[("זְרִיחָה", 90_000)]),
+    ("כבוד", &[("כָּבוֹד", 90_000)]),
+    ("שאלה", &[("שְׁאֵלָה", 90_000)]),
+    ("תשובה", &[("תְּשׁוּבָה", 90_000)]),
+    ("מעשה", &[("מַעֲשֶׂה", 90_000)]),
+    ("מדרש", &[("מִדְרָשׁ", 90_000)]),
+    ("בחור", &[("בַּחוּר", 90_000)]),
+    ("אשה", &[("אִשָּׁה", 90_000)]),
+    ("טרי", &[("טָרִי", 90_000)]),
+    ("חזק", &[("חָזָק", 90_000)]),
+    ("חלש", &[("חַלָּשׁ", 90_000)]),
+    ("ישן", &[("יָשָׁן", 90_000)]),
+    ("חדש", &[("חָדָשׁ", 90_000)]),
+    ("יפה", &[("יָפֶה", 90_000)]),
+    ("קשה", &[("קָשָׁה", 90_000)]),
+    ("גדול", &[("גָּדוֹל", 90_000)]),
+    ("קטן", &[("קָטָן", 90_000)]),
+    ("קנה", &[("קָנָה", 90_000)]),
+    ("חזר", &[("חָזַר", 90_000)]),
+    ("דרש", &[("דָּרַשׁ", 90_000)]),
+    ("טרח", &[("טָרַח", 90_000)]),
+    ("למד", &[("לָמַד", 90_000), ("לִמֵּד", 90_000)]),
+    ("כתב", &[("כָּתַב", 90_000)]),
+    ("קרא", &[("קָרָא", 90_000)]),
+    ("אכל", &[("אָכַל", 90_000)]),
+    ("שתה", &[("שָׁתָה", 90_000)]),
+    ("הלך", &[("הָלַךְ", 90_000)]),
+    ("ירד", &[("יָרַד", 90_000)]),
+    ("עלה", &[("עָלָה", 90_000)]),
+    ("ישב", &[("יָשַׁב", 90_000)]),
+    ("עמד", &[("עָמַד", 90_000)]),
+    ("נתן", &[("נָתַן", 90_000)]),
+    ("לקח", &[("לָקַח", 90_000)]),
+    ("שאל", &[("שָׁאַל", 90_000)]),
+    ("ענה", &[("עָנָה", 90_000)]),
+    ("אמר", &[("אָמַר", 90_000)]),
+    ("ראה", &[("רָאָה", 90_000)]),
+    ("עשה", &[("עָשָׂה", 90_000)]),
+    ("בנה", &[("בָּנָה", 90_000)]),
+    ("פתח", &[("פָּתַח", 90_000)]),
+    ("סגר", &[("סָגַר", 90_000)]),
+    ("מצא", &[("מָצָא", 90_000)]),
+    ("ספר", &[("סִפֵּר", 90_000)]),
+    ("שאלתי", &[("שָׁאַלְתִּי", 90_000)]),
+    ("מצאנו", &[("מָצָאנוּ", 90_000)]),
+    ("הדליקה", &[("הִדְלִיקָה", 90_000)]),
+    ("הדליק", &[("הִדְלִיק", 90_000)]),
+    ("הסביר", &[("הִסְבִּיר", 90_000)]),
+    ("התחיל", &[("הִתְחִיל", 90_000)]),
+    ("שחקו", &[("שִׂחֲקוּ", 90_000)]),
+    ("אפתה", &[("אָפְתָה", 90_000)]),
+];
 
 /// High-frequency Lashon HaKodesh, Rabbinic, Halachic, and Ktiv Male forms
 /// supplementing the embedded Biblical/Torah TSV lexicon.
@@ -421,7 +505,7 @@ fn lexicon() -> &'static LexiconMap {
             }
         }
 
-        for &(cons, extra_entries) in SUPPLEMENTAL_LEXICON {
+        for &(cons, extra_entries) in SUPPLEMENTAL_LEXICON.iter().chain(COMMON_WORDS) {
             let list = map.entry(cons.to_string()).or_default();
             for &(voc, weight) in extra_entries {
                 let canon = mark_qamats_qatan(&canonicalize_hebrew(voc));
@@ -1196,6 +1280,18 @@ fn rule_based_fallback(cons: &str) -> String {
 
 /// Generates ranked vocalized candidates for a single unvocalized consonant string.
 /// Guarantees every returned candidate preserves the exact consonant sequence `cons`.
+/// A word read on its own takes dagesh lene in an initial begadkefat letter.
+fn with_initial_dagesh(voc: &str) -> String {
+    let mut clusters = split_clusters(voc);
+    match clusters.first_mut() {
+        Some((letter, marks)) if is_begadkefat(*letter) && !marks.is_empty() => {
+            add_dagesh(marks);
+            canonicalize_hebrew(&join_clusters(&clusters))
+        }
+        _ => voc.to_string(),
+    }
+}
+
 fn generate_candidates(cons: &str) -> Vec<(String, u32)> {
     let filter_preserving = |cands: Vec<(String, u32)>| -> Vec<(String, u32)> {
         cands
@@ -1206,9 +1302,22 @@ fn generate_candidates(cons: &str) -> Vec<(String, u32)> {
 
     // 1. Direct, Ktiv-Male aligned, or suffixed stem lookup
     if let Some(entries) = lookup_with_suffix(cons) {
-        let valid = filter_preserving(entries);
+        let mut valid = filter_preserving(entries);
+        for (voc, _) in valid.iter_mut() {
+            *voc = with_initial_dagesh(voc);
+        }
         if !valid.is_empty() {
             return valid;
+        }
+    }
+
+    // A whole-word pattern beats reading its first letters as prefixes.
+    if let Some(voc) = grammar::analyze_distinctive(cons) {
+        return vec![(voc, 2)];
+    }
+    if let Some(rest) = cons.strip_prefix('ו') {
+        if let Some(voc) = grammar::analyze_distinctive(rest) {
+            return vec![(attach_prefix('ו', &voc, true), 2)];
         }
     }
 
@@ -1247,7 +1356,18 @@ fn generate_candidates(cons: &str) -> Vec<(String, u32)> {
         return prefix_results;
     }
 
-    // 3. Rule-based syllabic fallback
+    // 3. Verb pattern analysis, optionally behind a single vav or shin proclitic
+    if let Some(voc) = grammar::analyze(cons) {
+        return vec![(voc, 2)];
+    }
+    if let Some(&prefix @ ('ו' | 'ש')) = chars.first() {
+        let stem: String = chars[1..].iter().collect();
+        if let Some(voc) = grammar::analyze(&stem) {
+            return vec![(attach_prefix(prefix, &voc, true), 2)];
+        }
+    }
+
+    // 4. Rule-based syllabic fallback
     let fallback = rule_based_fallback(cons);
     if extract_consonants(&fallback) == cons {
         vec![(fallback, 1)]
@@ -1535,6 +1655,58 @@ fn contains_canon(voc: &str, pat: &str) -> bool {
     fold_qamats_qatan(voc).contains(&canonicalize_hebrew(pat))
 }
 
+#[derive(Debug, PartialEq)]
+enum WordShape {
+    /// `qamats + patah` (pa'al past).
+    PastVerb,
+    /// `holam + tsere` (active participle).
+    Participle,
+    Other,
+}
+
+fn word_shape(voc: &str) -> WordShape {
+    let clusters = split_clusters(voc);
+    if clusters.len() != 3 {
+        return WordShape::Other;
+    }
+    let has = |i: usize, mark: char| clusters[i].1.contains(mark);
+    if has(0, '\u{05B8}') && has(1, '\u{05B7}') {
+        WordShape::PastVerb
+    } else if has(0, '\u{05B9}') && has(1, '\u{05B5}') {
+        WordShape::Participle
+    } else {
+        WordShape::Other
+    }
+}
+
+/// How strongly the neighbouring words favour a verb or a non-verb reading.
+fn syntax_weight(voc: &str, prev: Option<&str>, next: Option<&str>) -> i64 {
+    const SUBJECTS: &[&str] = &["הוא", "היא", "הם", "הן", "אני", "אתה", "אנחנו", "מי"];
+    const VERB_OPENERS: &[&str] = &["לא", "אשר", "כאשר", "שלא", "ולא"];
+    const NOUN_OPENERS: &[&str] = &[
+        "את", "של", "על", "אל", "עם", "מן", "בין", "כל", "אצל", "כמו", "תחת", "זה",
+    ];
+    let shape = word_shape(voc);
+    let is_in = |list: &[&str], word: Option<&str>| word.is_some_and(|w| list.contains(&w));
+    let verb = shape != WordShape::Other;
+    if is_in(NOUN_OPENERS, prev) {
+        if verb {
+            1
+        } else {
+            4
+        }
+    } else if is_in(SUBJECTS, prev) || is_in(VERB_OPENERS, prev) || next == Some("את") {
+        // `את` marks a direct object, so the word before it is usually a verb.
+        if verb {
+            4
+        } else {
+            1
+        }
+    } else {
+        1
+    }
+}
+
 /// Deterministic context-aware re-ranking for homographs using neighboring words within clause.
 fn rank_with_context(
     cons: &str,
@@ -1551,6 +1723,11 @@ fn rank_with_context(
         .iter()
         .map(|(v, w)| (v.clone(), *w as i64))
         .collect();
+
+    // Grammatical context first; the word-specific rules below can still override it.
+    for (voc, score) in scored.iter_mut() {
+        *score *= syntax_weight(voc, prev_cons, next_cons);
+    }
 
     let (prefix, stem) = split_context_stem(cons);
 
@@ -2512,6 +2689,16 @@ pub fn vocalize_word_candidates(word: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn syntax_context_prefers_matching_word_shape() {
+        let verb = canonicalize_hebrew("אָמַר");
+        let noun = canonicalize_hebrew("אֹמֶר");
+        assert!(syntax_weight(&verb, Some("לא"), None) > syntax_weight(&noun, Some("לא"), None));
+        assert!(syntax_weight(&noun, Some("על"), None) > syntax_weight(&verb, Some("על"), None));
+        assert!(syntax_weight(&verb, None, Some("את")) > syntax_weight(&noun, None, Some("את")));
+        assert_eq!(syntax_weight(&verb, None, None), 1);
+    }
 
     #[test]
     fn test_basic_lashon_hakodesh_vocalization() {

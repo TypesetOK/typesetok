@@ -1,3 +1,4 @@
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { t, i18n } from '../i18n';
 import { el, iconButton, button, switchRow } from '../ui';
 import { ModalController } from './ModalController';
@@ -18,6 +19,13 @@ import {
 export interface NikudTransferModalCallbacks {
   onToast?: (msg: string) => void;
   onClose?: () => void;
+  onFontBuilt?: (font: BuiltFont) => void;
+}
+
+export interface BuiltFont {
+  family: string;
+  originalFamily?: string;
+  assetUrl: string;
 }
 
 const HEBREW_LETTERS = [
@@ -35,6 +43,14 @@ const MARK_OPTIONS: Array<{ ch: string; label: string }> = [
   { ch: '\u0591', label: 'אתנחתא (U+0591)' },
   { ch: '\u0596', label: 'טפחא (U+0596)' },
 ];
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
 
 export class NikudTransferModal {
   public element: HTMLElement;
@@ -139,6 +155,41 @@ export class NikudTransferModal {
       this.plan = null;
     }
     this.render();
+  }
+
+  private async buildFont(): Promise<void> {
+    this.runPlan();
+    if (!this.plan || !this.sourceBytes || !this.targetBytes) return;
+    if (!isTauri()) {
+      this.errorMsg = 'בניית קובץ גופן זמינה בתוכנה המותקנת בלבד.';
+      this.render();
+      return;
+    }
+    try {
+      const result = await invoke<{
+        assetUrl: string;
+        report?: { family_name?: string };
+        originalFamily?: string;
+        added?: number[];
+        unavailable?: number[];
+      }>('tok_build_nikud_font', {
+        sourceBase64: toBase64(this.sourceBytes),
+        targetBase64: toBase64(this.targetBytes),
+        targetName: this.targetName,
+        options: this.options,
+      });
+      const family = result.report?.family_name;
+      if (!family) throw new Error('הגופן נבנה אך לא ניתן לקרוא את שמו.');
+      this.callbacks.onFontBuilt?.({ family, originalFamily: result.originalFamily, assetUrl: result.assetUrl });
+      const missing = result.unavailable?.length
+        ? ` חסרים בגופן המקור: ${result.unavailable.map(formatCodepointHex).join(', ')}`
+        : '';
+      this.callbacks.onToast?.(`הגופן "${family}" הותקן (${result.added?.length ?? 0} סימנים נוספו).${missing}`);
+      this.hide();
+    } catch (err) {
+      this.errorMsg = err instanceof Error ? err.message : String(err);
+      this.render();
+    }
   }
 
   private exportReport(): void {
@@ -405,7 +456,7 @@ export class NikudTransferModal {
           'div',
           'tok-transfer-cap-title',
           undefined,
-          `דוח תכנון (JSON בלבד, ללא קובץ TTF/OTF): ${this.plan.codepointsToTransfer.length} תווים להעברה | ${this.plan.overlaps.length} התראות | ${this.plan.appliedOverrides.length} דריסות עוגן`
+          `דוח תכנון: ${this.plan.codepointsToTransfer.length} תווים להעברה | ${this.plan.overlaps.length} התראות | ${this.plan.appliedOverrides.length} דריסות עוגן`
         )
       );
       if (this.plan.warnings.length > 0) {
@@ -445,8 +496,12 @@ export class NikudTransferModal {
     exportBtn.disabled = !this.plan;
     footer.appendChild(exportBtn);
     footer.appendChild(button('נתח ובנה תכנית העברה', {
-      className: 'tok-btn tok-btn-primary',
+      className: 'tok-btn tok-btn-secondary',
       onClick: () => this.runPlan(),
+    }));
+    footer.appendChild(button('בנה, התקן והחל במסמך', {
+      className: 'tok-btn tok-btn-primary',
+      onClick: () => void this.buildFont(),
     }));
     card.appendChild(footer);
 

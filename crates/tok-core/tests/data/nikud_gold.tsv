@@ -1,0 +1,32 @@
+# Gold set for measuring the nakdan: category<TAB>vocalized sentence.
+# Never feed these lines into the lexicon. Additions should be proofread.
+tanakh	בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ
+tanakh	שְׁמַע יִשְׂרָאֵל יְהוָה אֱלֹהֵינוּ יְהוָה אֶחָד
+tanakh	וְאָהַבְתָּ לְרֵעֲךָ כָּמוֹךָ
+chazal	עַל שְׁלֹשָׁה דְּבָרִים הָעוֹלָם עוֹמֵד
+chazal	עַל הַתּוֹרָה וְעַל הָעֲבוֹדָה וְעַל גְּמִילוּת חֲסָדִים
+chazal	הֱוֵי דָּן אֶת כָּל הָאָדָם לְכַף זְכוּת
+context	הוּא לֹא אָמַר דָּבָר
+context	הָאִישׁ כָּתַב אֶת הַסֵּפֶר
+context	הִיא יוֹשֶׁבֶת עַל יַד הַבַּיִת
+pattern	הִתְלַבֵּשׁ הִסְתַּפֵּק הִצְטַדֵּק
+pattern	מִתְקַדְּמִים מִתְרַגְּשִׁים הִזְדַּקְּנוּת
+pattern	לְהַסְבִּיר לִשְׁמוֹר כָּתַבְתִּי סְגוּרָה
+# unseen: written after the engine changes and not used to tune them.
+unseen	הַתַּלְמִיד חָזַר עַל הַשִּׁעוּר בָּעֶרֶב
+unseen	אַבָּא קָנָה לֶחֶם טָרִי בַּחֲנוּת
+unseen	הַיְלָדִים שִׂחֲקוּ בֶּחָצֵר אַחַר הַצָּהֳרַיִם
+unseen	הָרַב דָּרַשׁ בְּבֵית הַכְּנֶסֶת בְּשַׁבָּת
+unseen	צָרִיךְ לִזָּהֵר בִּכְבוֹד חֲבֵרוֹ
+unseen	אִמָּא הִדְלִיקָה נֵרוֹת לִפְנֵי הַשְּׁקִיעָה
+unseen	הַסּוֹפֵר כּוֹתֵב מְזוּזָה עַל קְלָף
+unseen	יָרַד גֶּשֶׁם חָזָק כָּל הַלַּיְלָה
+unseen	מִי שֶׁטָּרַח בְּעֶרֶב שַׁבָּת יֹאכַל בְּשַׁבָּת
+unseen	שָׁאַלְתִּי אֶת הַמּוֹרֶה שְׁאֵלָה קָשָׁה
+# common: words from these lines were added to COMMON_WORDS, so this is a regression
+# check only and says nothing about accuracy on new text.
+common	סַבָּא סִפֵּר לָנוּ מַעֲשֶׂה יָפֶה
+common	הַבַּחוּר לָמַד כָּל הַיּוֹם בְּבֵית הַמִּדְרָשׁ
+common	אָדָם צָרִיךְ לִשְׂמֹחַ בְּחֶלְקוֹ
+common	הָאִשָּׁה אָפְתָה חַלּוֹת לִכְבוֹד שַׁבָּת
+common	מָצָאנוּ סֵפֶר יָשָׁן עַל הַמַּדָּף
