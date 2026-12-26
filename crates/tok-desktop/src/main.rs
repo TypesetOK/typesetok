@@ -484,6 +484,7 @@ fn main() {
             commands::tok_import_image_asset,
             commands::tok_import_docx_file,
             commands::tok_proofread_sacred_text,
+            commands::tok_build_nikud_font,
             commands::tok_vocalize_text,
             commands::tok_strip_nikud,
             commands::tok_vocalize_word_candidates,

@@ -33,6 +33,48 @@ pub fn tok_proofread_sacred_text(
     Ok(tok_engine_service::proof::proofread_sacred_text_with_options(&root, &opts))
 }
 
+/// Builds a font with the donor's Hebrew marks and saves it where the user chooses.
+#[tauri::command]
+pub async fn tok_build_nikud_font(
+    app: AppHandle,
+    source_base64: String,
+    target_base64: String,
+    target_name: String,
+    options: tok_typeset::nikud_transfer::NikudTransferOptions,
+) -> Result<Value, String> {
+    let decode = |data: &str| {
+        base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|e| e.to_string())
+    };
+    let built = tok_typeset::nikud_build::build_nikud_font(
+        &decode(&source_base64)?,
+        &decode(&target_base64)?,
+        &options,
+    )?;
+    let stem = Path::new(&target_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("font");
+    let Some(chosen) = app
+        .dialog()
+        .file()
+        .set_file_name(format!("{stem}-Nikud.ttf"))
+        .add_filter("TrueType", &["ttf"])
+        .blocking_save_file()
+    else {
+        return Ok(json!({ "canceled": true }));
+    };
+    let path = chosen.into_path().map_err(|e| e.to_string())?;
+    write_atomic(&path, &built.bytes).map_err(|e| e.to_string())?;
+    Ok(json!({
+        "canceled": false,
+        "path": path.to_string_lossy(),
+        "added": built.added,
+        "unavailable": built.unavailable,
+    }))
+}
+
 #[tauri::command]
 pub fn tok_vocalize_text(
     text: String,

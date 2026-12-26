@@ -16,6 +16,8 @@ rayon = { workspace = true }
 log = { workspace = true }
 ttf-parser = "0.24"
 cassowary = { workspace = true }
+write-fonts = { version = "0.30", features = ["read"] }
+kurbo = "0.11"
 
 [features]
 fixtures = []

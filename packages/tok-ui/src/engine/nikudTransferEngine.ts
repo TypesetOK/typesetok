@@ -1,6 +1,7 @@
 /**
  * Browser-side Niqqud & Te'amim transfer planner and overlap scanner.
- * Produces a JSON transfer plan and diagnostics report (does not emit a modified TTF/OTF file).
+ * Produces the transfer plan and diagnostics shown before building.
+ * The TTF itself is built by `crates/tok-typeset/src/nikud_build.rs`.
  *
  * Canonical source of truth: `crates/tok-typeset/src/nikud_transfer.rs`.
  * Keep planning rules synchronized with Rust to avoid behavior drift.
