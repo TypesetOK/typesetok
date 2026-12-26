@@ -2026,19 +2026,26 @@ fn test_rtl_table_unequal_columns_no_overlap_and_nonempty_paragraph() {
                 text: "סימן".into(),
                 spans: vec![],
                 alignment: None,
+                shading_color: None,
+                padding_pt: None,
             },
             TableCell {
                 text: "סעיף".into(),
                 spans: vec![],
                 alignment: None,
+                shading_color: None,
+                padding_pt: None,
             },
             TableCell {
                 text: "תוכן ההלכה המפורט".into(),
                 spans: vec![],
                 alignment: None,
+                shading_color: None,
+                padding_pt: None,
             },
         ],
         is_header: true,
+        height_pt: None,
     }];
     for i in 0..4 {
         rows.push(TableRow {
@@ -2047,19 +2054,26 @@ fn test_rtl_table_unequal_columns_no_overlap_and_nonempty_paragraph() {
                     text: format!("א{}", i),
                     spans: vec![],
                     alignment: None,
+                    shading_color: None,
+                    padding_pt: None,
                 },
                 TableCell {
                     text: format!("ב{}", i),
                     spans: vec![],
                     alignment: None,
+                    shading_color: None,
+                    padding_pt: None,
                 },
                 TableCell {
                     text: format!("פירוט שורה {}", i),
                     spans: vec![],
                     alignment: None,
+                    shading_color: None,
+                    padding_pt: None,
                 },
             ],
             is_header: false,
+            height_pt: None,
         });
     }
     para.table = Some(TableBlock {
@@ -2070,6 +2084,7 @@ fn test_rtl_table_unequal_columns_no_overlap_and_nonempty_paragraph() {
         merges: vec![],
         repeat_header: true,
         allow_row_split: false,
+        bidi_visual: false,
     });
     flow.add_paragraph(para);
 
@@ -2214,8 +2229,11 @@ fn test_repeat_table_header_respects_flag_and_no_frame_overflow() {
                 text: "כותרת ראשית".into(),
                 spans: vec![],
                 alignment: None,
+                shading_color: None,
+                padding_pt: None,
             }],
             is_header: true,
+            height_pt: None,
         }];
         for i in 0..48 {
             rows.push(TableRow {
@@ -2223,8 +2241,11 @@ fn test_repeat_table_header_respects_flag_and_no_frame_overflow() {
                     text: format!("שורת נתונים מספר {}", i),
                     spans: vec![],
                     alignment: None,
+                    shading_color: None,
+                    padding_pt: None,
                 }],
                 is_header: false,
+                height_pt: None,
             });
         }
         para.table = Some(TableBlock {
@@ -2235,6 +2256,7 @@ fn test_repeat_table_header_respects_flag_and_no_frame_overflow() {
             merges: vec![],
             repeat_header,
             allow_row_split: false,
+            bidi_visual: false,
         });
         flow.add_paragraph(para);
         doc
@@ -2448,4 +2470,185 @@ fn test_co_pagination_live_route_via_layout_kind() {
         total_lines >= 2,
         "Co-pagination must place both gemara and rashi lines"
     );
+}
+
+#[test]
+fn test_anchor_coupled_footnotes_stay_on_anchor_page_and_carry_over() {
+    use tok_core::anchor::TextAnchor;
+    use tok_core::header::{FootnoteApparatusConfig, NotePlacement};
+    use tok_core::multi_flow_anchor::{AnchorDefinition, CommentaryLink};
+
+    let mut doc = DocumentRoot::new("ספר הערות מעוגנות");
+    doc.footnote_apparatuses.push(FootnoteApparatusConfig {
+        id: "footnotes".to_string(),
+        flow_id: Some("footnotes".to_string()),
+        title: Some("הערות".to_string()),
+        placement: NotePlacement::FootOfPage,
+        max_band_height_ratio: 0.35,
+        ..Default::default()
+    });
+
+    let mut sec = tok_core::model::SectionNode::new("פרק א", "body");
+    let mut main_f = Flow::new(FlowId::new("main"), FlowType::Main);
+    let mut fn_f = Flow::new(FlowId::new("footnotes"), FlowType::Footnote);
+    let mut anchor_map = tok_core::multi_flow_anchor::MultiFlowAnchorMap::default();
+
+    // Fill 2+ pages of primary text; attach a short note to p1 (page 1) and a long note to p25 (page 2+)
+    for i in 0..40 {
+        let p = ParagraphNode::new(
+            FractionalIndex::new(format!("p{:03}", i)),
+            "default-body",
+            &format!("פסקה מספר {}: טקסט עברי ארוך לצורך עימוד מרובה עמודים ובדיקת עיגון הערות שוליים לעמוד הנכון שבו נמצא סימן העוגן בגוף הטקסט.", i),
+        );
+        if i == 0 {
+            let fn_p = ParagraphNode::new(
+                FractionalIndex::new("fn01"),
+                "default-body",
+                "הערה קצרה מעוגנת לפסקה הראשונה בעמוד הראשון.",
+            );
+            let aid = tok_core::multi_flow_anchor::AnchorId::new("a1");
+            anchor_map.register_anchor(AnchorDefinition::new(
+                aid.clone(),
+                FlowId::new("main"),
+                p.id,
+                TextAnchor::start_of(p.id),
+            ));
+            anchor_map.link_commentary(CommentaryLink::new(FlowId::new("footnotes"), fn_p.id, aid));
+            fn_f.add_paragraph(fn_p);
+        }
+        if i == 25 {
+            let long_note = "הערה ארוכה מאוד שגולשת לעמוד הבא. ".repeat(40);
+            let fn_p = ParagraphNode::new(
+                FractionalIndex::new("fn02"),
+                "default-body",
+                &long_note,
+            );
+            let aid = tok_core::multi_flow_anchor::AnchorId::new("a2");
+            anchor_map.register_anchor(AnchorDefinition::new(
+                aid.clone(),
+                FlowId::new("main"),
+                p.id,
+                TextAnchor::start_of(p.id),
+            ));
+            anchor_map.link_commentary(CommentaryLink::new(FlowId::new("footnotes"), fn_p.id, aid));
+            fn_f.add_paragraph(fn_p);
+        }
+        main_f.add_paragraph(p);
+    }
+
+    sec.flows = vec![main_f, fn_f];
+    sec.anchors = anchor_map.clone();
+    doc.sections = vec![sec];
+    doc.multi_flow_anchors = Some(anchor_map);
+
+    let pages = engine().typeset_document(&doc);
+    assert!(pages.len() >= 2, "Expected multiple pages, got {}", pages.len());
+
+    // Locate page of primary p0 and fn01
+    let fn1_page = pages
+        .iter()
+        .position(|pg| {
+            pg.frames.iter().any(|f| {
+                f.flow_id == "footnotes"
+                    && f.lines.iter().any(|l| l.text.contains("הערה קצרה מעוגנת"))
+            })
+        })
+        .expect("Short anchored footnote must appear");
+    assert_eq!(fn1_page, 0, "First footnote must be anchored on page 1");
+
+    // Locate page of primary p25 and first appearance of fn02
+    let p25_page = pages
+        .iter()
+        .position(|pg| {
+            pg.frames.iter().any(|f| {
+                f.flow_id == "main"
+                    && f.lines.iter().any(|l| l.text.contains("פסקה מספר 25:"))
+            })
+        })
+        .expect("Paragraph 25 must appear");
+    let fn2_first_page = pages
+        .iter()
+        .position(|pg| {
+            pg.frames.iter().any(|f| {
+                f.flow_id == "footnotes"
+                    && f.lines.iter().any(|l| l.text.contains("הערה ארוכה מאוד"))
+            })
+        })
+        .expect("Long anchored footnote must appear");
+    assert_eq!(
+        fn2_first_page, p25_page,
+        "Second footnote must start on the exact page of its anchor paragraph"
+    );
+}
+
+#[test]
+fn test_end_of_section_endnotes_emit_after_section_not_book_and_no_duplication() {
+    use tok_core::header::{FootnoteApparatusConfig, NotePlacement};
+
+    let mut doc = DocumentRoot::new("ספר עם הערות סיום לסקשן");
+    doc.footnote_apparatuses.push(FootnoteApparatusConfig {
+        id: "secnotes".to_string(),
+        flow_id: Some("secnotes".to_string()),
+        title: Some("הערות סיום לסקשן".to_string()),
+        placement: NotePlacement::EndOfSection,
+        ..Default::default()
+    });
+
+    let mut sec1 = tok_core::model::SectionNode::new("חלק ראשון", "body");
+    let mut s1_main = Flow::new(FlowId::new("main"), FlowType::Main);
+    s1_main.add_paragraph(ParagraphNode::new(
+        FractionalIndex::new("s1m0"),
+        "default-body",
+        "תוכן חלק ראשון.",
+    ));
+    let mut s1_notes = Flow::new(FlowId::new("secnotes"), FlowType::Footnote);
+    s1_notes.add_paragraph(ParagraphNode::new(
+        FractionalIndex::new("s1n0"),
+        "default-body",
+        "הערת סיום ייחודית לחלק ראשון.",
+    ));
+    sec1.flows = vec![s1_main, s1_notes];
+
+    let mut sec2 = tok_core::model::SectionNode::new("חלק שני", "body");
+    let mut s2_main = Flow::new(FlowId::new("main"), FlowType::Main);
+    s2_main.add_paragraph(ParagraphNode::new(
+        FractionalIndex::new("s2m0"),
+        "default-body",
+        "תוכן חלק שני.",
+    ));
+    sec2.flows = vec![s2_main];
+
+    doc.sections = vec![sec1, sec2];
+
+    let pages = engine().typeset_document(&doc);
+    let note_pages: Vec<usize> = pages
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| {
+            p.frames
+                .iter()
+                .any(|f| f.lines.iter().any(|l| l.text.contains("הערת סיום ייחודית לחלק ראשון")))
+        })
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(note_pages.len(), 1, "Section endnote must appear exactly once (no duplication)");
+
+    let sec2_page = pages
+        .iter()
+        .position(|p| {
+            p.frames
+                .iter()
+                .any(|f| f.lines.iter().any(|l| l.text.contains("תוכן חלק שני")))
+        })
+        .expect("Section 2 must appear");
+    assert!(
+        note_pages[0] < sec2_page,
+        "EndOfSection endnotes (page {}) must appear BEFORE section 2 (page {})",
+        note_pages[0],
+        sec2_page
+    );
+    // Page numbering must remain contiguous
+    for (i, p) in pages.iter().enumerate() {
+        assert_eq!(p.page_index, i);
+    }
 }

@@ -21,10 +21,27 @@ impl TypesettingEngine {
         let margin_x = self.config.margin_inner_pt + self.config.margin_outer_pt;
         let margin_y = self.config.margin_top_pt + self.config.margin_bottom_pt;
 
-        // Merge flows and section-level anchors across all sections in the document
+        // Merge flows and section-level anchors across all sections in the document,
+        // excluding EndOfSection/EndOfBook endnote apparatuses so they are never duplicated
+        // inside multi-flow bottom footnote bands.
+        let is_endnote_flow = |fid: &str| -> bool {
+            doc.find_apparatus(fid).is_some_and(|a| {
+                matches!(
+                    a.placement,
+                    tok_core::header::NotePlacement::EndOfSection
+                        | tok_core::header::NotePlacement::EndOfBook
+                )
+            })
+        };
         let mut merged_sec = first_sec.clone();
+        merged_sec
+            .flows
+            .retain(|f| !is_endnote_flow(&f.id.0));
         for sec in doc.sections.iter().skip(1) {
             for flow in &sec.flows {
+                if is_endnote_flow(&flow.id.0) {
+                    continue;
+                }
                 if let Some(existing) = merged_sec.flows.iter_mut().find(|f| f.id == flow.id) {
                     existing.paragraphs.extend(flow.paragraphs.iter().cloned());
                 } else {
@@ -340,6 +357,55 @@ impl TypesettingEngine {
             flow_cursors.insert(flow.id.0.clone(), 0);
         }
 
+        // Identify footnote flows whose entries are explicitly anchored to primary paragraphs
+        // so AnchorCoupledFootnoteSolver keeps every footnote on its anchor's page (with carry-over).
+        let mut anchored_fn_flows: std::collections::BTreeSet<String> =
+            std::collections::BTreeSet::new();
+        let mut fn_lines_by_primary: std::collections::BTreeMap<
+            String,
+            Vec<(tok_core::id::NodeId, Vec<LineBox>)>,
+        > = std::collections::BTreeMap::new();
+        let mut fn_carryover: std::collections::BTreeMap<String, Vec<LineBox>> =
+            std::collections::BTreeMap::new();
+        let mut fn_released_paras: std::collections::BTreeSet<(String, tok_core::id::NodeId)> =
+            std::collections::BTreeSet::new();
+        let mut fn_unanchored_consumed: std::collections::BTreeSet<String> =
+            std::collections::BTreeSet::new();
+
+        for fn_s in flow_specs.iter().filter(|s| {
+            s.role == FlowPlacementRole::BottomBand
+                || s.flow_id.0 == "footnote"
+                || s.flow_id.0.contains("note")
+                || doc.find_apparatus(&s.flow_id.0).is_some()
+        }) {
+            let f_id = &fn_s.flow_id.0;
+            if let Some(lines) = flow_lines_map.get(f_id) {
+                let mut has_anchor = false;
+                let mut grouped: Vec<(tok_core::id::NodeId, Vec<LineBox>)> = Vec::new();
+                for l in lines {
+                    if let Some(fn_pid) = l.paragraph_id {
+                        if let Some(anchor_def) = anchor_map.get_anchor_for_commentary(fn_pid) {
+                            has_anchor = true;
+                            let primary_pid = anchor_def.primary_node_id;
+                            if let Some(last) = grouped.last_mut() {
+                                if last.0 == primary_pid {
+                                    last.1.push(l.clone());
+                                    continue;
+                                }
+                            }
+                            grouped.push((primary_pid, vec![l.clone()]));
+                        }
+                    }
+                }
+                if has_anchor {
+                    anchored_fn_flows.insert(f_id.clone());
+                    fn_lines_by_primary.insert(f_id.clone(), grouped);
+                    fn_carryover.insert(f_id.clone(), Vec::new());
+                }
+            }
+        }
+        let _ = &mut fn_unanchored_consumed;
+
         loop {
             let side = if current_page_num % 2 == 1 {
                 SpreadSide::Recto
@@ -357,29 +423,110 @@ impl TypesettingEngine {
                 })
                 .collect();
 
+            // Pre-solve anchor-coupled footnote demand using AnchorCoupledFootnoteSolver
+            // for every anchored footnote flow based on remaining primary flow lines.
+            let primary_cur = flow_cursors.get(&primary_flow_id.0).copied().unwrap_or(0);
+            let primary_rem_lines: &[LineBox] = flow_lines_map
+                .get(&primary_flow_id.0)
+                .map(|v| &v[primary_cur..])
+                .unwrap_or(&[]);
+            let mut page_anchored_fn_candidates: std::collections::BTreeMap<String, Vec<LineBox>> =
+                std::collections::BTreeMap::new();
+            let mut page_primary_line_cap: Option<usize> = None;
+
+            for fn_s in &fn_flow_specs {
+                let f_id = fn_s.flow_id.0.as_str();
+                if !anchored_fn_flows.contains(f_id) {
+                    continue;
+                }
+                let p_cfg = doc
+                    .find_apparatus(f_id)
+                    .map(|c| {
+                        let mut fc = FootnotePaginatorConfig::from_apparatus_config(c);
+                        fc.para_gap_pt = self.config.footnote_para_gap_pt;
+                        fc
+                    })
+                    .unwrap_or_else(|| FootnotePaginatorConfig {
+                        apparatus_id: f_id.to_string(),
+                        separator_gap_pt: self.config.footnote_gap_pt,
+                        para_gap_pt: self.config.footnote_para_gap_pt,
+                        ..Default::default()
+                    });
+                let carry = fn_carryover.get(f_id).cloned().unwrap_or_default();
+                let unreleased_pairs: Vec<(tok_core::id::NodeId, Vec<LineBox>)> =
+                    fn_lines_by_primary
+                        .get(f_id)
+                        .map(|pairs| {
+                            pairs
+                                .iter()
+                                .filter(|(_, ls)| {
+                                    ls.first()
+                                        .and_then(|l| l.paragraph_id)
+                                        .is_some_and(|fn_pid| {
+                                            !fn_released_paras.contains(&(f_id.to_string(), fn_pid))
+                                        })
+                                })
+                                .cloned()
+                                .collect()
+                        })
+                        .unwrap_or_default();
+
+                let carry_h = DynamicFootnotePaginator::calculate_target_height(
+                    &carry,
+                    content_height,
+                    &p_cfg,
+                )
+                .unwrap_or(0.0);
+                let avail_for_solver = (content_height - carry_h).max(20.0);
+                let (fit_main_cnt, newly_coupled) =
+                    crate::footnote_paginator::AnchorCoupledFootnoteSolver::solve_page_demand(
+                        primary_rem_lines,
+                        &unreleased_pairs,
+                        avail_for_solver,
+                        &p_cfg,
+                    );
+                if !primary_rem_lines.is_empty() && fit_main_cnt > 0 {
+                    page_primary_line_cap = Some(
+                        page_primary_line_cap
+                            .map_or(fit_main_cnt, |prev| prev.min(fit_main_cnt)),
+                    );
+                }
+                let mut combined = carry;
+                combined.extend(newly_coupled);
+                page_anchored_fn_candidates.insert(f_id.to_string(), combined);
+            }
+
             // Prepare paginator configs for all apparatuses
             let mut apparatus_demands: Vec<(&str, &[LineBox], FootnotePaginatorConfig)> =
                 Vec::new();
             for fn_s in &fn_flow_specs {
                 let f_id = fn_s.flow_id.0.as_str();
-                let cur = flow_cursors.get(f_id).copied().unwrap_or(0);
-                if let Some(lines) = flow_lines_map.get(f_id) {
-                    let remaining = &lines[cur..];
-                    if !remaining.is_empty() {
-                        let p_cfg = doc
-                            .find_apparatus(f_id)
-                            .map(|c| {
-                                let mut fc = FootnotePaginatorConfig::from_apparatus_config(c);
-                                fc.para_gap_pt = self.config.footnote_para_gap_pt;
-                                fc
-                            })
-                            .unwrap_or_else(|| FootnotePaginatorConfig {
-                                apparatus_id: f_id.to_string(),
-                                separator_gap_pt: self.config.footnote_gap_pt,
-                                para_gap_pt: self.config.footnote_para_gap_pt,
-                                ..Default::default()
-                            });
-                        apparatus_demands.push((f_id, remaining, p_cfg));
+                let p_cfg = doc
+                    .find_apparatus(f_id)
+                    .map(|c| {
+                        let mut fc = FootnotePaginatorConfig::from_apparatus_config(c);
+                        fc.para_gap_pt = self.config.footnote_para_gap_pt;
+                        fc
+                    })
+                    .unwrap_or_else(|| FootnotePaginatorConfig {
+                        apparatus_id: f_id.to_string(),
+                        separator_gap_pt: self.config.footnote_gap_pt,
+                        para_gap_pt: self.config.footnote_para_gap_pt,
+                        ..Default::default()
+                    });
+                if anchored_fn_flows.contains(f_id) {
+                    if let Some(cand) = page_anchored_fn_candidates.get(f_id) {
+                        if !cand.is_empty() {
+                            apparatus_demands.push((f_id, cand.as_slice(), p_cfg));
+                        }
+                    }
+                } else {
+                    let cur = flow_cursors.get(f_id).copied().unwrap_or(0);
+                    if let Some(lines) = flow_lines_map.get(f_id) {
+                        let remaining = &lines[cur..];
+                        if !remaining.is_empty() {
+                            apparatus_demands.push((f_id, remaining, p_cfg));
+                        }
                     }
                 }
             }
@@ -580,6 +727,13 @@ impl TypesettingEngine {
                 if let Some(pool) = flow_lines_map.get_mut(source_id) {
                     let mut idx = cursor;
                     while idx < pool.len() {
+                        if is_primary_flow && !is_expansion {
+                            if let Some(cap) = page_primary_line_cap {
+                                if idx - cursor >= cap && !frame_lines.is_empty() {
+                                    break;
+                                }
+                            }
+                        }
                         let prev_pid = if idx > cursor {
                             pool[idx - 1].paragraph_id
                         } else {
@@ -621,13 +775,40 @@ impl TypesettingEngine {
                                             && full_text.is_char_boundary(min_cluster)
                                         {
                                             let sub_text = &full_text[min_cluster..];
-                                            let mut sub_para = ParagraphNode::new(
-                                                p_node.index.clone(),
-                                                p_node.style_id.clone(),
-                                                sub_text,
-                                            );
+                                            let mut sub_para = p_node.clone();
+                                            sub_para.text = sub_text.to_string();
                                             sub_para.id = pid;
-                                            sub_para.style_patches = p_node.style_patches.clone();
+                                            sub_para.spans = p_node
+                                                .spans
+                                                .iter()
+                                                .filter_map(|sp| {
+                                                    if sp.end <= min_cluster {
+                                                        return None;
+                                                    }
+                                                    let s = sp.start.saturating_sub(min_cluster);
+                                                    let e = sp.end.saturating_sub(min_cluster).min(sub_text.len());
+                                                    if e > s {
+                                                        let mut c = sp.clone();
+                                                        c.start = s;
+                                                        c.end = e;
+                                                        Some(c)
+                                                    } else {
+                                                        None
+                                                    }
+                                                })
+                                                .collect();
+                                            sub_para.inline_notes = p_node
+                                                .inline_notes
+                                                .iter()
+                                                .filter_map(|n| {
+                                                    if n.char_offset < min_cluster {
+                                                        return None;
+                                                    }
+                                                    let mut c = n.clone();
+                                                    c.char_offset = n.char_offset.saturating_sub(min_cluster);
+                                                    Some(c)
+                                                })
+                                                .collect();
                                             let profile =
                                                 MeasureProfile::uniform(alloc.allocated_width_pt);
                                             let mut rebroken = if is_full_para
@@ -989,13 +1170,40 @@ impl TypesettingEngine {
                                         && full_text.is_char_boundary(min_cluster)
                                     {
                                         let sub_text = &full_text[min_cluster..];
-                                        let mut sub_para = ParagraphNode::new(
-                                            p_node.index.clone(),
-                                            p_node.style_id.clone(),
-                                            sub_text,
-                                        );
+                                        let mut sub_para = p_node.clone();
+                                        sub_para.text = sub_text.to_string();
                                         sub_para.id = pid;
-                                        sub_para.style_patches = p_node.style_patches.clone();
+                                        sub_para.spans = p_node
+                                            .spans
+                                            .iter()
+                                            .filter_map(|sp| {
+                                                if sp.end <= min_cluster {
+                                                    return None;
+                                                }
+                                                let s = sp.start.saturating_sub(min_cluster);
+                                                let e = sp.end.saturating_sub(min_cluster).min(sub_text.len());
+                                                if e > s {
+                                                    let mut c = sp.clone();
+                                                    c.start = s;
+                                                    c.end = e;
+                                                    Some(c)
+                                                } else {
+                                                    None
+                                                }
+                                            })
+                                            .collect();
+                                        sub_para.inline_notes = p_node
+                                            .inline_notes
+                                            .iter()
+                                            .filter_map(|n| {
+                                                if n.char_offset < min_cluster {
+                                                    return None;
+                                                }
+                                                let mut c = n.clone();
+                                                c.char_offset = n.char_offset.saturating_sub(min_cluster);
+                                                Some(c)
+                                            })
+                                            .collect();
                                         let session = sessions
                                             .entry(font_fam.clone())
                                             .or_insert_with(|| self.font_manager.session(font_fam));
@@ -1116,37 +1324,88 @@ impl TypesettingEngine {
                         ..Default::default()
                     });
 
-                let lines_pool = flow_lines_map.get(&notes_id);
-                let cursor = flow_cursors.get(&notes_id).copied().unwrap_or(0);
                 let mut frame_lines: Vec<LineBox> = Vec::new();
 
-                if let Some(pool) = lines_pool {
-                    let remaining = &pool[cursor..];
-                    let fn_slice = DynamicFootnotePaginator::slice_for_allocated_band_with_width(
-                        remaining,
-                        fn_alloc.allocated_width_pt,
-                        fn_alloc.allocated_height_pt,
-                        &p_cfg,
-                        true,
-                    );
-                    if fn_slice.lines_consumed > 0 {
-                        flow_cursors.insert(notes_id.clone(), cursor + fn_slice.lines_consumed);
-                        any_lines_placed = true;
+                if anchored_fn_flows.contains(&notes_id) {
+                    // Build strictly ordered queue: prior carry-over + footnotes whose primary anchor
+                    // paragraph was actually placed on this page (or earlier).
+                    let mut queue = fn_carryover.remove(&notes_id).unwrap_or_default();
+                    if let Some(pairs) = fn_lines_by_primary.get(&notes_id) {
+                        for (primary_pid, fn_ls) in pairs {
+                            if !cumulative_placed_primary_paragraphs.contains(primary_pid) {
+                                continue;
+                            }
+                            if let Some(fn_pid) = fn_ls.first().and_then(|l| l.paragraph_id) {
+                                if fn_released_paras.insert((notes_id.clone(), fn_pid)) {
+                                    queue.extend(fn_ls.iter().cloned());
+                                }
+                            }
+                        }
                     }
-                    frame_lines = fn_slice.placed_lines;
+                    if !queue.is_empty() {
+                        let fn_slice = DynamicFootnotePaginator::slice_for_allocated_band_with_width(
+                            &queue,
+                            fn_alloc.allocated_width_pt,
+                            fn_alloc.allocated_height_pt,
+                            &p_cfg,
+                            true,
+                        );
+                        let consumed = fn_slice.lines_consumed.max(
+                            if !any_lines_placed && !queue.is_empty() {
+                                1
+                            } else {
+                                0
+                            },
+                        );
+                        if consumed > 0 {
+                            let cur = flow_cursors.get(&notes_id).copied().unwrap_or(0);
+                            flow_cursors.insert(notes_id.clone(), cur + consumed);
+                            any_lines_placed = true;
+                        }
+                        frame_lines = if fn_slice.placed_lines.is_empty() && consumed > 0 {
+                            queue[..consumed].to_vec()
+                        } else {
+                            fn_slice.placed_lines
+                        };
+                        if consumed < queue.len() {
+                            fn_carryover.insert(notes_id.clone(), queue[consumed..].to_vec());
+                        } else {
+                            fn_carryover.insert(notes_id.clone(), Vec::new());
+                        }
+                    }
+                } else {
+                    let lines_pool = flow_lines_map.get(&notes_id);
+                    let cursor = flow_cursors.get(&notes_id).copied().unwrap_or(0);
+                    if let Some(pool) = lines_pool {
+                        let remaining = &pool[cursor..];
+                        let fn_slice = DynamicFootnotePaginator::slice_for_allocated_band_with_width(
+                            remaining,
+                            fn_alloc.allocated_width_pt,
+                            fn_alloc.allocated_height_pt,
+                            &p_cfg,
+                            true,
+                        );
+                        if fn_slice.lines_consumed > 0 {
+                            flow_cursors.insert(notes_id.clone(), cursor + fn_slice.lines_consumed);
+                            any_lines_placed = true;
+                        }
+                        frame_lines = fn_slice.placed_lines;
+                    }
                 }
 
-                page_frames.push(TextFrameBox {
-                    frame_id: format!("frame_{}_{}", current_page_num, notes_id),
-                    flow_id: notes_id,
-                    rect: PhysicalRect::new(
-                        fn_alloc.allocated_x_pt,
-                        fn_alloc.allocated_y_pt,
-                        fn_alloc.allocated_width_pt,
-                        fn_alloc.allocated_height_pt,
-                    ),
-                    lines: frame_lines,
-                });
+                if !frame_lines.is_empty() {
+                    page_frames.push(TextFrameBox {
+                        frame_id: format!("frame_{}_{}", current_page_num, notes_id),
+                        flow_id: notes_id,
+                        rect: PhysicalRect::new(
+                            fn_alloc.allocated_x_pt,
+                            fn_alloc.allocated_y_pt,
+                            fn_alloc.allocated_width_pt,
+                            fn_alloc.allocated_height_pt,
+                        ),
+                        lines: frame_lines,
+                    });
+                }
             }
 
             // Restore canonical allocation ordering
@@ -1208,7 +1467,7 @@ impl TypesettingEngine {
             let all_exhausted = flow_cursors.iter().all(|(fid, &idx)| {
                 let total = flow_lines_map.get(fid).map_or(0, |v| v.len());
                 idx >= total
-            });
+            }) && fn_carryover.values().all(|q| q.is_empty());
 
             let break_token = if !all_exhausted {
                 let continuing_flow = first_sec

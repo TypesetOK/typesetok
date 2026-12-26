@@ -215,8 +215,45 @@ impl TypesettingEngine {
                             &drop_layout.exclusion,
                             is_rtl,
                         );
+                        let rem_byte_offset = drop_layout.remaining_byte_offset;
+                        let drop_chars = paragraph
+                            .text
+                            .get(..rem_byte_offset)
+                            .unwrap_or(&paragraph.text)
+                            .chars()
+                            .count();
                         let mut rem_node = paragraph.clone();
                         rem_node.text = drop_layout.remaining_text;
+                        let rem_len = rem_node.text.chars().count();
+                        rem_node.spans = paragraph
+                            .spans
+                            .iter()
+                            .filter_map(|s| {
+                                if s.end <= drop_chars {
+                                    return None;
+                                }
+                                let start = s.start.saturating_sub(drop_chars).min(rem_len);
+                                let end = s.end.saturating_sub(drop_chars).min(rem_len);
+                                (start < end).then(|| tok_core::spans::TextSpan {
+                                    start,
+                                    end,
+                                    format: s.format.clone(),
+                                })
+                            })
+                            .collect();
+                        rem_node.inline_notes = paragraph
+                            .inline_notes
+                            .iter()
+                            .filter_map(|n| {
+                                if n.char_offset < drop_chars {
+                                    return None;
+                                }
+                                let mut shifted = n.clone();
+                                shifted.char_offset =
+                                    shifted.char_offset.saturating_sub(drop_chars).min(rem_len);
+                                Some(shifted)
+                            })
+                            .collect();
                         rem_node.style_patches.retain(|p| p.drop_cap.is_none());
                         let mut base_style_no_dc = base_style.cloned();
                         if let Some(ref mut s) = base_style_no_dc {

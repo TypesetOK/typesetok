@@ -297,6 +297,10 @@ pub struct PageLayoutBox {
     /// ID of the Master Page applied to this page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub master_page_id: Option<String>,
+    /// When set on a 2-up imposed press sheet, indicates the center spine X coordinate (pt)
+    /// so each half is clipped to its side of the spine during PDF rendering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spine_clip_x: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -344,6 +348,7 @@ impl PageLayoutBox {
             page_number_style: None,
             running_header: None,
             master_page_id: None,
+            spine_clip_x: None,
         }
     }
 
@@ -366,6 +371,7 @@ impl PageLayoutBox {
             page_number_style: None,
             running_header: None,
             master_page_id: None,
+            spine_clip_x: None,
         }
     }
 }

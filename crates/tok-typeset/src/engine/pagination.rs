@@ -123,6 +123,7 @@ impl TypesettingEngine {
         };
         Self::apply_page_numbering_settings(doc, &mut pages);
         self.append_endnotes_pages(doc, &mut pages);
+        Self::renumber_pages(&mut pages);
         Self::resolve_running_headers(doc, &mut pages);
         self.rebreak_around_floating_images(doc, &mut pages);
         Self::apply_image_text_wrapping(&mut pages);
@@ -131,18 +132,24 @@ impl TypesettingEngine {
         pages
     }
 
-    fn append_endnotes_pages(&self, doc: &DocumentRoot, pages: &mut Vec<PageLayoutBox>) {
+    fn append_endnotes_for_scope(
+        &self,
+        doc: &DocumentRoot,
+        pages: &mut Vec<PageLayoutBox>,
+        section_scope: Option<usize>,
+    ) {
         use tok_core::header::NotePlacement;
+
+        let target_placement = if section_scope.is_some() {
+            NotePlacement::EndOfSection
+        } else {
+            NotePlacement::EndOfBook
+        };
 
         let endnote_apps: Vec<_> = doc
             .apparatuses()
             .into_iter()
-            .filter(|a| {
-                matches!(
-                    a.placement,
-                    NotePlacement::EndOfSection | NotePlacement::EndOfBook
-                )
-            })
+            .filter(|a| a.placement == target_placement)
             .collect();
         if endnote_apps.is_empty() {
             return;
@@ -159,7 +166,12 @@ impl TypesettingEngine {
         for app in &endnote_apps {
             let flow_id = app.flow_id.as_deref().unwrap_or(&app.id);
             let mut note_paras: Vec<&ParagraphNode> = Vec::new();
-            for sec in &doc.sections {
+            for (s_idx, sec) in doc.sections.iter().enumerate() {
+                if let Some(target_sec) = section_scope {
+                    if s_idx != target_sec {
+                        continue;
+                    }
+                }
                 for flow in &sec.flows {
                     if flow.id.0 == flow_id {
                         note_paras.extend(flow.paragraphs.iter());
@@ -270,6 +282,10 @@ impl TypesettingEngine {
                 flush_page(page_lines, pages);
             }
         }
+    }
+
+    fn append_endnotes_pages(&self, doc: &DocumentRoot, pages: &mut Vec<PageLayoutBox>) {
+        self.append_endnotes_for_scope(doc, pages, None);
     }
 
     fn renumber_pages(pages: &mut [PageLayoutBox]) {
@@ -2163,20 +2179,23 @@ impl TypesettingEngine {
             && classify_section(&doc.sections[0]).0 == SectionRoute::MultiFlow
         {
             let sec_cfg = &sec_configs[0];
-            if *sec_cfg != self.config {
+            let mut mp_pages = if *sec_cfg != self.config {
                 let sec_engine = TypesettingEngine::with_font_manager(
                     sec_cfg.clone(),
                     self.font_manager.clone(),
                 );
-                let mut mp_pages = sec_engine.typeset_document_multi_flow(doc);
+                let mut p = sec_engine.typeset_document_multi_flow(doc);
                 if let Some(mp_id) = doc.sections[0].master_page_id.as_deref() {
-                    for p in &mut mp_pages {
-                        p.master_page_id = Some(mp_id.to_string());
+                    for page in &mut p {
+                        page.master_page_id = Some(mp_id.to_string());
                     }
                 }
-                return mp_pages;
-            }
-            return self.typeset_document_multi_flow(doc);
+                p
+            } else {
+                self.typeset_document_multi_flow(doc)
+            };
+            self.append_endnotes_for_scope(doc, &mut mp_pages, Some(0));
+            return mp_pages;
         }
 
         let sec_routes: Vec<(SectionRoute, u8)> =
@@ -2233,9 +2252,18 @@ impl TypesettingEngine {
             if route == SectionRoute::MultiColumn {
                 for flow in &sec.flows {
                     if flow.flow_type == tok_core::model::FlowType::Footnote {
-                        let fn_id = flow.id.0.as_str();
-                        for (p_idx, p) in flow.paragraphs.iter().enumerate() {
-                            fn_jobs.push((sec_idx, p_idx, p, sec_content_width, fn_id));
+                        let is_endnote = doc.find_apparatus(&flow.id.0).is_some_and(|a| {
+                            matches!(
+                                a.placement,
+                                tok_core::header::NotePlacement::EndOfSection
+                                    | tok_core::header::NotePlacement::EndOfBook
+                            )
+                        });
+                        if !is_endnote {
+                            let fn_id = flow.id.0.as_str();
+                            for (p_idx, p) in flow.paragraphs.iter().enumerate() {
+                                fn_jobs.push((sec_idx, p_idx, p, sec_content_width, fn_id));
+                            }
                         }
                     }
                 }
@@ -2347,6 +2375,23 @@ impl TypesettingEngine {
                     }
                     if let Some(entries) = sec_main_entries.remove(&sec_idx) {
                         pending_single.extend(entries);
+                    }
+                    // Flush section endnotes right after this section finishes
+                    let has_sec_endnotes = doc.apparatuses().iter().any(|a| {
+                        a.placement == tok_core::header::NotePlacement::EndOfSection
+                            && sec
+                                .flows
+                                .iter()
+                                .any(|f| f.id.0 == a.flow_id.as_deref().unwrap_or(&a.id) && !f.paragraphs.is_empty())
+                    });
+                    if has_sec_endnotes {
+                        flush_pending_single(
+                            &mut pages,
+                            &mut pending_single,
+                            &mut pending_single_cfg,
+                            &mut pending_single_mp,
+                        );
+                        self.append_endnotes_for_scope(doc, &mut pages, Some(sec_idx));
                     }
                 }
                 SectionRoute::MultiColumn => {
@@ -2465,6 +2510,7 @@ impl TypesettingEngine {
                         }
                     }
                     pages.extend(col_pages);
+                    self.append_endnotes_for_scope(doc, &mut pages, Some(sec_idx));
                 }
                 SectionRoute::MultiFlow => {
                     flush_pending_single(
@@ -2516,6 +2562,7 @@ impl TypesettingEngine {
                         }
                         pages.push(p);
                     }
+                    self.append_endnotes_for_scope(doc, &mut pages, Some(sec_idx));
                 }
                 SectionRoute::FrameGraph => {
                     flush_pending_single(
@@ -2535,6 +2582,7 @@ impl TypesettingEngine {
                         self.paginate_frame_graph_section(doc, sec, start_num)
                     };
                     pages.extend(fg_pages);
+                    self.append_endnotes_for_scope(doc, &mut pages, Some(sec_idx));
                 }
             }
         }
