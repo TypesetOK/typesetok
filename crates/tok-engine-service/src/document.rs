@@ -358,7 +358,7 @@ pub fn save_package_with_font_manager(
         }
     }
 
-    pkg.save_atomic(doc, output)?;
+    pkg.save_atomic_with_backup(doc, output, true)?;
     Ok(())
 }
 

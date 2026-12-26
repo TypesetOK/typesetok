@@ -822,6 +822,7 @@ pub struct AppState {
     pub user_data_dir: PathBuf,
     pub fonts_dir: PathBuf,
     pub draft_recovery_path: PathBuf,
+    pub active_file_lock: Mutex<Option<tok_storage::TokFileLock>>,
     pub trace_mode: Option<String>,
     pub latest_pdf_preview: Mutex<Option<Vec<u8>>>,
 }

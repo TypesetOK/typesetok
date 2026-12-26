@@ -36,6 +36,20 @@ pub async fn tok_open_document(
     let fonts_dir = optional_fonts_dir(&state.fonts_dir);
 
     let resolved_str = resolved.to_string_lossy().into_owned();
+    // Acquire advisory lock unless we already hold the lock for this exact path.
+    let expected_lock_path = tok_storage::lock_path_for(&resolved);
+    let already_locked_here = state
+        .active_file_lock
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|l| l.path() == expected_lock_path.as_path()))
+        .unwrap_or(false);
+    let new_lock = if already_locked_here {
+        None
+    } else {
+        Some(tok_storage::TokFileLock::acquire(&resolved).map_err(|e| e.to_string())?)
+    };
+
     let t0 = std::time::Instant::now();
     let res = tauri::async_runtime::spawn_blocking(move || {
         let mut guard = session
@@ -48,6 +62,11 @@ pub async fn tok_open_document(
     })
     .await
     .map_err(|e| e.to_string())??;
+    if let Some(lock) = new_lock {
+        if let Ok(mut lock_guard) = state.active_file_lock.lock() {
+            *lock_guard = Some(lock);
+        }
+    }
     log::info!(
         "tok_open_document: opened {} in {}ms",
         resolved_str,
@@ -72,6 +91,18 @@ pub async fn tok_save_document(
     let fonts_dir = optional_fonts_dir(&state.fonts_dir);
 
     let target_str = target_path.to_string_lossy().into_owned();
+    let expected_lock_path = tok_storage::lock_path_for(&target_path);
+    let already_locked_here = state
+        .active_file_lock
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|l| l.path() == expected_lock_path.as_path()))
+        .unwrap_or(false);
+    let new_lock = if already_locked_here {
+        None
+    } else {
+        Some(tok_storage::TokFileLock::acquire(&target_path).map_err(|e| e.to_string())?)
+    };
     let res = tauri::async_runtime::spawn_blocking(move || {
         let mut guard = session
             .lock()
@@ -91,6 +122,11 @@ pub async fn tok_save_document(
     })
     .await
     .map_err(|e| e.to_string())??;
+    if let Some(lock) = new_lock {
+        if let Ok(mut lock_guard) = state.active_file_lock.lock() {
+            *lock_guard = Some(lock);
+        }
+    }
     state.agent_api.set_active_doc_path(Some(target_str));
     Ok(res)
 }
@@ -613,6 +649,15 @@ pub async fn tok_rename_document_file(
     .map_err(|e| e.to_string())??;
 
     if res.get("success").and_then(|v| v.as_bool()) == Some(true) {
+        if let Ok(mut lock_guard) = state.active_file_lock.lock() {
+            let old_lock_path = tok_storage::lock_path_for(&resolved_old);
+            if lock_guard
+                .as_ref()
+                .is_some_and(|l| l.path() == old_lock_path.as_path())
+            {
+                *lock_guard = tok_storage::TokFileLock::acquire(&resolved_new).ok();
+            }
+        }
         if let Ok(mut policy) = state.paths.lock() {
             policy.authorize_path(&resolved_new);
         }
@@ -633,6 +678,9 @@ pub async fn tok_close_document(state: State<'_, AppState>) -> Result<SuccessRes
     })
     .await
     .map_err(|e| e.to_string())?;
+    if let Ok(mut lock_guard) = state.active_file_lock.lock() {
+        *lock_guard = None;
+    }
     if let Ok(mut preview) = state.latest_pdf_preview.lock() {
         *preview = None;
     }

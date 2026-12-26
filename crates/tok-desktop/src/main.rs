@@ -277,6 +277,7 @@ fn main() {
                 user_data_dir: user_data_dir.clone(),
                 fonts_dir: user_data_dir.join("fonts"),
                 draft_recovery_path: user_data_dir.join("draft_recovery.json"),
+                active_file_lock: Mutex::new(None),
                 trace_mode: trace_mode.clone(),
                 latest_pdf_preview: Mutex::new(None),
             };
