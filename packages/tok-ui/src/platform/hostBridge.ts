@@ -332,8 +332,12 @@ export interface TokHostMethods {
   }) => Promise<{ success: boolean; filePath?: string; error?: string }>;
   getProjectsDir: () => Promise<string>;
   saveDraftRecovery: (snapshot: unknown) => Promise<{ success: boolean }>;
-  loadDraftRecovery: () => Promise<unknown | null>;
-  clearDraftRecovery: () => Promise<{ success: boolean }>;
+  loadDraftRecovery: (docKey?: string) => Promise<unknown | null>;
+  clearDraftRecovery: (docKey?: string) => Promise<{ success: boolean }>;
+  applyTransaction?: (payload: { description: string; operations: unknown[] }) => Promise<unknown>;
+  undoTransaction?: () => Promise<unknown>;
+  redoTransaction?: () => Promise<unknown>;
+  canUndoRedo?: () => Promise<[boolean, boolean]>;
   typesetDocument: (
     payload:
       | {
@@ -1009,10 +1013,10 @@ export class WebPreviewAdapter implements TokHostBridge {
   public saveDraftRecovery() {
     return Promise.resolve({ success: false });
   }
-  public loadDraftRecovery(): Promise<unknown | null> {
+  public loadDraftRecovery(_docKey?: string): Promise<unknown | null> {
     return Promise.resolve(null);
   }
-  public clearDraftRecovery() {
+  public clearDraftRecovery(_docKey?: string) {
     return Promise.resolve({ success: false });
   }
   public typesetDocument() {

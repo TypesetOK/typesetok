@@ -2,6 +2,7 @@ import { i18n, t } from '../i18n.js';
 import { getHostBridge } from '../platform/hostBridge.js';
 import { getAppVersion } from '../appInfo.js';
 import { el, button, iconButton } from '../ui.js';
+import { ModalController } from './ModalController.js';
 
 export type ProblemKind = 'unexpected_exit' | 'runtime_error';
 
@@ -101,6 +102,7 @@ export async function buildCopyableDiagnosticLog(options?: {
 
 export class ProblemReportModal {
   private overlay: HTMLElement | null = null;
+  private modal: ModalController | null = null;
   private isOpen = false;
   private lastRuntimeShownAt = 0;
   private lastRuntimeKey = '';
@@ -271,28 +273,27 @@ export class ProblemReportModal {
     card.appendChild(footer);
 
     overlay.appendChild(card);
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) {
-        options.onClose?.();
-        this.hide();
-      }
-    });
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && this.isOpen) {
-        options.onClose?.();
-        this.hide();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, { once: true });
-
     document.body.appendChild(overlay);
     this.overlay = overlay;
+    this.modal = new ModalController(
+      overlay,
+      () => {
+        options.onClose?.();
+        this.hide();
+      },
+      { closeOnBackdrop: true }
+    );
+    this.modal.opened();
+    this.modal.afterRender(null);
     copyBtn.focus();
   }
 
   public hide(): void {
     this.isOpen = false;
+    if (this.modal) {
+      this.modal.closed();
+      this.modal = null;
+    }
     if (this.overlay) {
       this.overlay.remove();
       this.overlay = null;

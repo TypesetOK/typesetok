@@ -162,16 +162,18 @@ export class StatusBar {
     if (this.layoutText && this.layoutDot) {
       if (this.layoutState === 'typesetting') {
         this.layoutDot.style.background = 'var(--tok-accent-primary)';
-        this.layoutText.textContent = 'מעמד כעת...';
+        this.layoutText.textContent = t('statusTypesetting');
       } else if (this.layoutState === 'pending') {
         this.layoutDot.style.background = 'var(--tok-status-warning, #F59E0B)';
-        this.layoutText.textContent = 'ממתין לעימוד';
+        this.layoutText.textContent = t('statusPendingLayout');
       } else if (this.layoutState === 'error') {
         this.layoutDot.style.background = 'var(--tok-status-error, #EF4444)';
-        this.layoutText.textContent = this.layoutErrorDetail || 'שגיאת עימוד';
+        this.layoutText.textContent = this.layoutErrorDetail || t('statusLayoutError');
       } else {
         this.layoutDot.style.background = 'var(--tok-status-success)';
-        this.layoutText.textContent = this.pageLabel ? `העימוד עדכני · ${this.pageLabel}` : 'העימוד עדכני';
+        this.layoutText.textContent = this.pageLabel
+          ? `${t('statusLayoutCurrent')} · ${this.pageLabel}`
+          : t('statusLayoutCurrent');
       }
     }
     this.countText.textContent = `${this.wordCount.toLocaleString()} ${t('statusWords')}`;
@@ -227,7 +229,7 @@ export class StatusBar {
 
     const layoutStatus = el('span', 'tok-status-layout tok-guided-hide');
     this.layoutDot = el('span', 'tok-dot tok-status-inline-dot', { 'aria-hidden': 'true' });
-    this.layoutText = el('span', undefined, undefined, 'העימוד עדכני');
+    this.layoutText = el('span', undefined, undefined, t('statusLayoutCurrent'));
     layoutStatus.appendChild(this.layoutDot);
     layoutStatus.appendChild(this.layoutText);
     startGroup.appendChild(layoutStatus);
@@ -251,21 +253,22 @@ export class StatusBar {
     // End group (left in RTL): units, print check pill, updates, settings & about
     const endGroup = el('div', 'tok-status-group tok-status-group-end');
 
+    const unitText = () => `${t('statusUnitLabel')}: ${this.unit === 'mm' ? t('statusUnitMm') : t('statusUnitPt')}`;
     this.unitBtn = el('button', 'tok-status-btn tok-status-action tok-guided-hide', {
       type: 'button',
-      title: 'לחץ להחלפת יחידת מידה (מ״מ / נקודות)'
-    }, `יחידה: ${this.unit === 'mm' ? 'מ״מ' : 'pt'}`) as HTMLButtonElement;
+      title: t('statusUnitToggleTitle')
+    }, unitText()) as HTMLButtonElement;
     this.unitBtn.addEventListener('click', () => {
       this.unit = this.unit === 'mm' ? 'pt' : 'mm';
       hostSettings.set('tok_display_unit', this.unit);
-      this.unitBtn.textContent = `יחידה: ${this.unit === 'mm' ? 'מ״מ' : 'pt'}`;
+      this.unitBtn.textContent = unitText();
       this.callbacks.onUnitChange?.(this.unit);
     });
     endGroup.appendChild(this.unitBtn);
 
     this.busyItem = el('span', 'tok-status-btn tok-status-busy', { style: 'display:none;' });
     const spinner = el('span', 'tok-spinner', { 'aria-hidden': 'true' });
-    this.busyText = el('span', undefined, undefined, 'מעבד...');
+    this.busyText = el('span', undefined, undefined, t('statusProcessing'));
     this.busyItem.appendChild(spinner);
     this.busyItem.appendChild(this.busyText);
     endGroup.appendChild(this.busyItem);

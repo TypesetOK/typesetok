@@ -1,4 +1,5 @@
 import { i18n, t } from '../i18n.js';
+import { ModalController } from './ModalController.js';
 
 export interface GlyphPaletteItem {
   char: string;
@@ -60,8 +61,8 @@ export const GLYPH_PALETTE_ITEMS: GlyphPaletteItem[] = [
 
 export class GlyphPaletteModal {
   private overlay: HTMLElement | null = null;
+  private modal: ModalController | null = null;
   private onSelectChar: (ch: string) => void;
-  private escHandler: ((e: KeyboardEvent) => void) | null = null;
 
   constructor(onSelectChar: (ch: string) => void) {
     this.onSelectChar = onSelectChar;
@@ -76,13 +77,12 @@ export class GlyphPaletteModal {
 
     const dialog = document.createElement('div');
     dialog.className = 'tok-dialog tok-glyph-palette-modal';
-    dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-modal', 'true');
     dialog.style.cssText = 'width:540px;max-width:94vw;max-height:80vh;';
 
     const header = document.createElement('div');
     header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--tok-border-subtle);font-weight:600;flex:none;';
     const titleSpan = document.createElement('span');
+    titleSpan.setAttribute('data-modal-title', 'true');
     titleSpan.textContent = isEn
       ? 'Glyph Palette: Niqqud, Cantillation & Special Marks'
       : 'לוח גליפים, ניקוד, טעמים ותווים מיוחדים';
@@ -141,24 +141,17 @@ export class GlyphPaletteModal {
     dialog.appendChild(header);
     dialog.appendChild(body);
     overlay.appendChild(dialog);
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) this.hide();
-    });
-    this.escHandler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        this.hide();
-      }
-    };
-    document.addEventListener('keydown', this.escHandler);
     document.body.appendChild(overlay);
     this.overlay = overlay;
+    this.modal = new ModalController(overlay, () => this.hide(), { closeOnBackdrop: true });
+    this.modal.opened();
+    this.modal.afterRender(null);
   }
 
   public hide(): void {
-    if (this.escHandler) {
-      document.removeEventListener('keydown', this.escHandler);
-      this.escHandler = null;
+    if (this.modal) {
+      this.modal.closed();
+      this.modal = null;
     }
     this.overlay?.remove();
     this.overlay = null;

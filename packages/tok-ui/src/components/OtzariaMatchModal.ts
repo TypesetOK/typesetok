@@ -3,6 +3,7 @@
  */
 
 import { el, button } from '../ui';
+import { ModalController } from './ModalController';
 import { i18n, t, tf } from '../i18n';
 import type { OtzariaResolvedMatch } from '../platform/hostBridge.js';
 import {
@@ -189,21 +190,12 @@ export function showOtzariaMatchModal(
 
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        finish(null);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown, true);
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) finish(null);
-    });
+    const controller = new ModalController(overlay, () => finish(null), { closeOnBackdrop: true });
+    controller.opened();
+    controller.afterRender(null);
 
     function finish(result: OtzariaMatchSelection | null): void {
-      document.removeEventListener('keydown', onKeyDown, true);
+      controller.closed();
       overlay.remove();
       if (previousFocus && previousFocus.isConnected) {
         previousFocus.focus();

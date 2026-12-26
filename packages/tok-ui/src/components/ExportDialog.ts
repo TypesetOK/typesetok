@@ -163,7 +163,6 @@ export class ExportDialog {
   private renderContent(): void {
     this.element.innerHTML = '';
     this.element.dir = i18n.getDirection();
-    const isEn = i18n.getLanguage() === 'en';
     const o = this.options;
 
     const card = el('div', 'tok-dialog tok-export-card');
@@ -259,16 +258,16 @@ export class ExportDialog {
     // Prepress advanced: 2-up Booklet Imposition & Rendering Intent
     const prepressAdv = el('div', undefined, { style: 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start' });
     const impBox = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:2px' });
-    impBox.appendChild(switchRow(isEn ? '2-up Booklet Imposition' : 'עימוד חוברת 2-up (Imposition)', Boolean(o.impositionBooklet), (v) => {
+    impBox.appendChild(switchRow(t('exportImpositionBooklet'), Boolean(o.impositionBooklet), (v) => {
       o.impositionBooklet = v;
       if (v && o.impositionRtl === undefined) o.impositionRtl = true;
     }));
-    prepressAdv.appendChild(group(isEn ? 'Imposition' : 'אימפוזיציה', impBox));
-    prepressAdv.appendChild(group(isEn ? 'Rendering Intent' : 'כוונת עיבוד צבע (ICC Intent)', selectField(isEn ? 'Rendering Intent' : 'כוונת עיבוד צבע', [
-      { value: 'relative-colorimetric', label: isEn ? 'Relative Colorimetric' : 'יחסי מדויק (Relative)' },
-      { value: 'perceptual', label: isEn ? 'Perceptual' : 'תפיסתי (Perceptual)' },
-      { value: 'saturation', label: isEn ? 'Saturation' : 'רוויה (Saturation)' },
-      { value: 'absolute-colorimetric', label: isEn ? 'Absolute Colorimetric' : 'מוחלט (Absolute)' }
+    prepressAdv.appendChild(group(t('exportImpositionSection'), impBox));
+    prepressAdv.appendChild(group(t('exportRenderingIntent'), selectField(t('exportRenderingIntent'), [
+      { value: 'relative-colorimetric', label: t('exportIntentRelative') },
+      { value: 'perceptual', label: t('exportIntentPerceptual') },
+      { value: 'saturation', label: t('exportIntentSaturation') },
+      { value: 'absolute-colorimetric', label: t('exportIntentAbsolute') }
     ], o.renderingIntent || 'relative-colorimetric', (v) => (o.renderingIntent = v as ExportOptions['renderingIntent']))));
     form.appendChild(prepressAdv);
 
@@ -345,7 +344,7 @@ export class ExportDialog {
         if (this.context.preflightStatus === 'error') {
           const proceed = await confirmDialog({
             title: t('statusPreflightErrors'),
-            message: 'בדיקת הדפוס (Preflight) מצאה שגיאות במסמך. האם לייצא ל-PDF בכל זאת?',
+            message: t('exportPreflightProceedConfirm'),
             confirmLabel: t('exportGo'),
             cancelLabel: t('exportCancel'),
             danger: true

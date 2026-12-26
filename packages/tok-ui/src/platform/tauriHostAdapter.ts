@@ -394,11 +394,27 @@ export class TauriHostAdapter implements TokHostBridge {
   public saveDraftRecovery(snapshot: unknown): Promise<{ success: boolean }> {
     return this.invokeCmd('tok_save_draft_recovery', { snapshot });
   }
-  public loadDraftRecovery(): Promise<unknown | null> {
-    return this.invokeCmd('tok_load_draft_recovery');
+  public loadDraftRecovery(docKey?: string): Promise<unknown | null> {
+    return this.invokeCmd('tok_load_draft_recovery', docKey ? { docKey } : {});
   }
-  public clearDraftRecovery(): Promise<{ success: boolean }> {
-    return this.invokeCmd('tok_clear_draft_recovery');
+  public clearDraftRecovery(docKey?: string): Promise<{ success: boolean }> {
+    return this.invokeCmd('tok_clear_draft_recovery', docKey ? { docKey } : {});
+  }
+  // Rust-backed transactional Undo / Redo
+  public applyTransaction(payload: {
+    description: string;
+    operations: unknown[];
+  }): Promise<unknown> {
+    return this.invokeCmd('tok_apply_transaction', { payload });
+  }
+  public undoTransaction(): Promise<unknown> {
+    return this.invokeCmd('tok_undo');
+  }
+  public redoTransaction(): Promise<unknown> {
+    return this.invokeCmd('tok_redo');
+  }
+  public canUndoRedo(): Promise<[boolean, boolean]> {
+    return this.invokeCmd('tok_can_undo_redo');
   }
   public typesetDocument(
     payload:

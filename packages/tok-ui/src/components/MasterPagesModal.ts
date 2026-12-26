@@ -1,6 +1,6 @@
 import { ModalController } from './ModalController';
 import { el, button, iconButton, selectField, switchRow } from '../ui';
-import { i18n } from '../i18n';
+import { i18n, t, tf } from '../i18n';
 
 export interface MasterPageItem {
   id: string;
@@ -56,7 +56,7 @@ export class MasterPagesModal {
         : [
             {
               id: 'default',
-              name: 'עמוד אב ראשי',
+              name: t('masterPagesDefaultMain'),
               based_on: null,
               columns: 1,
               suppress_running_header: false,
@@ -64,7 +64,7 @@ export class MasterPagesModal {
             },
             {
               id: 'chapter-first',
-              name: 'פתיחת פרק / שער',
+              name: t('masterPagesDefaultChapter'),
               based_on: 'default',
               margin_top_mm: 32,
               suppress_running_header: true,
@@ -72,7 +72,7 @@ export class MasterPagesModal {
             },
             {
               id: 'two-column',
-              name: 'גוף הספר (דו-טורי)',
+              name: t('masterPagesDefaultTwoCol'),
               based_on: 'default',
               columns: 2,
               column_gap_pt: 16,
@@ -81,7 +81,7 @@ export class MasterPagesModal {
             },
           ];
     this.sections = (doc.sections || []).map((s, idx) => ({
-      title: s.title || `מדור ${idx + 1}`,
+      title: s.title || tf('masterPagesSectionFallback', { n: idx + 1 }),
       master_page_id: s.master_page_id || 'default',
     }));
     this.selectedIdx = 0;
@@ -103,7 +103,7 @@ export class MasterPagesModal {
     const idx = this.masterPages.length + 1;
     this.masterPages.push({
       id: `master-${idx}`,
-      name: `עמוד אב ${idx}`,
+      name: tf('masterPagesNewName', { n: idx }),
       based_on: 'default',
       suppress_running_header: false,
       suppress_page_number: false,
@@ -118,7 +118,7 @@ export class MasterPagesModal {
       assignments[idx] = sec.master_page_id;
     });
     this.callbacks.onApplyMasterPages(this.masterPages, assignments);
-    this.callbacks.onNotify?.('הגדרות עמודי האב נשמרו והוחלו על הספר');
+    this.callbacks.onNotify?.(t('masterPagesSaved'));
     this.hide();
   }
 
@@ -134,25 +134,23 @@ export class MasterPagesModal {
       style:
         'display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--tok-border-subtle);',
     });
-    const isHe = i18n.getLanguage() === 'he';
     head.appendChild(
       el(
         'h2',
         undefined,
         { 'data-modal-title': 'true', style: 'margin:0;font-size:17px;font-weight:700;' },
-        isHe ? 'עמודי אב (Master Pages)' : 'Master Pages'
+        t('masterPagesTitle')
       )
     );
-    head.appendChild(iconButton('close', isHe ? 'סגור' : 'Close', () => this.hide(), { size: 16 }));
+    head.appendChild(iconButton('close', t('close'), () => this.hide(), { size: 16 }));
     dialog.appendChild(head);
 
     const body = el('div', 'tok-modal-form tok-split-editor-body', {
       dir: i18n.getDirection(),
     });
 
-    // Left list of Master Pages
     const listCol = el('div', 'tok-split-editor-list');
-    listCol.appendChild(el('strong', undefined, { style: 'font-size:13px;' }, 'רשימת עמודי אב'));
+    listCol.appendChild(el('strong', undefined, { style: 'font-size:13px;' }, t('masterPagesListTitle')));
     this.masterPages.forEach((mp, idx) => {
       const btn = el(
         'button',
@@ -173,19 +171,18 @@ export class MasterPagesModal {
       listCol.appendChild(btn);
     });
     listCol.appendChild(
-      button('+ עמוד אב חדש', {
+      button(t('masterPagesAddBtn'), {
         className: 'tok-btn',
         onClick: () => this.addMasterPage(),
       })
     );
     body.appendChild(listCol);
 
-    // Right editor
     const editCol = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:10px;' });
     const cur = this.masterPages[this.selectedIdx];
     if (cur) {
       const nameField = el('div', 'tok-field');
-      nameField.appendChild(el('label', 'tok-field-label', undefined, 'שם עמוד האב'));
+      nameField.appendChild(el('label', 'tok-field-label', undefined, t('masterPagesNameLabel')));
       const nameIn = el('input', 'tok-input', { type: 'text', value: cur.name }) as HTMLInputElement;
       nameIn.oninput = () => {
         cur.name = nameIn.value;
@@ -194,14 +191,14 @@ export class MasterPagesModal {
       editCol.appendChild(nameField);
 
       const basedOnOptions = [
-        { value: '', label: 'ללא ירושה (עמוד בסיס)' },
+        { value: '', label: t('masterPagesBasedOnNone') },
         ...this.masterPages
           .filter((m) => m.id !== cur.id)
           .map((m) => ({ value: m.id, label: m.name })),
       ];
       editCol.appendChild(
         selectField(
-          'מבוסס על (ירושה)',
+          t('masterPagesBasedOnLabel'),
           basedOnOptions,
           cur.based_on || '',
           (v) => {
@@ -217,7 +214,7 @@ export class MasterPagesModal {
         const inp = el('input', 'tok-input', {
           type: 'number',
           value: val != null ? String(val) : '',
-          placeholder: 'ברירת מחדל',
+          placeholder: t('masterPagesDefaultPlaceholder'),
         }) as HTMLInputElement;
         inp.onchange = () => {
           const parsed = parseFloat(inp.value);
@@ -226,17 +223,17 @@ export class MasterPagesModal {
         wrap.appendChild(inp);
         return wrap;
       };
-      numGrid.appendChild(mkNum('שוליים עליונים (מ"מ)', cur.margin_top_mm, (v) => (cur.margin_top_mm = v)));
-      numGrid.appendChild(mkNum('שוליים תחתונים (מ"מ)', cur.margin_bottom_mm, (v) => (cur.margin_bottom_mm = v)));
-      numGrid.appendChild(mkNum('שוליים פנימיים (מ"מ)', cur.margin_inner_mm, (v) => (cur.margin_inner_mm = v)));
-      numGrid.appendChild(mkNum('שוליים חיצוניים (מ"מ)', cur.margin_outside_mm, (v) => (cur.margin_outside_mm = v)));
-      numGrid.appendChild(mkNum('מספר טורים', cur.columns, (v) => (cur.columns = v ? Math.max(1, Math.round(v)) : null)));
-      numGrid.appendChild(mkNum('מרווח בין טורים (נק׳)', cur.column_gap_pt, (v) => (cur.column_gap_pt = v)));
+      numGrid.appendChild(mkNum(t('masterPagesMarginTop'), cur.margin_top_mm, (v) => (cur.margin_top_mm = v)));
+      numGrid.appendChild(mkNum(t('masterPagesMarginBottom'), cur.margin_bottom_mm, (v) => (cur.margin_bottom_mm = v)));
+      numGrid.appendChild(mkNum(t('masterPagesMarginInner'), cur.margin_inner_mm, (v) => (cur.margin_inner_mm = v)));
+      numGrid.appendChild(mkNum(t('masterPagesMarginOuter'), cur.margin_outside_mm, (v) => (cur.margin_outside_mm = v)));
+      numGrid.appendChild(mkNum(t('masterPagesColumns'), cur.columns, (v) => (cur.columns = v ? Math.max(1, Math.round(v)) : null)));
+      numGrid.appendChild(mkNum(t('masterPagesColGap'), cur.column_gap_pt, (v) => (cur.column_gap_pt = v)));
       editCol.appendChild(numGrid);
 
       if (this.masterPages.length > 1 && cur.id !== 'default') {
         editCol.appendChild(
-          button('מחק עמוד אב זה', {
+          button(t('masterPagesDeleteBtn'), {
             className: 'tok-btn tok-btn-sm',
             attrs: { style: 'color:var(--tok-status-error,#DC2626);align-self:flex-start;' },
             onClick: () => {
@@ -253,19 +250,19 @@ export class MasterPagesModal {
       }
 
       editCol.appendChild(
-        switchRow('הסתר כותרת רצה בעמוד אב זה', cur.suppress_running_header, (v) => {
+        switchRow(t('masterPagesSuppressHeader'), cur.suppress_running_header, (v) => {
           cur.suppress_running_header = v;
         })
       );
       editCol.appendChild(
-        switchRow('הסתר מספור עמוד בעמוד אב זה', cur.suppress_page_number, (v) => {
+        switchRow(t('masterPagesSuppressFolio'), cur.suppress_page_number, (v) => {
           cur.suppress_page_number = v;
         })
       );
 
       if (this.sections.length > 0) {
         editCol.appendChild(
-          el('strong', undefined, { style: 'font-size:13px;margin-top:6px;' }, 'שיוך מדורים/פרקים לעמודי אב')
+          el('strong', undefined, { style: 'font-size:13px;margin-top:6px;' }, t('masterPagesAssignTitle'))
         );
         const secList = el('div', undefined, {
           style: 'display:flex;flex-direction:column;gap:6px;max-height:140px;overflow:auto;',
@@ -297,9 +294,9 @@ export class MasterPagesModal {
       style:
         'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
     });
-    footer.appendChild(button('ביטול', { className: 'tok-btn', onClick: () => this.hide() }));
+    footer.appendChild(button(t('tableEditorCancel'), { className: 'tok-btn', onClick: () => this.hide() }));
     footer.appendChild(
-      button('החל עמודי אב', {
+      button(t('masterPagesApplyBtn'), {
         className: 'tok-btn tok-btn-primary',
         onClick: () => this.applyChanges(),
       })

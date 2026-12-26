@@ -1222,12 +1222,23 @@ export class StoryEditor {
     const nodeMatch = findParagraphNodePos(this.view.state.doc, match.paraId);
     if (!nodeMatch) return false;
 
+    const computeReplacement = (matchedText: string): string => {
+      if (!options.useRegex) return replacement;
+      try {
+        const re = new RegExp(options.query, options.matchCase ? 'u' : 'iu');
+        return matchedText.replace(re, replacement);
+      } catch {
+        return replacement;
+      }
+    };
+
+    const resolvedRep = computeReplacement(match.matchedText);
     const map = buildOffsetMap(nodeMatch.node.textContent);
     const fromPos = nodeMatch.pos + 1 + codepointToUtf16(map, match.start);
     const toPos = nodeMatch.pos + 1 + codepointToUtf16(map, match.end);
-    const repLen = Array.from(replacement).length;
+    const repLen = Array.from(resolvedRep).length;
 
-    const tr = this.view.state.tr.insertText(replacement, fromPos, toPos);
+    const tr = this.view.state.tr.insertText(resolvedRep, fromPos, toPos);
     if (this.inTransaction) {
       tr.setMeta('addToHistory', false);
     }
@@ -1250,6 +1261,15 @@ export class StoryEditor {
   public replaceAll(replacement: string, options: FindOptions): number {
     const allMatches = findAllInParagraphs(this.getStory(), options);
     if (allMatches.length === 0) return 0;
+
+    let regexReplacer: RegExp | null = null;
+    if (options.useRegex) {
+      try {
+        regexReplacer = new RegExp(options.query, options.matchCase ? 'u' : 'iu');
+      } catch {
+        regexReplacer = null;
+      }
+    }
 
     const byPara = new Map<string, FindResult[]>();
     for (const m of allMatches) {
@@ -1278,7 +1298,8 @@ export class StoryEditor {
       for (const m of entry.matches) {
         const fromPos = entry.pos + 1 + codepointToUtf16(map, m.start);
         const toPos = entry.pos + 1 + codepointToUtf16(map, m.end);
-        tr = tr.insertText(replacement, fromPos, toPos);
+        const repText = regexReplacer ? m.matchedText.replace(regexReplacer, replacement) : replacement;
+        tr = tr.insertText(repText, fromPos, toPos);
       }
     }
 

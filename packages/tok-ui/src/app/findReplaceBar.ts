@@ -35,6 +35,11 @@ export function createFindReplaceBar(deps: FindReplaceBarDeps): FindReplaceBarRe
   }) as HTMLInputElement;
 
   let ignoreNiqqud = true;
+  let useRegex = false;
+  let matchCase = false;
+  let wholeWord = false;
+  const currentFindOpts = () => ({ query: findInput.value || '', ignoreNiqqud, useRegex, matchCase, wholeWord });
+
   const matchBadge = el('span', 'tok-find-badge', {
     role: 'status',
     'aria-live': 'polite',
@@ -47,7 +52,7 @@ export function createFindReplaceBar(deps: FindReplaceBarDeps): FindReplaceBarRe
       matchBadge.textContent = '';
       return;
     }
-    const matches = deps.getStoryEditor().findAll({ query: q, ignoreNiqqud });
+    const matches = deps.getStoryEditor().findAll(currentFindOpts());
     if (matches.length === 0) {
       matchBadge.textContent = tf('findMatchesCount', { n: 0 });
       matchBadge.style.color = 'var(--tok-status-error, #ef4444)';
@@ -57,6 +62,25 @@ export function createFindReplaceBar(deps: FindReplaceBarDeps): FindReplaceBarRe
     }
   };
 
+  const makeToggle = (label: string, title: string, initial: boolean, onToggle: (next: boolean) => void) => {
+    let active = initial;
+    const btn = el('button', `tok-btn tok-btn-xs ${active ? 'tok-btn-primary' : 'tok-btn-ghost'}`, {
+      type: 'button',
+      title,
+      'aria-pressed': String(active),
+      style: 'height:24px;padding:0 6px;font-family:monospace;'
+    }, label);
+    btn.addEventListener('click', () => {
+      active = !active;
+      btn.setAttribute('aria-pressed', String(active));
+      btn.classList.toggle('tok-btn-primary', active);
+      btn.classList.toggle('tok-btn-ghost', !active);
+      onToggle(active);
+      updateMatchBadge();
+    });
+    return btn;
+  };
+
   const niqqudBtn = el('button', 'tok-btn tok-btn-xs tok-btn-primary', {
     type: 'button',
     title: t('findIgnoreNiqqudTitle'),
@@ -64,15 +88,14 @@ export function createFindReplaceBar(deps: FindReplaceBarDeps): FindReplaceBarRe
   }, t('findIgnoreNiqqud'));
   niqqudBtn.addEventListener('click', () => {
     ignoreNiqqud = !ignoreNiqqud;
-    if (ignoreNiqqud) {
-      niqqudBtn.classList.add('tok-btn-primary');
-      niqqudBtn.classList.remove('tok-btn-ghost');
-    } else {
-      niqqudBtn.classList.remove('tok-btn-primary');
-      niqqudBtn.classList.add('tok-btn-ghost');
-    }
+    niqqudBtn.classList.toggle('tok-btn-primary', ignoreNiqqud);
+    niqqudBtn.classList.toggle('tok-btn-ghost', !ignoreNiqqud);
     updateMatchBadge();
   });
+
+  const caseBtn = makeToggle('Aa', t('findMatchCaseTitle'), matchCase, (v) => { matchCase = v; });
+  const wordBtn = makeToggle('W', t('findWholeWordTitle'), wholeWord, (v) => { wholeWord = v; });
+  const regexBtn = makeToggle('.*', t('findRegexTitle'), useRegex, (v) => { useRegex = v; });
 
   const prevBtn = el('button', 'tok-btn tok-btn-ghost tok-btn-xs', {
     type: 'button',
@@ -80,9 +103,8 @@ export function createFindReplaceBar(deps: FindReplaceBarDeps): FindReplaceBarRe
     style: 'height:24px;padding:0 6px;'
   }, t('findPrev'));
   prevBtn.addEventListener('click', () => {
-    const q = findInput.value;
-    if (q) {
-      deps.getStoryEditor().findPrev({ query: q, ignoreNiqqud });
+    if (findInput.value) {
+      deps.getStoryEditor().findPrev(currentFindOpts());
       updateMatchBadge();
     }
   });
@@ -93,9 +115,8 @@ export function createFindReplaceBar(deps: FindReplaceBarDeps): FindReplaceBarRe
     style: 'height:24px;padding:0 6px;'
   }, t('findNext'));
   nextBtn.addEventListener('click', () => {
-    const q = findInput.value;
-    if (q) {
-      deps.getStoryEditor().findNext({ query: q, ignoreNiqqud });
+    if (findInput.value) {
+      deps.getStoryEditor().findNext(currentFindOpts());
       updateMatchBadge();
     }
   });
@@ -104,12 +125,11 @@ export function createFindReplaceBar(deps: FindReplaceBarDeps): FindReplaceBarRe
   findInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      const q = findInput.value;
-      if (!q) return;
+      if (!findInput.value) return;
       if (e.shiftKey) {
-        deps.getStoryEditor().findPrev({ query: q, ignoreNiqqud });
+        deps.getStoryEditor().findPrev(currentFindOpts());
       } else {
-        deps.getStoryEditor().findNext({ query: q, ignoreNiqqud });
+        deps.getStoryEditor().findNext(currentFindOpts());
       }
       updateMatchBadge();
     } else if (e.key === 'Escape') {
@@ -120,9 +140,8 @@ export function createFindReplaceBar(deps: FindReplaceBarDeps): FindReplaceBarRe
   replaceInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      const q = findInput.value;
-      if (q) {
-        deps.getStoryEditor().replaceNext(replaceInput.value, { query: q, ignoreNiqqud });
+      if (findInput.value) {
+        deps.getStoryEditor().replaceNext(replaceInput.value, currentFindOpts());
         deps.onAfterReplace();
         updateMatchBadge();
       }
@@ -135,9 +154,8 @@ export function createFindReplaceBar(deps: FindReplaceBarDeps): FindReplaceBarRe
     style: 'height:24px;padding:0 6px;'
   }, t('findReplaceBtn'));
   replaceBtn.addEventListener('click', () => {
-    const q = findInput.value;
-    if (q) {
-      const replaced = deps.getStoryEditor().replaceNext(replaceInput.value, { query: q, ignoreNiqqud });
+    if (findInput.value) {
+      const replaced = deps.getStoryEditor().replaceNext(replaceInput.value, currentFindOpts());
       deps.onAfterReplace();
       updateMatchBadge();
       if (replaced) deps.showToast(t('findReplacedOne'));
@@ -150,9 +168,8 @@ export function createFindReplaceBar(deps: FindReplaceBarDeps): FindReplaceBarRe
     style: 'height:24px;padding:0 6px;'
   }, t('findReplaceAllBtn'));
   replaceAllBtn.addEventListener('click', () => {
-    const q = findInput.value;
-    if (q) {
-      const count = deps.getStoryEditor().replaceAll(replaceInput.value, { query: q, ignoreNiqqud });
+    if (findInput.value) {
+      const count = deps.getStoryEditor().replaceAll(replaceInput.value, currentFindOpts());
       deps.onAfterReplace();
       updateMatchBadge();
       deps.showToast(tf('findReplacedMany', { n: count }));
@@ -166,6 +183,9 @@ export function createFindReplaceBar(deps: FindReplaceBarDeps): FindReplaceBarRe
   bar.appendChild(findInput);
   bar.appendChild(matchBadge);
   bar.appendChild(niqqudBtn);
+  bar.appendChild(caseBtn);
+  bar.appendChild(wordBtn);
+  bar.appendChild(regexBtn);
   bar.appendChild(prevBtn);
   bar.appendChild(nextBtn);
   bar.appendChild(el('span', 'tok-divider-v', { 'aria-hidden': 'true', style: 'height:16px' }));

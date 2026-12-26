@@ -4510,7 +4510,7 @@ export class TypesetOkApp {
     this.showToast(t('otzariaLinkRemovedToast'));
   }
 
-  /** Undo/redo in the active editor (inline page editor or backing story editor). */
+  /** Undo/redo in the active editor, falling back to the Rust transaction stack when available. */
   private runEditCommand(command: 'undo' | 'redo'): void {
     const editor = this.getActiveEditor();
     if (editor) {
@@ -4524,6 +4524,15 @@ export class TypesetOkApp {
       if (!this.inlineStoryEditor) {
         this.scheduleRepaginate();
       }
+      return;
+    }
+    const bridge = getHostBridge();
+    const fn = command === 'undo' ? bridge.undoTransaction : bridge.redoTransaction;
+    if (typeof fn === 'function') {
+      void fn.call(bridge).then(() => {
+        this.scheduleWordCountUpdate();
+        this.scheduleRepaginate();
+      }).catch(() => {});
     }
   }
 
