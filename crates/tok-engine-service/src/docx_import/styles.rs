@@ -68,6 +68,25 @@ impl ThemeFonts {
         picked.map(|s| s.as_str()).filter(|s| !s.trim().is_empty())
     }
 
+    /// Resolves a theme color name (e.g. `accent1`, `dark1`, `lt1`) from `a:clrScheme`.
+    pub fn resolve_color(&self, theme_name: &str) -> Option<String> {
+        let key = theme_name.trim().to_ascii_lowercase();
+        let canonical = match key.as_str() {
+            "background1" | "bg1" | "light1" | "lt1" => "lt1",
+            "text1" | "tx1" | "dark1" | "dk1" => "dk1",
+            "background2" | "bg2" | "light2" | "lt2" => "lt2",
+            "text2" | "tx2" | "dark2" | "dk2" => "dk2",
+            other => other,
+        };
+        let raw = self
+            .colors
+            .get(&key)
+            .or_else(|| self.colors.get(canonical))?;
+        let trimmed = raw.trim().trim_start_matches('#');
+        (trimmed.len() == 6 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| format!("#{trimmed}"))
+    }
+
     /// Effective `(latin, complex-script)` typefaces of resolved run properties.
     /// A theme reference takes precedence over an explicit name, as in Word.
     pub fn run_fonts(&self, props: &IrRunProps) -> (Option<String>, Option<String>) {
@@ -376,6 +395,12 @@ pub fn merge_run_props(base: &mut IrRunProps, over: &IrRunProps) {
     }
     if over.color_hex.is_some() {
         base.color_hex = over.color_hex.clone();
+        if over.theme_color.is_none() {
+            base.theme_color = None;
+        }
+    }
+    if over.theme_color.is_some() {
+        base.theme_color = over.theme_color.clone();
     }
     if over.rtl.is_some() {
         base.rtl = over.rtl;
@@ -677,6 +702,12 @@ pub fn parse_rpr_into<R: BufRead>(
                                 props.color_hex = Some(format!("#{v}"));
                             }
                         }
+                        if let Some(tc) = attr_val(reader, e, "themeColor") {
+                            let trimmed = tc.trim();
+                            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("none") {
+                                props.theme_color = Some(trimmed.to_string());
+                            }
+                        }
                     }
                     "vertAlign" => {
                         if let Some(v) = attr_val(reader, e, "val") {
@@ -916,5 +947,21 @@ pub fn map_style_id_to_tok(style_id: &str, style_name: Option<&str>) -> String {
         "default-body".to_string()
     } else {
         style_id.trim().to_string()
+    }
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::*;
+
+    #[test]
+    fn resolves_ooxml_theme_color_aliases() {
+        let mut theme = ThemeFonts::default();
+        theme.colors.insert("accent1".to_string(), "4472C4".to_string());
+        theme.colors.insert("dk1".to_string(), "112233".to_string());
+        assert_eq!(theme.resolve_color("accent1").as_deref(), Some("#4472C4"));
+        assert_eq!(theme.resolve_color("text1").as_deref(), Some("#112233"));
+        assert_eq!(theme.resolve_color("dark1").as_deref(), Some("#112233"));
+        assert_eq!(theme.resolve_color("missing"), None);
     }
 }

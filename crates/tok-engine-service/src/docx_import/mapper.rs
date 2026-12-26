@@ -5,7 +5,7 @@ use super::archive::{resolve_ooxml_target, DocxPackage};
 use super::images::resolve_image_attachment;
 use super::ir::{
     IrAlignment, IrBlock, IrDocument, IrInline, IrLineRule, IrLinkTarget, IrParagraph, IrRunProps,
-    IrSectionBreakType, IrTable, IrVMerge, IrVertAlign,
+    IrSectionBreakType, IrSectionProps, IrTable, IrVMerge, IrVertAlign,
 };
 use super::numbering::{NumberingRegistry, NumberingState};
 use super::sections::extract_header_footer_text;
@@ -129,6 +129,10 @@ fn map_run_props_to_char_format(
     }
     if let Some(ref hex) = props.color_hex {
         fmt.color = parse_hex_color(hex);
+    } else if let Some(ref tc) = props.theme_color {
+        if let Some(resolved_hex) = theme.resolve_color(tc) {
+            fmt.color = parse_hex_color(&resolved_hex);
+        }
     }
     if let Some(va) = props.vert_align {
         match va {
@@ -513,7 +517,10 @@ pub(crate) fn map_ir_paragraph(
         }
     }
 
-    for inline in &para.inlines {
+    let mut inline_idx = 0usize;
+    while inline_idx < para.inlines.len() {
+        let inline = &para.inlines[inline_idx];
+        inline_idx += 1;
         match inline {
             IrInline::PageBreak => {
                 // Text after the break starts a new page; text before it stays.
@@ -538,17 +545,36 @@ pub(crate) fn map_ir_paragraph(
             IrInline::NoteRef {
                 note_id,
                 is_endnote,
+                custom_mark_follows,
             } => {
                 *footnote_seq += 1;
                 let seq = *footnote_seq;
-                let label = if options.footnote_numbering == "numeric" {
-                    seq.to_string()
+                let custom_label = if *custom_mark_follows {
+                    para.inlines.get(inline_idx).and_then(|next| {
+                        if let IrInline::Text { text: nt, .. } = next {
+                            let t = nt.trim();
+                            if !t.is_empty() && t.chars().count() <= 6 {
+                                Some(t.to_string())
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    })
                 } else {
-                    NumberingFormatter::format(
-                        &NumberingScheme::HebrewGematria(GematriaPunctuation::PlainLetters),
-                        seq,
-                    )
+                    None
                 };
+                let label = custom_label.unwrap_or_else(|| {
+                    if options.footnote_numbering == "numeric" {
+                        seq.to_string()
+                    } else {
+                        NumberingFormatter::format(
+                            &NumberingScheme::HebrewGematria(GematriaPunctuation::PlainLetters),
+                            seq,
+                        )
+                    }
+                });
                 let marker = format!("[{label}]");
                 let start = seg.text.chars().count();
                 seg.text.push_str(&marker);
@@ -570,18 +596,20 @@ pub(crate) fn map_ir_paragraph(
                     ir_doc.footnotes.get(note_id)
                 };
                 if let Some(note) = note_opt {
-                    let mut note_text = format!("{label}. ");
-                    let mut note_spans = vec![TextSpan::new(
-                        0,
-                        label.chars().count() + 1,
-                        CharacterFormat {
-                            font_weight: Some(700),
-                            ..Default::default()
-                        },
-                    )];
+                    let mut first_node_id: Option<NodeId> = None;
                     for (pi, np) in note.paragraphs.iter().enumerate() {
-                        if pi > 0 && !note_text.ends_with(' ') {
-                            note_text.push(' ');
+                        let mut note_text = String::new();
+                        let mut note_spans: Vec<TextSpan> = Vec::new();
+                        if pi == 0 {
+                            note_text.push_str(&format!("{label}. "));
+                            note_spans.push(TextSpan::new(
+                                0,
+                                label.chars().count() + 1,
+                                CharacterFormat {
+                                    font_weight: Some(700),
+                                    ..Default::default()
+                                },
+                            ));
                         }
                         let mut note_p = sheet.effective_p_props(np.props.style_id.as_deref());
                         merge_para_props(&mut note_p, &np.props);
@@ -610,16 +638,30 @@ pub(crate) fn map_ir_paragraph(
                                 );
                             }
                         }
+                        let trimmed_len = note_text.trim_end().chars().count();
+                        if trimmed_len == 0 && pi > 0 {
+                            continue;
+                        }
+                        note_spans.retain(|s| s.start < trimmed_len);
+                        for s in &mut note_spans {
+                            if s.end > trimmed_len {
+                                s.end = trimmed_len;
+                            }
+                        }
+                        let fn_idx = emitted_footnotes.len() + 1;
+                        let fn_node = ParagraphNode::new(
+                            FractionalIndex::new(format!("{fn_idx:06}")),
+                            "style-footnotes",
+                            note_text.trim_end(),
+                        )
+                        .with_spans(note_spans);
+                        if first_node_id.is_none() {
+                            first_node_id = Some(fn_node.id);
+                        }
+                        seg.notes.push((fn_node.id, label.clone()));
+                        emitted_footnotes.push(fn_node);
                     }
-                    let fn_idx = emitted_footnotes.len() + 1;
-                    let fn_node = ParagraphNode::new(
-                        FractionalIndex::new(format!("{fn_idx:06}")),
-                        "style-footnotes",
-                        note_text.trim_end(),
-                    )
-                    .with_spans(note_spans);
-                    seg.notes.push((fn_node.id, label));
-                    emitted_footnotes.push(fn_node);
+                    let _ = first_node_id;
                 }
             }
             IrInline::Text {
@@ -895,11 +937,17 @@ fn map_ir_table(
             let alignment = ir_cell
                 .alignment
                 .map(|al| map_alignment(al, tbl.bidi_visual.unwrap_or(true), false));
+            let shading_color = ir_cell.shading_hex.clone().or_else(|| {
+                ir_cell
+                    .theme_fill
+                    .as_deref()
+                    .and_then(|tf| sheet.theme.resolve_color(tf))
+            });
             cells.push(TableCell {
                 text: cell_text,
                 spans: cell_spans,
                 alignment,
-                shading_color: ir_cell.shading_hex.clone(),
+                shading_color,
                 padding_pt: ir_cell.padding_pt,
             });
             col_cursor += col_span;
@@ -970,6 +1018,7 @@ pub fn map_ir_to_document(
     let mut referenced_fonts: BTreeSet<String> = BTreeSet::new();
     let mut numbering_state = NumberingState::default();
 
+    let mut completed_sections: Vec<(Vec<ParagraphNode>, Option<IrSectionProps>)> = Vec::new();
     let mut main_paras: Vec<ParagraphNode> = Vec::new();
     let mut emitted_footnotes: Vec<ParagraphNode> = Vec::new();
     let mut anchors = MultiFlowAnchorMap::default();
@@ -1047,6 +1096,14 @@ pub fn map_ir_to_document(
                     pending_break = true;
                     pending_space_pt = 0.0;
                 }
+                if let Some(ref sp) = p.sect_pr {
+                    if !main_paras.is_empty() {
+                        completed_sections.push((std::mem::take(&mut main_paras), Some(sp.clone())));
+                        pending_break = false;
+                        pending_space_pt = 0.0;
+                        prev_para = None;
+                    }
+                }
             }
             IrBlock::Table(t) => {
                 let tbl_block = map_ir_table(t, sheet, &mut warnings, &mut referenced_fonts);
@@ -1073,8 +1130,15 @@ pub fn map_ir_to_document(
         }
     }
 
-    if main_paras.is_empty() {
+    if main_paras.is_empty() && completed_sections.is_empty() {
         return Err(DocxImportError::EmptyDocument);
+    }
+    if !main_paras.is_empty() || completed_sections.is_empty() {
+        completed_sections.push((main_paras, ir_doc.final_sect_pr.clone()));
+    } else if let Some((_, last_sp)) = completed_sections.last_mut() {
+        if last_sp.is_none() {
+            *last_sp = ir_doc.final_sect_pr.clone();
+        }
     }
 
     // Register custom styles from word/styles.xml on DocumentRoot
@@ -1104,6 +1168,12 @@ pub fn map_ir_to_document(
                     if let Some(ref hex) = r_props.color_hex {
                         if let Some(col) = parse_hex_color(hex) {
                             ps.color = col;
+                        }
+                    } else if let Some(ref tc) = r_props.theme_color {
+                        if let Some(resolved_hex) = sheet.theme.resolve_color(tc) {
+                            if let Some(col) = parse_hex_color(&resolved_hex) {
+                                ps.color = col;
+                            }
                         }
                     }
                     if let Some(al) = st.p_props.alignment {
@@ -1135,71 +1205,123 @@ pub fn map_ir_to_document(
         }
     }
 
-    // Apply section properties & page settings
-    if let Some(ref sect_pr) = ir_doc.final_sect_pr {
-        if let Some(cols) = sect_pr.column_count {
-            if cols > 1 {
-                doc.sections[0].column_count = Some(cols.clamp(1, 6));
-                doc.sections[0].column_gutter_pt = sect_pr.column_space_pt;
-                doc.sections[0].draw_column_rule = sect_pr.column_sep.unwrap_or(false);
+    // Build sections (including intermediate w:pPr/w:sectPr splits) and apply properties
+    let mut built_sections: Vec<tok_core::model::SectionNode> = Vec::new();
+    let pt_to_mm = |pt: f32| ((pt * 25.4 / 72.0) * 10.0).round() / 10.0;
+    for (s_idx, (sec_paras, sect_pr_opt)) in completed_sections.into_iter().enumerate() {
+        let mut sec = if s_idx == 0 && !doc.sections.is_empty() {
+            doc.sections[0].clone()
+        } else {
+            tok_core::model::SectionNode::new(format!("חלק {}", s_idx + 1), "body")
+        };
+        if let Some(flow) = sec.main_flow_mut() {
+            flow.paragraphs = sec_paras;
+        }
+        if let Some(ref sect_pr) = sect_pr_opt {
+            if let Some(cols) = sect_pr.column_count {
+                if cols > 1 {
+                    sec.column_count = Some(cols.clamp(1, 6));
+                    sec.column_gutter_pt = sect_pr.column_space_pt;
+                    sec.draw_column_rule = sect_pr.column_sep.unwrap_or(false);
+                }
             }
-        }
-        if let Some(bt) = sect_pr.break_type {
-            doc.sections[0].page_break_mode = match bt {
-                IrSectionBreakType::OddPage => PageBreakMode::OddPage,
-                IrSectionBreakType::EvenPage => PageBreakMode::EvenPage,
-                IrSectionBreakType::NextPage => PageBreakMode::Page,
-                IrSectionBreakType::Continuous => PageBreakMode::Auto,
-            };
-        }
-        if options.apply_page_settings {
-            if let (Some(w_pt), Some(h_pt)) = (sect_pr.page_width_pt, sect_pr.page_height_pt) {
-                let pt_to_mm = |pt: f32| ((pt * 25.4 / 72.0) * 10.0).round() / 10.0;
-                let mut map = serde_json::Map::new();
-                map.insert("pageWidthMm".into(), serde_json::json!(pt_to_mm(w_pt)));
-                map.insert("pageHeightMm".into(), serde_json::json!(pt_to_mm(h_pt)));
-                if let Some(mt) = sect_pr.margin_top_pt {
-                    map.insert("marginTopMm".into(), serde_json::json!(pt_to_mm(mt)));
-                }
-                if let Some(mb) = sect_pr.margin_bottom_pt {
-                    map.insert("marginBottomMm".into(), serde_json::json!(pt_to_mm(mb)));
-                }
-                if let Some(ml) = sect_pr.margin_left_pt {
-                    map.insert("marginOutsideMm".into(), serde_json::json!(pt_to_mm(ml)));
-                }
-                if let Some(mr) = sect_pr.margin_right_pt {
-                    map.insert("marginInsideMm".into(), serde_json::json!(pt_to_mm(mr)));
-                }
-                doc.metadata.document_settings = Some(serde_json::Value::Object(map));
+            if let Some(bt) = sect_pr.break_type {
+                sec.page_break_mode = match bt {
+                    IrSectionBreakType::OddPage => PageBreakMode::OddPage,
+                    IrSectionBreakType::EvenPage => PageBreakMode::EvenPage,
+                    IrSectionBreakType::NextPage => PageBreakMode::Page,
+                    IrSectionBreakType::Continuous => PageBreakMode::Auto,
+                };
             }
-        }
-        if !sect_pr.header_rel_ids.is_empty() {
-            if let Some(doc_rels) = pkg.relationships.get("word/document.xml") {
-                for (kind, rid) in &sect_pr.header_rel_ids {
-                    if kind == "default" {
+            if options.apply_page_settings {
+                if s_idx == 0 {
+                    if let (Some(w_pt), Some(h_pt)) =
+                        (sect_pr.page_width_pt, sect_pr.page_height_pt)
+                    {
+                        let mut map = serde_json::Map::new();
+                        map.insert("pageWidthMm".into(), serde_json::json!(pt_to_mm(w_pt)));
+                        map.insert("pageHeightMm".into(), serde_json::json!(pt_to_mm(h_pt)));
+                        if let Some(mt) = sect_pr.margin_top_pt {
+                            map.insert("marginTopMm".into(), serde_json::json!(pt_to_mm(mt)));
+                        }
+                        if let Some(mb) = sect_pr.margin_bottom_pt {
+                            map.insert("marginBottomMm".into(), serde_json::json!(pt_to_mm(mb)));
+                        }
+                        if let Some(ml) = sect_pr.margin_left_pt {
+                            map.insert("marginOutsideMm".into(), serde_json::json!(pt_to_mm(ml)));
+                        }
+                        if let Some(mr) = sect_pr.margin_right_pt {
+                            map.insert("marginInsideMm".into(), serde_json::json!(pt_to_mm(mr)));
+                        }
+                        doc.metadata.document_settings = Some(serde_json::Value::Object(map));
+                    }
+                } else if sect_pr.page_width_pt.is_some()
+                    || sect_pr.margin_top_pt.is_some()
+                    || sect_pr.column_count.is_some()
+                {
+                    let mp_id = format!("docx-section-{}", s_idx + 1);
+                    let mut mp = tok_core::master_page::MasterPage {
+                        id: mp_id.clone(),
+                        name: format!("סקשן {}", s_idx + 1),
+                        ..tok_core::master_page::MasterPage::default()
+                    };
+                    mp.margin_top_mm = sect_pr.margin_top_pt.map(pt_to_mm);
+                    mp.margin_bottom_mm = sect_pr.margin_bottom_pt.map(pt_to_mm);
+                    mp.margin_inner_mm = sect_pr.margin_right_pt.map(pt_to_mm);
+                    mp.margin_outside_mm = sect_pr.margin_left_pt.map(pt_to_mm);
+                    mp.columns = sect_pr.column_count.map(|c| c.clamp(1, 6) as u32);
+                    mp.column_gap_pt = sect_pr.column_space_pt;
+                    doc.master_pages.push(mp);
+                    sec.master_page_id = Some(mp_id);
+                }
+            }
+            if !sect_pr.header_rel_ids.is_empty() {
+                if let Some(doc_rels) = pkg.relationships.get("word/document.xml") {
+                    let mut default_h: Option<String> = None;
+                    let mut even_h: Option<String> = None;
+                    let mut first_h: Option<String> = None;
+                    for (kind, rid) in &sect_pr.header_rel_ids {
                         if let Some(rel) = doc_rels.get(rid) {
                             let target = resolve_ooxml_target("word/document.xml", &rel.target);
                             if let Some(hxml) = pkg.headers.get(&target) {
                                 let htxt = extract_header_footer_text(hxml);
                                 if !htxt.is_empty() {
-                                    doc.running_header = Some(RunningHeaderConfig {
-                                        recto_rule: HeaderExtractionRule::Static(htxt.clone()),
-                                        verso_rule: HeaderExtractionRule::Static(htxt),
-                                        recto_folio: HeaderFolioPosition::OuterMargin,
-                                        verso_folio: HeaderFolioPosition::OuterMargin,
-                                        ..Default::default()
-                                    });
+                                    match kind.as_str() {
+                                        "even" => even_h = Some(htxt),
+                                        "first" => first_h = Some(htxt),
+                                        _ => default_h = Some(htxt),
+                                    }
                                 }
                             }
                         }
                     }
+                    if first_h.is_some() {
+                        warnings.push(ImportWarning::info(
+                            "DOCX_FIRST_HEADER_MAPPED",
+                            "Section defines a distinct first-page header; suppressing running header on opener master when applicable",
+                        ));
+                    }
+                    if default_h.is_some() || even_h.is_some() {
+                        let recto = default_h
+                            .clone()
+                            .or_else(|| even_h.clone())
+                            .unwrap_or_default();
+                        let verso = even_h.or(default_h).unwrap_or_default();
+                        if doc.running_header.is_none() || s_idx == 0 {
+                            doc.running_header = Some(RunningHeaderConfig {
+                                recto_rule: HeaderExtractionRule::Static(recto),
+                                verso_rule: HeaderExtractionRule::Static(verso),
+                                recto_folio: HeaderFolioPosition::OuterMargin,
+                                verso_folio: HeaderFolioPosition::OuterMargin,
+                                ..Default::default()
+                            });
+                        }
+                    }
                 }
             }
-        }
-        if !sect_pr.footer_rel_ids.is_empty() {
-            if let Some(doc_rels) = pkg.relationships.get("word/document.xml") {
-                for (kind, rid) in &sect_pr.footer_rel_ids {
-                    if kind == "default" {
+            if !sect_pr.footer_rel_ids.is_empty() {
+                if let Some(doc_rels) = pkg.relationships.get("word/document.xml") {
+                    for (kind, rid) in &sect_pr.footer_rel_ids {
                         if let Some(rel) = doc_rels.get(rid) {
                             let target = resolve_ooxml_target("word/document.xml", &rel.target);
                             if let Some(fxml) = pkg.footers.get(&target) {
@@ -1207,7 +1329,7 @@ pub fn map_ir_to_document(
                                 if !ftxt.is_empty() {
                                     warnings.push(ImportWarning::warn(
                                         "DOCX_FOOTER_NOT_MAPPED",
-                                        format!("Document footer text was not mapped automatically: {ftxt}"),
+                                        format!("Document footer ({kind}) text was not mapped automatically: {ftxt}"),
                                     ));
                                 }
                             }
@@ -1216,11 +1338,9 @@ pub fn map_ir_to_document(
                 }
             }
         }
+        built_sections.push(sec);
     }
-
-    if let Some(flow) = doc.sections[0].main_flow_mut() {
-        flow.paragraphs = main_paras;
-    }
+    doc.sections = built_sections;
 
     if !emitted_footnotes.is_empty() {
         let mut fn_flow = Flow::new(FlowId::new("notes"), FlowType::Footnote);
@@ -1234,9 +1354,10 @@ pub fn map_ir_to_document(
         doc.multi_flow_anchors = Some(anchors);
     }
 
-    let all_text: String = doc.sections[0]
-        .flows
+    let all_text: String = doc
+        .sections
         .iter()
+        .flat_map(|s| s.flows.iter())
         .flat_map(|f| f.paragraphs.iter().map(|p| p.text.as_str()))
         .collect::<Vec<_>>()
         .join(" ");
@@ -1248,14 +1369,18 @@ pub fn map_ir_to_document(
         Progression::Ltr
     };
 
-    let paragraph_count = doc.sections[0]
-        .main_flow()
+    let paragraph_count: usize = doc
+        .sections
+        .iter()
+        .filter_map(|s| s.main_flow())
         .map(|f| f.paragraphs.len())
-        .unwrap_or(0);
-    let footnote_count = doc.sections[0]
-        .find_flow("notes")
+        .sum();
+    let footnote_count: usize = doc
+        .sections
+        .iter()
+        .filter_map(|s| s.find_flow("notes"))
         .map(|f| f.paragraphs.len())
-        .unwrap_or(0);
+        .sum();
     let image_count = extracted_assets.len();
     let asset_paths: Vec<String> = extracted_assets.keys().cloned().collect();
     let word_count = all_text.split_whitespace().count();

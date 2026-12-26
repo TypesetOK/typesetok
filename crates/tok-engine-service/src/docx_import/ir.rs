@@ -38,6 +38,7 @@ pub struct IrRunProps {
     pub font_size_pt: Option<f32>,
     pub font_size_cs_pt: Option<f32>,
     pub color_hex: Option<String>,
+    pub theme_color: Option<String>,
     pub rtl: Option<bool>,
     pub vert_align: Option<IrVertAlign>,
     pub tracking_pt: Option<f32>,
@@ -123,6 +124,7 @@ pub enum IrInline {
     NoteRef {
         note_id: String,
         is_endnote: bool,
+        custom_mark_follows: bool,
     },
     Image(IrImageRef),
     PageBreak,
@@ -152,6 +154,7 @@ pub struct IrTableCell {
     pub v_merge: Option<IrVMerge>,
     pub alignment: Option<IrAlignment>,
     pub shading_hex: Option<String>,
+    pub theme_fill: Option<String>,
     pub padding_pt: Option<f32>,
 }
 

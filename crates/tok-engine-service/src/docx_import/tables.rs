@@ -118,6 +118,15 @@ fn parse_row<R: BufRead>(
                     "tblHeader" if in_tr_pr => {
                         row.is_header = parse_bool_val(reader, e);
                     }
+                    "trHeight" if in_tr_pr => {
+                        if let Some(v) =
+                            attr_val(reader, e, "val").and_then(|s| s.parse::<f32>().ok())
+                        {
+                            if v > 0.0 {
+                                row.height_pt = Some((v / 20.0 * 10.0).round() / 10.0);
+                            }
+                        }
+                    }
                     "tc" => {
                         let cell = parse_cell(reader, rels, warnings)?;
                         row.cells.push(cell);
@@ -187,6 +196,30 @@ fn parse_cell<R: BufRead>(
                 match local.as_ref() {
                     "tcPr" => in_tc_pr = true,
                     "tcMar" if in_tc_pr => in_tc_mar = true,
+                    "shd" if in_tc_pr && !in_tc_mar => {
+                        if let Some(fill) = attr_val(reader, e, "fill") {
+                            let trimmed = fill.trim();
+                            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
+                                cell.shading_hex = Some(format!("#{}", trimmed.trim_start_matches('#')));
+                            }
+                        }
+                        if let Some(tf) = attr_val(reader, e, "themeFill") {
+                            let trimmed = tf.trim();
+                            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("none") {
+                                cell.theme_fill = Some(trimmed.to_string());
+                            }
+                        }
+                    }
+                    "top" | "bottom" | "left" | "right" | "start" | "end" if in_tc_mar => {
+                        if let Some(w) =
+                            attr_val(reader, e, "w").and_then(|s| s.parse::<f32>().ok())
+                        {
+                            if w >= 0.0 {
+                                mar_sum += w / 20.0;
+                                mar_count += 1;
+                            }
+                        }
+                    }
                     "vMerge" if in_tc_pr => {
                         cell.v_merge = Some(match attr_val(reader, e, "val").as_deref() {
                             Some("restart") => IrVMerge::Restart,
@@ -253,6 +286,12 @@ fn parse_cell<R: BufRead>(
                                 let trimmed = fill.trim();
                                 if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
                                     cell.shading_hex = Some(format!("#{}", trimmed.trim_start_matches('#')));
+                                }
+                            }
+                            if let Some(tf) = attr_val(reader, e, "themeFill") {
+                                let trimmed = tf.trim();
+                                if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("none") {
+                                    cell.theme_fill = Some(trimmed.to_string());
                                 }
                             }
                         }

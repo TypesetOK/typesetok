@@ -399,19 +399,25 @@ fn handle_run_empty<R: BufRead>(
         }
         "footnoteReference" => {
             if let Some(id) = attr_val(reader, e, "id") {
+                let custom_mark_follows = attr_val(reader, e, "customMarkFollows")
+                    .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
                 flush_text(text_buf, props, link, out);
                 out.push(IrInline::NoteRef {
                     note_id: id,
                     is_endnote: false,
+                    custom_mark_follows,
                 });
             }
         }
         "endnoteReference" => {
             if let Some(id) = attr_val(reader, e, "id") {
+                let custom_mark_follows = attr_val(reader, e, "customMarkFollows")
+                    .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
                 flush_text(text_buf, props, link, out);
                 out.push(IrInline::NoteRef {
                     note_id: id,
                     is_endnote: true,
+                    custom_mark_follows,
                 });
             }
         }
