@@ -42,7 +42,30 @@ where
 
     // `fs::rename` replaces an existing destination atomically on every
     // supported platform (MoveFileExW with MOVEFILE_REPLACE_EXISTING on Windows).
-    if let Err(e) = fs::rename(&tmp_path, dest) {
+    // Retry briefly on Windows sharing/AV locks before failing.
+    let max_attempts = if cfg!(windows) { 5 } else { 1 };
+    let mut last_err = None;
+    for attempt in 0..max_attempts {
+        match fs::rename(&tmp_path, dest) {
+            Ok(()) => {
+                last_err = None;
+                break;
+            }
+            Err(e) => {
+                let retryable = cfg!(windows)
+                    && (e.kind() == std::io::ErrorKind::PermissionDenied
+                        || matches!(e.raw_os_error(), Some(5 | 32 | 33)));
+                if retryable && attempt + 1 < max_attempts {
+                    std::thread::sleep(std::time::Duration::from_millis(25 * (attempt as u64 + 1)));
+                    last_err = Some(e);
+                    continue;
+                }
+                last_err = Some(e);
+                break;
+            }
+        }
+    }
+    if let Some(e) = last_err {
         let _ = fs::remove_file(&tmp_path);
         return Err(StorageError::AtomicSaveFailed(e.to_string()));
     }

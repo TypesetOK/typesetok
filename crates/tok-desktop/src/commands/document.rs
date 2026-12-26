@@ -631,6 +631,26 @@ pub async fn tok_print_document(
             .map_err(|e| e.to_string())?;
         let print_dir = std::env::temp_dir().join("TypesetOK_Print");
         let _ = fs::create_dir_all(&print_dir);
+        // Clean stale temporary print PDFs older than 1 hour so %TEMP% does not grow indefinitely.
+        if let Ok(entries) = fs::read_dir(&print_dir) {
+            let cutoff =
+                std::time::SystemTime::now().checked_sub(std::time::Duration::from_secs(3600));
+            if let Some(cutoff) = cutoff {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+                        && entry
+                            .metadata()
+                            .and_then(|m| m.modified())
+                            .is_ok_and(|mtime| mtime < cutoff)
+                    {
+                        let _ = fs::remove_file(&p);
+                    }
+                }
+            }
+        }
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis())

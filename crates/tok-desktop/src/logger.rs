@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_RETENTION_DAYS: u64 = 14;
+const MAX_DAILY_LOG_BYTES: u64 = 10 * 1024 * 1024;
 const SESSION_LOCK_FILE: &str = "session_active.lock";
 const LAST_CRASH_FILE: &str = "last_crash.json";
 
@@ -92,11 +93,15 @@ impl TokLogger {
             Err(_) => return,
         };
         let _ = fs::create_dir_all(&self.logs_dir);
-        if let Ok(mut file) = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.today_log_file())
-        {
+        let log_path = self.today_log_file();
+        if let Ok(meta) = fs::metadata(&log_path) {
+            if meta.len() >= MAX_DAILY_LOG_BYTES {
+                let rotated = log_path.with_extension("log.1");
+                let _ = fs::remove_file(&rotated);
+                let _ = fs::rename(&log_path, &rotated);
+            }
+        }
+        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&log_path) {
             let _ = file.write_all(line.as_bytes());
         }
     }

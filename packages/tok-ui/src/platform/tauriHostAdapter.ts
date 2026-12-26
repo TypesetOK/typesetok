@@ -90,6 +90,8 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'recalculateHeadingNumbers',
   'insertDedicationSection',
   'insertDividerSection',
+  'insertTocSection',
+  'insertIndexAppendix',
   'openExternal',
   'getAppInfo',
   'showSaveDialog',
@@ -147,6 +149,8 @@ const ALL_TAURI_HOST_METHODS: ReadonlySet<keyof TokHostMethods> = new Set<keyof 
   'agentApiRotateToken',
   'agentApiUpdateSnapshot',
   'agentApiRespondWriteApproval',
+  'agentApiRevokeApproval',
+  'agentApiGetAuditLog',
 ]);
 
 type RenderInputPayload =

@@ -111,7 +111,11 @@ pub fn tok_log_client_error(state: State<'_, AppState>, level: String, message: 
         "INFO" => "UI-INFO",
         _ => "UI-ERROR",
     };
-    let clipped: String = message.chars().take(4000).collect();
+    let clipped: String = message
+        .chars()
+        .map(|c| if c == '\r' || c == '\n' { ' ' } else { c })
+        .take(4000)
+        .collect();
     state.logger.log(safe_level, &clipped);
 }
 

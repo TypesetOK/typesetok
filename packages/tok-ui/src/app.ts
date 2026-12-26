@@ -3096,6 +3096,7 @@ export class TypesetOkApp {
             }
           }
           this.setDirty(true);
+          this.repaginateAndSync(true);
         },
         onNotify: (msg) => this.showToast(msg),
       });
@@ -3159,6 +3160,7 @@ export class TypesetOkApp {
             this.documentState.flows[activeKey] = paras;
           }
           this.setDirty(true);
+          this.repaginateAndSync(true);
         },
         onNotify: (msg) => this.showToast(msg),
       });
@@ -3297,7 +3299,13 @@ export class TypesetOkApp {
             this.showToast(`נוסף מתכון GREP: "${item.title}"`);
           },
           onInstallPlugin: (item) => {
-            this.showToast(`התוסף "${item.title}" הותקן וזמין בסביבת העבודה`);
+            const isEn = i18n.getLanguage() === 'en';
+            this.showToast(
+              isEn
+                ? `"${item.titleEn || item.title}" is a catalog entry only. Place plugin files in the plugins folder to install.`
+                : `"${item.title}" הוא פריט קטלוג בלבד. להתקנת תוסף יש להעתיק את קבציו לתיקיית התוספים.`,
+              false
+            );
           },
           onNotify: (msg, kind) => this.showToast(msg, kind === 'error'),
         });
@@ -6196,13 +6204,14 @@ export class TypesetOkApp {
     this.guidedTour?.startIfFirstTime(600);
 
     this.documentState = importResultToDocumentState(result, templateType, options.settings ? { settings: options.settings } : undefined);
-    if (options.settings) {
-      this.inspector.setDocumentSettings(options.settings);
+    const effectiveSettings = options.settings ?? this.documentState.settings;
+    if (effectiveSettings) {
+      this.inspector.setDocumentSettings(effectiveSettings);
       this.canvas?.setMargins({
-        marginTopMm: options.settings.marginTopMm,
-        marginBottomMm: options.settings.marginBottomMm,
-        marginInsideMm: options.settings.marginInsideMm,
-        marginOutsideMm: options.settings.marginOutsideMm
+        marginTopMm: effectiveSettings.marginTopMm,
+        marginBottomMm: effectiveSettings.marginBottomMm,
+        marginInsideMm: effectiveSettings.marginInsideMm,
+        marginOutsideMm: effectiveSettings.marginOutsideMm
       });
     }
     this.activeFlowId = 'gemara';
@@ -7246,11 +7255,12 @@ export class TypesetOkApp {
         }
         if (projectsDir) {
           const safeName = (this.documentTitle || 'document').replace(/[<>:"/\\|?*]/g, '_').trim() || 'document';
+          const shortId = (this.documentState.flows.gemara?.[0]?.id || Date.now().toString(36)).slice(-6);
           const sep = projectsDir.includes('/') ? '/' : '\\';
-          const targetPath = `${projectsDir}${projectsDir.endsWith(sep) ? '' : sep}${safeName}.tok`;
+          const targetPath = `${projectsDir}${projectsDir.endsWith(sep) ? '' : sep}${safeName}_${shortId}.tok`;
           await this.saveDocumentToFile(targetPath, { silent: true });
         } else {
-          this.saveDraftRecovery();
+          await this.saveDraftRecovery();
         }
       }
     } catch (err) {
@@ -7260,7 +7270,7 @@ export class TypesetOkApp {
     }
   }
 
-  private saveDraftRecovery(): void {
+  private async saveDraftRecovery(): Promise<void> {
     try {
       if (!this.documentState) return;
       if (this.storyEditor && this.activeFlowId) {
@@ -7275,9 +7285,7 @@ export class TypesetOkApp {
       };
       const host = getHostBridge();
       if (host.has('saveDraftRecovery')) {
-        void host.saveDraftRecovery(snapshot).catch((err: unknown) => {
-          console.warn('[TOK] Failed to save draft recovery snapshot to disk:', err);
-        });
+        await host.saveDraftRecovery(snapshot);
         hostSettings.remove('tok_draft_recovery');
       } else {
         hostSettings.set('tok_draft_recovery', JSON.stringify(snapshot));
@@ -7323,9 +7331,15 @@ export class TypesetOkApp {
           return;
         }
         const savedTime = new Date(parsed.savedAt).toLocaleTimeString();
-        if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !(window as any).__TOK_TEST_ENV__) {
-          if (window.confirm(tf('draftRecoveryFound', { time: savedTime }))) {
-            this.loadDocumentRoot(parsed.document, '', parsed.title || 'טיוטה משוחזרת');
+        if (typeof window !== 'undefined' && typeof document !== 'undefined' && !(window as any).__TOK_TEST_ENV__) {
+          const accepted = await confirmDialog({
+            title: i18n.getLanguage() === 'en' ? 'Recover Unsaved Draft' : 'שחזור טיוטה שלא נשמרה',
+            message: tf('draftRecoveryFound', { time: savedTime }),
+            confirmLabel: i18n.getLanguage() === 'en' ? 'Recover' : 'שחזר',
+            cancelLabel: i18n.getLanguage() === 'en' ? 'Discard' : 'מחק'
+          });
+          if (accepted) {
+            await this.loadDocumentRoot(parsed.document, '', parsed.title || 'טיוטה משוחזרת');
             this.showToast(t('draftRecoveredToast'));
             return;
           } else {

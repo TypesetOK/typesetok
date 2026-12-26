@@ -256,17 +256,14 @@ export class ExportDialog {
     ], o.colorProfile, (v) => (o.colorProfile = v as ExportOptions['colorProfile']), { 'data-focus-key': 'profile', disabled: o.format === 'pdf' })));
     form.appendChild(two);
 
-    // Prepress advanced: 2-up Booklet Imposition, Rendering Intent & CMYK Soft Proofing
+    // Prepress advanced: 2-up Booklet Imposition & Rendering Intent
     const prepressAdv = el('div', undefined, { style: 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start' });
     const impBox = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:2px' });
     impBox.appendChild(switchRow(isEn ? '2-up Booklet Imposition' : 'עימוד חוברת 2-up (Imposition)', Boolean(o.impositionBooklet), (v) => {
       o.impositionBooklet = v;
       if (v && o.impositionRtl === undefined) o.impositionRtl = true;
     }));
-    impBox.appendChild(switchRow(isEn ? 'CMYK Soft Proof Preview' : 'הדמיית צבעי דפוס (Soft Proof)', Boolean(o.softProofEnabled), (v) => {
-      o.softProofEnabled = v;
-    }));
-    prepressAdv.appendChild(group(isEn ? 'Imposition & Proofing' : 'אימפוזיציה והגהה', impBox));
+    prepressAdv.appendChild(group(isEn ? 'Imposition' : 'אימפוזיציה', impBox));
     prepressAdv.appendChild(group(isEn ? 'Rendering Intent' : 'כוונת עיבוד צבע (ICC Intent)', selectField(isEn ? 'Rendering Intent' : 'כוונת עיבוד צבע', [
       { value: 'relative-colorimetric', label: isEn ? 'Relative Colorimetric' : 'יחסי מדויק (Relative)' },
       { value: 'perceptual', label: isEn ? 'Perceptual' : 'תפיסתי (Perceptual)' },

@@ -228,6 +228,7 @@ fn main() {
             let init_script = build_init_script(&bootstrap, trace_enabled);
 
             let logger = Arc::new(TokLogger::new(&user_data_dir));
+            let _ = logger.clean_old_logs(None);
             TokLogger::install_global(Arc::clone(&logger));
             let startup_health =
                 logger.check_and_mark_session_start(&user_data_dir, env!("CARGO_PKG_VERSION"));

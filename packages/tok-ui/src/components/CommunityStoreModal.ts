@@ -51,15 +51,17 @@ export class CommunityStoreModal {
   }
 
   private handleInstallOrApply(item: CommunityCatalogItem): void {
-    markCommunityItemInstalled(item.id);
     if (item.kind === 'template') {
+      markCommunityItemInstalled(item.id);
       this.callbacks.onApplyTemplate(item);
+      this.render();
     } else if (item.kind === 'grep') {
+      markCommunityItemInstalled(item.id);
       this.callbacks.onApplyGrepRecipe(item);
+      this.render();
     } else {
       this.callbacks.onInstallPlugin(item);
     }
-    this.render();
   }
 
   private render(): void {
@@ -187,10 +189,12 @@ export class CommunityStoreModal {
             ? t(isInstalled ? 'communityApplyTemplateAgain' : 'communityApplyTemplate')
             : item.kind === 'grep'
               ? t(isInstalled ? 'communityAddGrepAgain' : 'communityAddGrep')
-              : t(isInstalled ? 'communityInstalled' : 'communityInstallPlugin');
+              : lang === 'en'
+                ? 'Manual install only'
+                : 'התקנה ידנית בלבד';
         meta.appendChild(
           button(actionLabel, {
-            className: isInstalled ? 'tok-btn' : 'tok-btn tok-btn-primary',
+            className: isInstalled || item.kind === 'plugin' ? 'tok-btn' : 'tok-btn tok-btn-primary',
             onClick: () => this.handleInstallOrApply(item),
           })
         );
