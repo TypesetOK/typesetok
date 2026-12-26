@@ -23,3 +23,10 @@ unseen	הַסּוֹפֵר כּוֹתֵב מְזוּזָה עַל קְלָף
 unseen	יָרַד גֶּשֶׁם חָזָק כָּל הַלַּיְלָה
 unseen	מִי שֶׁטָּרַח בְּעֶרֶב שַׁבָּת יֹאכַל בְּשַׁבָּת
 unseen	שָׁאַלְתִּי אֶת הַמּוֹרֶה שְׁאֵלָה קָשָׁה
+# common: words from these lines were added to COMMON_WORDS, so this is a regression
+# check only and says nothing about accuracy on new text.
+common	סַבָּא סִפֵּר לָנוּ מַעֲשֶׂה יָפֶה
+common	הַבַּחוּר לָמַד כָּל הַיּוֹם בְּבֵית הַמִּדְרָשׁ
+common	אָדָם צָרִיךְ לִשְׂמֹחַ בְּחֶלְקוֹ
+common	הָאִשָּׁה אָפְתָה חַלּוֹת לִכְבוֹד שַׁבָּת
+common	מָצָאנוּ סֵפֶר יָשָׁן עַל הַמַּדָּף
