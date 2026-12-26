@@ -129,7 +129,11 @@ impl TypesettingEngine {
         let mut sessions: std::collections::BTreeMap<String, ShapingSession<'_>> =
             std::collections::BTreeMap::new();
 
-        let has_grep_rules = !doc.grep_rules.is_empty();
+        let has_style_span_rules = doc
+            .paragraph_styles
+            .iter()
+            .any(|s| !s.nested_styles.is_empty() || !s.grep_styles.is_empty() || s.based_on.is_some());
+        let has_grep_rules = !doc.grep_rules.is_empty() || has_style_span_rules;
         for flow in &first_sec.flows {
             let base_flow_width = nominal_allocations
                 .iter()

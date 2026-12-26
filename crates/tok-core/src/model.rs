@@ -1171,11 +1171,55 @@ impl DocumentRoot {
         paragraph: &ParagraphNode,
         flow_id: Option<&str>,
     ) -> Vec<crate::spans::TextSpan> {
+        let resolved_style = crate::styles::StyleResolutionCache::resolve_paragraph_style(
+            &paragraph.style_id,
+            &self.paragraph_styles,
+        );
+        // Resolve character style inheritance (`based_on`) for evaluation.
+        let resolved_char_styles: Vec<crate::styles::CharacterStyle> = self
+            .character_styles
+            .iter()
+            .map(|cs| {
+                crate::styles::StyleResolutionCache::resolve_character_style(
+                    &cs.id,
+                    &self.character_styles,
+                )
+            })
+            .collect();
+
+        let mut base_spans = if !resolved_style.nested_styles.is_empty() {
+            crate::styles::evaluate_nested_styles(
+                &paragraph.text,
+                &resolved_style.nested_styles,
+                &resolved_char_styles,
+            )
+        } else {
+            Vec::new()
+        };
+        // Explicit direct spans take precedence over nested styles.
+        base_spans.extend(paragraph.spans.iter().cloned());
+
+        let mut all_grep_rules: Vec<crate::styles::GrepRule> = Vec::with_capacity(
+            self.grep_rules.len() + resolved_style.grep_styles.len(),
+        );
+        all_grep_rules.extend(self.grep_rules.iter().cloned());
+        for (idx, sg) in resolved_style.grep_styles.iter().enumerate() {
+            all_grep_rules.push(crate::styles::GrepRule {
+                id: format!("style_grep_{}_{}", resolved_style.id, idx),
+                name: format!("Style GREP {}", resolved_style.id),
+                pattern: sg.pattern.clone(),
+                target_style_id: Some(sg.character_style_id.clone()),
+                format: crate::styles::CharacterFormat::default(),
+                enabled: sg.enabled,
+                scope_flow_id: None,
+            });
+        }
+
         crate::styles::evaluate_live_grep_spans(
             &paragraph.text,
-            &paragraph.spans,
-            &self.grep_rules,
-            &self.character_styles,
+            &base_spans,
+            &all_grep_rules,
+            &resolved_char_styles,
             flow_id,
         )
     }
@@ -1697,6 +1741,62 @@ mod tests {
         assert_eq!(
             main_flow.paragraphs[2].full_heading_text(),
             "סעיף ב׳: כוס של ברכה"
+        );
+    }
+
+    #[test]
+    fn effective_spans_resolve_based_on_nested_and_style_grep_rules() {
+        use crate::styles::{CharacterStyle, NestedStyleRule, StyleGrepRule};
+
+        let mut doc = DocumentRoot::new("Style Test");
+        let mut bold_cs = CharacterStyle::new("bold-lead", "Bold Lead");
+        bold_cs.bold = Some(true);
+        let mut base_italic_cs = CharacterStyle::new("base-it", "Base Italic");
+        base_italic_cs.italic = Some(true);
+        let mut derived_cs = CharacterStyle::new("derived-it", "Derived Italic");
+        derived_cs.based_on = Some("base-it".to_string());
+        doc.character_styles = vec![bold_cs, base_italic_cs, derived_cs];
+
+        let mut parent_ps = crate::styles::ParagraphStyle {
+            id: "parent-ps".to_string(),
+            name: "Parent".to_string(),
+            nested_styles: vec![NestedStyleRule {
+                character_style_id: "bold-lead".to_string(),
+                delimiter: ":".to_string(),
+                count: 1,
+                inclusive: true,
+                enabled: true,
+            }],
+            grep_styles: vec![StyleGrepRule {
+                character_style_id: "derived-it".to_string(),
+                pattern: r"\d+".to_string(),
+                enabled: true,
+            }],
+            ..Default::default()
+        };
+        parent_ps.based_on = None;
+        let child_ps = crate::styles::ParagraphStyle {
+            id: "child-ps".to_string(),
+            name: "Child".to_string(),
+            based_on: Some("parent-ps".to_string()),
+            ..Default::default()
+        };
+        doc.paragraph_styles.push(parent_ps);
+        doc.paragraph_styles.push(child_ps);
+
+        let p = ParagraphNode::new(
+            FractionalIndex::initial(),
+            "child-ps",
+            "פתיחה: סעיף 42 בטקסט",
+        );
+        let spans = doc.effective_spans_for_paragraph(&p, Some("main"));
+        assert!(
+            spans.iter().any(|s| s.start == 0 && s.format.font_weight == Some(700)),
+            "Expected nested bold style from parent based_on style, got {spans:?}"
+        );
+        assert!(
+            spans.iter().any(|s| s.format.italic == Some(true)),
+            "Expected derived italic style via style GREP + character style based_on, got {spans:?}"
         );
     }
 }

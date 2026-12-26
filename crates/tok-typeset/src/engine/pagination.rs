@@ -1299,7 +1299,12 @@ impl TypesettingEngine {
         jobs: &[(usize, usize, &'a ParagraphNode, f32, &'a str)],
     ) -> Vec<Vec<LineBox>> {
         let default_style = tok_core::styles::ParagraphStyle::default();
-        let has_spans_to_resolve = !doc.grep_rules.is_empty() || !doc.character_styles.is_empty();
+        let has_spans_to_resolve = !doc.grep_rules.is_empty()
+            || !doc.character_styles.is_empty()
+            || doc
+                .paragraph_styles
+                .iter()
+                .any(|s| !s.nested_styles.is_empty() || !s.grep_styles.is_empty() || s.based_on.is_some());
         let tc_mode = doc.track_changes_view;
         let cached_lookup: Vec<(crate::layout_cache::ParagraphCacheKey, Option<Vec<LineBox>>)> = {
             let cache = self
