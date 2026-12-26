@@ -145,16 +145,18 @@ const LEGACY_LABEL: &str = "custom font";
 struct FontSlot<'a> {
     label: &'a str,
     data: &'a [u8],
+    face_index: u32,
     used: Vec<bool>,
     chars: Vec<Option<char>>,
     clusters: BTreeMap<u16, String>,
 }
 
 impl<'a> FontSlot<'a> {
-    fn new(label: &'a str, data: &'a [u8]) -> Self {
+    fn new(label: &'a str, data: &'a [u8], face_index: u32) -> Self {
         Self {
             label,
             data,
+            face_index,
             used: vec![false; GLYPH_SPACE],
             chars: vec![None; GLYPH_SPACE],
             clusters: BTreeMap::new(),
@@ -202,12 +204,12 @@ impl<'a> FontRegistry<'a> {
         if let Some(&slot) = self.by_family.get(name) {
             return Ok(slot);
         }
-        let data = self
+        let (data, face_index) = self
             .fonts
             .font_exact(name)
-            .map(|f| f.raw_bytes.as_slice())
+            .map(|f| (f.raw_bytes.as_slice(), f.face_index))
             .ok_or_else(|| PdfError::MissingFont(name.to_string()))?;
-        self.slots.push(FontSlot::new(name, data));
+        self.slots.push(FontSlot::new(name, data, face_index));
         self.by_family.insert(name, self.slots.len() - 1);
         Ok(self.slots.len() - 1)
     }
@@ -215,7 +217,7 @@ impl<'a> FontRegistry<'a> {
     fn legacy(&mut self) -> usize {
         *self.legacy.get_or_insert_with(|| {
             self.slots
-                .push(FontSlot::new(LEGACY_LABEL, self.legacy_data));
+                .push(FontSlot::new(LEGACY_LABEL, self.legacy_data, 0));
             self.slots.len() - 1
         })
     }
@@ -746,7 +748,7 @@ impl PdfPrePressEngine {
                 .collect();
             let subset = FontSubsetter::create_subset_with_clusters(
                 slot.data,
-                0,
+                slot.face_index,
                 &pairs,
                 &slot.clusters,
             )
