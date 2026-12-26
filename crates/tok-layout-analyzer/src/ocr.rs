@@ -115,7 +115,7 @@ pub fn recognize_scanned_file(
     let analysis = match analyze_document_pages(input, &opts) {
         Ok(res) => res,
         Err(err) if ext != "pdf" => {
-            // Non-PGM rasters (PNG/JPEG/TIFF) are not decoded by the built-in PGM loader;
+            // If built-in raster decoding (PGM/PPM/PNG/JPEG/TIFF) fails,
             // fall through directly to local Tesseract OCR instead of failing before OCR runs.
             if let Some(txt) = try_tesseract_ocr(path, lang.tesseract_lang_arg())
                 .or_else(|| try_tesseract_ocr(path, "heb"))

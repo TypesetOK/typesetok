@@ -122,7 +122,12 @@ impl GrayImage {
         }
     }
 
-    /// Decodes a binary PGM (`P5`) or ASCII PGM (`P2`) buffer into a [`GrayImage`].
+    /// Decodes a PGM, PPM, PNG, JPEG, or TIFF buffer into a [`GrayImage`].
+    pub fn from_image_bytes(bytes: &[u8]) -> AnalyzerResult<Self> {
+        crate::image_decode::decode_image_to_gray(bytes)
+    }
+
+    /// Decodes a binary PGM (`P5`) buffer into a [`GrayImage`].
     pub fn from_pgm_bytes(bytes: &[u8]) -> AnalyzerResult<Self> {
         if bytes.starts_with(b"P5") {
             let mut idx = 2;
