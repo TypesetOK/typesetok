@@ -422,12 +422,52 @@ pub async fn tok_run_preflight(
     .map_err(|e| e.to_string())?
 }
 
+fn draft_recovery_path_for(base_path: &Path, doc_key: Option<&str>) -> PathBuf {
+    let raw_key = doc_key
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default");
+    if raw_key == "default" {
+        return base_path.to_path_buf();
+    }
+    let sanitized: String = raw_key
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .take(48)
+        .collect();
+    let dir = base_path.parent().unwrap_or_else(|| Path::new("."));
+    dir.join(format!("draft_recovery_{sanitized}.json"))
+}
+
+fn extract_snapshot_doc_key(snapshot: &Value) -> Option<String> {
+    snapshot
+        .get("documentId")
+        .or_else(|| snapshot.get("filePath"))
+        .or_else(|| snapshot.pointer("/document/id"))
+        .or_else(|| snapshot.pointer("/document/metadata/title"))
+        .and_then(|v| v.as_str())
+        .map(|s| {
+            // Short deterministic FNV hash for file paths so filenames stay safe and bounded
+            if s.contains('\\') || s.contains('/') || s.len() > 40 {
+                let mut h: u64 = 0xcbf29ce484222325;
+                for b in s.as_bytes() {
+                    h ^= *b as u64;
+                    h = h.wrapping_mul(0x100000001b3);
+                }
+                format!("doc_{h:016x}")
+            } else {
+                s.to_string()
+            }
+        })
+}
+
 #[tauri::command]
 pub async fn tok_save_draft_recovery(
     state: State<'_, AppState>,
     snapshot: Value,
 ) -> Result<SuccessResponse, String> {
-    let path = state.draft_recovery_path.clone();
+    let doc_key = extract_snapshot_doc_key(&snapshot);
+    let path = draft_recovery_path_for(&state.draft_recovery_path, doc_key.as_deref());
     let json = serde_json::to_string(&snapshot).map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
         write_atomic(&path, json.as_bytes()).map_err(|e| e.to_string())
@@ -438,12 +478,23 @@ pub async fn tok_save_draft_recovery(
 }
 
 #[tauri::command]
-pub async fn tok_load_draft_recovery(state: State<'_, AppState>) -> Result<Option<Value>, String> {
-    let path = state.draft_recovery_path.clone();
+pub async fn tok_load_draft_recovery(
+    state: State<'_, AppState>,
+    doc_key: Option<String>,
+) -> Result<Option<Value>, String> {
+    let base = state.draft_recovery_path.clone();
+    let per_doc = draft_recovery_path_for(&base, doc_key.as_deref());
     tauri::async_runtime::spawn_blocking(move || {
-        if !path.exists() {
+        let candidate = if per_doc.exists() {
+            Some(per_doc)
+        } else if base.exists() {
+            Some(base)
+        } else {
+            None
+        };
+        let Some(path) = candidate else {
             return Ok(None);
-        }
+        };
         let raw = fs::read_to_string(&path).map_err(|e| e.to_string())?;
         let val = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
         Ok(Some(val))
@@ -455,11 +506,16 @@ pub async fn tok_load_draft_recovery(state: State<'_, AppState>) -> Result<Optio
 #[tauri::command]
 pub async fn tok_clear_draft_recovery(
     state: State<'_, AppState>,
+    doc_key: Option<String>,
 ) -> Result<SuccessResponse, String> {
-    let path = state.draft_recovery_path.clone();
+    let base = state.draft_recovery_path.clone();
+    let per_doc = draft_recovery_path_for(&base, doc_key.as_deref());
     tauri::async_runtime::spawn_blocking(move || {
-        if path.exists() {
-            let _ = fs::remove_file(&path);
+        if per_doc.exists() {
+            let _ = fs::remove_file(&per_doc);
+        }
+        if doc_key.is_none() && base.exists() {
+            let _ = fs::remove_file(&base);
         }
     })
     .await

@@ -9,12 +9,14 @@
 mod atomic;
 pub mod book;
 pub mod error;
+pub mod lock;
 pub mod migration;
 pub mod package;
 pub mod workspace;
 
 pub use book::{BookVolumeEntry, TocEntry, TokBook};
 pub use error::StorageError;
+pub use lock::{lock_path_for, TokFileLock};
 pub use migration::{MigrationPipeline, CURRENT_SCHEMA_VERSION};
 pub use package::{TokManifest, TokPackage};
 pub use workspace::DocumentWorkspace;

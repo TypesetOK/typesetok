@@ -223,9 +223,20 @@ export function decodeTextBuffer(raw: Uint8Array | ArrayBuffer | string): string
     );
   }
 
-  // Standard UTF-8 decode
-  const decoder = new TextDecoder('utf-8', { fatal: false });
-  return decoder.decode(bytes);
+  // Strict UTF-8 decode first; fall back to Windows-1255 (legacy Hebrew encoding)
+  // when invalid UTF-8 byte sequences are present.
+  try {
+    const utf8 = new TextDecoder('utf-8', { fatal: true });
+    return utf8.decode(bytes);
+  } catch {
+    try {
+      const win1255 = new TextDecoder('windows-1255', { fatal: false });
+      return win1255.decode(bytes);
+    } catch {
+      const fallback = new TextDecoder('utf-8', { fatal: false });
+      return fallback.decode(bytes);
+    }
+  }
 }
 
 /**

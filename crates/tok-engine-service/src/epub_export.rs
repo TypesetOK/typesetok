@@ -74,11 +74,106 @@ fn strip_nikud_if_needed(s: &str, preserve: bool) -> String {
     }
 }
 
-/// Exports `doc` to a valid EPUB3 `.epub` file at `output_path`.
+fn render_text_with_spans(
+    text: &str,
+    spans: &[tok_core::spans::TextSpan],
+    preserve_nikud: bool,
+) -> String {
+    if spans.is_empty() {
+        return escape_xml(&strip_nikud_if_needed(text, preserve_nikud));
+    }
+    let len = text.len();
+    let mut bounds: Vec<usize> = vec![0, len];
+    for sp in spans {
+        let s = sp.start.min(len);
+        let e = sp.end.min(len);
+        if text.is_char_boundary(s) {
+            bounds.push(s);
+        }
+        if text.is_char_boundary(e) {
+            bounds.push(e);
+        }
+    }
+    bounds.sort_unstable();
+    bounds.dedup();
+    let mut out = String::with_capacity(text.len() + spans.len() * 16);
+    for w in bounds.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if a >= b {
+            continue;
+        }
+        let seg = &text[a..b];
+        let esc = escape_xml(&strip_nikud_if_needed(seg, preserve_nikud));
+        let mut bold = false;
+        let mut italic = false;
+        let mut underline = false;
+        let mut strike = false;
+        let mut styles: Vec<String> = Vec::new();
+        for sp in spans {
+            if sp.start <= a && sp.end >= b {
+                if sp.format.font_weight.is_some_and(|w| w >= 600) {
+                    bold = true;
+                }
+                if sp.format.italic == Some(true) {
+                    italic = true;
+                }
+                if sp.format.underline == Some(true) {
+                    underline = true;
+                }
+                if let Some(sz) = sp.format.font_size_pt {
+                    if sz > 0.0 {
+                        styles.push(format!("font-size:{sz:.1}pt"));
+                    }
+                }
+                if let Some(tok_core::styles::Color::Rgb { r, g, b }) = sp.format.color {
+                    styles.push(format!(
+                        "color:#{:02x}{:02x}{:02x}",
+                        (r.clamp(0.0, 1.0) * 255.0).round() as u8,
+                        (g.clamp(0.0, 1.0) * 255.0).round() as u8,
+                        (b.clamp(0.0, 1.0) * 255.0).round() as u8
+                    ));
+                }
+                if sp.format.strikethrough == Some(true) {
+                    strike = true;
+                }
+            }
+        }
+        let mut piece = esc;
+        if !styles.is_empty() {
+            piece = format!("<span style=\"{}\">{piece}</span>", styles.join(";"));
+        }
+        if strike {
+            piece = format!("<s>{piece}</s>");
+        }
+        if underline {
+            piece = format!("<u>{piece}</u>");
+        }
+        if italic {
+            piece = format!("<em>{piece}</em>");
+        }
+        if bold {
+            piece = format!("<strong>{piece}</strong>");
+        }
+        out.push_str(&piece);
+    }
+    out
+}
+
+/// Exports `doc` to a valid EPUB3 `.epub` file at `output_path` without external binary assets.
 pub fn export_document_to_epub3(
     doc: &DocumentRoot,
     output_path: &Path,
     options: &EpubExportOptions,
+) -> Result<EpubExportSummary, EngineServiceError> {
+    export_document_to_epub3_with_assets(doc, output_path, options, None)
+}
+
+/// Exports `doc` to a valid EPUB3 `.epub` file, embedding package images and fonts when provided.
+pub fn export_document_to_epub3_with_assets(
+    doc: &DocumentRoot,
+    output_path: &Path,
+    options: &EpubExportOptions,
+    assets_pkg: Option<&tok_storage::package::TokPackage>,
 ) -> Result<EpubExportSummary, EngineServiceError> {
     if let Some(parent) = output_path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -134,12 +229,73 @@ pub fn export_document_to_epub3(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(&doc.metadata.author);
 
-    // 3. OEBPS/styles.css
+    let mut manifest_items = String::new();
+    let mut spine_items = String::new();
+    let mut nav_items = String::new();
+    let mut total_footnotes = 0usize;
+
+    // 3b. Embed optional font and image assets from TokPackage
+    let mut font_face_css = String::new();
+    let mut embedded_images: std::collections::HashSet<String> = std::collections::HashSet::new();
+    if let Some(pkg) = assets_pkg {
+        for (idx, (rel, bytes)) in pkg.font_assets().into_iter().enumerate() {
+            let fname = rel.rsplit('/').next().unwrap_or(rel);
+            let lower = fname.to_ascii_lowercase();
+            let (mime, fmt) = if lower.ends_with(".woff2") {
+                ("font/woff2", "woff2")
+            } else if lower.ends_with(".woff") {
+                ("font/woff", "woff")
+            } else if lower.ends_with(".otf") {
+                ("font/otf", "opentype")
+            } else {
+                ("font/ttf", "truetype")
+            };
+            let epub_rel = format!("fonts/{fname}");
+            zip.start_file(format!("OEBPS/{epub_rel}"), deflated)
+                .map_err(|e| EngineServiceError::Other(e.to_string()))?;
+            zip.write_all(bytes)?;
+            manifest_items.push_str(&format!(
+                "    <item id=\"font_{idx}\" href=\"{epub_rel}\" media-type=\"{mime}\"/>\n"
+            ));
+            let fam = fname.rsplit_once('.').map(|(b, _)| b).unwrap_or(fname);
+            font_face_css.push_str(&format!(
+                "@font-face {{ font-family: \"{fam}\"; src: url(\"{epub_rel}\") format(\"{fmt}\"); }}\n"
+            ));
+        }
+        for (idx, (rel, bytes)) in pkg.image_assets().into_iter().enumerate() {
+            let fname = rel.rsplit('/').next().unwrap_or(rel);
+            let lower = fname.to_ascii_lowercase();
+            let mime = if lower.ends_with(".png") {
+                "image/png"
+            } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+                "image/jpeg"
+            } else if lower.ends_with(".svg") {
+                "image/svg+xml"
+            } else if lower.ends_with(".gif") {
+                "image/gif"
+            } else if lower.ends_with(".webp") {
+                "image/webp"
+            } else {
+                "application/octet-stream"
+            };
+            let epub_rel = format!("images/{fname}");
+            zip.start_file(format!("OEBPS/{epub_rel}"), deflated)
+                .map_err(|e| EngineServiceError::Other(e.to_string()))?;
+            zip.write_all(bytes)?;
+            manifest_items.push_str(&format!(
+                "    <item id=\"img_{idx}\" href=\"{epub_rel}\" media-type=\"{mime}\"/>\n"
+            ));
+            embedded_images.insert(rel.to_string());
+            embedded_images.insert(epub_rel);
+        }
+    }
+
+    // 3c. Write styles.css (with embedded @font-face rules if any)
     zip.start_file("OEBPS/styles.css", deflated)
         .map_err(|e| EngineServiceError::Other(e.to_string()))?;
     zip.write_all(
         format!(
-            r#"html {{ direction: {dir_attr}; }}
+            r#"{font_face_css}html {{ direction: {dir_attr}; }}
 body {{
   font-family: "Frank Ruhl Libre", "David Libre", "Times New Roman", serif;
   line-height: 1.65;
@@ -148,6 +304,7 @@ body {{
 }}
 h1, h2, h3 {{ text-align: center; font-weight: bold; margin: 1.2em 0 0.6em; }}
 p {{ margin: 0 0 0.65em; text-indent: 1em; }}
+img {{ max-width: 100%; height: auto; display: block; margin: 0.8em auto; }}
 a.noteref {{
   vertical-align: super;
   font-size: 0.78em;
@@ -169,11 +326,21 @@ th, td {{ border: 1px solid #999; padding: 6px 8px; }}
         .as_bytes(),
     )?;
 
-    // 4. Chapters (XHTML5)
-    let mut manifest_items = String::new();
-    let mut spine_items = String::new();
-    let mut nav_items = String::new();
-    let mut total_footnotes = 0usize;
+    // Build global map of footnote paragraph IDs -> text for DOCX multi_flow_anchors resolution
+    let mut fn_para_by_id: std::collections::HashMap<tok_core::id::NodeId, String> =
+        std::collections::HashMap::new();
+    for sec in &doc.sections {
+        for flow in &sec.flows {
+            if flow.flow_type == FlowType::Footnote
+                || flow.id.0.contains("footnote")
+                || flow.id.0.contains("endnote")
+            {
+                for p in &flow.paragraphs {
+                    fn_para_by_id.insert(p.id, p.text.clone());
+                }
+            }
+        }
+    }
 
     for (sec_idx, sec) in doc.sections.iter().enumerate() {
         let filename = format!("sec_{}.xhtml", sec_idx + 1);
@@ -220,32 +387,84 @@ th, td {{ border: 1px solid #999; padding: 6px 8px; }}
                     continue;
                 }
 
+                if let Some(ref img) = para.image {
+                    let norm = img
+                        .asset_path
+                        .trim_start_matches('/')
+                        .trim_start_matches("assets/");
+                    let fname = norm.rsplit('/').next().unwrap_or(norm);
+                    let href = if embedded_images.contains(norm) {
+                        norm.to_string()
+                    } else {
+                        format!("images/{fname}")
+                    };
+                    let alt = escape_xml(img.caption.as_deref().unwrap_or(""));
+                    if embedded_images.contains(&href) || embedded_images.contains(norm) {
+                        body_html.push_str(&format!("  <figure><img src=\"{href}\" alt=\"{alt}\"/></figure>\n"));
+                    }
+                }
+
                 let raw = strip_nikud_if_needed(&para.text, options.preserve_nikud);
                 if raw.trim().is_empty() {
                     continue;
                 }
 
-                let mut rendered = escape_xml(&raw);
-                if options.clickable_footnotes && !para.inline_notes.is_empty() {
-                    for (note_idx, note) in para.inline_notes.iter().enumerate() {
-                        total_footnotes += 1;
-                        let n = total_footnotes;
-                        rendered.push_str(&format!(
-                            " <a epub:type=\"noteref\" id=\"ref-{n}\" href=\"#fn-{n}\" class=\"noteref\">[{n}]</a>"
-                        ));
-                        let fn_text = if !note.text.trim().is_empty() {
-                            note.text.clone()
-                        } else {
-                            fn_paras
-                                .get(note_idx)
-                                .cloned()
-                                .unwrap_or_else(|| format!("הערה {n}"))
-                        };
-                        let fn_esc =
-                            escape_xml(&strip_nikud_if_needed(&fn_text, options.preserve_nikud));
-                        footnote_asides.push_str(&format!(
-                            "    <aside epub:type=\"footnote\" id=\"fn-{n}\"><p>{n}. {fn_esc} <a href=\"#ref-{n}\">↩</a></p></aside>\n"
-                        ));
+                let mut rendered = render_text_with_spans(&para.text, &para.spans, options.preserve_nikud);
+                if options.clickable_footnotes {
+                    if !para.inline_notes.is_empty() {
+                        for (note_idx, note) in para.inline_notes.iter().enumerate() {
+                            total_footnotes += 1;
+                            let n = total_footnotes;
+                            rendered.push_str(&format!(
+                                " <a epub:type=\"noteref\" id=\"ref-{n}\" href=\"#fn-{n}\" class=\"noteref\">[{n}]</a>"
+                            ));
+                            let fn_text = if !note.text.trim().is_empty() {
+                                note.text.clone()
+                            } else {
+                                fn_paras
+                                    .get(note_idx)
+                                    .cloned()
+                                    .unwrap_or_else(|| format!("הערה {n}"))
+                            };
+                            let fn_esc =
+                                escape_xml(&strip_nikud_if_needed(&fn_text, options.preserve_nikud));
+                            footnote_asides.push_str(&format!(
+                                "    <aside epub:type=\"footnote\" id=\"fn-{n}\"><p>{n}. {fn_esc} <a href=\"#ref-{n}\">↩</a></p></aside>\n"
+                            ));
+                        }
+                    }
+                    // Also resolve DOCX-origin footnotes linked via multi_flow_anchors / section anchors
+                    let linked_comm_ids: Vec<tok_core::id::NodeId> = doc
+                        .multi_flow_anchors
+                        .as_ref()
+                        .into_iter()
+                        .chain(std::iter::once(&sec.anchors))
+                        .flat_map(|am| am.get_commentaries_for_primary_node(para.id))
+                        .map(|link| link.commentary_node_id)
+                        .collect();
+                    let mut seen_fn_ids: std::collections::HashSet<tok_core::id::NodeId> =
+                        std::collections::HashSet::new();
+                    for comm_id in linked_comm_ids {
+                        if !seen_fn_ids.insert(comm_id) {
+                            continue;
+                        }
+                        if let Some(fn_text) = fn_para_by_id.get(&comm_id) {
+                            if fn_text.trim().is_empty() {
+                                continue;
+                            }
+                            total_footnotes += 1;
+                            let n = total_footnotes;
+                            rendered.push_str(&format!(
+                                " <a epub:type=\"noteref\" id=\"ref-{n}\" href=\"#fn-{n}\" class=\"noteref\">[{n}]</a>"
+                            ));
+                            let fn_esc = escape_xml(&strip_nikud_if_needed(
+                                fn_text,
+                                options.preserve_nikud,
+                            ));
+                            footnote_asides.push_str(&format!(
+                                "    <aside epub:type=\"footnote\" id=\"fn-{n}\"><p>{n}. {fn_esc} <a href=\"#ref-{n}\">↩</a></p></aside>\n"
+                            ));
+                        }
                     }
                 }
 

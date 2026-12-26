@@ -25,4 +25,7 @@ pub enum StorageError {
 
     #[error("Document model error: {0}")]
     DocumentModel(String),
+
+    #[error("File '{path}' is currently locked by another session ({holder})")]
+    FileLocked { path: String, holder: String },
 }

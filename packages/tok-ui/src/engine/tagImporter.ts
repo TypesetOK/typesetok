@@ -10,6 +10,7 @@ import { CharacterFormat, StoryParagraph, TextSpan } from 'tok-story-editor';
 import {
   cleanDocumentTitle,
   createStoryParagraph,
+  decodeTextBuffer,
   detectTextDirection,
   detectTextLanguage,
   ImportOptions,
@@ -128,9 +129,14 @@ export function lexTagInlineFormatting(raw: string): TagTokenResult {
 }
 
 /**
- * Parses a legacy Tag (`תג`) flat-code text document into a full `ImportResult`.
+ * Parses a legacy Tag (`תג`) flat-code text document (string or UTF-8 / Windows-1255 bytes)
+ * into a full `ImportResult`.
  */
-export function parseLegacyTagDocument(rawText: string, options?: ImportOptions): ImportResult {
+export function parseLegacyTagDocument(
+  rawInput: string | Uint8Array | ArrayBuffer,
+  options?: ImportOptions
+): ImportResult {
+  const rawText = typeof rawInput === 'string' ? rawInput : decodeTextBuffer(rawInput);
   const normalized = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const lines = normalized.split('\n');
 

@@ -209,6 +209,59 @@ impl TokPackage {
         out
     }
 
+    /// Saves the DocumentModel and package assets atomically, optionally writing a
+    /// rolling 2-generation `.bak` / `.bak.1` backup before replacing an existing file.
+    pub fn save_atomic_with_backup(
+        &mut self,
+        doc: &DocumentModel,
+        path: impl AsRef<Path>,
+        create_backup: bool,
+    ) -> Result<(), StorageError> {
+        for name in self.assets.keys() {
+            validate_entry_name(&format!("assets/{}", name))?;
+        }
+        for name in self.previews.keys() {
+            validate_entry_name(&format!("previews/{}", name))?;
+        }
+        let root = doc.root();
+        self.manifest.title = root.metadata.title.clone();
+        self.manifest.author = root.metadata.author.clone();
+        self.manifest.document_id = root.id.to_string();
+        self.manifest.modified_at = utc_timestamp_now();
+
+        let manifest = &self.manifest;
+        let mut assets: Vec<_> = self.assets.iter().collect();
+        assets.sort_by(|a, b| a.0.cmp(b.0));
+        let mut previews: Vec<_> = self.previews.iter().collect();
+        previews.sort_by(|a, b| a.0.cmp(b.0));
+
+        crate::atomic::write_atomic_with_backup(path.as_ref(), create_backup, |file| {
+            let mut zip = ZipWriter::new(file);
+            let options =
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+
+            zip.start_file("manifest.json", options)?;
+            zip.write_all(&serde_json::to_vec_pretty(manifest)?)?;
+
+            zip.start_file("document.json", options)?;
+            zip.write_all(&serde_json::to_vec_pretty(root)?)?;
+
+            for (asset_name, asset_bytes) in assets {
+                zip.start_file(format!("assets/{}", asset_name), options)?;
+                zip.write_all(asset_bytes)?;
+            }
+
+            for (preview_name, preview_bytes) in previews {
+                zip.start_file(format!("previews/{}", preview_name), options)?;
+                zip.write_all(preview_bytes)?;
+            }
+
+            let mut file = zip.finish()?;
+            file.flush()?;
+            Ok(file)
+        })
+    }
+
     /// Saves the DocumentModel and package assets atomically to a `.tok` file.
     /// Implements Section 11.2: write to a temporary file, flush to disk,
     /// atomic rename/replace. Entries are written in a stable order.

@@ -79,6 +79,27 @@ where
     Ok(())
 }
 
+/// Writes `dest` atomically, optionally rotating the previous version into `<dest>.bak`
+/// (and shifting any previous `.bak` to `.bak.1` for 2-generation rolling backup).
+pub(crate) fn write_atomic_with_backup<F>(
+    dest: &Path,
+    create_backup: bool,
+    write: F,
+) -> Result<(), StorageError>
+where
+    F: FnOnce(File) -> Result<File, StorageError>,
+{
+    if create_backup && dest.exists() {
+        let bak1 = dest.with_extension("bak");
+        let bak2 = dest.with_extension("bak.1");
+        if bak1.exists() {
+            let _ = fs::rename(&bak1, &bak2);
+        }
+        fs::copy(dest, &bak1)?;
+    }
+    write_atomic(dest, write)
+}
+
 /// Current UTC time as an RFC 3339 timestamp (`YYYY-MM-DDTHH:MM:SSZ`).
 pub(crate) fn utc_timestamp_now() -> String {
     let secs = SystemTime::now()
