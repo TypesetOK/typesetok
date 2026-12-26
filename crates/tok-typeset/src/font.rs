@@ -592,14 +592,147 @@ impl<'a> ShapingSession<'a> {
             .primary
             .as_ref()
             .map(|(_, face)| Self::missing_glyphs(face, text));
-        if primary_missing != Some(0) {
-            // Fewest missing glyphs wins; ties go to the earlier fallback.
+        if primary_missing != Some(0) && !self.fallbacks.is_empty() {
+            // Fast path: if a single fallback covers everything cleanly, use it directly.
             let best = self
                 .fallbacks
                 .iter()
                 .enumerate()
                 .map(|(i, (_, face))| (Self::missing_glyphs(face, text), i))
                 .min();
+            if let Some((missing, i)) = best {
+                if missing == 0 {
+                    let face = &self.fallbacks[i].1;
+                    return (
+                        TextShaper::shape_with_face_and_features(
+                            face,
+                            text,
+                            font_size_pt,
+                            is_rtl,
+                            extra_features,
+                        ),
+                        FontChoice::Fallback(i),
+                    );
+                }
+            }
+
+            // Per-cluster fallback: keep base letters together with combining marks
+            // (e.g. Hebrew Niqqud/Taamim U+0591..=U+05C7) so shaping never tears marks
+            // away from their base glyph or emits tofu inside mixed runs.
+            if let Some((_, primary_face)) = &self.primary {
+                let is_combining = |c: char| -> bool {
+                    matches!(
+                        c,
+                        '\u{0300}'..='\u{036F}'
+                            | '\u{0591}'..='\u{05C7}'
+                            | '\u{0610}'..='\u{061A}'
+                            | '\u{064B}'..='\u{065F}'
+                            | '\u{0670}'
+                            | '\u{200C}'..='\u{200F}'
+                            | '\u{20D0}'..='\u{20FF}'
+                            | '\u{FE20}'..='\u{FE2F}'
+                    )
+                };
+                // Partition text into base+combining clusters.
+                let mut clusters: Vec<(usize, usize)> = Vec::new();
+                for (byte_idx, ch) in text.char_indices() {
+                    let end = byte_idx + ch.len_utf8();
+                    if is_combining(ch) {
+                        if let Some(last) = clusters.last_mut() {
+                            last.1 = end;
+                            continue;
+                        }
+                    }
+                    clusters.push((byte_idx, end));
+                }
+
+                let mut segments: Vec<(usize, &str, Option<usize>)> = Vec::new();
+                let mut seg_start = 0usize;
+                let mut seg_choice: Option<Option<usize>> = None;
+                for (c_start, c_end) in clusters {
+                    let cluster_str = &text[c_start..c_end];
+                    let all_in_primary = cluster_str
+                        .chars()
+                        .filter(|c| !c.is_whitespace() && !c.is_control())
+                        .all(|c| primary_face.glyph_index(c).is_some());
+                    let chosen: Option<usize> = if all_in_primary {
+                        None
+                    } else {
+                        self.fallbacks.iter().position(|(_, fb)| {
+                            cluster_str
+                                .chars()
+                                .filter(|c| !c.is_whitespace() && !c.is_control())
+                                .all(|c| fb.glyph_index(c).is_some())
+                        })
+                    };
+                    match seg_choice {
+                        Some(cur) if cur == chosen => {}
+                        Some(cur) => {
+                            segments.push((seg_start, &text[seg_start..c_start], cur));
+                            seg_start = c_start;
+                            seg_choice = Some(chosen);
+                        }
+                        None => {
+                            seg_start = c_start;
+                            seg_choice = Some(chosen);
+                        }
+                    }
+                }
+                if let Some(cur) = seg_choice {
+                    segments.push((seg_start, &text[seg_start..], cur));
+                }
+
+                // Only use per-cluster stitching when more than one font is actually needed.
+                if segments.len() > 1 && segments.iter().any(|s| s.2.is_some()) {
+                    let mut all_glyphs = Vec::new();
+                    let mut total_w = 0.0_f32;
+                    let ordered: Vec<_> = if is_rtl {
+                        segments.into_iter().rev().collect()
+                    } else {
+                        segments
+                    };
+                    let mut fallback_used: Option<usize> = None;
+                    for (offset, sub_text, fb_idx) in ordered {
+                        if let Some(i) = fb_idx {
+                            fallback_used = fallback_used.or(Some(i));
+                        }
+                        let face = match fb_idx {
+                            Some(i) => &self.fallbacks[i].1,
+                            None => primary_face,
+                        };
+                        let mut run = TextShaper::shape_with_face_and_features(
+                            face,
+                            sub_text,
+                            font_size_pt,
+                            is_rtl,
+                            extra_features,
+                        );
+                        for g in &mut run.glyphs {
+                            g.cluster = g.cluster.saturating_add(offset as u32);
+                        }
+                        total_w += run.total_width_pt;
+                        all_glyphs.append(&mut run.glyphs);
+                    }
+                    let choice = if fallback_used.is_some()
+                        && primary_missing.unwrap_or(usize::MAX)
+                            > best.map(|b| b.0).unwrap_or(usize::MAX)
+                    {
+                        FontChoice::Fallback(fallback_used.unwrap())
+                    } else {
+                        FontChoice::Primary
+                    };
+                    return (
+                        ShapedRun {
+                            glyphs: all_glyphs,
+                            total_width_pt: total_w,
+                            font_size_pt,
+                            is_rtl,
+                        },
+                        choice,
+                    );
+                }
+            }
+
             if let Some((missing, i)) = best {
                 if primary_missing.is_none_or(|p| missing < p) {
                     let face = &self.fallbacks[i].1;
@@ -667,10 +800,47 @@ impl<'a> ShapingSession<'a> {
     }
 }
 
+/// Metadata record for a system font indexed on disk; font bytes are loaded
+/// lazily on first lookup and cached per process.
+struct LazySystemFont {
+    path: PathBuf,
+    face_index: u32,
+    face_key: String,
+    report: FontInspectionReport,
+    loaded: std::sync::OnceLock<Option<Arc<FontData>>>,
+}
+
+impl std::fmt::Debug for LazySystemFont {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LazySystemFont")
+            .field("path", &self.path)
+            .field("face_index", &self.face_index)
+            .field("face_key", &self.face_key)
+            .field("loaded", &self.loaded.get().is_some())
+            .finish()
+    }
+}
+
+impl LazySystemFont {
+    fn get_or_load(&self) -> Option<&Arc<FontData>> {
+        self.loaded
+            .get_or_init(|| {
+                let bytes = std::fs::read(&self.path).ok()?;
+                let mut font_data =
+                    FontData::from_bytes_at(&self.face_key, bytes, self.face_index).ok()?;
+                font_data.family_name = self.face_key.clone();
+                Some(Arc::new(font_data))
+            })
+            .as_ref()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct FontManager {
     // BTreeMap: lookups that fall back to "any font" must be deterministic.
     fonts: BTreeMap<String, Arc<FontData>>,
+    /// Indexed system fonts loaded on demand (avoids keeping every OS font in RAM).
+    lazy_system_fonts: BTreeMap<String, &'static LazySystemFont>,
     /// family -> (is_italic, weight) -> registered face (see [`FontManager::face_for_style`]).
     weights: BTreeMap<String, BTreeMap<(bool, u16), String>>,
     default_hebrew_family: String,
