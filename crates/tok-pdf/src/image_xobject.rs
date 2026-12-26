@@ -533,7 +533,8 @@ pub fn decode_jpeg_headers(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeErro
         color_model,
         alpha: None,
         raw_jpeg_bytes: Some(bytes.to_vec()),
-        jpeg_cmyk_inverted: color_model == ImageColorModel::Cmyk8 && adobe_transform.is_some(),
+        jpeg_cmyk_inverted: color_model == ImageColorModel::Cmyk8
+            && matches!(adobe_transform, Some(0) | Some(2)),
         dpi_x: None,
         dpi_y: None,
         icc_profile: None,
@@ -698,19 +699,39 @@ pub fn encode_image_xobject_data_with_transform(
                 dpi_y,
             })
         }
-        ImageColorModel::Cmyk8 => Ok(PreparedImageXObject {
-            width: decoded.width,
-            height: decoded.height,
-            color_space: PreparedColorSpace::DeviceCmyk,
-            bits_per_component: 8,
-            is_dct_jpeg: false,
-            cmyk_decode_inverted: false,
-            data: miniz_oxide::deflate::compress_to_vec_zlib(&decoded.pixels, 6),
-            smask_flate_data,
-            icc_profile,
-            dpi_x,
-            dpi_y,
-        }),
+        ImageColorModel::Cmyk8 => {
+            let out = if is_pdf_x1a {
+                if let Some(ref alpha) = decoded.alpha {
+                    let mut flattened = Vec::with_capacity(pixel_count * 4);
+                    for idx in 0..pixel_count {
+                        let a = alpha[idx] as f32 / 255.0;
+                        // Flatten CMYK ink channels onto paper white (0, 0, 0, 0).
+                        flattened.push((decoded.pixels[idx * 4] as f32 * a).round() as u8);
+                        flattened.push((decoded.pixels[idx * 4 + 1] as f32 * a).round() as u8);
+                        flattened.push((decoded.pixels[idx * 4 + 2] as f32 * a).round() as u8);
+                        flattened.push((decoded.pixels[idx * 4 + 3] as f32 * a).round() as u8);
+                    }
+                    flattened
+                } else {
+                    decoded.pixels
+                }
+            } else {
+                decoded.pixels
+            };
+            Ok(PreparedImageXObject {
+                width: decoded.width,
+                height: decoded.height,
+                color_space: PreparedColorSpace::DeviceCmyk,
+                bits_per_component: 8,
+                is_dct_jpeg: false,
+                cmyk_decode_inverted: false,
+                data: miniz_oxide::deflate::compress_to_vec_zlib(&out, 6),
+                smask_flate_data,
+                icc_profile,
+                dpi_x,
+                dpi_y,
+            })
+        }
     }
 }
 

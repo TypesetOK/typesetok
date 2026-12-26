@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use tok_core::id::NodeId;
 use tok_core::model::ParagraphNode;
@@ -70,14 +70,42 @@ pub struct CacheMetricsSnapshot {
     pub approx_memory_bytes: usize,
 }
 
+#[derive(Debug)]
+struct CacheEntry {
+    key: ParagraphCacheKey,
+    layout: CachedParagraphLayout,
+    last_used: AtomicU64,
+}
+
+impl Clone for CacheEntry {
+    fn clone(&self) -> Self {
+        Self {
+            key: self.key.clone(),
+            layout: self.layout.clone(),
+            last_used: AtomicU64::new(self.last_used.load(Ordering::Relaxed)),
+        }
+    }
+}
+
 /// In-memory cache for paragraph layout results (shaped & justified lines).
 ///
 /// Ensures that unchanged paragraphs are not re-shaped with HarfBuzz or re-broken
 /// with Knuth-Plass during incremental editing cascades.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct ParagraphLayoutCache {
-    entries: HashMap<NodeId, (ParagraphCacheKey, CachedParagraphLayout)>,
+    entries: HashMap<NodeId, CacheEntry>,
+    access_tick: AtomicU64,
     metrics: Arc<CacheMetrics>,
+}
+
+impl Clone for ParagraphLayoutCache {
+    fn clone(&self) -> Self {
+        Self {
+            entries: self.entries.clone(),
+            access_tick: AtomicU64::new(self.access_tick.load(Ordering::Relaxed)),
+            metrics: Arc::clone(&self.metrics),
+        }
+    }
 }
 
 impl Default for ParagraphLayoutCache {
@@ -121,6 +149,7 @@ impl ParagraphLayoutCache {
     pub fn new() -> Self {
         Self {
             entries: HashMap::new(),
+            access_tick: AtomicU64::new(0),
             metrics: Arc::new(CacheMetrics::default()),
         }
     }
@@ -187,6 +216,22 @@ impl ParagraphLayoutCache {
             if let Some(tr) = patch.tracking_em {
                 tr.to_bits().hash(&mut hasher);
             }
+            if let Some(ah) = patch.ahalterm_stretch {
+                (ah as u8).hash(&mut hasher);
+            }
+            if let Some(sb) = patch.space_before_pt {
+                sb.to_bits().hash(&mut hasher);
+            }
+            if let Some(sa) = patch.space_after_pt {
+                sa.to_bits().hash(&mut hasher);
+            }
+            if let Some(ref feats) = patch.opentype_features {
+                feats.len().hash(&mut hasher);
+                for f in feats {
+                    f.tag.hash(&mut hasher);
+                    f.value.hash(&mut hasher);
+                }
+            }
             if let Some(cll) = patch.center_last_line {
                 cll.hash(&mut hasher);
             }
@@ -251,10 +296,14 @@ impl ParagraphLayoutCache {
                 hash_color(c, &mut hasher);
             }
         }
+        p.number_label.hash(&mut hasher);
         if let Some(overrides) = &p.overrides {
             overrides.keep_lines_together.hash(&mut hasher);
+            overrides.may_end_column.hash(&mut hasher);
             overrides.force_page_break_before.hash(&mut hasher);
             overrides.force_page_break_after.hash(&mut hasher);
+            overrides.force_odd_page_break_before.hash(&mut hasher);
+            (overrides.page_break_mode as u8).hash(&mut hasher);
             overrides.locked_line_breaks.hash(&mut hasher);
             overrides
                 .manual_leading_offset_pt
@@ -297,12 +346,20 @@ impl ParagraphLayoutCache {
         s.font_weight.hash(&mut hasher);
         s.font_size_pt.to_bits().hash(&mut hasher);
         s.line_height_pt.to_bits().hash(&mut hasher);
+        s.space_before_pt.to_bits().hash(&mut hasher);
+        s.space_after_pt.to_bits().hash(&mut hasher);
         s.first_line_indent_pt.to_bits().hash(&mut hasher);
         s.indent_start_pt.to_bits().hash(&mut hasher);
         s.indent_end_pt.to_bits().hash(&mut hasher);
+        if let Some(dir) = s.direction {
+            (dir as u8).hash(&mut hasher);
+        }
         (s.alignment as u8).hash(&mut hasher);
         (s.ahalterm_stretch as u8).hash(&mut hasher);
         hash_color(&s.color, &mut hasher);
+        s.keep_with_next.hash(&mut hasher);
+        s.orphan_control.hash(&mut hasher);
+        s.widow_control.hash(&mut hasher);
         (s.column_span as u8).hash(&mut hasher);
         s.center_last_line.hash(&mut hasher);
         s.hang_first_word_lines.hash(&mut hasher);
@@ -351,28 +408,34 @@ impl ParagraphLayoutCache {
 
     /// Looks up cached lines for a paragraph if key matches.
     pub fn get(&self, key: &ParagraphCacheKey) -> Option<&CachedParagraphLayout> {
-        if let Some((k, layout)) = self.entries.get(&key.node_id) {
-            if k == key {
+        if let Some(entry) = self.entries.get(&key.node_id) {
+            if entry.key == *key {
+                let tick = self.access_tick.fetch_add(1, Ordering::Relaxed) + 1;
+                entry.last_used.store(tick, Ordering::Relaxed);
                 self.metrics.hits.fetch_add(1, Ordering::Relaxed);
-                return Some(layout);
+                return Some(&entry.layout);
             }
         }
         self.metrics.misses.fetch_add(1, Ordering::Relaxed);
         None
     }
 
-    /// Inserts or updates the cached layout for a paragraph, enforcing an upper bound.
+    /// Inserts or updates the cached layout for a paragraph, enforcing an LRU upper bound.
     pub fn insert(&mut self, key: ParagraphCacheKey, lines: Vec<LineBox>) {
         const MAX_CACHE_ENTRIES: usize = 4096;
         if self.entries.len() >= MAX_CACHE_ENTRIES && !self.entries.contains_key(&key.node_id) {
             let evict_count = MAX_CACHE_ENTRIES / 4;
-            let to_remove: Vec<NodeId> = self.entries.keys().take(evict_count).copied().collect();
-            for id in to_remove {
+            let mut candidates: Vec<(u64, NodeId)> = self
+                .entries
+                .iter()
+                .map(|(id, e)| (e.last_used.load(Ordering::Relaxed), *id))
+                .collect();
+            candidates.sort_unstable_by_key(|&(tick, _)| tick);
+            let removed = candidates.len().min(evict_count);
+            for &(_, id) in candidates.iter().take(removed) {
                 self.entries.remove(&id);
             }
-            self.metrics
-                .evictions
-                .fetch_add(evict_count, Ordering::Relaxed);
+            self.metrics.evictions.fetch_add(removed, Ordering::Relaxed);
         }
         let line_count = lines.len();
         let total_height = lines.iter().map(|l| l.height).sum::<f32>();
@@ -381,7 +444,15 @@ impl ParagraphLayoutCache {
             total_height,
             line_count,
         };
-        self.entries.insert(key.node_id, (key, layout));
+        let tick = self.access_tick.fetch_add(1, Ordering::Relaxed) + 1;
+        self.entries.insert(
+            key.node_id,
+            CacheEntry {
+                key,
+                layout,
+                last_used: AtomicU64::new(tick),
+            },
+        );
     }
 
     /// Invalidates a specific paragraph by NodeId.
@@ -417,10 +488,10 @@ impl ParagraphLayoutCache {
 
     /// Returns approximate memory consumed by cache entries in bytes.
     pub fn approx_memory_bytes(&self) -> usize {
-        let entry_base =
-            std::mem::size_of::<(NodeId, (ParagraphCacheKey, CachedParagraphLayout))>();
+        let entry_base = std::mem::size_of::<(NodeId, CacheEntry)>();
         let mut total = self.entries.len() * entry_base;
-        for (_, layout) in self.entries.values() {
+        for entry in self.entries.values() {
+            let layout = &entry.layout;
             total += layout.lines.len() * std::mem::size_of::<crate::geometry::LineBox>();
             for line in &layout.lines {
                 total += line.text.len();

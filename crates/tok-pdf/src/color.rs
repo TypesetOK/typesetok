@@ -426,7 +426,7 @@ impl ColorManagementEngine {
 
         // 128-byte ICC v2.4 Header
         icc.extend_from_slice(&total_size.to_be_bytes()); // 0..4: Profile size
-        icc.extend_from_slice(b"lcms"); // 4..8: Preferred CMM type
+        icc.extend_from_slice(b"TOKC"); // 4..8: Preferred CMM type (built-in approximation)
         icc.extend_from_slice(&0x0240_0000u32.to_be_bytes()); // 8..12: Version 2.4.0
         icc.extend_from_slice(b"prtr"); // 12..16: Device class = Output ('prtr')
         icc.extend_from_slice(b"CMYK"); // 16..20: Data color space = CMYK

@@ -183,15 +183,27 @@ pub fn impose_layout_pages(
     let mut imposed_pages = Vec::with_capacity(plan.sides.len());
 
     for (sheet_side_idx, side) in plan.sides.iter().enumerate() {
+        let label = match (
+            side.left_page_index.and_then(|i| pages.get(i)),
+            side.right_page_index.and_then(|i| pages.get(i)),
+        ) {
+            (Some(l), Some(r)) => {
+                format!("{} / {}", l.page_number_gematria, r.page_number_gematria)
+            }
+            (Some(l), None) => l.page_number_gematria.clone(),
+            (None, Some(r)) => r.page_number_gematria.clone(),
+            (None, None) => format!("{}", sheet_side_idx + 1),
+        };
         let mut sheet = PageLayoutBox::new(
             sheet_side_idx,
-            format!("{}", sheet_side_idx + 1),
+            label,
             PhysicalRect::new(0.0, 0.0, plan.sheet_width_pt, plan.sheet_height_pt),
             Vec::new(),
             None,
         );
+        let mut any_non_blank = false;
 
-        let place_half =
+        let mut place_half =
             |sheet: &mut PageLayoutBox, page_opt: Option<usize>, is_left_half: bool| {
                 let Some(p_idx) = page_opt else {
                     return;
@@ -199,6 +211,9 @@ pub fn impose_layout_pages(
                 let Some(src) = pages.get(p_idx) else {
                     return;
                 };
+                if !src.is_blank {
+                    any_non_blank = true;
+                }
                 let base_x = if is_left_half { 0.0 } else { pw };
                 // Creep shifts toward the center spine (x = pw):
                 // Left half shifts RIGHT (+creep), Right half shifts LEFT (-creep).
@@ -227,10 +242,17 @@ pub fn impose_layout_pages(
                     o.rect.x += dx;
                     sheet.ornaments.push(o);
                 }
+                if sheet.running_header.is_none() {
+                    if let Some(ref rh) = src.running_header {
+                        sheet.running_header = Some(rh.clone());
+                    }
+                }
+                sheet.diagnostics.extend(src.diagnostics.iter().cloned());
             };
 
         place_half(&mut sheet, side.left_page_index, true);
         place_half(&mut sheet, side.right_page_index, false);
+        sheet.is_blank = !any_non_blank;
         imposed_pages.push(sheet);
     }
 

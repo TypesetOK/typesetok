@@ -1381,6 +1381,15 @@ impl TypesettingEngine {
                     };
                     let base_style = doc.paragraph_styles.iter().find(|s| s.id == p.style_id);
                     let mut resolved_style = p.effective_style(&doc.paragraph_styles);
+                    if resolved_style.optical_margin.is_none()
+                        && !self.config.optical_margin_enabled
+                    {
+                        resolved_style.optical_margin =
+                            Some(tok_core::styles::OpticalMarginConfig {
+                                enabled: false,
+                                ..Default::default()
+                            });
+                    }
                     if resolved_style.last_line_constraint.is_none()
                         && (self.config.last_line_min_width_ratio > 0.0
                             || self.config.last_line_min_words > 0)

@@ -247,8 +247,30 @@ impl TypesettingEngine {
     ) {
         let start_time = std::time::Instant::now();
 
-        // If no previous pages exist, perform full typeset
-        if previous_pages.is_empty() {
+        // Fall back to full multi-flow typeset when the document uses features that the
+        // single-flow incremental page breaker does not preserve (multi-section, multi-flow,
+        // footnotes, sidenotes, columns, running headers, images, ornaments, repeating tables,
+        // custom master pages, frame graphs, or track changes).
+        let requires_full = doc.sections.len() > 1
+            || doc.running_header.is_some()
+            || !doc.master_pages.is_empty()
+            || !doc.footnote_apparatuses.is_empty()
+            || doc.track_changes_view != tok_core::revisions::TrackChangesViewMode::Final
+            || doc.sections.iter().any(|s| {
+                s.flows.len() > 1
+                    || s.column_count.unwrap_or(1) > 1
+                    || !s.frame_graph.is_empty()
+                    || s.master_page_id.is_some()
+                    || s.flows.iter().any(|f| {
+                        f.paragraphs.iter().any(|p| {
+                            p.image.is_some()
+                                || p.ornament.is_some()
+                                || !p.inline_notes.is_empty()
+                                || p.table.as_ref().is_some_and(|t| t.repeat_header)
+                        })
+                    })
+            });
+        if previous_pages.is_empty() || requires_full {
             let pages = self.typeset_document(doc);
             let total = pages.len();
             let total_paras: usize = doc

@@ -1190,17 +1190,14 @@ impl PdfPrePressEngine {
                     desc.to_string()
                 }
             } else {
-                options
-                    .color_profile
-                    .output_condition_identifier()
-                    .to_string()
+                format!(
+                    "TypesetOK Generic CMYK ({})",
+                    options.color_profile.output_condition_identifier()
+                )
             };
             intent.output_condition_identifier(TextStr(&cond_id));
-            if options.external_icc_profile.is_none()
-                && options.output_condition_identifier.is_none()
-            {
-                intent.registry_name(TextStr(options.color_profile.registry_name()));
-            }
+            // Do not emit an official color.org RegistryName for built-in synthetic approximations;
+            // only registered external ICC characterizations should declare a registry.
             intent.info(TextStr(&intent_info));
             intent.dest_output_profile(profile_ref);
             intent.finish();
@@ -1614,10 +1611,16 @@ impl PdfPrePressEngine {
                                     continue;
                                 }
                                 let gx = cell_origin_x + g.x;
-                                let gy = cell_base_y + g.y;
                                 if c_writer.pen.is_none() {
                                     let shear = if g.italic { 0.2125 } else { 0.0 };
-                                    content.set_text_matrix([1.0, 0.0, shear, 1.0, gx, gy]);
+                                    content.set_text_matrix([
+                                        1.0,
+                                        0.0,
+                                        shear,
+                                        1.0,
+                                        gx,
+                                        cell_base_y,
+                                    ]);
                                     c_writer.pen = Some(gx);
                                     c_italic = g.italic;
                                 } else if g.italic != c_italic {
@@ -1670,6 +1673,11 @@ impl PdfPrePressEngine {
                                     content.set_font(Name(font.resource.as_bytes()), size);
                                     c_writer.font = Some((slot, size));
                                 }
+                                if c_writer.rise != g.y {
+                                    c_writer.flush(&mut content);
+                                    content.set_rise(g.y);
+                                    c_writer.rise = g.y;
+                                }
                                 let adv = font
                                     .subset
                                     .cid_widths_1000
@@ -1679,6 +1687,9 @@ impl PdfPrePressEngine {
                                 c_writer.push(gx, cid, adv, size);
                             }
                             c_writer.flush(&mut content);
+                            if c_writer.rise != 0.0 {
+                                content.set_rise(0.0);
+                            }
                             if c_fake_bold {
                                 content.set_text_rendering_mode(
                                     pdf_writer::types::TextRenderingMode::Fill,
@@ -2530,8 +2541,9 @@ mod tests {
             "Must embed GRACoL 2013 OutputIntent info"
         );
         assert!(
-            s.contains("CGATS TR 016") && s.contains("http://www.color.org"),
-            "Builtin GRACoL 2013 profile must declare CGATS TR 016 and color.org registry"
+            s.contains("TypesetOK Generic CMYK (CGATS TR 016)")
+                && !s.contains("http://www.color.org"),
+            "Builtin synthetic GRACoL profile must declare a custom identifier and omit color.org registry"
         );
         assert!(
             s.contains("/Metadata") && s.contains("<pdfxid:GTS_PDFXVersion>PDF/X-4<"),

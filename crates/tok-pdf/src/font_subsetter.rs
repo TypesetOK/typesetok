@@ -81,15 +81,26 @@ impl FontSubsetter {
             return Err("Failed to parse font for subsetting: unitsPerEm is zero".to_string());
         }
         let scale = 1000.0 / upem as f32;
-        let is_cff = face.tables().glyf.is_none()
-            && (face
+        let is_cff2_only = face.tables().glyf.is_none()
+            && face
                 .raw_face()
                 .table(ttf_parser::Tag::from_bytes(b"CFF "))
-                .is_some()
-                || face
-                    .raw_face()
-                    .table(ttf_parser::Tag::from_bytes(b"CFF2"))
-                    .is_some());
+                .is_none()
+            && face
+                .raw_face()
+                .table(ttf_parser::Tag::from_bytes(b"CFF2"))
+                .is_some();
+        if is_cff2_only {
+            return Err(
+                "OpenType CFF2 variable fonts are not supported for PDF /CIDFontType0C embedding"
+                    .to_string(),
+            );
+        }
+        let is_cff = face.tables().glyf.is_none()
+            && face
+                .raw_face()
+                .table(ttf_parser::Tag::from_bytes(b"CFF "))
+                .is_some();
 
         let num_glyphs = face.number_of_glyphs();
         let mut remapper = subsetter::GlyphRemapper::new();
@@ -108,13 +119,8 @@ impl FontSubsetter {
             sub_face
                 .raw_face()
                 .table(ttf_parser::Tag::from_bytes(b"CFF "))
-                .or_else(|| {
-                    sub_face
-                        .raw_face()
-                        .table(ttf_parser::Tag::from_bytes(b"CFF2"))
-                })
                 .map(|b| b.to_vec())
-                .unwrap_or(subset_sfnt)
+                .ok_or_else(|| "Subsetted CFF font is missing required CFF table".to_string())?
         } else {
             subset_sfnt
         };
