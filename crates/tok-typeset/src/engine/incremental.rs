@@ -253,7 +253,6 @@ impl TypesettingEngine {
         // custom master pages, frame graphs, or track changes).
         let requires_full = doc.sections.len() > 1
             || doc.running_header.is_some()
-            || !doc.master_pages.is_empty()
             || !doc.footnote_apparatuses.is_empty()
             || doc.track_changes_view != tok_core::revisions::TrackChangesViewMode::Final
             || doc.sections.iter().any(|s| {

@@ -1730,7 +1730,9 @@ impl PreflightEngine {
             // Running header font & width check
             if let Some(rh) = &page.running_header {
                 if !rh.suppressed && !rh.text.trim().is_empty() {
-                    if !rh.font_family.trim().is_empty() && !font_mgr.is_family_available(&rh.font_family) {
+                    if !rh.font_family.trim().is_empty()
+                        && !font_mgr.is_family_available(&rh.font_family)
+                    {
                         extra_status = PreflightStatus::Fail;
                         let msg = format!(
                             "Page {}: running header font '{}' is not available for embedding",
@@ -1748,7 +1750,9 @@ impl PreflightEngine {
                                 "עמוד {}: גופן הכותרת הרצה '{}' אינו זמין להטמעה",
                                 page_num, rh.font_family
                             ),
-                            suggestion: Some("Select an installed font for running headers.".to_string()),
+                            suggestion: Some(
+                                "Select an installed font for running headers.".to_string(),
+                            ),
                             suggestion_he: Some("בחרו גופן מותקן עבור הכותרות הרצות.".to_string()),
                         });
                     }
@@ -1775,8 +1779,13 @@ impl PreflightEngine {
                                     "עמוד {}: טקסט הכותרת הרצה עלול לחרוג מרוחב המסגרת",
                                     page_num
                                 ),
-                                suggestion: Some("Shorten the running header text or reduce its font size.".to_string()),
-                                suggestion_he: Some("קצרו את טקסט הכותרת הרצה או הקטינו את גודל הגופן.".to_string()),
+                                suggestion: Some(
+                                    "Shorten the running header text or reduce its font size."
+                                        .to_string(),
+                                ),
+                                suggestion_he: Some(
+                                    "קצרו את טקסט הכותרת הרצה או הקטינו את גודל הגופן.".to_string(),
+                                ),
                             });
                         }
                     }
@@ -1789,7 +1798,8 @@ impl PreflightEngine {
                         for (c_idx, cell) in row.cells.iter().enumerate() {
                             for cl in &cell.lines {
                                 for fam in &cl.fonts {
-                                    if !fam.trim().is_empty() && !font_mgr.is_family_available(fam) {
+                                    if !fam.trim().is_empty() && !font_mgr.is_family_available(fam)
+                                    {
                                         extra_status = PreflightStatus::Fail;
                                         let msg = format!(
                                             "Page {}: table cell {} font '{}' is not available for embedding",
@@ -1805,10 +1815,18 @@ impl PreflightEngine {
                                             message: msg,
                                             message_he: format!(
                                                 "עמוד {}: הגופן '{}' בתא טבלה {} אינו זמין להטמעה",
-                                                page_num, fam, c_idx + 1
+                                                page_num,
+                                                fam,
+                                                c_idx + 1
                                             ),
-                                            suggestion: Some("Assign an embeddable font to the table style.".to_string()),
-                                            suggestion_he: Some("הגדירו גופן ניתן להטמעה עבור סגנון הטבלה.".to_string()),
+                                            suggestion: Some(
+                                                "Assign an embeddable font to the table style."
+                                                    .to_string(),
+                                            ),
+                                            suggestion_he: Some(
+                                                "הגדירו גופן ניתן להטמעה עבור סגנון הטבלה."
+                                                    .to_string(),
+                                            ),
                                         });
                                     }
                                 }

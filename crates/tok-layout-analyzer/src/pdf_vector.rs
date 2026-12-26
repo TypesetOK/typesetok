@@ -385,7 +385,7 @@ fn parse_media_box(raw: &str) -> Option<(f32, f32)> {
 
 fn decode_utf16be_hex(hex: &str) -> Option<String> {
     let clean: String = hex.chars().filter(|c| c.is_ascii_hexdigit()).collect();
-    if clean.is_empty() || clean.len() % 4 != 0 {
+    if clean.is_empty() || !clean.len().is_multiple_of(4) {
         return None;
     }
     let units: Vec<u16> = (0..clean.len() / 4)
@@ -468,7 +468,7 @@ fn decode_cid_hex_with_cmap(
         return None;
     }
     let clean: String = hex.chars().filter(|c| c.is_ascii_hexdigit()).collect();
-    if clean.len() < 4 || clean.len() % 4 != 0 {
+    if clean.len() < 4 || !clean.len().is_multiple_of(4) {
         return None;
     }
     let mut out = String::new();

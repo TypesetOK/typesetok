@@ -372,7 +372,7 @@ fn handle_run_empty<R: BufRead>(
                 }
                 out.push(IrInline::Text {
                     text: ch.to_string(),
-                    props: sym_props,
+                    props: Box::new(sym_props),
                     link: link.clone(),
                 });
             }
@@ -434,7 +434,7 @@ fn flush_text(
     if !text_buf.is_empty() {
         out.push(IrInline::Text {
             text: std::mem::take(text_buf),
-            props: props.clone(),
+            props: Box::new(props.clone()),
             link: link.clone(),
         });
     }
@@ -472,7 +472,7 @@ fn parse_drawing_inline<R: BufRead>(
                                     if !txbx_inlines.is_empty() && !p.inlines.is_empty() {
                                         txbx_inlines.push(IrInline::Text {
                                             text: " ".to_string(),
-                                            props: IrRunProps::default(),
+                                            props: Box::new(IrRunProps::default()),
                                             link: None,
                                         });
                                     }

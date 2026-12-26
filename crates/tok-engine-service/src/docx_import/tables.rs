@@ -200,7 +200,8 @@ fn parse_cell<R: BufRead>(
                         if let Some(fill) = attr_val(reader, e, "fill") {
                             let trimmed = fill.trim();
                             if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
-                                cell.shading_hex = Some(format!("#{}", trimmed.trim_start_matches('#')));
+                                cell.shading_hex =
+                                    Some(format!("#{}", trimmed.trim_start_matches('#')));
                             }
                         }
                         if let Some(tf) = attr_val(reader, e, "themeFill") {
@@ -285,7 +286,8 @@ fn parse_cell<R: BufRead>(
                             if let Some(fill) = attr_val(reader, e, "fill") {
                                 let trimmed = fill.trim();
                                 if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
-                                    cell.shading_hex = Some(format!("#{}", trimmed.trim_start_matches('#')));
+                                    cell.shading_hex =
+                                        Some(format!("#{}", trimmed.trim_start_matches('#')));
                                 }
                             }
                             if let Some(tf) = attr_val(reader, e, "themeFill") {

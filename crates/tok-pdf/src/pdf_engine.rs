@@ -183,9 +183,7 @@ impl<'a> FontSlot<'a> {
             self.chars[usize::from(gid)] = seq.chars().next();
         }
         if seq.chars().count() > 1 {
-            self.clusters
-                .entry(gid)
-                .or_insert_with(|| seq.to_string());
+            self.clusters.entry(gid).or_insert_with(|| seq.to_string());
         }
     }
 }
@@ -3277,10 +3275,7 @@ mod tests {
         }
         for data in haystacks {
             let mut off = 0usize;
-            while let Some(rel) = data[off..]
-                .windows(needle.len())
-                .position(|w| w == needle)
-            {
+            while let Some(rel) = data[off..].windows(needle.len()).position(|w| w == needle) {
                 let start = off + rel + needle.len();
                 if let Some(end_rel) = data[start..].iter().position(|&b| b == b'>') {
                     let hex = std::str::from_utf8(&data[start..start + end_rel]).unwrap_or("");
@@ -3397,7 +3392,10 @@ mod tests {
         assert!(s.contains("/OP true") && s.contains("/op true") && s.contains("/OPM 1"));
         assert!(s.contains("/Separation /All"), "Expected /Separation /All");
         assert!(s.contains("/CS_All CS"), "Crop/reg marks must use /CS_All");
-        assert!(s.contains(" c\n"), "Registration circle must emit Bezier curves");
+        assert!(
+            s.contains(" c\n"),
+            "Registration circle must emit Bezier curves"
+        );
         assert!(s.contains("/Outlines"), "Expected /Outlines dictionary");
         assert!(s.contains("/S /URI"), "Expected external URI link action");
         assert!(s.contains("https://example.com"));

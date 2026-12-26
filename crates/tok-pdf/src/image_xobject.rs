@@ -166,7 +166,12 @@ pub fn inspect_webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
         let h = 1 + u32::from_le_bytes([bytes[27], bytes[28], bytes[29], 0]);
         return Some((w, h));
     }
-    if chunk == b"VP8 " && bytes.len() >= 30 && bytes[23] == 0x9D && bytes[24] == 0x01 && bytes[25] == 0x2A {
+    if chunk == b"VP8 "
+        && bytes.len() >= 30
+        && bytes[23] == 0x9D
+        && bytes[24] == 0x01
+        && bytes[25] == 0x2A
+    {
         let w = (u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3FFF) as u32;
         let h = (u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3FFF) as u32;
         if w > 0 && h > 0 {
@@ -179,7 +184,7 @@ pub fn inspect_webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
         let b2 = bytes[23] as u32;
         let b3 = bytes[24] as u32;
         let w = 1 + (b0 | ((b1 & 0x3F) << 8));
-        let h = 1 + (((b1 >> 6) | (b2 << 2) | ((b3 & 0x0F) << 10)));
+        let h = 1 + ((b1 >> 6) | (b2 << 2) | ((b3 & 0x0F) << 10));
         return Some((w, h));
     }
     None
@@ -272,7 +277,7 @@ fn normalize_png_row_to_u8(
     match bit_depth {
         8 => out.extend_from_slice(&row[..total_samples.min(row.len())]),
         16 => {
-            for pair in row.chunks_exact(2).take(total_samples) {
+            for pair in row.as_chunks::<2>().0.iter().take(total_samples) {
                 out.push(pair[0]); // high byte of big-endian 16-bit sample
             }
         }
@@ -389,12 +394,10 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
                 if let Some(nul) = chunk_data.iter().position(|&b| b == 0) {
                     if nul + 2 <= chunk_data.len() && chunk_data[nul + 1] == 0 {
                         let compressed = &chunk_data[nul + 2..];
-                        if let Ok(icc) =
-                            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
-                                compressed,
-                                8 * 1024 * 1024,
-                            )
-                        {
+                        if let Ok(icc) = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
+                            compressed,
+                            8 * 1024 * 1024,
+                        ) {
                             if !icc.is_empty() {
                                 icc_profile = Some(icc);
                             }
@@ -463,11 +466,7 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
             for y in 0..h {
                 let row = &unfiltered[y * row_bytes..(y + 1) * row_bytes];
                 out.extend_from_slice(&normalize_png_row_to_u8(
-                    row,
-                    w,
-                    channels,
-                    bit_depth,
-                    scale_gray,
+                    row, w, channels, bit_depth, scale_gray,
                 ));
             }
             out
@@ -502,13 +501,8 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
                     "truncated Adam7 interlaced IDAT".into(),
                 ));
             }
-            let unfiltered = unfilter_scanlines(
-                &raw[cursor..cursor + pass_len],
-                pw,
-                ph,
-                bpp,
-                p_row_bytes,
-            )?;
+            let unfiltered =
+                unfilter_scanlines(&raw[cursor..cursor + pass_len], pw, ph, bpp, p_row_bytes)?;
             cursor += pass_len;
             for py in 0..ph {
                 let row = &unfiltered[py * p_row_bytes..(py + 1) * p_row_bytes];
@@ -965,7 +959,7 @@ pub fn encode_image_xobject_data_with_transform(
                 decoded.pixels
             };
             // Enforce Total Area Coverage (TAC) limit on CMYK TIFF passthrough pixels
-            for px in out.chunks_exact_mut(4) {
+            for px in out.as_chunks_mut::<4>().0 {
                 let cmyk = crate::color::CmykColor::new(
                     px[0] as f32 / 255.0,
                     px[1] as f32 / 255.0,
@@ -1133,7 +1127,8 @@ mod tests {
         ihdr16.extend_from_slice(&1u32.to_be_bytes());
         ihdr16.extend_from_slice(&[16, 2, 0, 0, 0]);
         push_chunk(&mut png16, b"IHDR", &ihdr16);
-        let idat16 = miniz_oxide::deflate::compress_to_vec_zlib(&[0, 0xAA, 0x11, 0x55, 0x22, 0xCC, 0x33], 6);
+        let idat16 =
+            miniz_oxide::deflate::compress_to_vec_zlib(&[0, 0xAA, 0x11, 0x55, 0x22, 0xCC, 0x33], 6);
         push_chunk(&mut png16, b"IDAT", &idat16);
         push_chunk(&mut png16, b"IEND", &[]);
         let dec16 = decode_png(&png16).unwrap();
@@ -1145,9 +1140,7 @@ mod tests {
         let mut jpeg = vec![0xFF, 0xD8];
         // APP0 JFIF 300x300 DPI
         jpeg.extend_from_slice(&[
-            0xFF, 0xE0, 0x00, 0x10,
-            b'J', b'F', b'I', b'F', 0x00,
-            1, 2, // version
+            0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 1, 2, // version
             1, // units = DPI
             0x01, 0x2C, // X = 300
             0x01, 0x2C, // Y = 300
@@ -1162,7 +1155,9 @@ mod tests {
         jpeg.extend_from_slice(&[1, 1]);
         jpeg.extend_from_slice(fake_icc);
         // SOF0
-        jpeg.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x10, 0x00, 0x20, 0x01, 1, 0x11, 0]);
+        jpeg.extend_from_slice(&[
+            0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x10, 0x00, 0x20, 0x01, 1, 0x11, 0,
+        ]);
         jpeg.extend_from_slice(&[0xFF, 0xD9]);
 
         let dec = decode_jpeg_headers(&jpeg).unwrap();

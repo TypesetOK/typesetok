@@ -302,7 +302,10 @@ fn collect_bookmarks_and_links(
                 let mut urls = Vec::new();
                 for token in p.text.split_whitespace() {
                     let cleaned = token.trim_matches(|c: char| {
-                        matches!(c, '(' | ')' | '[' | ']' | '<' | '>' | ',' | '.' | ';' | '"' | '\'')
+                        matches!(
+                            c,
+                            '(' | ')' | '[' | ']' | '<' | '>' | ',' | '.' | ';' | '"' | '\''
+                        )
                     });
                     if cleaned.starts_with("https://")
                         || cleaned.starts_with("http://")

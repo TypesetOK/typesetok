@@ -528,49 +528,11 @@ fn verify_ed25519_file_signature(
         }
     };
     let signature = Signature::from_bytes(&sig_bytes);
-    let data = fs::read(file_path).map_err(|e| format!("Failed to read file for verification: {e}"))?;
+    let data =
+        fs::read(file_path).map_err(|e| format!("Failed to read file for verification: {e}"))?;
     verifying_key
         .verify(&data, &signature)
         .map_err(|_| "Ed25519 signature verification failed".to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use ed25519_dalek::{Signer, SigningKey};
-
-    #[test]
-    fn test_ed25519_signature_verification_raw_hex_base64() {
-        let seed = [42u8; 32];
-        let signing_key = SigningKey::from_bytes(&seed);
-        let pubkey_bytes = signing_key.verifying_key().to_bytes();
-
-        let dir = std::env::temp_dir().join(format!("tok-cli-sig-test-{}", std::process::id()));
-        let _ = fs::create_dir_all(&dir);
-        let file_path = dir.join("payload.zip");
-        let payload = b"TypesetOK CLI release payload";
-        fs::write(&file_path, payload).unwrap();
-
-        let sig = signing_key.sign(payload);
-        let raw_sig = sig.to_bytes();
-        let hex_sig: String = raw_sig.iter().map(|b| format!("{b:02x}")).collect();
-        let b64_sig = base64::engine::general_purpose::STANDARD.encode(raw_sig);
-
-        let hex_pub: String = pubkey_bytes.iter().map(|b| format!("{b:02x}")).collect();
-        let b64_pub = base64::engine::general_purpose::STANDARD.encode(pubkey_bytes);
-        assert_eq!(decode_ed25519_pubkey(&hex_pub).unwrap(), pubkey_bytes);
-        assert_eq!(decode_ed25519_pubkey(&b64_pub).unwrap(), pubkey_bytes);
-
-        assert!(verify_ed25519_file_signature(&file_path, &raw_sig, &pubkey_bytes).is_ok());
-        assert!(verify_ed25519_file_signature(&file_path, hex_sig.as_bytes(), &pubkey_bytes).is_ok());
-        assert!(verify_ed25519_file_signature(&file_path, b64_sig.as_bytes(), &pubkey_bytes).is_ok());
-
-        // Tampered payload must fail verification
-        fs::write(&file_path, b"Tampered payload").unwrap();
-        assert!(verify_ed25519_file_signature(&file_path, &raw_sig, &pubkey_bytes).is_err());
-
-        let _ = fs::remove_dir_all(&dir);
-    }
 }
 
 fn extract_cli_binary_from_zip(zip_path: &Path, dest_bin: &Path) -> Result<(), String> {
@@ -734,5 +696,48 @@ pub fn perform_self_update() -> Result<CliUpdateOutcome, String> {
             save_state(&state);
             Err(e)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    #[test]
+    fn test_ed25519_signature_verification_raw_hex_base64() {
+        let seed = [42u8; 32];
+        let signing_key = SigningKey::from_bytes(&seed);
+        let pubkey_bytes = signing_key.verifying_key().to_bytes();
+
+        let dir = std::env::temp_dir().join(format!("tok-cli-sig-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let file_path = dir.join("payload.zip");
+        let payload = b"TypesetOK CLI release payload";
+        fs::write(&file_path, payload).unwrap();
+
+        let sig = signing_key.sign(payload);
+        let raw_sig = sig.to_bytes();
+        let hex_sig: String = raw_sig.iter().map(|b| format!("{b:02x}")).collect();
+        let b64_sig = base64::engine::general_purpose::STANDARD.encode(raw_sig);
+
+        let hex_pub: String = pubkey_bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let b64_pub = base64::engine::general_purpose::STANDARD.encode(pubkey_bytes);
+        assert_eq!(decode_ed25519_pubkey(&hex_pub).unwrap(), pubkey_bytes);
+        assert_eq!(decode_ed25519_pubkey(&b64_pub).unwrap(), pubkey_bytes);
+
+        assert!(verify_ed25519_file_signature(&file_path, &raw_sig, &pubkey_bytes).is_ok());
+        assert!(
+            verify_ed25519_file_signature(&file_path, hex_sig.as_bytes(), &pubkey_bytes).is_ok()
+        );
+        assert!(
+            verify_ed25519_file_signature(&file_path, b64_sig.as_bytes(), &pubkey_bytes).is_ok()
+        );
+
+        // Tampered payload must fail verification
+        fs::write(&file_path, b"Tampered payload").unwrap();
+        assert!(verify_ed25519_file_signature(&file_path, &raw_sig, &pubkey_bytes).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

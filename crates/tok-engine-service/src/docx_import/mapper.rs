@@ -1098,7 +1098,8 @@ pub fn map_ir_to_document(
                 }
                 if let Some(ref sp) = p.sect_pr {
                     if !main_paras.is_empty() {
-                        completed_sections.push((std::mem::take(&mut main_paras), Some(sp.clone())));
+                        completed_sections
+                            .push((std::mem::take(&mut main_paras), Some(sp.clone())));
                         pending_break = false;
                         pending_space_pt = 0.0;
                         prev_para = None;

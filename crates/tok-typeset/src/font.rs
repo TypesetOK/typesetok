@@ -713,13 +713,14 @@ impl<'a> ShapingSession<'a> {
                         total_w += run.total_width_pt;
                         all_glyphs.append(&mut run.glyphs);
                     }
-                    let choice = if fallback_used.is_some()
-                        && primary_missing.unwrap_or(usize::MAX)
-                            > best.map(|b| b.0).unwrap_or(usize::MAX)
-                    {
-                        FontChoice::Fallback(fallback_used.unwrap())
-                    } else {
-                        FontChoice::Primary
+                    let choice = match fallback_used {
+                        Some(idx)
+                            if primary_missing.unwrap_or(usize::MAX)
+                                > best.map(|b| b.0).unwrap_or(usize::MAX) =>
+                        {
+                            FontChoice::Fallback(idx)
+                        }
+                        _ => FontChoice::Primary,
                     };
                     return (
                         ShapedRun {

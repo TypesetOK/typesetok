@@ -121,13 +121,13 @@ impl TypesettingEngine {
         } else {
             self.typeset_document_internal(doc)
         };
-        Self::apply_page_numbering_settings(doc, &mut pages);
         self.append_endnotes_pages(doc, &mut pages);
         Self::renumber_pages(&mut pages);
-        Self::resolve_running_headers(doc, &mut pages);
         self.rebreak_around_floating_images(doc, &mut pages);
         Self::apply_image_text_wrapping(&mut pages);
         Self::repeat_table_headers_on_pages(&mut pages);
+        Self::apply_page_numbering_settings(doc, &mut pages);
+        Self::resolve_running_headers(doc, &mut pages);
         crate::sidenotes::attach_sidenotes_to_pages(self, doc, &mut pages);
         pages
     }
@@ -1301,10 +1301,9 @@ impl TypesettingEngine {
         let default_style = tok_core::styles::ParagraphStyle::default();
         let has_spans_to_resolve = !doc.grep_rules.is_empty()
             || !doc.character_styles.is_empty()
-            || doc
-                .paragraph_styles
-                .iter()
-                .any(|s| !s.nested_styles.is_empty() || !s.grep_styles.is_empty() || s.based_on.is_some());
+            || doc.paragraph_styles.iter().any(|s| {
+                !s.nested_styles.is_empty() || !s.grep_styles.is_empty() || s.based_on.is_some()
+            });
         let tc_mode = doc.track_changes_view;
         let cached_lookup: Vec<(crate::layout_cache::ParagraphCacheKey, Option<Vec<LineBox>>)> = {
             let cache = self
@@ -2384,10 +2383,10 @@ impl TypesettingEngine {
                     // Flush section endnotes right after this section finishes
                     let has_sec_endnotes = doc.apparatuses().iter().any(|a| {
                         a.placement == tok_core::header::NotePlacement::EndOfSection
-                            && sec
-                                .flows
-                                .iter()
-                                .any(|f| f.id.0 == a.flow_id.as_deref().unwrap_or(&a.id) && !f.paragraphs.is_empty())
+                            && sec.flows.iter().any(|f| {
+                                f.id.0 == a.flow_id.as_deref().unwrap_or(&a.id)
+                                    && !f.paragraphs.is_empty()
+                            })
                     });
                     if has_sec_endnotes {
                         flush_pending_single(

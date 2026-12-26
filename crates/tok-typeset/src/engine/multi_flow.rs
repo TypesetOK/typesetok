@@ -34,9 +34,7 @@ impl TypesettingEngine {
             })
         };
         let mut merged_sec = first_sec.clone();
-        merged_sec
-            .flows
-            .retain(|f| !is_endnote_flow(&f.id.0));
+        merged_sec.flows.retain(|f| !is_endnote_flow(&f.id.0));
         for sec in doc.sections.iter().skip(1) {
             for flow in &sec.flows {
                 if is_endnote_flow(&flow.id.0) {
@@ -129,10 +127,9 @@ impl TypesettingEngine {
         let mut sessions: std::collections::BTreeMap<String, ShapingSession<'_>> =
             std::collections::BTreeMap::new();
 
-        let has_style_span_rules = doc
-            .paragraph_styles
-            .iter()
-            .any(|s| !s.nested_styles.is_empty() || !s.grep_styles.is_empty() || s.based_on.is_some());
+        let has_style_span_rules = doc.paragraph_styles.iter().any(|s| {
+            !s.nested_styles.is_empty() || !s.grep_styles.is_empty() || s.based_on.is_some()
+        });
         let has_grep_rules = !doc.grep_rules.is_empty() || has_style_span_rules;
         for flow in &first_sec.flows {
             let base_flow_width = nominal_allocations
@@ -491,8 +488,7 @@ impl TypesettingEngine {
                     );
                 if !primary_rem_lines.is_empty() && fit_main_cnt > 0 {
                     page_primary_line_cap = Some(
-                        page_primary_line_cap
-                            .map_or(fit_main_cnt, |prev| prev.min(fit_main_cnt)),
+                        page_primary_line_cap.map_or(fit_main_cnt, |prev| prev.min(fit_main_cnt)),
                     );
                 }
                 let mut combined = carry;
@@ -790,7 +786,10 @@ impl TypesettingEngine {
                                                         return None;
                                                     }
                                                     let s = sp.start.saturating_sub(min_cluster);
-                                                    let e = sp.end.saturating_sub(min_cluster).min(sub_text.len());
+                                                    let e = sp
+                                                        .end
+                                                        .saturating_sub(min_cluster)
+                                                        .min(sub_text.len());
                                                     if e > s {
                                                         let mut c = sp.clone();
                                                         c.start = s;
@@ -809,7 +808,8 @@ impl TypesettingEngine {
                                                         return None;
                                                     }
                                                     let mut c = n.clone();
-                                                    c.char_offset = n.char_offset.saturating_sub(min_cluster);
+                                                    c.char_offset =
+                                                        n.char_offset.saturating_sub(min_cluster);
                                                     Some(c)
                                                 })
                                                 .collect();
@@ -1185,7 +1185,10 @@ impl TypesettingEngine {
                                                     return None;
                                                 }
                                                 let s = sp.start.saturating_sub(min_cluster);
-                                                let e = sp.end.saturating_sub(min_cluster).min(sub_text.len());
+                                                let e = sp
+                                                    .end
+                                                    .saturating_sub(min_cluster)
+                                                    .min(sub_text.len());
                                                 if e > s {
                                                     let mut c = sp.clone();
                                                     c.start = s;
@@ -1204,7 +1207,8 @@ impl TypesettingEngine {
                                                     return None;
                                                 }
                                                 let mut c = n.clone();
-                                                c.char_offset = n.char_offset.saturating_sub(min_cluster);
+                                                c.char_offset =
+                                                    n.char_offset.saturating_sub(min_cluster);
                                                 Some(c)
                                             })
                                             .collect();
@@ -1347,13 +1351,14 @@ impl TypesettingEngine {
                         }
                     }
                     if !queue.is_empty() {
-                        let fn_slice = DynamicFootnotePaginator::slice_for_allocated_band_with_width(
-                            &queue,
-                            fn_alloc.allocated_width_pt,
-                            fn_alloc.allocated_height_pt,
-                            &p_cfg,
-                            true,
-                        );
+                        let fn_slice =
+                            DynamicFootnotePaginator::slice_for_allocated_band_with_width(
+                                &queue,
+                                fn_alloc.allocated_width_pt,
+                                fn_alloc.allocated_height_pt,
+                                &p_cfg,
+                                true,
+                            );
                         let consumed = fn_slice.lines_consumed.max(
                             if !any_lines_placed && !queue.is_empty() {
                                 1
@@ -1382,13 +1387,14 @@ impl TypesettingEngine {
                     let cursor = flow_cursors.get(&notes_id).copied().unwrap_or(0);
                     if let Some(pool) = lines_pool {
                         let remaining = &pool[cursor..];
-                        let fn_slice = DynamicFootnotePaginator::slice_for_allocated_band_with_width(
-                            remaining,
-                            fn_alloc.allocated_width_pt,
-                            fn_alloc.allocated_height_pt,
-                            &p_cfg,
-                            true,
-                        );
+                        let fn_slice =
+                            DynamicFootnotePaginator::slice_for_allocated_band_with_width(
+                                remaining,
+                                fn_alloc.allocated_width_pt,
+                                fn_alloc.allocated_height_pt,
+                                &p_cfg,
+                                true,
+                            );
                         if fn_slice.lines_consumed > 0 {
                             flow_cursors.insert(notes_id.clone(), cursor + fn_slice.lines_consumed);
                             any_lines_placed = true;

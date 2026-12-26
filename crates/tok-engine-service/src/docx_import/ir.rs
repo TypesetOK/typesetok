@@ -118,7 +118,7 @@ pub enum IrLinkTarget {
 pub enum IrInline {
     Text {
         text: String,
-        props: IrRunProps,
+        props: Box<IrRunProps>,
         link: Option<IrLinkTarget>,
     },
     NoteRef {

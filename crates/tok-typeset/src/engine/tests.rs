@@ -2518,11 +2518,7 @@ fn test_anchor_coupled_footnotes_stay_on_anchor_page_and_carry_over() {
         }
         if i == 25 {
             let long_note = "הערה ארוכה מאוד שגולשת לעמוד הבא. ".repeat(40);
-            let fn_p = ParagraphNode::new(
-                FractionalIndex::new("fn02"),
-                "default-body",
-                &long_note,
-            );
+            let fn_p = ParagraphNode::new(FractionalIndex::new("fn02"), "default-body", &long_note);
             let aid = tok_core::multi_flow_anchor::AnchorId::new("a2");
             anchor_map.register_anchor(AnchorDefinition::new(
                 aid.clone(),
@@ -2542,7 +2538,11 @@ fn test_anchor_coupled_footnotes_stay_on_anchor_page_and_carry_over() {
     doc.multi_flow_anchors = Some(anchor_map);
 
     let pages = engine().typeset_document(&doc);
-    assert!(pages.len() >= 2, "Expected multiple pages, got {}", pages.len());
+    assert!(
+        pages.len() >= 2,
+        "Expected multiple pages, got {}",
+        pages.len()
+    );
 
     // Locate page of primary p0 and fn01
     let fn1_page = pages
@@ -2561,8 +2561,7 @@ fn test_anchor_coupled_footnotes_stay_on_anchor_page_and_carry_over() {
         .iter()
         .position(|pg| {
             pg.frames.iter().any(|f| {
-                f.flow_id == "main"
-                    && f.lines.iter().any(|l| l.text.contains("פסקה מספר 25:"))
+                f.flow_id == "main" && f.lines.iter().any(|l| l.text.contains("פסקה מספר 25:"))
             })
         })
         .expect("Paragraph 25 must appear");
@@ -2625,13 +2624,19 @@ fn test_end_of_section_endnotes_emit_after_section_not_book_and_no_duplication()
         .iter()
         .enumerate()
         .filter(|(_, p)| {
-            p.frames
-                .iter()
-                .any(|f| f.lines.iter().any(|l| l.text.contains("הערת סיום ייחודית לחלק ראשון")))
+            p.frames.iter().any(|f| {
+                f.lines
+                    .iter()
+                    .any(|l| l.text.contains("הערת סיום ייחודית לחלק ראשון"))
+            })
         })
         .map(|(i, _)| i)
         .collect();
-    assert_eq!(note_pages.len(), 1, "Section endnote must appear exactly once (no duplication)");
+    assert_eq!(
+        note_pages.len(),
+        1,
+        "Section endnote must appear exactly once (no duplication)"
+    );
 
     let sec2_page = pages
         .iter()

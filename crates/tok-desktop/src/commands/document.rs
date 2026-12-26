@@ -468,7 +468,13 @@ fn draft_recovery_path_for(base_path: &Path, doc_key: Option<&str>) -> PathBuf {
     }
     let sanitized: String = raw_key
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .take(48)
         .collect();
     let dir = base_path.parent().unwrap_or_else(|| Path::new("."));

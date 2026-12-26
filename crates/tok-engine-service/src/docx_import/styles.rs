@@ -193,7 +193,8 @@ pub fn parse_theme_xml(xml: &str, bidi_lang: Option<&str>) -> ThemeFonts {
                     current_clr_key = None;
                 } else if current_clr_key.as_deref() == Some(closing) {
                     current_clr_key = None;
-                } else if (closing == "majorFont" && scope == 1) || (closing == "minorFont" && scope == 2)
+                } else if (closing == "majorFont" && scope == 1)
+                    || (closing == "minorFont" && scope == 2)
                 {
                     let cs = cs_font.take().or_else(|| script_font.take());
                     let latin = latin_font.take();
@@ -957,7 +958,9 @@ mod theme_tests {
     #[test]
     fn resolves_ooxml_theme_color_aliases() {
         let mut theme = ThemeFonts::default();
-        theme.colors.insert("accent1".to_string(), "4472C4".to_string());
+        theme
+            .colors
+            .insert("accent1".to_string(), "4472C4".to_string());
         theme.colors.insert("dk1".to_string(), "112233".to_string());
         assert_eq!(theme.resolve_color("accent1").as_deref(), Some("#4472C4"));
         assert_eq!(theme.resolve_color("text1").as_deref(), Some("#112233"));

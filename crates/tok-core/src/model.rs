@@ -1199,9 +1199,8 @@ impl DocumentRoot {
         // Explicit direct spans take precedence over nested styles.
         base_spans.extend(paragraph.spans.iter().cloned());
 
-        let mut all_grep_rules: Vec<crate::styles::GrepRule> = Vec::with_capacity(
-            self.grep_rules.len() + resolved_style.grep_styles.len(),
-        );
+        let mut all_grep_rules: Vec<crate::styles::GrepRule> =
+            Vec::with_capacity(self.grep_rules.len() + resolved_style.grep_styles.len());
         all_grep_rules.extend(self.grep_rules.iter().cloned());
         for (idx, sg) in resolved_style.grep_styles.iter().enumerate() {
             all_grep_rules.push(crate::styles::GrepRule {
@@ -1791,7 +1790,9 @@ mod tests {
         );
         let spans = doc.effective_spans_for_paragraph(&p, Some("main"));
         assert!(
-            spans.iter().any(|s| s.start == 0 && s.format.font_weight == Some(700)),
+            spans
+                .iter()
+                .any(|s| s.start == 0 && s.format.font_weight == Some(700)),
             "Expected nested bold style from parent based_on style, got {spans:?}"
         );
         assert!(

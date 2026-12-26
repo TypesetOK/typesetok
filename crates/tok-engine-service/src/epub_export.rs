@@ -400,7 +400,9 @@ th, td {{ border: 1px solid #999; padding: 6px 8px; }}
                     };
                     let alt = escape_xml(img.caption.as_deref().unwrap_or(""));
                     if embedded_images.contains(&href) || embedded_images.contains(norm) {
-                        body_html.push_str(&format!("  <figure><img src=\"{href}\" alt=\"{alt}\"/></figure>\n"));
+                        body_html.push_str(&format!(
+                            "  <figure><img src=\"{href}\" alt=\"{alt}\"/></figure>\n"
+                        ));
                     }
                 }
 
@@ -409,7 +411,8 @@ th, td {{ border: 1px solid #999; padding: 6px 8px; }}
                     continue;
                 }
 
-                let mut rendered = render_text_with_spans(&para.text, &para.spans, options.preserve_nikud);
+                let mut rendered =
+                    render_text_with_spans(&para.text, &para.spans, options.preserve_nikud);
                 if options.clickable_footnotes {
                     if !para.inline_notes.is_empty() {
                         for (note_idx, note) in para.inline_notes.iter().enumerate() {
@@ -426,8 +429,10 @@ th, td {{ border: 1px solid #999; padding: 6px 8px; }}
                                     .cloned()
                                     .unwrap_or_else(|| format!("הערה {n}"))
                             };
-                            let fn_esc =
-                                escape_xml(&strip_nikud_if_needed(&fn_text, options.preserve_nikud));
+                            let fn_esc = escape_xml(&strip_nikud_if_needed(
+                                &fn_text,
+                                options.preserve_nikud,
+                            ));
                             footnote_asides.push_str(&format!(
                                 "    <aside epub:type=\"footnote\" id=\"fn-{n}\"><p>{n}. {fn_esc} <a href=\"#ref-{n}\">↩</a></p></aside>\n"
                             ));
@@ -457,10 +462,8 @@ th, td {{ border: 1px solid #999; padding: 6px 8px; }}
                             rendered.push_str(&format!(
                                 " <a epub:type=\"noteref\" id=\"ref-{n}\" href=\"#fn-{n}\" class=\"noteref\">[{n}]</a>"
                             ));
-                            let fn_esc = escape_xml(&strip_nikud_if_needed(
-                                fn_text,
-                                options.preserve_nikud,
-                            ));
+                            let fn_esc =
+                                escape_xml(&strip_nikud_if_needed(fn_text, options.preserve_nikud));
                             footnote_asides.push_str(&format!(
                                 "    <aside epub:type=\"footnote\" id=\"fn-{n}\"><p>{n}. {fn_esc} <a href=\"#ref-{n}\">↩</a></p></aside>\n"
                             ));
