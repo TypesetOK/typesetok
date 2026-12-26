@@ -223,14 +223,30 @@ pub fn impose_layout_pages(
                     -side.creep_offset_pt
                 };
                 let dx = base_x + creep_dx;
+                let half_min_x = if is_left_half { 0.0 } else { pw };
+                let half_max_x = if is_left_half { pw } else { pw * 2.0 };
 
                 for frame in &src.frames {
                     let mut f = frame.clone();
                     f.rect.x += dx;
-                    sheet.frames.push(f);
+                    // Clamp frame width strictly to its side of the spine
+                    let clipped_x = f.rect.x.clamp(half_min_x, half_max_x);
+                    let clipped_right = (f.rect.x + f.rect.width).clamp(half_min_x, half_max_x);
+                    if clipped_right > clipped_x {
+                        f.rect.x = clipped_x;
+                        f.rect.width = clipped_right - clipped_x;
+                        sheet.frames.push(f);
+                    }
                 }
                 for &(x1, y1, x2, y2) in &src.column_rules {
-                    sheet.column_rules.push((x1 + dx, y1, x2 + dx, y2));
+                    let nx1 = (x1 + dx).clamp(half_min_x, half_max_x);
+                    let nx2 = (x2 + dx).clamp(half_min_x, half_max_x);
+                    if (nx1 > half_min_x && nx1 < half_max_x)
+                        || (nx2 > half_min_x && nx2 < half_max_x)
+                        || (nx1 - nx2).abs() > 0.1
+                    {
+                        sheet.column_rules.push((nx1, y1, nx2, y2));
+                    }
                 }
                 for img in &src.images {
                     let mut im = img.clone();
@@ -252,6 +268,7 @@ pub fn impose_layout_pages(
 
         place_half(&mut sheet, side.left_page_index, true);
         place_half(&mut sheet, side.right_page_index, false);
+        sheet.spine_clip_x = Some(pw);
         sheet.is_blank = !any_non_blank;
         imposed_pages.push(sheet);
     }

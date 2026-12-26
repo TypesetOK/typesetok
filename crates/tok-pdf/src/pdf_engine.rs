@@ -52,6 +52,8 @@ pub struct PdfLinkAnnotation {
     pub rect: [f32; 4],
     pub target_page_index: usize,
     pub target_y_pt: f32,
+    /// Optional external URI (e.g. `https://...`); when set, emits `/S /URI` action instead of `/GoTo`.
+    pub target_uri: Option<String>,
 }
 
 pub struct PdfExportOptions {
@@ -145,6 +147,7 @@ struct FontSlot<'a> {
     data: &'a [u8],
     used: Vec<bool>,
     chars: Vec<Option<char>>,
+    clusters: BTreeMap<u16, String>,
 }
 
 impl<'a> FontSlot<'a> {
@@ -154,6 +157,7 @@ impl<'a> FontSlot<'a> {
             data,
             used: vec![false; GLYPH_SPACE],
             chars: vec![None; GLYPH_SPACE],
+            clusters: BTreeMap::new(),
         }
     }
 
@@ -165,6 +169,21 @@ impl<'a> FontSlot<'a> {
         self.used[i] = true;
         if self.chars[i].is_none() {
             self.chars[i] = ch;
+        }
+    }
+
+    fn mark_cluster(&mut self, gid: u16, seq: &str) {
+        if gid == 0 || seq.is_empty() {
+            return;
+        }
+        self.used[usize::from(gid)] = true;
+        if self.chars[usize::from(gid)].is_none() {
+            self.chars[usize::from(gid)] = seq.chars().next();
+        }
+        if seq.chars().count() > 1 {
+            self.clusters
+                .entry(gid)
+                .or_insert_with(|| seq.to_string());
         }
     }
 }
@@ -616,6 +635,40 @@ impl PdfPrePressEngine {
                 );
                 if let Some((slot, gid)) = target {
                     registry.slots[slot].mark(gid, g.character);
+                    // Preserve 1:N cluster mappings for ligatures and combining mark sequences
+                    let cluster_idx = g.cluster as usize;
+                    if cluster_idx < line.text.len() && line.text.is_char_boundary(cluster_idx) {
+                        let tail = &line.text[cluster_idx..];
+                        let mut char_iter = tail.char_indices();
+                        if let Some((_, first)) = char_iter.next() {
+                            if !first.is_whitespace() {
+                                let mut end = first.len_utf8();
+                                let mut combining_count = 0usize;
+                                for (off, ch) in char_iter {
+                                    let is_mark = matches!(
+                                        ch as u32,
+                                        0x0591..=0x05C7 | 0x0300..=0x036F | 0x200D
+                                    );
+                                    if is_mark {
+                                        end = off + ch.len_utf8();
+                                        combining_count += 1;
+                                    } else {
+                                        break;
+                                    }
+                                }
+                                if combining_count > 0 {
+                                    let same_cluster_glyphs = line
+                                        .glyphs
+                                        .iter()
+                                        .filter(|other| other.cluster == g.cluster)
+                                        .count();
+                                    if same_cluster_glyphs == 1 {
+                                        registry.slots[slot].mark_cluster(gid, &tail[..end]);
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Ok(())
@@ -691,11 +744,15 @@ impl PdfPrePressEngine {
                 .filter(|&g| slot.used[g])
                 .map(|g| (g as u16, slot.chars[g]))
                 .collect();
-            let subset = FontSubsetter::create_subset(slot.data, &pairs).map_err(|reason| {
-                PdfError::FontEmbedding {
-                    family: slot.label.to_string(),
-                    reason,
-                }
+            let subset = FontSubsetter::create_subset_with_clusters(
+                slot.data,
+                0,
+                &pairs,
+                &slot.clusters,
+            )
+            .map_err(|reason| PdfError::FontEmbedding {
+                family: slot.label.to_string(),
+                reason,
             })?;
             let mut cids = vec![NO_CID; GLYPH_SPACE];
             for (&gid, &cid) in &subset.gid_to_cid {
@@ -773,8 +830,40 @@ impl PdfPrePressEngine {
             id_hash = fnv1a(id_hash, font.subset.font_name.as_bytes());
         }
 
-        // 4b. Collect Spot colors across all pages and emit /Separation color spaces
+        // 4b. Collect Spot colors across all pages and emit /Separation color spaces (plus /All for registration marks)
         let mut spot_colors: BTreeMap<String, (String, Ref, CmykColor)> = BTreeMap::new();
+        let all_cs_ref = if options.draw_crop_marks || options.draw_registration_marks {
+            let r = alloc();
+            let mut sep = pdf.color_space(r).separation(Name(b"All"));
+            sep.alternate_color_space().device_cmyk();
+            sep.tint_exponential()
+                .domain([0.0, 1.0])
+                .c0([0.0, 0.0, 0.0, 0.0])
+                .c1([1.0, 1.0, 1.0, 1.0])
+                .n(1.0);
+            sep.finish();
+            Some(("CS_All", r))
+        } else {
+            None
+        };
+
+        // 4b2. /ExtGState for 100% K black text overprint
+        let gs_op_ref = alloc();
+        {
+            let mut gs = pdf.ext_graphics(gs_op_ref);
+            gs.overprint(true);
+            gs.overprint_fill(true);
+            gs.overprint_mode(pdf_writer::types::OverprintMode::IgnoreZeroChannel);
+            gs.finish();
+        }
+        let gs_normal_ref = alloc();
+        {
+            let mut gs = pdf.ext_graphics(gs_normal_ref);
+            gs.overprint(false);
+            gs.overprint_fill(false);
+            gs.overprint_mode(pdf_writer::types::OverprintMode::OverrideAllColorants);
+            gs.finish();
+        }
         let register_spot = |color: &Color,
                              map: &mut BTreeMap<String, (String, Ref, CmykColor)>,
                              alloc: &mut dyn FnMut() -> Ref| {
@@ -963,8 +1052,10 @@ impl PdfPrePressEngine {
                     &page_boxes,
                     options.draw_crop_marks,
                     options.draw_registration_marks,
+                    all_cs_ref.map(|(n, _)| n),
                     options.draw_page_numbers,
                     options.color_profile,
+                    &color_transform,
                     &spot_colors,
                     &image_xobjects,
                     &options.ornament_assets,
@@ -999,12 +1090,35 @@ impl PdfPrePressEngine {
             }
 
             let mut page_annot_ids = Vec::new();
-            if !matches!(options.standard, PdfXStandard::PdfX1a2001) {
-                for link in options
-                    .links
-                    .iter()
-                    .filter(|l| l.source_page_index == page_idx)
-                {
+            for link in options
+                .links
+                .iter()
+                .filter(|l| l.source_page_index == page_idx)
+            {
+                if let Some(ref uri) = link.target_uri {
+                    if !matches!(options.standard, PdfXStandard::PdfX1a2001)
+                        && (uri.starts_with("https://")
+                            || uri.starts_with("http://")
+                            || uri.starts_with("mailto:"))
+                    {
+                        let annot_id = alloc();
+                        let mut annot = pdf.annotation(annot_id);
+                        annot.subtype(AnnotationType::Link);
+                        annot.rect(Rect::new(
+                            link.rect[0],
+                            link.rect[1],
+                            link.rect[2],
+                            link.rect[3],
+                        ));
+                        annot.border(0.0, 0.0, 0.0, None);
+                        annot
+                            .action()
+                            .action_type(pdf_writer::types::ActionType::Uri)
+                            .uri(Str(uri.as_bytes()));
+                        annot.finish();
+                        page_annot_ids.push(annot_id);
+                    }
+                } else if !matches!(options.standard, PdfXStandard::PdfX1a2001) {
                     if let Some(&target_page_ref) = page_ids.get(link.target_page_index) {
                         let annot_id = alloc();
                         let mut annot = pdf.annotation(annot_id);
@@ -1045,12 +1159,21 @@ impl PdfPrePressEngine {
                 font_dict.pair(Name(font.resource.as_bytes()), *id);
             }
             font_dict.finish();
-            if !spot_colors.is_empty() {
+            if !spot_colors.is_empty() || all_cs_ref.is_some() {
                 let mut cs_dict = resources.color_spaces();
+                if let Some((all_name, all_ref)) = all_cs_ref {
+                    cs_dict.pair(Name(all_name.as_bytes()), all_ref);
+                }
                 for (res_name, cs_ref, _) in spot_colors.values() {
                     cs_dict.pair(Name(res_name.as_bytes()), *cs_ref);
                 }
                 cs_dict.finish();
+            }
+            {
+                let mut gs_dict = resources.ext_g_states();
+                gs_dict.pair(Name(b"GS_OP"), gs_op_ref);
+                gs_dict.pair(Name(b"GS_Normal"), gs_normal_ref);
+                gs_dict.finish();
             }
             if !image_xobjects.is_empty() {
                 let mut xo_dict = resources.x_objects();
@@ -1129,7 +1252,7 @@ impl PdfPrePressEngine {
             None
         };
 
-        // 7b. Document /Outlines (PDF bookmarks)
+        // 7b. Hierarchical Document /Outlines (PDF bookmarks)
         let outlines_id = if !options.bookmarks.is_empty() {
             let valid_bookmarks: Vec<&PdfBookmark> = options
                 .bookmarks
@@ -1140,22 +1263,60 @@ impl PdfPrePressEngine {
                 None
             } else {
                 let root_id = alloc();
-                let item_ids: Vec<Ref> = valid_bookmarks.iter().map(|_| alloc()).collect();
+                let n = valid_bookmarks.len();
+                let item_ids: Vec<Ref> = (0..n).map(|_| alloc()).collect();
+                let mut parent_idx: Vec<Option<usize>> = vec![None; n];
+                let mut children: Vec<Vec<usize>> = vec![Vec::new(); n];
+                let mut root_children: Vec<usize> = Vec::new();
+                let mut stack: Vec<(u8, usize)> = Vec::new();
+
+                for (i, bm) in valid_bookmarks.iter().enumerate() {
+                    while let Some(&(lvl, _)) = stack.last() {
+                        if lvl >= bm.level {
+                            stack.pop();
+                        } else {
+                            break;
+                        }
+                    }
+                    if let Some(&(_, p)) = stack.last() {
+                        parent_idx[i] = Some(p);
+                        children[p].push(i);
+                    } else {
+                        root_children.push(i);
+                    }
+                    stack.push((bm.level, i));
+                }
+
                 let mut outline = pdf.outline(root_id);
-                outline.first(*item_ids.first().unwrap());
-                outline.last(*item_ids.last().unwrap());
-                outline.count(item_ids.len() as i32);
+                if let (Some(&first), Some(&last)) = (root_children.first(), root_children.last()) {
+                    outline.first(item_ids[first]);
+                    outline.last(item_ids[last]);
+                }
+                outline.count(n as i32);
                 outline.finish();
 
                 for (i, bm) in valid_bookmarks.iter().enumerate() {
+                    let siblings = match parent_idx[i] {
+                        Some(p) => &children[p],
+                        None => &root_children,
+                    };
+                    let pos = siblings.iter().position(|&x| x == i).unwrap_or(0);
                     let mut item = pdf.outline_item(item_ids[i]);
-                    item.parent(root_id);
+                    item.parent(match parent_idx[i] {
+                        Some(p) => item_ids[p],
+                        None => root_id,
+                    });
                     item.title(TextStr(&bm.title));
-                    if i > 0 {
-                        item.prev(item_ids[i - 1]);
+                    if pos > 0 {
+                        item.prev(item_ids[siblings[pos - 1]]);
                     }
-                    if i + 1 < item_ids.len() {
-                        item.next(item_ids[i + 1]);
+                    if pos + 1 < siblings.len() {
+                        item.next(item_ids[siblings[pos + 1]]);
+                    }
+                    if let (Some(&fc), Some(&lc)) = (children[i].first(), children[i].last()) {
+                        item.first(item_ids[fc]);
+                        item.last(item_ids[lc]);
+                        item.count(children[i].len() as i32);
                     }
                     item.dest()
                         .page(page_ids[bm.page_index])
@@ -1286,8 +1447,8 @@ impl PdfPrePressEngine {
         }
         cid_font.finish();
 
-        // /ToUnicode CMap Stream
-        let cmap_bytes = ToUnicodeCMap::generate(&subset.to_unicode_map);
+        // /ToUnicode CMap Stream (supports 1:1 and 1:N ligature/Niqqud/Taamim sequences)
+        let cmap_bytes = ToUnicodeCMap::generate_multi(&subset.to_unicode_multi);
         if compress {
             let compressed_cmap = miniz_oxide::deflate::compress_to_vec_zlib(&cmap_bytes, 6);
             pdf.stream(tounicode_id, &compressed_cmap)
@@ -1305,12 +1466,17 @@ impl PdfPrePressEngine {
         type0.finish();
     }
 
+    fn is_pure_black_cmyk(cmyk: CmykColor) -> bool {
+        cmyk.c <= 1e-4 && cmyk.m <= 1e-4 && cmyk.y <= 1e-4 && cmyk.k >= 1.0 - 1e-4
+    }
+
     fn apply_fill_color(
         content: &mut Content,
         color: &Color,
-        profile: IccProfileId,
+        _profile: IccProfileId,
+        color_transform: &IccColorTransform,
         spot_colors: &BTreeMap<String, (String, Ref, CmykColor)>,
-    ) {
+    ) -> bool {
         if let Color::Spot { name, tint, .. } = color {
             if let Some((res_name, _, _)) = spot_colors.get(name) {
                 content.set_fill_color_space(ColorSpaceOperand::Named(Name(res_name.as_bytes())));
@@ -1320,17 +1486,19 @@ impl PdfPrePressEngine {
                     1.0
                 };
                 content.set_fill_color([safe_tint]);
-                return;
+                return false;
             }
         }
-        let cmyk = ColorManagementEngine::convert_color(color, profile);
+        let cmyk = color_transform.convert_color(color);
         content.set_fill_cmyk(cmyk.c, cmyk.m, cmyk.y, cmyk.k);
+        Self::is_pure_black_cmyk(cmyk)
     }
 
     fn apply_stroke_color(
         content: &mut Content,
         color: &Color,
-        profile: IccProfileId,
+        _profile: IccProfileId,
+        color_transform: &IccColorTransform,
         spot_colors: &BTreeMap<String, (String, Ref, CmykColor)>,
     ) {
         if let Color::Spot { name, tint, .. } = color {
@@ -1345,8 +1513,15 @@ impl PdfPrePressEngine {
                 return;
             }
         }
-        let cmyk = ColorManagementEngine::convert_color(color, profile);
+        let cmyk = color_transform.convert_color(color);
         content.set_stroke_cmyk(cmyk.c, cmyk.m, cmyk.y, cmyk.k);
+    }
+
+    fn begin_actual_text(content: &mut Content, logical_text: &str) {
+        let utf16be = ToUnicodeCMap::encode_actual_text_utf16be(logical_text);
+        let mut props = content.begin_marked_content_with_properties(Name(b"Span"));
+        props.properties().pair(Name(b"ActualText"), Str(&utf16be));
+        props.finish();
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1355,8 +1530,10 @@ impl PdfPrePressEngine {
         page_boxes: &PrePressPageBoxes,
         draw_crop_marks: bool,
         draw_registration_marks: bool,
+        all_cs_name: Option<&str>,
         draw_page_numbers: bool,
         color_profile: IccProfileId,
+        color_transform: &IccColorTransform,
         spot_colors: &BTreeMap<String, (String, Ref, CmykColor)>,
         image_xobjects: &BTreeMap<String, (String, Ref)>,
         ornament_assets: &BTreeMap<String, String>,
@@ -1367,10 +1544,10 @@ impl PdfPrePressEngine {
         let mut content = Content::new();
 
         if draw_crop_marks {
-            page_boxes.draw_crop_marks(&mut content);
+            page_boxes.draw_crop_marks_with_all(&mut content, all_cs_name);
         }
         if draw_registration_marks {
-            page_boxes.draw_registration_marks(&mut content);
+            page_boxes.draw_registration_marks_with_all(&mut content, all_cs_name);
         }
 
         if p_box.is_blank {
@@ -1379,8 +1556,10 @@ impl PdfPrePressEngine {
             return content.finish();
         }
 
-        // Set fill color to pure DeviceCMYK black (0 0 0 1 k)
+        // Set fill color to pure DeviceCMYK black (0 0 0 1 k) with Overprint enabled
         let default_black = Color::default();
+        content.set_parameters(Name(b"GS_OP"));
+        let mut active_overprint = true;
         content.set_fill_cmyk(0.0, 0.0, 0.0, 1.0);
         let mut active_fill: Color = default_black.clone();
 
@@ -1388,6 +1567,7 @@ impl PdfPrePressEngine {
         let origin_x = page_boxes.trim_box[0];
         let origin_y = page_boxes.trim_box[1];
         let page_h = p_box.dimensions.height;
+        let spine_clip_x = p_box.spine_clip_x;
 
         // Draw footnote apparatus separator rules (main rule above first apparatus, shorter rule between apparatuses)
         let mut fn_frames: Vec<&tok_typeset::geometry::TextFrameBox> = p_box
@@ -1445,6 +1625,18 @@ impl PdfPrePressEngine {
                 let cx = pdf_x + w * 0.5;
                 let cy = pdf_y + h * 0.5;
                 content.save_state();
+                if let Some(sx) = spine_clip_x {
+                    let center_x = placed_img.rect.x + placed_img.rect.width * 0.5;
+                    let (clip_x, clip_w) = if center_x < sx {
+                        (origin_x, sx)
+                    } else {
+                        (origin_x + sx, (p_box.dimensions.width - sx).max(0.0))
+                    };
+                    content
+                        .rect(clip_x, origin_y, clip_w, page_h)
+                        .clip_nonzero()
+                        .end_path();
+                }
                 if placed_img.rotation_deg.abs() > 0.01 {
                     let rad = -(placed_img.rotation_deg.to_radians());
                     let cos = rad.cos();
@@ -1506,6 +1698,7 @@ impl PdfPrePressEngine {
                             &mut content,
                             &border_color,
                             color_profile,
+                            color_transform,
                             spot_colors,
                         );
                         content.rect(pdf_x, pdf_y, w, h).stroke();
@@ -1530,7 +1723,7 @@ impl PdfPrePressEngine {
                 let h = orn.rect.height.max(1.0);
                 let pdf_x = origin_x + orn.rect.x;
                 let pdf_y = origin_y + (page_h - (orn.rect.y + h));
-                let _ = SvgVectorCompiler::compile_into_content(
+                let _ = SvgVectorCompiler::compile_into_content_with_transform(
                     svg,
                     pdf_x,
                     pdf_y,
@@ -1539,12 +1732,27 @@ impl PdfPrePressEngine {
                     &orn.color,
                     color_profile,
                     spot_colors,
+                    Some(color_transform),
                     &mut content,
                 );
             }
         }
 
         for frame in &p_box.frames {
+            let needs_spine_clip = spine_clip_x.is_some();
+            if let Some(sx) = spine_clip_x {
+                content.save_state();
+                let center_x = frame.rect.x + frame.rect.width * 0.5;
+                let (clip_x, clip_w) = if center_x < sx {
+                    (origin_x, sx)
+                } else {
+                    (origin_x + sx, (p_box.dimensions.width - sx).max(0.0))
+                };
+                content
+                    .rect(clip_x, origin_y, clip_w, page_h)
+                    .clip_nonzero()
+                    .end_path();
+            }
             for line in &frame.lines {
                 if let Some(ref row_box) = line.table_row {
                     let row_x = origin_x + frame.rect.x + line.x_offset;
@@ -1586,6 +1794,10 @@ impl PdfPrePressEngine {
                                 .iter()
                                 .map_while(|name| registry.by_family.get(name.as_str()).copied())
                                 .collect();
+                            let has_actual_text = !cell_line.text.trim().is_empty();
+                            if has_actual_text {
+                                Self::begin_actual_text(&mut content, &cell_line.text);
+                            }
                             content.begin_text();
                             let mut c_writer = LineTextWriter::default();
                             let mut c_fake_bold = false;
@@ -1640,12 +1852,21 @@ impl PdfPrePressEngine {
                                 let glyph_color = cell_line.color_of(g).unwrap_or(&default_black);
                                 if *glyph_color != active_fill {
                                     c_writer.flush(&mut content);
-                                    Self::apply_fill_color(
+                                    let is_black = Self::apply_fill_color(
                                         &mut content,
                                         glyph_color,
                                         color_profile,
+                                        color_transform,
                                         spot_colors,
                                     );
+                                    if is_black != active_overprint {
+                                        content.set_parameters(Name(if is_black {
+                                            b"GS_OP"
+                                        } else {
+                                            b"GS_Normal"
+                                        }));
+                                        active_overprint = is_black;
+                                    }
                                     active_fill = glyph_color.clone();
                                 }
                                 if g.fake_bold != c_fake_bold {
@@ -1655,6 +1876,7 @@ impl PdfPrePressEngine {
                                             &mut content,
                                             glyph_color,
                                             color_profile,
+                                            color_transform,
                                             spot_colors,
                                         );
                                         content.set_line_width((size * 0.03).max(0.15));
@@ -1696,6 +1918,9 @@ impl PdfPrePressEngine {
                                 );
                             }
                             content.end_text();
+                            if has_actual_text {
+                                content.end_marked_content();
+                            }
                         }
                     }
                     continue;
@@ -1719,19 +1944,35 @@ impl PdfPrePressEngine {
                     }
                     let line_color = line.colors.first().unwrap_or(&default_black);
                     if *line_color != active_fill {
-                        Self::apply_fill_color(
+                        let is_black = Self::apply_fill_color(
                             &mut content,
                             line_color,
                             color_profile,
+                            color_transform,
                             spot_colors,
                         );
+                        if is_black != active_overprint {
+                            content.set_parameters(Name(if is_black {
+                                b"GS_OP"
+                            } else {
+                                b"GS_Normal"
+                            }));
+                            active_overprint = is_black;
+                        }
                         active_fill = line_color.clone();
+                    }
+                    let has_actual_text = !line.text.trim().is_empty();
+                    if has_actual_text {
+                        Self::begin_actual_text(&mut content, &line.text);
                     }
                     content.begin_text();
                     content.set_font(Name(font.resource.as_bytes()), line.height);
                     content.set_text_matrix([1.0, 0.0, 0.0, 1.0, origin_x + frame.rect.x, base_y]);
                     content.show(Str(&cids));
                     content.end_text();
+                    if has_actual_text {
+                        content.end_marked_content();
+                    }
                     continue;
                 }
 
@@ -1749,6 +1990,10 @@ impl PdfPrePressEngine {
                 let mut underlines: Vec<(f32, f32, f32, f32, Color)> = Vec::new();
                 let mut active_fake_bold = false;
                 let mut active_italic = false;
+                let has_actual_text = !line.text.trim().is_empty();
+                if has_actual_text {
+                    Self::begin_actual_text(&mut content, &line.text);
+                }
                 content.begin_text();
                 let mut writer = LineTextWriter::default();
                 for g in &line.glyphs {
@@ -1783,18 +2028,28 @@ impl PdfPrePressEngine {
                     let glyph_color = line.color_of(g).unwrap_or(&default_black);
                     if *glyph_color != active_fill {
                         writer.flush(&mut content);
-                        Self::apply_fill_color(
+                        let is_black = Self::apply_fill_color(
                             &mut content,
                             glyph_color,
                             color_profile,
+                            color_transform,
                             spot_colors,
                         );
+                        if is_black != active_overprint {
+                            content.set_parameters(Name(if is_black {
+                                b"GS_OP"
+                            } else {
+                                b"GS_Normal"
+                            }));
+                            active_overprint = is_black;
+                        }
                         active_fill = glyph_color.clone();
                         if active_fake_bold {
                             Self::apply_stroke_color(
                                 &mut content,
                                 glyph_color,
                                 color_profile,
+                                color_transform,
                                 spot_colors,
                             );
                         }
@@ -1806,6 +2061,7 @@ impl PdfPrePressEngine {
                                 &mut content,
                                 glyph_color,
                                 color_profile,
+                                color_transform,
                                 spot_colors,
                             );
                             content.set_line_width((size * 0.03).max(0.15));
@@ -1882,14 +2138,26 @@ impl PdfPrePressEngine {
                     content.set_rise(0.0);
                 }
                 content.end_text();
+                if has_actual_text {
+                    content.end_marked_content();
+                }
 
                 for (x0, x1, uy, thickness, ucolor) in underlines {
                     content.set_line_width(thickness);
-                    Self::apply_stroke_color(&mut content, &ucolor, color_profile, spot_colors);
+                    Self::apply_stroke_color(
+                        &mut content,
+                        &ucolor,
+                        color_profile,
+                        color_transform,
+                        spot_colors,
+                    );
                     content.move_to(x0, uy);
                     content.line_to(x1, uy);
                     content.stroke();
                 }
+            }
+            if needs_spine_clip {
+                content.restore_state();
             }
         }
 
@@ -1922,9 +2190,13 @@ impl PdfPrePressEngine {
 
                 let draw_shaped = |content: &mut Content,
                                    run: &tok_typeset::shaper::ShapedRun,
+                                   logical_text: &str,
                                    start_x: f32,
                                    base_y: f32| {
                     let mut pen_x = start_x;
+                    if !logical_text.trim().is_empty() {
+                        Self::begin_actual_text(content, logical_text);
+                    }
                     content.begin_text();
                     content.set_font(Name(font.resource.as_bytes()), size);
                     for g in &run.glyphs {
@@ -1939,10 +2211,16 @@ impl PdfPrePressEngine {
                         pen_x += g.x_advance;
                     }
                     content.end_text();
+                    if !logical_text.trim().is_empty() {
+                        content.end_marked_content();
+                    }
                 };
 
                 if active_fill != default_black {
                     content.set_fill_cmyk(0.0, 0.0, 0.0, 1.0);
+                    if !active_overprint {
+                        content.set_parameters(Name(b"GS_OP"));
+                    }
                     active_fill = default_black.clone();
                 }
 
@@ -1959,13 +2237,13 @@ impl PdfPrePressEngine {
                     if !combined.is_empty() {
                         let run = shape_running_header(font_bytes, &combined, size);
                         let start_x = (left + right - run.total_width_pt) * 0.5;
-                        draw_shaped(&mut content, &run, start_x, y);
+                        draw_shaped(&mut content, &run, &combined, start_x, y);
                     }
                 } else {
                     if !header_text.is_empty() {
                         let run = shape_running_header(font_bytes, header_text, size);
                         let start_x = (left + right - run.total_width_pt) * 0.5;
-                        draw_shaped(&mut content, &run, start_x, y);
+                        draw_shaped(&mut content, &run, header_text, start_x, y);
                     }
                     let folio_run = shape_running_header(font_bytes, folio, size);
                     let folio_on_left = (rh.folio_position
@@ -1978,7 +2256,7 @@ impl PdfPrePressEngine {
                     } else {
                         (right - folio_run.total_width_pt).max(left)
                     };
-                    draw_shaped(&mut content, &folio_run, folio_x, y);
+                    draw_shaped(&mut content, &folio_run, folio, folio_x, y);
                 }
             }
         }
@@ -2060,6 +2338,7 @@ impl PdfPrePressEngine {
                         .chars()
                         .any(|ch| ('\u{0590}'..='\u{05FF}').contains(&ch));
                     let mut pen_x = if is_rtl { left_x + total_width } else { left_x };
+                    Self::begin_actual_text(&mut content, &p_box.page_number_gematria);
                     content.begin_text();
                     content.set_font(Name(font.resource.as_bytes()), folio_font_size);
                     for (cid, adv) in &glyphs {
@@ -2073,6 +2352,7 @@ impl PdfPrePressEngine {
                         }
                     }
                     content.end_text();
+                    content.end_marked_content();
                 }
             }
         }
@@ -2983,5 +3263,141 @@ mod tests {
             s.matches("BT\n").count() >= 2,
             "Both running header text and folio must render as BT..ET blocks"
         );
+    }
+
+    fn extract_pdf_actual_texts(pdf_bytes: &[u8]) -> Vec<String> {
+        let mut results = Vec::new();
+        let needle = b"/ActualText <";
+        let streams = decompress_flate_streams(pdf_bytes);
+        let mut haystacks: Vec<&[u8]> = vec![pdf_bytes];
+        for s in &streams {
+            haystacks.push(s.as_slice());
+        }
+        for data in haystacks {
+            let mut off = 0usize;
+            while let Some(rel) = data[off..]
+                .windows(needle.len())
+                .position(|w| w == needle)
+            {
+                let start = off + rel + needle.len();
+                if let Some(end_rel) = data[start..].iter().position(|&b| b == b'>') {
+                    let hex = std::str::from_utf8(&data[start..start + end_rel]).unwrap_or("");
+                    let clean: String = hex.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+                    let raw: Vec<u8> = (0..clean.len() / 2)
+                        .filter_map(|i| u8::from_str_radix(&clean[i * 2..i * 2 + 2], 16).ok())
+                        .collect();
+                    if let Some(decoded) = ToUnicodeCMap::decode_actual_text_utf16be(&raw) {
+                        results.push(decoded);
+                    }
+                    off = start + end_rel + 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        results
+    }
+
+    #[test]
+    fn hebrew_niqqud_tounicode_and_actual_text_roundtrip() {
+        let sample = "בְּרֵאשִׁית בָּרָא אֱלֹהִים";
+        let lines = typeset(sample, "Noto Serif Hebrew");
+        let bytes = PdfPrePressEngine::export_pdf(
+            &[page_with(lines)],
+            &PdfExportOptions {
+                compress_streams: false,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let s = String::from_utf8_lossy(&bytes);
+        assert!(s.contains("/ToUnicode"), "Must emit /ToUnicode stream");
+        assert!(s.contains("begincmap"), "CMap must contain begincmap");
+        assert!(
+            s.contains("beginbfrange") || s.contains("beginbfchar"),
+            "CMap must contain mappings"
+        );
+        let actual_texts = extract_pdf_actual_texts(&bytes);
+        assert!(
+            !actual_texts.is_empty(),
+            "Must emit /ActualText marked-content entries"
+        );
+        let joined = actual_texts.join(" ");
+        // Compare canonical sequences (ignoring combining-mark ordering differences between input and NFC output)
+        let strip_order = |s: &str| -> String {
+            let mut out: Vec<char> = s.chars().collect();
+            let mut i = 0;
+            while i < out.len() {
+                if ('\u{0591}'..='\u{05C7}').contains(&out[i]) {
+                    let start = i;
+                    while i < out.len() && ('\u{0591}'..='\u{05C7}').contains(&out[i]) {
+                        i += 1;
+                    }
+                    out[start..i].sort();
+                } else {
+                    i += 1;
+                }
+            }
+            out.into_iter().collect()
+        };
+        assert!(
+            strip_order(&joined).contains(&strip_order("בְּרֵאשִׁית")),
+            "Decoded /ActualText must preserve logical Hebrew + niqqud, got: {joined}"
+        );
+    }
+
+    #[test]
+    fn overprint_separation_all_registration_circle_and_hierarchy_bookmarks() {
+        let lines = typeset("שלום עולם", "Noto Serif Hebrew");
+        let p0 = page_with(lines.clone());
+        let p1 = PageLayoutBox {
+            page_index: 1,
+            page_number_gematria: "ב׳".to_string(),
+            ..page_with(lines)
+        };
+        let opts = PdfExportOptions {
+            standard: PdfXStandard::PdfX4,
+            compress_streams: false,
+            draw_crop_marks: true,
+            draw_registration_marks: true,
+            bookmarks: vec![
+                PdfBookmark {
+                    title: "פרק א".to_string(),
+                    page_index: 0,
+                    y_pt: 780.0,
+                    level: 1,
+                },
+                PdfBookmark {
+                    title: "סעיף א".to_string(),
+                    page_index: 0,
+                    y_pt: 600.0,
+                    level: 2,
+                },
+                PdfBookmark {
+                    title: "פרק ב".to_string(),
+                    page_index: 1,
+                    y_pt: 780.0,
+                    level: 1,
+                },
+            ],
+            links: vec![PdfLinkAnnotation {
+                source_page_index: 0,
+                rect: [50.0, 50.0, 200.0, 70.0],
+                target_page_index: 0,
+                target_y_pt: 0.0,
+                target_uri: Some("https://example.com".to_string()),
+            }],
+            ..Default::default()
+        };
+        let bytes = PdfPrePressEngine::export_pdf(&[p0, p1], &opts).unwrap();
+        let s = String::from_utf8_lossy(&bytes);
+        assert!(s.contains("/GS_OP"), "Expected /GS_OP ExtGState");
+        assert!(s.contains("/OP true") && s.contains("/op true") && s.contains("/OPM 1"));
+        assert!(s.contains("/Separation /All"), "Expected /Separation /All");
+        assert!(s.contains("/CS_All CS"), "Crop/reg marks must use /CS_All");
+        assert!(s.contains(" c\n"), "Registration circle must emit Bezier curves");
+        assert!(s.contains("/Outlines"), "Expected /Outlines dictionary");
+        assert!(s.contains("/S /URI"), "Expected external URI link action");
+        assert!(s.contains("https://example.com"));
     }
 }

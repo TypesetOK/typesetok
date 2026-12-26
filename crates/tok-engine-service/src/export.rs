@@ -218,6 +218,7 @@ pub fn render_pdf_bytes(
         }
         None => pages,
     };
+    let (bookmarks, links) = collect_bookmarks_and_links(doc, pages);
     let options = PdfExportOptions {
         standard: req.standard,
         color_profile: req.color_profile,
@@ -241,8 +242,8 @@ pub fn render_pdf_bytes(
         imposition: req.imposition.clone(),
         rendering_intent: req.rendering_intent,
         external_icc_profile: req.external_icc_profile.clone(),
-        bookmarks: Vec::new(),
-        links: Vec::new(),
+        bookmarks,
+        links,
         output_condition_identifier: None,
     };
 
@@ -251,6 +252,175 @@ pub fn render_pdf_bytes(
         &options,
         font_manager,
     )?)
+}
+
+fn collect_bookmarks_and_links(
+    doc: &DocumentRoot,
+    pages: &[PageLayoutBox],
+) -> (
+    Vec<tok_pdf::pdf_engine::PdfBookmark>,
+    Vec<tok_pdf::pdf_engine::PdfLinkAnnotation>,
+) {
+    use std::collections::{HashMap, HashSet};
+    use tok_core::outline::HierarchyLevel;
+    use tok_pdf::pdf_engine::{PdfBookmark, PdfLinkAnnotation};
+
+    let mut heading_meta: HashMap<tok_core::id::NodeId, (u8, String)> = HashMap::new();
+    let mut para_urls: HashMap<tok_core::id::NodeId, Vec<String>> = HashMap::new();
+    let mut para_xrefs: HashMap<tok_core::id::NodeId, Vec<tok_core::id::NodeId>> = HashMap::new();
+
+    for sec in &doc.sections {
+        for flow in &sec.flows {
+            for p in &flow.paragraphs {
+                let lvl = match p.heading_level {
+                    Some(HierarchyLevel::Volume) | Some(HierarchyLevel::Part) => Some(1u8),
+                    Some(HierarchyLevel::Chapter) => Some(1u8),
+                    Some(HierarchyLevel::Section) => Some(2u8),
+                    Some(HierarchyLevel::Subsection) => Some(3u8),
+                    Some(HierarchyLevel::Clause) => Some(4u8),
+                    Some(HierarchyLevel::Custom(_)) => Some(3u8),
+                    None => {
+                        let low = p.style_id.to_ascii_lowercase();
+                        if low.contains("heading-1") || low.contains("title") || low == "h1" {
+                            Some(1u8)
+                        } else if low.contains("heading-2") || low == "h2" {
+                            Some(2u8)
+                        } else if low.contains("heading-3") || low == "h3" {
+                            Some(3u8)
+                        } else {
+                            None
+                        }
+                    }
+                };
+                if let Some(level) = lvl {
+                    let title = p.text.trim();
+                    if !title.is_empty() {
+                        heading_meta.insert(p.id, (level, title.chars().take(120).collect()));
+                    }
+                }
+                // Extract HTTP/HTTPS/mailto links from paragraph text
+                let mut urls = Vec::new();
+                for token in p.text.split_whitespace() {
+                    let cleaned = token.trim_matches(|c: char| {
+                        matches!(c, '(' | ')' | '[' | ']' | '<' | '>' | ',' | '.' | ';' | '"' | '\'')
+                    });
+                    if cleaned.starts_with("https://")
+                        || cleaned.starts_with("http://")
+                        || cleaned.starts_with("mailto:")
+                    {
+                        urls.push(cleaned.to_string());
+                    }
+                }
+                if !urls.is_empty() {
+                    para_urls.insert(p.id, urls);
+                }
+            }
+        }
+    }
+
+    // Also include explicit cross-references from document metadata/anchors if present
+    if let Some(xrefs) = doc
+        .metadata
+        .document_settings
+        .as_ref()
+        .and_then(|s| s.get("crossReferences"))
+        .and_then(|v| v.as_array())
+    {
+        for x in xrefs {
+            if let (Some(src), Some(dst)) = (
+                x.get("sourceParagraphId")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| tok_core::id::Ulid::from_string(s).ok())
+                    .map(tok_core::id::NodeId),
+                x.get("targetParagraphId")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| tok_core::id::Ulid::from_string(s).ok())
+                    .map(tok_core::id::NodeId),
+            ) {
+                para_xrefs.entry(src).or_default().push(dst);
+            }
+        }
+    }
+
+    let mut para_locations: HashMap<tok_core::id::NodeId, (usize, f32)> = HashMap::new();
+    let mut bookmarks: Vec<PdfBookmark> = Vec::new();
+    let mut seen_headings: HashSet<tok_core::id::NodeId> = HashSet::new();
+    let mut links: Vec<PdfLinkAnnotation> = Vec::new();
+
+    for (page_idx, page) in pages.iter().enumerate() {
+        let ph = page.dimensions.height;
+        for frame in &page.frames {
+            for line in &frame.lines {
+                if let Some(pid) = line.paragraph_id {
+                    let pdf_y = (ph - (frame.rect.y + line.baseline_y)).max(0.0);
+                    para_locations.entry(pid).or_insert((page_idx, pdf_y));
+                    if !seen_headings.contains(&pid) {
+                        if let Some((level, title)) = heading_meta.get(&pid) {
+                            seen_headings.insert(pid);
+                            bookmarks.push(PdfBookmark {
+                                title: title.clone(),
+                                page_index: page_idx,
+                                y_pt: (pdf_y + line.height).min(ph),
+                                level: *level,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Create URI and internal GoTo link annotations for matched lines
+    let mut seen_uri_para: HashSet<tok_core::id::NodeId> = HashSet::new();
+    let mut seen_xref_para: HashSet<tok_core::id::NodeId> = HashSet::new();
+    for (page_idx, page) in pages.iter().enumerate() {
+        let ph = page.dimensions.height;
+        for frame in &page.frames {
+            for line in &frame.lines {
+                let Some(pid) = line.paragraph_id else {
+                    continue;
+                };
+                let pdf_y_bot = (ph - (frame.rect.y + line.baseline_y)).max(0.0);
+                let pdf_y_top = (pdf_y_bot + line.height.max(10.0)).min(ph);
+                let rect = [
+                    frame.rect.x + line.x_offset,
+                    pdf_y_bot,
+                    frame.rect.x + line.x_offset + line.width.max(20.0),
+                    pdf_y_top,
+                ];
+                if let Some(urls) = para_urls.get(&pid) {
+                    if seen_uri_para.insert(pid) {
+                        for url in urls {
+                            links.push(PdfLinkAnnotation {
+                                source_page_index: page_idx,
+                                rect,
+                                target_page_index: page_idx,
+                                target_y_pt: pdf_y_top,
+                                target_uri: Some(url.clone()),
+                            });
+                        }
+                    }
+                }
+                if let Some(targets) = para_xrefs.get(&pid) {
+                    if seen_xref_para.insert(pid) {
+                        for dst_pid in targets {
+                            if let Some(&(dst_page, dst_y)) = para_locations.get(dst_pid) {
+                                links.push(PdfLinkAnnotation {
+                                    source_page_index: page_idx,
+                                    rect,
+                                    target_page_index: dst_page,
+                                    target_y_pt: dst_y,
+                                    target_uri: None,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    (bookmarks, links)
 }
 
 /// Compiles typeset pages into pre-paginated HTML projection output.

@@ -20,6 +20,8 @@ pub struct SubsetFontResult {
     pub italic_angle: f32,
     pub cid_widths_1000: Vec<f32>,
     pub to_unicode_map: BTreeMap<u16, char>,
+    /// Multi-codepoint /ToUnicode mapping (1:N for ligatures and Niqqud/Taamim clusters).
+    pub to_unicode_multi: BTreeMap<u16, String>,
     pub gid_to_cid: BTreeMap<u16, u16>,
 }
 
@@ -65,6 +67,25 @@ impl FontSubsetter {
         glyph_char_pairs: &[(u16, Option<char>)],
     ) -> Result<SubsetFontResult, String> {
         Self::create_subset_at(font_data, 0, glyph_char_pairs)
+    }
+
+    /// Subsets the provided font data with optional 1:N Unicode cluster sequences
+    /// (for ligatures and base + Niqqud/Taamim sequences).
+    pub fn create_subset_with_clusters(
+        font_data: &[u8],
+        face_index: u32,
+        glyph_char_pairs: &[(u16, Option<char>)],
+        cluster_sequences: &BTreeMap<u16, String>,
+    ) -> Result<SubsetFontResult, String> {
+        let mut res = Self::create_subset_at(font_data, face_index, glyph_char_pairs)?;
+        for (&orig_gid, seq) in cluster_sequences {
+            if !seq.is_empty() {
+                if let Some(&cid) = res.gid_to_cid.get(&orig_gid) {
+                    res.to_unicode_multi.insert(cid, seq.clone());
+                }
+            }
+        }
+        Ok(res)
     }
 
     /// Subsets the provided TrueType/OpenType font data at `face_index` (supporting `.ttc` and CFF `.otf`).
@@ -142,9 +163,13 @@ impl FontSubsetter {
 
         // Build /ToUnicode map (first known character wins for a glyph)
         let mut to_unicode_map = BTreeMap::new();
+        let mut to_unicode_multi = BTreeMap::new();
         for &(gid, maybe_char) in glyph_char_pairs {
             if let (Some(ch), Some(&new_cid)) = (maybe_char, gid_to_cid.get(&gid)) {
                 to_unicode_map.entry(new_cid).or_insert(ch);
+                to_unicode_multi
+                    .entry(new_cid)
+                    .or_insert_with(|| ch.to_string());
             }
         }
 
@@ -174,6 +199,7 @@ impl FontSubsetter {
             italic_angle: face.italic_angle().unwrap_or(0.0),
             cid_widths_1000,
             to_unicode_map,
+            to_unicode_multi,
             gid_to_cid,
         })
     }

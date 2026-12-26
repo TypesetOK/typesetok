@@ -1,6 +1,7 @@
 //! Pre-press page boxes (MediaBox, BleedBox, TrimBox, CropBox) and Vector Printer Marks.
 
-use pdf_writer::Content;
+use pdf_writer::types::ColorSpaceOperand;
+use pdf_writer::{Content, Name};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PrePressPageBoxes {
@@ -60,14 +61,28 @@ impl PrePressPageBoxes {
         }
     }
 
+    fn set_registration_stroke(content: &mut Content, all_cs_name: Option<&str>) {
+        if let Some(cs_name) = all_cs_name {
+            content.set_stroke_color_space(ColorSpaceOperand::Named(Name(cs_name.as_bytes())));
+            content.set_stroke_color([1.0]);
+        } else {
+            content.set_stroke_cmyk(1.0, 1.0, 1.0, 1.0);
+        }
+    }
+
     /// Emits PDF vector content stream operators to draw precision crop marks in the slug area.
     pub fn draw_crop_marks(&self, content: &mut Content) {
+        self.draw_crop_marks_with_all(content, None);
+    }
+
+    /// Emits precision crop marks using the `/Separation /All` color space resource when provided.
+    pub fn draw_crop_marks_with_all(&self, content: &mut Content, all_cs_name: Option<&str>) {
         let [x1, y1, x2, y2] = self.trim_box;
         let mark_len = 14.17; // 5mm
         let mark_offset = 5.67; // 2mm away from trim line
 
         content.set_line_width(0.25);
-        content.set_stroke_cmyk(1.0, 1.0, 1.0, 1.0);
+        Self::set_registration_stroke(content, all_cs_name);
 
         // Bottom-left corner marks
         content.move_to(x1 - mark_offset - mark_len, y1);
@@ -102,17 +117,28 @@ impl PrePressPageBoxes {
         content.stroke();
     }
 
-    /// Emits PDF vector content stream operators to draw registration crosshairs (צלבי רישום)
+    /// Emits PDF vector content stream operators to draw registration crosshairs and target circles
     /// centered along all four slug edges using 100% all-plates registration ink.
     pub fn draw_registration_marks(&self, content: &mut Content) {
+        self.draw_registration_marks_with_all(content, None);
+    }
+
+    /// Emits registration crosshairs + concentric target circle using `/Separation /All` when provided.
+    pub fn draw_registration_marks_with_all(
+        &self,
+        content: &mut Content,
+        all_cs_name: Option<&str>,
+    ) {
         let [x1, y1, x2, y2] = self.trim_box;
         let mid_x = (x1 + x2) * 0.5;
         let mid_y = (y1 + y2) * 0.5;
         let offset = 11.34; // 4mm outside trim
         let arm = 4.5;
+        let r = 2.8;
+        let k = r * 0.552_284_8; // cubic Bezier approximation for quarter-circle
 
         content.set_line_width(0.25);
-        content.set_stroke_cmyk(1.0, 1.0, 1.0, 1.0);
+        Self::set_registration_stroke(content, all_cs_name);
 
         let centers = [
             (mid_x, y1 - offset),
@@ -121,11 +147,20 @@ impl PrePressPageBoxes {
             (x2 + offset, mid_y),
         ];
         for (cx, cy) in centers {
+            // Crosshair lines
             content.move_to(cx - arm, cy);
             content.line_to(cx + arm, cy);
             content.stroke();
             content.move_to(cx, cy - arm);
             content.line_to(cx, cy + arm);
+            content.stroke();
+            // Concentric target circle (4 cubic Bezier segments)
+            content.move_to(cx + r, cy);
+            content.cubic_to(cx + r, cy + k, cx + k, cy + r, cx, cy + r);
+            content.cubic_to(cx - k, cy + r, cx - r, cy + k, cx - r, cy);
+            content.cubic_to(cx - r, cy - k, cx - k, cy - r, cx, cy - r);
+            content.cubic_to(cx + k, cy - r, cx + r, cy - k, cx + r, cy);
+            content.close_path();
             content.stroke();
         }
     }

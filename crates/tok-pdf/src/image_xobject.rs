@@ -126,8 +126,8 @@ pub fn decode_image_page(
     }
 }
 
-/// Inspects width and height in pixels from raw PNG, JPEG, or TIFF bytes without full pixel decoding
-/// where possible.
+/// Inspects width and height in pixels from raw PNG, JPEG, TIFF, or WebP bytes without full pixel
+/// decoding where possible.
 pub fn inspect_image_dimensions(bytes: &[u8]) -> Result<(u32, u32), ImageDecodeError> {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
         if bytes.len() < 24 || &bytes[12..16] != b"IHDR" {
@@ -149,7 +149,40 @@ pub fn inspect_image_dimensions(bytes: &[u8]) -> Result<(u32, u32), ImageDecodeE
             .ok_or_else(|| ImageDecodeError::InvalidTiff("TIFF contains no pages".into()))?;
         return Ok((first.width, first.height));
     }
+    if let Some(dims) = inspect_webp_dimensions(bytes) {
+        return Ok(dims);
+    }
     Err(ImageDecodeError::UnsupportedFormat)
+}
+
+/// Sniffs `(width, height)` from WebP containers (`VP8X`, `VP8 `, `VP8L`).
+pub fn inspect_webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 20 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return None;
+    }
+    let chunk = &bytes[12..16];
+    if chunk == b"VP8X" && bytes.len() >= 30 {
+        let w = 1 + u32::from_le_bytes([bytes[24], bytes[25], bytes[26], 0]);
+        let h = 1 + u32::from_le_bytes([bytes[27], bytes[28], bytes[29], 0]);
+        return Some((w, h));
+    }
+    if chunk == b"VP8 " && bytes.len() >= 30 && bytes[23] == 0x9D && bytes[24] == 0x01 && bytes[25] == 0x2A {
+        let w = (u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3FFF) as u32;
+        let h = (u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3FFF) as u32;
+        if w > 0 && h > 0 {
+            return Some((w, h));
+        }
+    }
+    if chunk == b"VP8L" && bytes.len() >= 25 && bytes[20] == 0x2F {
+        let b0 = bytes[21] as u32;
+        let b1 = bytes[22] as u32;
+        let b2 = bytes[23] as u32;
+        let b3 = bytes[24] as u32;
+        let w = 1 + (b0 | ((b1 & 0x3F) << 8));
+        let h = 1 + (((b1 >> 6) | (b2 << 2) | ((b3 & 0x0F) << 10)));
+        return Some((w, h));
+    }
+    None
 }
 
 #[inline]
@@ -226,7 +259,47 @@ fn unfilter_scanlines(
     Ok(recon)
 }
 
-/// Decodes 8-bit non-interlaced PNG bytes (`0` Gray, `2` RGB, `3` Palette, `4` GrayA, `6` RGBA).
+/// Unpacks a PNG scanline into 8-bit sample values (supports 1, 2, 4, 8, and 16 bit depths).
+fn normalize_png_row_to_u8(
+    row: &[u8],
+    pixel_count: usize,
+    channels: usize,
+    bit_depth: u8,
+    scale_gray: bool,
+) -> Vec<u8> {
+    let total_samples = pixel_count * channels;
+    let mut out = Vec::with_capacity(total_samples);
+    match bit_depth {
+        8 => out.extend_from_slice(&row[..total_samples.min(row.len())]),
+        16 => {
+            for pair in row.chunks_exact(2).take(total_samples) {
+                out.push(pair[0]); // high byte of big-endian 16-bit sample
+            }
+        }
+        1 | 2 | 4 => {
+            let mask = (1u8 << bit_depth) - 1;
+            let samples_per_byte = 8 / bit_depth as usize;
+            let scale = if scale_gray { 255 / mask } else { 1 };
+            let mut produced = 0usize;
+            'outer: for &byte in row {
+                for shift_idx in 0..samples_per_byte {
+                    if produced >= total_samples {
+                        break 'outer;
+                    }
+                    let shift = 8 - bit_depth * (shift_idx as u8 + 1);
+                    let raw = (byte >> shift) & mask;
+                    out.push(raw * scale);
+                    produced += 1;
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// Decodes PNG bytes supporting color types `0/2/3/4/6`, bit depths `1/2/4/8/16`,
+/// Adam7 interlacing, `pHYs` DPI metadata, and embedded `iCCP` ICC profiles.
 pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
     if bytes.len() < 33 || !bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
         return Err(ImageDecodeError::InvalidPng(
@@ -239,10 +312,14 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
     let mut height = 0u32;
     let mut bit_depth = 0u8;
     let mut color_type = 0u8;
+    let mut interlace = 0u8;
     let mut ihdr_seen = false;
     let mut palette: Vec<[u8; 3]> = Vec::new();
     let mut trns_alpha: Vec<u8> = Vec::new();
     let mut idat = Vec::new();
+    let mut dpi_x: Option<f32> = None;
+    let mut dpi_y: Option<f32> = None;
+    let mut icc_profile: Option<Vec<u8>> = None;
 
     while pos + 12 <= bytes.len() {
         let len = u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]])
@@ -273,11 +350,11 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
                 ]);
                 bit_depth = chunk_data[8];
                 color_type = chunk_data[9];
-                let interlace = chunk_data[12];
-                if interlace != 0 {
-                    return Err(ImageDecodeError::InvalidPng(
-                        "interlaced PNG not supported".into(),
-                    ));
+                interlace = chunk_data[12];
+                if interlace > 1 {
+                    return Err(ImageDecodeError::InvalidPng(format!(
+                        "unsupported PNG interlace method {interlace}"
+                    )));
                 }
                 ihdr_seen = true;
             }
@@ -288,6 +365,42 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
             }
             b"tRNS" => {
                 trns_alpha.extend_from_slice(chunk_data);
+            }
+            b"pHYs" if chunk_data.len() >= 9 => {
+                let ppu_x = u32::from_be_bytes([
+                    chunk_data[0],
+                    chunk_data[1],
+                    chunk_data[2],
+                    chunk_data[3],
+                ]);
+                let ppu_y = u32::from_be_bytes([
+                    chunk_data[4],
+                    chunk_data[5],
+                    chunk_data[6],
+                    chunk_data[7],
+                ]);
+                let unit = chunk_data[8];
+                if unit == 1 && ppu_x > 0 && ppu_y > 0 {
+                    dpi_x = Some(ppu_x as f32 * 0.0254);
+                    dpi_y = Some(ppu_y as f32 * 0.0254);
+                }
+            }
+            b"iCCP" => {
+                if let Some(nul) = chunk_data.iter().position(|&b| b == 0) {
+                    if nul + 2 <= chunk_data.len() && chunk_data[nul + 1] == 0 {
+                        let compressed = &chunk_data[nul + 2..];
+                        if let Ok(icc) =
+                            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
+                                compressed,
+                                8 * 1024 * 1024,
+                            )
+                        {
+                            if !icc.is_empty() {
+                                icc_profile = Some(icc);
+                            }
+                        }
+                    }
+                }
             }
             b"IDAT" => {
                 idat.extend_from_slice(chunk_data);
@@ -303,7 +416,15 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
             "missing or zero-sized IHDR".into(),
         ));
     }
-    if bit_depth != 8 {
+    let valid_depth = match color_type {
+        0 => matches!(bit_depth, 1 | 2 | 4 | 8 | 16),
+        2 => matches!(bit_depth, 8 | 16),
+        3 => matches!(bit_depth, 1 | 2 | 4 | 8),
+        4 => matches!(bit_depth, 8 | 16),
+        6 => matches!(bit_depth, 8 | 16),
+        _ => false,
+    };
+    if !valid_depth {
         return Err(ImageDecodeError::UnsupportedColorType(
             color_type, bit_depth,
         ));
@@ -328,8 +449,82 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
             ))
         }
     };
-    let row_bytes = w * channels;
-    let recon = unfilter_scanlines(&raw, w, h, channels, row_bytes)?;
+    let bits_per_pixel = channels * bit_depth as usize;
+    let bpp = bits_per_pixel.div_ceil(8).max(1);
+    let scale_gray = color_type == 0;
+
+    let recon = if interlace == 0 {
+        let row_bytes = (w * bits_per_pixel).div_ceil(8);
+        let unfiltered = unfilter_scanlines(&raw, w, h, bpp, row_bytes)?;
+        if bit_depth == 8 {
+            unfiltered
+        } else {
+            let mut out = Vec::with_capacity(w * h * channels);
+            for y in 0..h {
+                let row = &unfiltered[y * row_bytes..(y + 1) * row_bytes];
+                out.extend_from_slice(&normalize_png_row_to_u8(
+                    row,
+                    w,
+                    channels,
+                    bit_depth,
+                    scale_gray,
+                ));
+            }
+            out
+        }
+    } else {
+        // Adam7 interlacing: 7 passes
+        const X_START: [usize; 7] = [0, 4, 0, 2, 0, 1, 0];
+        const Y_START: [usize; 7] = [0, 0, 4, 0, 2, 0, 1];
+        const X_STEP: [usize; 7] = [8, 8, 4, 4, 2, 2, 1];
+        const Y_STEP: [usize; 7] = [8, 8, 8, 4, 4, 2, 2];
+
+        let mut out = vec![0u8; w * h * channels];
+        let mut cursor = 0usize;
+        for pass in 0..7 {
+            let pw = if w > X_START[pass] {
+                (w - X_START[pass] - 1) / X_STEP[pass] + 1
+            } else {
+                0
+            };
+            let ph = if h > Y_START[pass] {
+                (h - Y_START[pass] - 1) / Y_STEP[pass] + 1
+            } else {
+                0
+            };
+            if pw == 0 || ph == 0 {
+                continue;
+            }
+            let p_row_bytes = (pw * bits_per_pixel).div_ceil(8);
+            let pass_len = ph * (1 + p_row_bytes);
+            if cursor + pass_len > raw.len() {
+                return Err(ImageDecodeError::InvalidPng(
+                    "truncated Adam7 interlaced IDAT".into(),
+                ));
+            }
+            let unfiltered = unfilter_scanlines(
+                &raw[cursor..cursor + pass_len],
+                pw,
+                ph,
+                bpp,
+                p_row_bytes,
+            )?;
+            cursor += pass_len;
+            for py in 0..ph {
+                let row = &unfiltered[py * p_row_bytes..(py + 1) * p_row_bytes];
+                let norm = normalize_png_row_to_u8(row, pw, channels, bit_depth, scale_gray);
+                let dst_y = Y_START[pass] + py * Y_STEP[pass];
+                for px in 0..pw {
+                    let dst_x = X_START[pass] + px * X_STEP[pass];
+                    let src_off = px * channels;
+                    let dst_off = (dst_y * w + dst_x) * channels;
+                    out[dst_off..dst_off + channels]
+                        .copy_from_slice(&norm[src_off..src_off + channels]);
+                }
+            }
+        }
+        out
+    };
 
     match color_type {
         0 => Ok(DecodedImage {
@@ -340,9 +535,9 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
             alpha: None,
             raw_jpeg_bytes: None,
             jpeg_cmyk_inverted: false,
-            dpi_x: None,
-            dpi_y: None,
-            icc_profile: None,
+            dpi_x,
+            dpi_y,
+            icc_profile,
             page_count: None,
         }),
         4 => {
@@ -360,9 +555,9 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
                 alpha: Some(alpha),
                 raw_jpeg_bytes: None,
                 jpeg_cmyk_inverted: false,
-                dpi_x: None,
-                dpi_y: None,
-                icc_profile: None,
+                dpi_x,
+                dpi_y,
+                icc_profile,
                 page_count: None,
             })
         }
@@ -374,9 +569,9 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
             alpha: None,
             raw_jpeg_bytes: None,
             jpeg_cmyk_inverted: false,
-            dpi_x: None,
-            dpi_y: None,
-            icc_profile: None,
+            dpi_x,
+            dpi_y,
+            icc_profile,
             page_count: None,
         }),
         6 => {
@@ -396,9 +591,9 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
                 alpha: Some(alpha),
                 raw_jpeg_bytes: None,
                 jpeg_cmyk_inverted: false,
-                dpi_x: None,
-                dpi_y: None,
-                icc_profile: None,
+                dpi_x,
+                dpi_y,
+                icc_profile,
                 page_count: None,
             })
         }
@@ -424,9 +619,9 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
                 alpha,
                 raw_jpeg_bytes: None,
                 jpeg_cmyk_inverted: false,
-                dpi_x: None,
-                dpi_y: None,
-                icc_profile: None,
+                dpi_x,
+                dpi_y,
+                icc_profile,
                 page_count: None,
             })
         }
@@ -436,7 +631,7 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
     }
 }
 
-/// Parses SOF0 / SOF2 JPEG markers and Adobe APP14 CMYK inversion flag without external crates.
+/// Parses SOF0 / SOF2 JPEG markers, APP0 JFIF DPI, APP2 ICC profile, and Adobe APP14 CMYK flag.
 pub fn decode_jpeg_headers(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeError> {
     if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
         return Err(ImageDecodeError::InvalidJpeg("missing SOI marker".into()));
@@ -446,6 +641,10 @@ pub fn decode_jpeg_headers(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeErro
     let mut height = 0u32;
     let mut components = 0u8;
     let mut adobe_transform: Option<u8> = None;
+    let mut dpi_x: Option<f32> = None;
+    let mut dpi_y: Option<f32> = None;
+    let mut icc_chunks: std::collections::BTreeMap<u8, Vec<u8>> = std::collections::BTreeMap::new();
+    let mut icc_expected_count: Option<u8> = None;
 
     while pos + 4 <= bytes.len() {
         while pos < bytes.len() && bytes[pos] != 0xFF {
@@ -477,6 +676,36 @@ pub fn decode_jpeg_headers(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeErro
             ));
         }
         let seg = &bytes[pos + 2..pos + seg_len];
+
+        // APP0 JFIF marker carries DPI density metadata
+        if marker == 0xE0 && seg.len() >= 14 && seg.starts_with(b"JFIF\0") {
+            let units = seg[7];
+            let x_dens = u16::from_be_bytes([seg[8], seg[9]]) as f32;
+            let y_dens = u16::from_be_bytes([seg[10], seg[11]]) as f32;
+            if x_dens > 0.0 && y_dens > 0.0 {
+                match units {
+                    1 => {
+                        dpi_x = Some(x_dens);
+                        dpi_y = Some(y_dens);
+                    }
+                    2 => {
+                        dpi_x = Some(x_dens * 2.54);
+                        dpi_y = Some(y_dens * 2.54);
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        // APP2 ICC_PROFILE marker carries embedded ICC profile chunks
+        if marker == 0xE2 && seg.len() > 14 && seg.starts_with(b"ICC_PROFILE\0") {
+            let seq_num = seg[12];
+            let seq_count = seg[13];
+            if seq_num >= 1 && seq_count >= 1 {
+                icc_expected_count = Some(seq_count);
+                icc_chunks.insert(seq_num, seg[14..].to_vec());
+            }
+        }
 
         // APP14 Adobe marker checks color transform for 4-component CMYK JPEGs
         if marker == 0xEE && seg.len() >= 12 && seg.starts_with(b"Adobe") {
@@ -526,6 +755,22 @@ pub fn decode_jpeg_headers(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeErro
         }
     };
 
+    let icc_profile = if let Some(total) = icc_expected_count {
+        if icc_chunks.len() == total as usize {
+            let mut merged = Vec::new();
+            for i in 1..=total {
+                if let Some(chunk) = icc_chunks.get(&i) {
+                    merged.extend_from_slice(chunk);
+                }
+            }
+            (!merged.is_empty()).then_some(merged)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
     Ok(DecodedImage {
         width,
         height,
@@ -535,9 +780,9 @@ pub fn decode_jpeg_headers(bytes: &[u8]) -> Result<DecodedImage, ImageDecodeErro
         raw_jpeg_bytes: Some(bytes.to_vec()),
         jpeg_cmyk_inverted: color_model == ImageColorModel::Cmyk8
             && matches!(adobe_transform, Some(0) | Some(2)),
-        dpi_x: None,
-        dpi_y: None,
-        icc_profile: None,
+        dpi_x,
+        dpi_y,
+        icc_profile,
         page_count: None,
     })
 }
@@ -700,7 +945,8 @@ pub fn encode_image_xobject_data_with_transform(
             })
         }
         ImageColorModel::Cmyk8 => {
-            let out = if is_pdf_x1a {
+            let max_tac = profile.max_tac_percent();
+            let mut out = if is_pdf_x1a {
                 if let Some(ref alpha) = decoded.alpha {
                     let mut flattened = Vec::with_capacity(pixel_count * 4);
                     for idx in 0..pixel_count {
@@ -718,6 +964,22 @@ pub fn encode_image_xobject_data_with_transform(
             } else {
                 decoded.pixels
             };
+            // Enforce Total Area Coverage (TAC) limit on CMYK TIFF passthrough pixels
+            for px in out.chunks_exact_mut(4) {
+                let cmyk = crate::color::CmykColor::new(
+                    px[0] as f32 / 255.0,
+                    px[1] as f32 / 255.0,
+                    px[2] as f32 / 255.0,
+                    px[3] as f32 / 255.0,
+                );
+                if cmyk.total_ink_percent() > max_tac + 0.1 {
+                    let clamped = ColorManagementEngine::enforce_tac_limit(cmyk, max_tac);
+                    px[0] = (clamped.c.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    px[1] = (clamped.m.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    px[2] = (clamped.y.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    px[3] = (clamped.k.clamp(0.0, 1.0) * 255.0).round() as u8;
+                }
+            }
             Ok(PreparedImageXObject {
                 width: decoded.width,
                 height: decoded.height,
@@ -823,5 +1085,89 @@ mod tests {
         assert_eq!((w, h), (600, 300));
         // Placed in 144pt (2 inch) width => 600 * 72 / 144 = 300 DPI
         assert!((effective_dpi(w, 144.0) - 300.0).abs() < 1e-2);
+    }
+
+    #[test]
+    fn png_phys_dpi_iccp_and_1bit_4bit_16bit_decode() {
+        let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        let push_chunk = |dst: &mut Vec<u8>, tag: &[u8; 4], data: &[u8]| {
+            dst.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            dst.extend_from_slice(tag);
+            dst.extend_from_slice(data);
+            let mut crc_buf = Vec::with_capacity(4 + data.len());
+            crc_buf.extend_from_slice(tag);
+            crc_buf.extend_from_slice(data);
+            dst.extend_from_slice(&crc32(&crc_buf).to_be_bytes());
+        };
+        // 4x1 1-bit grayscale PNG: 0b1010_0000 -> [255, 0, 255, 0]
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&4u32.to_be_bytes());
+        ihdr.extend_from_slice(&1u32.to_be_bytes());
+        ihdr.extend_from_slice(&[1, 0, 0, 0, 0]);
+        push_chunk(&mut out, b"IHDR", &ihdr);
+        // pHYs: 11811 px/m ~= 300 DPI
+        let mut phys = Vec::new();
+        phys.extend_from_slice(&11811u32.to_be_bytes());
+        phys.extend_from_slice(&11811u32.to_be_bytes());
+        phys.push(1);
+        push_chunk(&mut out, b"pHYs", &phys);
+        // iCCP
+        let fake_icc = b"FAKE_ICC_DATA";
+        let mut iccp = b"TestProf\0\0".to_vec();
+        iccp.extend_from_slice(&miniz_oxide::deflate::compress_to_vec_zlib(fake_icc, 6));
+        push_chunk(&mut out, b"iCCP", &iccp);
+        // IDAT
+        let idat = miniz_oxide::deflate::compress_to_vec_zlib(&[0, 0b1010_0000], 6);
+        push_chunk(&mut out, b"IDAT", &idat);
+        push_chunk(&mut out, b"IEND", &[]);
+
+        let dec = decode_png(&out).unwrap();
+        assert_eq!(dec.pixels, vec![255, 0, 255, 0]);
+        assert!((dec.dpi_x.unwrap() - 300.0).abs() < 1.0);
+        assert_eq!(dec.icc_profile.as_deref(), Some(&fake_icc[..]));
+
+        // 16-bit RGB 1x1 PNG -> high bytes extracted
+        let mut png16 = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        let mut ihdr16 = Vec::new();
+        ihdr16.extend_from_slice(&1u32.to_be_bytes());
+        ihdr16.extend_from_slice(&1u32.to_be_bytes());
+        ihdr16.extend_from_slice(&[16, 2, 0, 0, 0]);
+        push_chunk(&mut png16, b"IHDR", &ihdr16);
+        let idat16 = miniz_oxide::deflate::compress_to_vec_zlib(&[0, 0xAA, 0x11, 0x55, 0x22, 0xCC, 0x33], 6);
+        push_chunk(&mut png16, b"IDAT", &idat16);
+        push_chunk(&mut png16, b"IEND", &[]);
+        let dec16 = decode_png(&png16).unwrap();
+        assert_eq!(dec16.pixels, vec![0xAA, 0x55, 0xCC]);
+    }
+
+    #[test]
+    fn jpeg_jfif_dpi_and_app2_icc_extraction() {
+        let mut jpeg = vec![0xFF, 0xD8];
+        // APP0 JFIF 300x300 DPI
+        jpeg.extend_from_slice(&[
+            0xFF, 0xE0, 0x00, 0x10,
+            b'J', b'F', b'I', b'F', 0x00,
+            1, 2, // version
+            1, // units = DPI
+            0x01, 0x2C, // X = 300
+            0x01, 0x2C, // Y = 300
+            0, 0, // thumb
+        ]);
+        // APP2 ICC_PROFILE chunk 1/1
+        let fake_icc = b"JPEGIcc";
+        let icc_seg_len = (2 + 12 + 2 + fake_icc.len()) as u16;
+        jpeg.extend_from_slice(&[0xFF, 0xE2]);
+        jpeg.extend_from_slice(&icc_seg_len.to_be_bytes());
+        jpeg.extend_from_slice(b"ICC_PROFILE\0");
+        jpeg.extend_from_slice(&[1, 1]);
+        jpeg.extend_from_slice(fake_icc);
+        // SOF0
+        jpeg.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x10, 0x00, 0x20, 0x01, 1, 0x11, 0]);
+        jpeg.extend_from_slice(&[0xFF, 0xD9]);
+
+        let dec = decode_jpeg_headers(&jpeg).unwrap();
+        assert_eq!((dec.width, dec.height), (32, 16));
+        assert!((dec.dpi_x.unwrap() - 300.0).abs() < 0.1);
+        assert_eq!(dec.icc_profile.as_deref(), Some(&fake_icc[..]));
     }
 }

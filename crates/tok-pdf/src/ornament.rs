@@ -5,6 +5,7 @@
 //! operators with quadratic-to-cubic Bézier elevation, Y-axis flipping, and
 //! ICC-managed CMYK or Spot `/Separation` colors.
 
+use crate::cmm::IccColorTransform;
 use crate::color::{CmykColor, ColorManagementEngine, IccProfileId};
 use pdf_writer::types::ColorSpaceOperand;
 use pdf_writer::{Content, Name, Ref};
@@ -539,6 +540,7 @@ impl SvgVectorCompiler {
         default_color: &Color,
         profile: IccProfileId,
         spot_colors: &BTreeMap<String, (String, Ref, CmykColor)>,
+        color_transform: Option<&IccColorTransform>,
     ) {
         match spec {
             PaintSpec::None => {}
@@ -552,11 +554,17 @@ impl SvgVectorCompiler {
                         return;
                     }
                 }
-                let cmyk = ColorManagementEngine::convert_color(default_color, profile);
+                let cmyk = match color_transform {
+                    Some(xf) => xf.convert_color(default_color),
+                    None => ColorManagementEngine::convert_color(default_color, profile),
+                };
                 content.set_fill_cmyk(cmyk.c, cmyk.m, cmyk.y, cmyk.k);
             }
             PaintSpec::ExplicitRgb(r, g, b) => {
-                let cmyk = ColorManagementEngine::rgb_to_cmyk_managed(*r, *g, *b, profile);
+                let cmyk = match color_transform {
+                    Some(xf) => xf.rgb_to_cmyk(*r, *g, *b),
+                    None => ColorManagementEngine::rgb_to_cmyk_managed(*r, *g, *b, profile),
+                };
                 content.set_fill_cmyk(cmyk.c, cmyk.m, cmyk.y, cmyk.k);
             }
         }
@@ -569,6 +577,7 @@ impl SvgVectorCompiler {
         default_color: &Color,
         profile: IccProfileId,
         spot_colors: &BTreeMap<String, (String, Ref, CmykColor)>,
+        color_transform: Option<&IccColorTransform>,
     ) {
         match spec {
             PaintSpec::None => {}
@@ -582,11 +591,17 @@ impl SvgVectorCompiler {
                         return;
                     }
                 }
-                let cmyk = ColorManagementEngine::convert_color(default_color, profile);
+                let cmyk = match color_transform {
+                    Some(xf) => xf.convert_color(default_color),
+                    None => ColorManagementEngine::convert_color(default_color, profile),
+                };
                 content.set_stroke_cmyk(cmyk.c, cmyk.m, cmyk.y, cmyk.k);
             }
             PaintSpec::ExplicitRgb(r, g, b) => {
-                let cmyk = ColorManagementEngine::rgb_to_cmyk_managed(*r, *g, *b, profile);
+                let cmyk = match color_transform {
+                    Some(xf) => xf.rgb_to_cmyk(*r, *g, *b),
+                    None => ColorManagementEngine::rgb_to_cmyk_managed(*r, *g, *b, profile),
+                };
                 content.set_stroke_cmyk(cmyk.c, cmyk.m, cmyk.y, cmyk.k);
             }
         }
@@ -894,14 +909,29 @@ impl SvgVectorCompiler {
         default_color: &Color,
         profile: IccProfileId,
         spot_colors: &BTreeMap<String, (String, Ref, CmykColor)>,
+        color_transform: Option<&IccColorTransform>,
     ) -> (bool, bool) {
         let do_fill = !matches!(fill, PaintSpec::None);
         let do_stroke = !matches!(stroke, PaintSpec::None);
         if do_fill {
-            Self::set_fill_paint(content, fill, default_color, profile, spot_colors);
+            Self::set_fill_paint(
+                content,
+                fill,
+                default_color,
+                profile,
+                spot_colors,
+                color_transform,
+            );
         }
         if do_stroke {
-            Self::set_stroke_paint(content, stroke, default_color, profile, spot_colors);
+            Self::set_stroke_paint(
+                content,
+                stroke,
+                default_color,
+                profile,
+                spot_colors,
+                color_transform,
+            );
             content.set_line_width((stroke_width * scale).max(0.25));
         }
         (do_fill, do_stroke)
@@ -940,6 +970,33 @@ impl SvgVectorCompiler {
         default_color: &Color,
         profile: IccProfileId,
         spot_colors: &BTreeMap<String, (String, Ref, CmykColor)>,
+        content: &mut Content,
+    ) -> Result<usize, String> {
+        Self::compile_into_content_with_transform(
+            svg,
+            pdf_x,
+            pdf_y,
+            width_pt,
+            height_pt,
+            default_color,
+            profile,
+            spot_colors,
+            None,
+            content,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_into_content_with_transform(
+        svg: &str,
+        pdf_x: f32,
+        pdf_y: f32,
+        width_pt: f32,
+        height_pt: f32,
+        default_color: &Color,
+        profile: IccProfileId,
+        spot_colors: &BTreeMap<String, (String, Ref, CmykColor)>,
+        color_transform: Option<&IccColorTransform>,
         content: &mut Content,
     ) -> Result<usize, String> {
         let mut vb_x = 0.0_f32;
@@ -1049,6 +1106,7 @@ impl SvgVectorCompiler {
                         default_color,
                         profile,
                         spot_colors,
+                        color_transform,
                     );
                     if do_fill || do_stroke {
                         Self::emit_path_d(content, &d, &map_pt);
@@ -1071,6 +1129,7 @@ impl SvgVectorCompiler {
                         default_color,
                         profile,
                         spot_colors,
+                        color_transform,
                     );
                     if do_fill || do_stroke {
                         let (p0x, p0y) = map_pt(x, y);
@@ -1101,6 +1160,7 @@ impl SvgVectorCompiler {
                         default_color,
                         profile,
                         spot_colors,
+                        color_transform,
                     );
                     if do_fill || do_stroke {
                         Self::emit_ellipse_path(content, cx, cy, r, r, &map_pt);
@@ -1123,6 +1183,7 @@ impl SvgVectorCompiler {
                         default_color,
                         profile,
                         spot_colors,
+                        color_transform,
                     );
                     if do_fill || do_stroke {
                         Self::emit_ellipse_path(content, cx, cy, rx, ry, &map_pt);
@@ -1145,6 +1206,7 @@ impl SvgVectorCompiler {
                     default_color,
                     profile,
                     spot_colors,
+                    color_transform,
                 );
                 if do_fill || do_stroke {
                     let (p1x, p1y) = map_pt(x1, y1);
@@ -1179,6 +1241,7 @@ impl SvgVectorCompiler {
                             default_color,
                             profile,
                             spot_colors,
+                            color_transform,
                         );
                         if do_fill || do_stroke {
                             let (x0, y0) = map_pt(nums[0], nums[1]);

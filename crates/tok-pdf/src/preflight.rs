@@ -1049,7 +1049,6 @@ impl PreflightEngine {
         let mut img_details = Vec::new();
         let mut total_images = 0usize;
         let mut low_dpi_images_count = 0usize;
-        let has_asset_map = !options.image_assets.is_empty();
 
         for (p_idx, page) in pages.iter().enumerate() {
             let page_num = p_idx + 1;
@@ -1065,7 +1064,15 @@ impl PreflightEngine {
                     .split_once('#')
                     .map(|(base, _)| base)
                     .unwrap_or(&img.asset_path);
-                if has_asset_map && !options.image_assets.contains_key(asset_key) {
+                let norm_key = asset_key
+                    .trim_start_matches('/')
+                    .trim_start_matches("assets/");
+                let asset_bytes = options
+                    .image_assets
+                    .get(asset_key)
+                    .or_else(|| options.image_assets.get(norm_key))
+                    .or_else(|| options.image_assets.get(&format!("images/{}", norm_key)));
+                if asset_bytes.is_none() {
                     img_status = PreflightStatus::Fail;
                     let msg = format!(
                         "Page {}: image asset '{}' is missing from package",
@@ -1088,6 +1095,73 @@ impl PreflightEngine {
                             "ייבאו מחדש או הטמיעו את קובץ התמונה החסר.".to_string(),
                         ),
                     });
+                } else if options.standard == PdfXStandard::PdfX1a2001 {
+                    if let Some(raw) = asset_bytes {
+                        let has_alpha = crate::image_xobject::decode_image_page(raw, 0)
+                            .ok()
+                            .is_some_and(|dec| dec.alpha.is_some());
+                        if has_alpha {
+                            if img_status == PreflightStatus::Pass {
+                                img_status = PreflightStatus::Warning;
+                            }
+                            let msg = format!(
+                                "Page {}: image '{}' contains transparency (alpha channel) under PDF/X-1a; will be flattened over white",
+                                page_num, img.asset_path
+                            );
+                            img_details.push(msg.clone());
+                            issues.push(PreflightIssue {
+                                code: "TRANSPARENCY_PDFX1A".to_string(),
+                                check_id: "images".to_string(),
+                                severity: PreflightStatus::Warning,
+                                page_number: Some(page_num),
+                                location: Some(img.asset_path.clone()),
+                                message: msg,
+                                message_he: format!(
+                                    "עמוד {}: התמונה '{}' כוללת שקיפות (ערוץ אלפא) תחת PDF/X-1a ותשוטח על רקע לבן",
+                                    page_num, img.asset_path
+                                ),
+                                suggestion: Some(
+                                    "Switch to PDF/X-4 to preserve transparency or flatten artwork beforehand."
+                                        .to_string(),
+                                ),
+                                suggestion_he: Some(
+                                    "עברו ל-PDF/X-4 לשימור שקיפות או שטחו את התמונה מראש."
+                                        .to_string(),
+                                ),
+                            });
+                        }
+                    }
+                }
+                if let Some(ref border) = img.border {
+                    if border.width_pt > 0.0 && border.width_pt < 0.25 {
+                        if img_status == PreflightStatus::Pass {
+                            img_status = PreflightStatus::Warning;
+                        }
+                        let msg = format!(
+                            "Page {}: image '{}' has hairline border ({:.2}pt < 0.25pt)",
+                            page_num, img.asset_path, border.width_pt
+                        );
+                        img_details.push(msg.clone());
+                        issues.push(PreflightIssue {
+                            code: "HAIRLINE_STROKE".to_string(),
+                            check_id: "images".to_string(),
+                            severity: PreflightStatus::Warning,
+                            page_number: Some(page_num),
+                            location: Some(img.asset_path.clone()),
+                            message: msg,
+                            message_he: format!(
+                                "עמוד {}: לתמונה '{}' מסגרת דקה מדי ({:.2} נק' < 0.25 נק')",
+                                page_num, img.asset_path, border.width_pt
+                            ),
+                            suggestion: Some(
+                                "Use a stroke width of at least 0.25pt for reliable press reproduction."
+                                    .to_string(),
+                            ),
+                            suggestion_he: Some(
+                                "הגדירו עובי קו של 0.25 נק' לפחות להדפסה אמינה.".to_string(),
+                            ),
+                        });
+                    }
                 }
 
                 if img.intrinsic_width_px == 0
@@ -1646,6 +1720,140 @@ impl PreflightEngine {
             status: lq_status,
             summary: lq_summary,
             details: lq_details,
+        });
+
+        // 8. Tables, Running Headers & Hairlines Check
+        let mut extra_status = PreflightStatus::Pass;
+        let mut extra_details = Vec::new();
+        for (p_idx, page) in pages.iter().enumerate() {
+            let page_num = p_idx + 1;
+            // Running header font & width check
+            if let Some(rh) = &page.running_header {
+                if !rh.suppressed && !rh.text.trim().is_empty() {
+                    if !rh.font_family.trim().is_empty() && !font_mgr.is_family_available(&rh.font_family) {
+                        extra_status = PreflightStatus::Fail;
+                        let msg = format!(
+                            "Page {}: running header font '{}' is not available for embedding",
+                            page_num, rh.font_family
+                        );
+                        extra_details.push(msg.clone());
+                        issues.push(PreflightIssue {
+                            code: "RUNNING_HEADER_FONT_MISSING".to_string(),
+                            check_id: "tables_headers".to_string(),
+                            severity: PreflightStatus::Fail,
+                            page_number: Some(page_num),
+                            location: Some("running_header".to_string()),
+                            message: msg,
+                            message_he: format!(
+                                "עמוד {}: גופן הכותרת הרצה '{}' אינו זמין להטמעה",
+                                page_num, rh.font_family
+                            ),
+                            suggestion: Some("Select an installed font for running headers.".to_string()),
+                            suggestion_he: Some("בחרו גופן מותקן עבור הכותרות הרצות.".to_string()),
+                        });
+                    }
+                    let header_span = (rh.right_x - rh.left_x).abs();
+                    if header_span > 1.0 && rh.font_size_pt > 0.0 {
+                        let est_w = rh.text.chars().count() as f32 * rh.font_size_pt * 0.48;
+                        if est_w > header_span * 1.15 {
+                            if extra_status == PreflightStatus::Pass {
+                                extra_status = PreflightStatus::Warning;
+                            }
+                            let msg = format!(
+                                "Page {}: running header text may overflow header bounds",
+                                page_num
+                            );
+                            extra_details.push(msg.clone());
+                            issues.push(PreflightIssue {
+                                code: "RUNNING_HEADER_OVERFLOW".to_string(),
+                                check_id: "tables_headers".to_string(),
+                                severity: PreflightStatus::Warning,
+                                page_number: Some(page_num),
+                                location: Some("running_header".to_string()),
+                                message: msg,
+                                message_he: format!(
+                                    "עמוד {}: טקסט הכותרת הרצה עלול לחרוג מרוחב המסגרת",
+                                    page_num
+                                ),
+                                suggestion: Some("Shorten the running header text or reduce its font size.".to_string()),
+                                suggestion_he: Some("קצרו את טקסט הכותרת הרצה או הקטינו את גודל הגופן.".to_string()),
+                            });
+                        }
+                    }
+                }
+            }
+            // Table cells: fonts, missing glyphs, and cell width overflow
+            for frame in &page.frames {
+                for line in &frame.lines {
+                    if let Some(ref row) = line.table_row {
+                        for (c_idx, cell) in row.cells.iter().enumerate() {
+                            for cl in &cell.lines {
+                                for fam in &cl.fonts {
+                                    if !fam.trim().is_empty() && !font_mgr.is_family_available(fam) {
+                                        extra_status = PreflightStatus::Fail;
+                                        let msg = format!(
+                                            "Page {}: table cell {} font '{}' is not available for embedding",
+                                            page_num, c_idx + 1, fam
+                                        );
+                                        extra_details.push(msg.clone());
+                                        issues.push(PreflightIssue {
+                                            code: "TABLE_CELL_FONT_MISSING".to_string(),
+                                            check_id: "tables_headers".to_string(),
+                                            severity: PreflightStatus::Fail,
+                                            page_number: Some(page_num),
+                                            location: Some(format!("table cell {}", c_idx + 1)),
+                                            message: msg,
+                                            message_he: format!(
+                                                "עמוד {}: הגופן '{}' בתא טבלה {} אינו זמין להטמעה",
+                                                page_num, fam, c_idx + 1
+                                            ),
+                                            suggestion: Some("Assign an embeddable font to the table style.".to_string()),
+                                            suggestion_he: Some("הגדירו גופן ניתן להטמעה עבור סגנון הטבלה.".to_string()),
+                                        });
+                                    }
+                                }
+                                if cl.width > cell.rect.width + 2.0 && cell.rect.width > 0.0 {
+                                    if extra_status == PreflightStatus::Pass {
+                                        extra_status = PreflightStatus::Warning;
+                                    }
+                                    let msg = format!(
+                                        "Page {}: table cell {} text overflows cell width ({:.1}pt > {:.1}pt)",
+                                        page_num, c_idx + 1, cl.width, cell.rect.width
+                                    );
+                                    extra_details.push(msg.clone());
+                                    issues.push(PreflightIssue {
+                                        code: "TABLE_CELL_OVERFLOW".to_string(),
+                                        check_id: "tables_headers".to_string(),
+                                        severity: PreflightStatus::Warning,
+                                        page_number: Some(page_num),
+                                        location: Some(format!("table cell {}", c_idx + 1)),
+                                        message: msg,
+                                        message_he: format!(
+                                            "עמוד {}: תוכן בתא טבלה {} חורג מרוחב התא ({:.1} > {:.1} נק')",
+                                            page_num, c_idx + 1, cl.width, cell.rect.width
+                                        ),
+                                        suggestion: Some("Widen the table column or reduce cell font size.".to_string()),
+                                        suggestion_he: Some("הרחיבו את העמודה או הקטינו את גופן הטבלה.".to_string()),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let extra_summary = if extra_status == PreflightStatus::Pass {
+            "Tables, running headers, and stroke weights OK".to_string()
+        } else {
+            format!("{} table/header issue(s) detected", extra_details.len())
+        };
+        checks.push(PreflightCheckItem {
+            id: "tables_headers".to_string(),
+            category: "Layout".to_string(),
+            title: "Tables, Running Headers & Hairlines".to_string(),
+            status: extra_status,
+            summary: extra_summary,
+            details: extra_details,
         });
 
         let overall_status = checks
