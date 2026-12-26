@@ -17,6 +17,8 @@ tok-layout-analyzer = { workspace = true }
 tok-pdf = { workspace = true }
 tok-storage = { workspace = true }
 sha2 = { workspace = true }
+ed25519-dalek = { workspace = true }
+base64 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 zip = { workspace = true }

@@ -1,3 +1,5 @@
+use base64::Engine;
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::env;
@@ -13,6 +15,7 @@ const CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
 const REQUEST_TIMEOUT_SECS: u64 = 8;
 const DOWNLOAD_TIMEOUT_SECS: u64 = 120;
 const MAX_CLI_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_SIG_BYTES: usize = 4096;
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -437,7 +440,137 @@ fn download_and_verify_zip(
         ));
     }
 
+    if let Some(pubkey_raw) = option_env!("TOK_UPDATER_PUBKEY") {
+        if !pubkey_raw.trim().is_empty() {
+            let sig_url = format!("{download_url}.sig");
+            if !is_safe_release_asset_url(&sig_url) {
+                let _ = fs::remove_file(dest_zip);
+                return Err("Untrusted signature URL".to_string());
+            }
+            let mut sig_resp = agent.get(&sig_url).call().map_err(|e| {
+                let _ = fs::remove_file(dest_zip);
+                format!("Failed to download update signature (.sig): {e}")
+            })?;
+            let mut sig_buf = Vec::new();
+            sig_resp
+                .body_mut()
+                .as_reader()
+                .take((MAX_SIG_BYTES + 1) as u64)
+                .read_to_end(&mut sig_buf)
+                .map_err(|e| {
+                    let _ = fs::remove_file(dest_zip);
+                    format!("Failed to read update signature (.sig): {e}")
+                })?;
+            if sig_buf.len() > MAX_SIG_BYTES {
+                let _ = fs::remove_file(dest_zip);
+                return Err("Update signature (.sig) exceeds maximum allowed size".to_string());
+            }
+            let pubkey = decode_ed25519_pubkey(pubkey_raw).inspect_err(|_| {
+                let _ = fs::remove_file(dest_zip);
+            })?;
+            if let Err(e) = verify_ed25519_file_signature(dest_zip, &sig_buf, &pubkey) {
+                let _ = fs::remove_file(dest_zip);
+                return Err(e);
+            }
+        }
+    }
+
     Ok(())
+}
+
+fn decode_ed25519_pubkey(raw: &str) -> Result<[u8; 32], String> {
+    let trimmed = raw.trim();
+    if trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let mut out = [0u8; 32];
+        for i in 0..32 {
+            out[i] = u8::from_str_radix(&trimmed[i * 2..i * 2 + 2], 16)
+                .map_err(|e| format!("Invalid hex public key: {e}"))?;
+        }
+        return Ok(out);
+    }
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(trimmed)
+        .map_err(|e| format!("Invalid base64 public key: {e}"))?;
+    decoded
+        .try_into()
+        .map_err(|_| "Ed25519 public key must be 32 bytes".to_string())
+}
+
+fn verify_ed25519_file_signature(
+    file_path: &Path,
+    sig_bytes_raw: &[u8],
+    pubkey_bytes: &[u8; 32],
+) -> Result<(), String> {
+    let verifying_key = VerifyingKey::from_bytes(pubkey_bytes)
+        .map_err(|e| format!("Invalid Ed25519 public key: {e}"))?;
+    let sig_bytes: [u8; 64] = if sig_bytes_raw.len() == 64 {
+        sig_bytes_raw
+            .try_into()
+            .map_err(|_| "Invalid signature length".to_string())?
+    } else {
+        let text = std::str::from_utf8(sig_bytes_raw)
+            .map_err(|_| "Signature file is not valid UTF-8 or 64 raw bytes".to_string())?
+            .trim();
+        if text.len() == 128 && text.bytes().all(|b| b.is_ascii_hexdigit()) {
+            let mut arr = [0u8; 64];
+            for i in 0..64 {
+                arr[i] =
+                    u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).map_err(|e| e.to_string())?;
+            }
+            arr
+        } else {
+            let decoded = base64::engine::general_purpose::STANDARD
+                .decode(text)
+                .map_err(|e| format!("Invalid base64 signature: {e}"))?;
+            decoded
+                .try_into()
+                .map_err(|_| "Decoded signature is not 64 bytes".to_string())?
+        }
+    };
+    let signature = Signature::from_bytes(&sig_bytes);
+    let data = fs::read(file_path).map_err(|e| format!("Failed to read file for verification: {e}"))?;
+    verifying_key
+        .verify(&data, &signature)
+        .map_err(|_| "Ed25519 signature verification failed".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    #[test]
+    fn test_ed25519_signature_verification_raw_hex_base64() {
+        let seed = [42u8; 32];
+        let signing_key = SigningKey::from_bytes(&seed);
+        let pubkey_bytes = signing_key.verifying_key().to_bytes();
+
+        let dir = std::env::temp_dir().join(format!("tok-cli-sig-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let file_path = dir.join("payload.zip");
+        let payload = b"TypesetOK CLI release payload";
+        fs::write(&file_path, payload).unwrap();
+
+        let sig = signing_key.sign(payload);
+        let raw_sig = sig.to_bytes();
+        let hex_sig: String = raw_sig.iter().map(|b| format!("{b:02x}")).collect();
+        let b64_sig = base64::engine::general_purpose::STANDARD.encode(raw_sig);
+
+        let hex_pub: String = pubkey_bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let b64_pub = base64::engine::general_purpose::STANDARD.encode(pubkey_bytes);
+        assert_eq!(decode_ed25519_pubkey(&hex_pub).unwrap(), pubkey_bytes);
+        assert_eq!(decode_ed25519_pubkey(&b64_pub).unwrap(), pubkey_bytes);
+
+        assert!(verify_ed25519_file_signature(&file_path, &raw_sig, &pubkey_bytes).is_ok());
+        assert!(verify_ed25519_file_signature(&file_path, hex_sig.as_bytes(), &pubkey_bytes).is_ok());
+        assert!(verify_ed25519_file_signature(&file_path, b64_sig.as_bytes(), &pubkey_bytes).is_ok());
+
+        // Tampered payload must fail verification
+        fs::write(&file_path, b"Tampered payload").unwrap();
+        assert!(verify_ed25519_file_signature(&file_path, &raw_sig, &pubkey_bytes).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 fn extract_cli_binary_from_zip(zip_path: &Path, dest_bin: &Path) -> Result<(), String> {
