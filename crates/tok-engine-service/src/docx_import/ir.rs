@@ -151,6 +151,8 @@ pub struct IrTableCell {
     pub col_span: usize,
     pub v_merge: Option<IrVMerge>,
     pub alignment: Option<IrAlignment>,
+    pub shading_hex: Option<String>,
+    pub padding_pt: Option<f32>,
 }
 
 /// A table row in the IR.
@@ -158,6 +160,7 @@ pub struct IrTableCell {
 pub struct IrTableRow {
     pub cells: Vec<IrTableCell>,
     pub is_header: bool,
+    pub height_pt: Option<f32>,
 }
 
 /// A table block in the IR.

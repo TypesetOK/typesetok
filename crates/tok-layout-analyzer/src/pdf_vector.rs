@@ -266,13 +266,21 @@ pub fn extract_vector_pages(
     let (page_w, page_h) = parse_media_box(&raw).unwrap_or((595.0, 842.0));
 
     let mut combined_sources: Vec<String> = Vec::new();
+    let mut to_unicode_map: std::collections::BTreeMap<u16, String> =
+        std::collections::BTreeMap::new();
     for stream in decompress_pdf_flate_streams(pdf_bytes) {
         let s = String::from_utf8_lossy(&stream).into_owned();
+        if s.contains("begincmap") {
+            parse_tounicode_cmap_into(&s, &mut to_unicode_map);
+        }
         if s.contains("BT") && s.contains("ET") {
             combined_sources.push(s);
         }
     }
-    if has_text_operators(&raw) {
+    if raw.contains("begincmap") {
+        parse_tounicode_cmap_into(&raw, &mut to_unicode_map);
+    }
+    if combined_sources.is_empty() && has_text_operators(&raw) {
         combined_sources.push(raw.into_owned());
     }
 
@@ -295,7 +303,7 @@ pub fn extract_vector_pages(
             }
 
             let block = &source[bt_pos..et_pos];
-            let spans = parse_text_block_spans(block, page_h);
+            let spans = parse_text_block_spans_with_cmap(block, page_h, &to_unicode_map);
             let rules = parse_horizontal_rules(block, page_w, page_h);
             if !spans.is_empty() || !rules.is_empty() {
                 pages.push(VectorPageData {
@@ -375,7 +383,136 @@ fn parse_media_box(raw: &str) -> Option<(f32, f32)> {
     }
 }
 
-fn parse_text_block_spans(block: &str, page_height_pt: f32) -> Vec<VectorTextSpan> {
+fn decode_utf16be_hex(hex: &str) -> Option<String> {
+    let clean: String = hex.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    if clean.is_empty() || clean.len() % 4 != 0 {
+        return None;
+    }
+    let units: Vec<u16> = (0..clean.len() / 4)
+        .filter_map(|i| u16::from_str_radix(&clean[i * 4..i * 4 + 4], 16).ok())
+        .collect();
+    String::from_utf16(&units).ok()
+}
+
+/// Parses `beginbfchar` and `beginbfrange` sections from a PDF `/ToUnicode` CMap stream.
+pub fn parse_tounicode_cmap_into(
+    cmap_text: &str,
+    map: &mut std::collections::BTreeMap<u16, String>,
+) {
+    let mut in_bfchar = false;
+    let mut in_bfrange = false;
+
+    for raw_line in cmap_text.lines() {
+        let line = raw_line.trim();
+        if line.ends_with("beginbfchar") {
+            in_bfchar = true;
+            continue;
+        }
+        if line == "endbfchar" {
+            in_bfchar = false;
+            continue;
+        }
+        if line.ends_with("beginbfrange") {
+            in_bfrange = true;
+            continue;
+        }
+        if line == "endbfrange" {
+            in_bfrange = false;
+            continue;
+        }
+
+        let mut tokens = Vec::new();
+        let mut cursor = 0usize;
+        while let Some(rel_lt) = line[cursor..].find('<') {
+            let s = cursor + rel_lt + 1;
+            let Some(rel_gt) = line[s..].find('>') else {
+                break;
+            };
+            tokens.push(&line[s..s + rel_gt]);
+            cursor = s + rel_gt + 1;
+        }
+
+        if in_bfchar && tokens.len() >= 2 {
+            if let (Ok(cid), Some(text)) = (
+                u16::from_str_radix(tokens[0].trim(), 16),
+                decode_utf16be_hex(tokens[1]),
+            ) {
+                map.insert(cid, text);
+            }
+        } else if in_bfrange && tokens.len() >= 3 {
+            if let (Ok(start), Ok(end), Some(base_text)) = (
+                u16::from_str_radix(tokens[0].trim(), 16),
+                u16::from_str_radix(tokens[1].trim(), 16),
+                decode_utf16be_hex(tokens[2]),
+            ) {
+                if start == end || base_text.chars().count() != 1 {
+                    map.insert(start, base_text);
+                } else if let Some(first_ch) = base_text.chars().next() {
+                    let base_cp = first_ch as u32;
+                    for offset in 0..=(end.saturating_sub(start)) {
+                        if let Some(ch) = char::from_u32(base_cp + offset as u32) {
+                            map.insert(start + offset, ch.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn decode_cid_hex_with_cmap(
+    hex: &str,
+    cmap: &std::collections::BTreeMap<u16, String>,
+) -> Option<String> {
+    if cmap.is_empty() {
+        return None;
+    }
+    let clean: String = hex.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    if clean.len() < 4 || clean.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = String::new();
+    for i in 0..clean.len() / 4 {
+        if let Ok(cid) = u16::from_str_radix(&clean[i * 4..i * 4 + 4], 16) {
+            if let Some(mapped) = cmap.get(&cid) {
+                out.push_str(mapped);
+            }
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+fn extract_pdf_text_with_cmap(
+    line: &str,
+    cmap: &std::collections::BTreeMap<u16, String>,
+) -> Option<String> {
+    if !(line.ends_with("Tj") || line.ends_with("TJ")) {
+        return None;
+    }
+    if let Some(lit) = extract_pdf_literal_text(line) {
+        return Some(lit);
+    }
+    // Decode all `<HEX>` CID runs inside `Tj` / `TJ` operators via /ToUnicode CMap
+    let mut out = String::new();
+    let mut cursor = 0usize;
+    while let Some(rel_lt) = line[cursor..].find('<') {
+        let s = cursor + rel_lt + 1;
+        let Some(rel_gt) = line[s..].find('>') else {
+            break;
+        };
+        if let Some(decoded) = decode_cid_hex_with_cmap(&line[s..s + rel_gt], cmap) {
+            out.push_str(&decoded);
+        }
+        cursor = s + rel_gt + 1;
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+fn parse_text_block_spans_with_cmap(
+    block: &str,
+    page_height_pt: f32,
+    cmap: &std::collections::BTreeMap<u16, String>,
+) -> Vec<VectorTextSpan> {
     let mut spans = Vec::new();
     let mut current_font = String::from("Unknown");
     let mut current_size = 11.0_f32;
@@ -408,7 +545,7 @@ fn parse_text_block_spans(block: &str, page_height_pt: f32) -> Vec<VectorTextSpa
             }
         }
 
-        if let Some(text) = extract_pdf_literal_text(trimmed) {
+        if let Some(text) = extract_pdf_text_with_cmap(trimmed, cmap) {
             let est_width = (text.chars().count() as f32) * current_size * 0.52;
             spans.push(VectorTextSpan {
                 x_pt: cur_x,
@@ -505,5 +642,33 @@ mod tests {
         let encoded = [1u8, 10, 5, 2, 3, 4];
         let decoded = undo_png_predictor(&encoded, 2);
         assert_eq!(decoded, vec![10, 15, 13, 19]);
+    }
+
+    #[test]
+    fn decodes_hebrew_cid_strings_via_tounicode_cmap() {
+        let cmap = concat!(
+            "/CIDInit /ProcSet findresource begin\n",
+            "begincmap\n",
+            "2 beginbfrange\n",
+            "<0001> <0002> <05D0>\n",
+            "<0003> <0003> <05D5>\n",
+            "endbfrange\n",
+            "1 beginbfchar\n",
+            "<0004> <05E905C105B8>\n",
+            "endbfchar\n",
+            "endcmap\n"
+        );
+        let pdf = format!(
+            "%PDF-1.6\n1 0 obj << /MediaBox [0 0 595 842] >> endobj\n\
+             2 0 obj << /Length {} >> stream\n{}\nendstream endobj\n\
+             3 0 obj << /Length 64 >> stream\n\
+             BT\n/F1 12 Tf\n100 700 Tm\n[<0004000100020003>] TJ\nET\n\
+             endstream endobj\n%%EOF\n",
+            cmap.len(),
+            cmap
+        );
+        let pages = extract_vector_pages(pdf.as_bytes(), 1, 5).unwrap();
+        assert_eq!(pages.len(), 1);
+        assert_eq!(pages[0].text_spans[0].text, "\u{05E9}\u{05C1}\u{05B8}אבו");
     }
 }

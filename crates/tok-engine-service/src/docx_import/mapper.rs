@@ -124,6 +124,9 @@ fn map_run_props_to_char_format(
     if let Some(u) = props.underline {
         fmt.underline = Some(u);
     }
+    if let Some(s) = props.strike {
+        fmt.strikethrough = Some(s);
+    }
     if let Some(ref hex) = props.color_hex {
         fmt.color = parse_hex_color(hex);
     }
@@ -896,6 +899,8 @@ fn map_ir_table(
                 text: cell_text,
                 spans: cell_spans,
                 alignment,
+                shading_color: ir_cell.shading_hex.clone(),
+                padding_pt: ir_cell.padding_pt,
             });
             col_cursor += col_span;
         }
@@ -903,6 +908,7 @@ fn map_ir_table(
         rows.push(TableRow {
             cells,
             is_header: ir_row.is_header,
+            height_pt: ir_row.height_pt,
         });
     }
 
@@ -931,6 +937,7 @@ fn map_ir_table(
         merges,
         repeat_header,
         allow_row_split: false,
+        bidi_visual: tbl.bidi_visual.unwrap_or(false),
     }
 }
 

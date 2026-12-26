@@ -8,8 +8,14 @@ use std::collections::HashMap;
 use tok_core::model::{ImageAttachment, ImagePageFill};
 use tok_core::styles::TextAlignment;
 
-/// Sniffs intrinsic pixel dimensions `(width_px, height_px)` from PNG, JPEG, GIF, or BMP bytes.
+/// Sniffs intrinsic pixel dimensions `(width_px, height_px)` from PNG, JPEG, GIF, BMP, TIFF, WebP, or SVG bytes.
 pub fn sniff_image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if let Ok((w, h)) = tok_pdf::image_xobject::inspect_image_dimensions(bytes) {
+        if w > 0 && h > 0 {
+            return Some((w, h));
+        }
+    }
+
     // PNG: 8-byte signature + IHDR chunk (width at 16..20, height at 20..24)
     if bytes.len() >= 24 && bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
@@ -81,6 +87,29 @@ pub fn sniff_image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
         }
     }
 
+    // SVG: read viewBox or width/height attributes
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        let trimmed = text.trim_start();
+        if trimmed.contains("<svg") {
+            if let Some(vb_pos) = trimmed.find("viewBox=") {
+                let after = &trimmed[vb_pos + 8..];
+                let q = after.as_bytes().first().copied().unwrap_or(b'"');
+                if q == b'"' || q == b'\'' {
+                    if let Some(end) = after[1..].find(q as char) {
+                        let vals: Vec<f32> = after[1..1 + end]
+                            .split(|c: char| c.is_whitespace() || c == ',')
+                            .filter(|s| !s.is_empty())
+                            .filter_map(|s| s.parse::<f32>().ok())
+                            .collect();
+                        if vals.len() == 4 && vals[2] > 0.0 && vals[3] > 0.0 {
+                            return Some((vals[2].round() as u32, vals[3].round() as u32));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     None
 }
 
@@ -121,6 +150,20 @@ pub fn resolve_image_attachment(
             "DOCX_UNSUPPORTED_VECTOR_IMAGE",
             format!(
                 "Vector image '{resolved_path}' ({ext}) is not natively supported in PDF export"
+            ),
+        ));
+    } else if matches!(ext.as_str(), "webp" | "gif" | "bmp") {
+        warnings.push(ImportWarning::warn(
+            "DOCX_IMAGE_FORMAT_CONVERSION_REQUIRED",
+            format!(
+                "Image '{resolved_path}' ({ext}) requires conversion to PNG/JPEG/TIFF for direct PDF/X embedding"
+            ),
+        ));
+    } else if ext == "svg" {
+        warnings.push(ImportWarning::info(
+            "DOCX_SVG_VECTOR_IMAGE",
+            format!(
+                "SVG vector image '{resolved_path}' is preserved as an asset; convert to PNG or place as ornament for PDF/X output"
             ),
         ));
     }

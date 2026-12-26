@@ -800,6 +800,8 @@ impl CharacterStyle {
             }),
             italic: self.italic,
             underline: None,
+            strikethrough: None,
+            double_strikethrough: None,
             tracking_em: self.tracking_em,
             color: self.color.clone(),
             baseline_shift_pt: self.baseline_shift_pt,
@@ -980,6 +982,10 @@ pub struct CharacterFormat {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underline: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strikethrough: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub double_strikethrough: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracking_em: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<Color>,
@@ -1016,6 +1022,8 @@ impl CharacterFormat {
             font_weight: other.font_weight.or(self.font_weight),
             italic: other.italic.or(self.italic),
             underline: other.underline.or(self.underline),
+            strikethrough: other.strikethrough.or(self.strikethrough),
+            double_strikethrough: other.double_strikethrough.or(self.double_strikethrough),
             tracking_em: other.tracking_em.or(self.tracking_em),
             color: other.color.clone().or_else(|| self.color.clone()),
             baseline_shift_pt: other.baseline_shift_pt.or(self.baseline_shift_pt),

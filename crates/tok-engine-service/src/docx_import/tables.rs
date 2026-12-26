@@ -127,8 +127,22 @@ fn parse_row<R: BufRead>(
                 }
             }
             Ok(Event::Empty(ref e)) => {
-                if in_tr_pr && e.local_name().as_ref() == "tblHeader" {
-                    row.is_header = parse_bool_val(reader, e);
+                if in_tr_pr {
+                    match e.local_name().as_ref() {
+                        "tblHeader" => {
+                            row.is_header = parse_bool_val(reader, e);
+                        }
+                        "trHeight" => {
+                            if let Some(v) =
+                                attr_val(reader, e, "val").and_then(|s| s.parse::<f32>().ok())
+                            {
+                                if v > 0.0 {
+                                    row.height_pt = Some((v / 20.0 * 10.0).round() / 10.0);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
                 }
             }
             Ok(Event::End(ref e)) => match e.local_name().as_ref() {
@@ -162,6 +176,9 @@ fn parse_cell<R: BufRead>(
     };
     let mut buf = Vec::new();
     let mut in_tc_pr = false;
+    let mut in_tc_mar = false;
+    let mut mar_sum = 0.0_f32;
+    let mut mar_count = 0usize;
 
     loop {
         match reader.read_event_into(&mut buf) {
@@ -169,6 +186,7 @@ fn parse_cell<R: BufRead>(
                 let local = e.local_name();
                 match local.as_ref() {
                     "tcPr" => in_tc_pr = true,
+                    "tcMar" if in_tc_pr => in_tc_mar = true,
                     "vMerge" if in_tc_pr => {
                         cell.v_merge = Some(match attr_val(reader, e, "val").as_deref() {
                             Some("restart") => IrVMerge::Restart,
@@ -230,11 +248,35 @@ fn parse_cell<R: BufRead>(
                                 cell.alignment = parse_alignment_str(&v);
                             }
                         }
+                        "shd" if !in_tc_mar => {
+                            if let Some(fill) = attr_val(reader, e, "fill") {
+                                let trimmed = fill.trim();
+                                if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
+                                    cell.shading_hex = Some(format!("#{}", trimmed.trim_start_matches('#')));
+                                }
+                            }
+                        }
+                        "top" | "bottom" | "left" | "right" | "start" | "end" if in_tc_mar => {
+                            if let Some(w) =
+                                attr_val(reader, e, "w").and_then(|s| s.parse::<f32>().ok())
+                            {
+                                if w >= 0.0 {
+                                    mar_sum += w / 20.0;
+                                    mar_count += 1;
+                                }
+                            }
+                        }
                         _ => {}
                     }
                 }
             }
             Ok(Event::End(ref e)) => match e.local_name().as_ref() {
+                "tcMar" => {
+                    in_tc_mar = false;
+                    if mar_count > 0 {
+                        cell.padding_pt = Some((mar_sum / mar_count as f32 * 10.0).round() / 10.0);
+                    }
+                }
                 "tcPr" => in_tc_pr = false,
                 "tc" => break,
                 _ => {}

@@ -141,6 +141,10 @@ pub struct TableCell {
     pub spans: Vec<crate::spans::TextSpan>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alignment: Option<crate::styles::TextAlignment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shading_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub padding_pt: Option<f32>,
 }
 
 /// A row in a native [`TableBlock`].
@@ -149,6 +153,8 @@ pub struct TableRow {
     pub cells: Vec<TableCell>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub is_header: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height_pt: Option<f32>,
 }
 
 /// Native table block attached to a paragraph (supported in both body and footnote flows).
@@ -168,6 +174,8 @@ pub struct TableBlock {
     pub repeat_header: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub allow_row_split: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bidi_visual: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]

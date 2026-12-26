@@ -34,13 +34,15 @@ pub struct DocxStyle {
     pub r_props: IrRunProps,
 }
 
-/// Major/minor theme fonts from `word/theme/theme1.xml` (`a:fontScheme`).
+/// Major/minor theme fonts and `a:clrScheme` colors from `word/theme/theme1.xml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ThemeFonts {
     pub major_latin: Option<String>,
     pub minor_latin: Option<String>,
     pub major_cs: Option<String>,
     pub minor_cs: Option<String>,
+    /// Theme color palette extracted from `a:clrScheme` (e.g. `"accent1"` -> `"4472C4"`).
+    pub colors: HashMap<String, String>,
 }
 
 impl ThemeFonts {
@@ -114,12 +116,30 @@ pub fn parse_theme_xml(xml: &str, bidi_lang: Option<&str>) -> ThemeFonts {
     let mut script_font: Option<String> = None;
     let mut cs_font: Option<String> = None;
     let mut latin_font: Option<String> = None;
+    let mut in_clr_scheme = false;
+    let mut current_clr_key: Option<String> = None;
 
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
+                    "clrScheme" => in_clr_scheme = true,
+                    key @ ("dk1" | "lt1" | "dk2" | "lt2" | "accent1" | "accent2" | "accent3"
+                    | "accent4" | "accent5" | "accent6" | "hlink" | "folHlink")
+                        if in_clr_scheme =>
+                    {
+                        current_clr_key = Some(key.to_string());
+                    }
+                    "srgbClr" | "sysClr" if in_clr_scheme => {
+                        if let Some(ref key) = current_clr_key {
+                            let val = attr_val(&reader, e, "val")
+                                .or_else(|| attr_val(&reader, e, "lastClr"));
+                            if let Some(hex) = val.filter(|v| v.len() == 6) {
+                                out.colors.insert(key.clone(), hex.to_ascii_uppercase());
+                            }
+                        }
+                    }
                     "majorFont" => {
                         scope = 1;
                         script_font = None;
@@ -149,7 +169,12 @@ pub fn parse_theme_xml(xml: &str, bidi_lang: Option<&str>) -> ThemeFonts {
             Ok(Event::End(ref e)) => {
                 let local = e.local_name();
                 let closing = local.as_ref();
-                if (closing == "majorFont" && scope == 1) || (closing == "minorFont" && scope == 2)
+                if closing == "clrScheme" {
+                    in_clr_scheme = false;
+                    current_clr_key = None;
+                } else if current_clr_key.as_deref() == Some(closing) {
+                    current_clr_key = None;
+                } else if (closing == "majorFont" && scope == 1) || (closing == "minorFont" && scope == 2)
                 {
                     let cs = cs_font.take().or_else(|| script_font.take());
                     let latin = latin_font.take();
