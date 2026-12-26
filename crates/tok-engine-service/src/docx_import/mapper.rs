@@ -228,6 +228,10 @@ fn build_style_patch(
         overrides.keep_lines_together = true;
         has_overrides = true;
     }
+    if props.keep_next == Some(true) {
+        overrides.may_end_column = false;
+        has_overrides = true;
+    }
     if props.page_break_before == Some(true) {
         overrides.force_page_break_before = true;
         overrides.page_break_mode = PageBreakMode::Page;
@@ -1090,6 +1094,24 @@ pub fn map_ir_to_document(
                     if let Some(b) = r_props.bold_cs.or(r_props.bold) {
                         ps.font_weight = if b { 700 } else { 400 };
                     }
+                    if let Some(ref hex) = r_props.color_hex {
+                        if let Some(col) = parse_hex_color(hex) {
+                            ps.color = col;
+                        }
+                    }
+                    if let Some(al) = st.p_props.alignment {
+                        let is_rtl = st
+                            .p_props
+                            .bidi
+                            .unwrap_or(settings.rtl_document.unwrap_or(true));
+                        ps.alignment = map_alignment(al, is_rtl, false);
+                    }
+                    if let Some(sb) = st.p_props.space_before_pt {
+                        ps.space_before_pt = sb;
+                    }
+                    if let Some(sa) = st.p_props.space_after_pt {
+                        ps.space_after_pt = sa;
+                    }
                     doc.paragraph_styles.push(ps);
                 }
             }
@@ -1160,6 +1182,26 @@ pub fn map_ir_to_document(
                                         verso_folio: HeaderFolioPosition::OuterMargin,
                                         ..Default::default()
                                     });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !sect_pr.footer_rel_ids.is_empty() {
+            if let Some(doc_rels) = pkg.relationships.get("word/document.xml") {
+                for (kind, rid) in &sect_pr.footer_rel_ids {
+                    if kind == "default" {
+                        if let Some(rel) = doc_rels.get(rid) {
+                            let target = resolve_ooxml_target("word/document.xml", &rel.target);
+                            if let Some(fxml) = pkg.footers.get(&target) {
+                                let ftxt = extract_header_footer_text(fxml);
+                                if !ftxt.is_empty() {
+                                    warnings.push(ImportWarning::warn(
+                                        "DOCX_FOOTER_NOT_MAPPED",
+                                        format!("Document footer text was not mapped automatically: {ftxt}"),
+                                    ));
                                 }
                             }
                         }

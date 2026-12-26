@@ -459,15 +459,32 @@ pub async fn tok_import_docx_file(
     options: Option<tok_engine_service::DocxImportOptions>,
 ) -> Result<Value, String> {
     let resolved = authorize_read_path(&state, &file_path)?;
+    let session = Arc::clone(&state.session);
+    let images_dir = state.user_data_dir.join("images");
     tauri::async_runtime::spawn_blocking(move || {
         let opts = options.unwrap_or_default();
         let out =
             tok_engine_service::import_docx_file(&resolved, &opts).map_err(|e| e.to_string())?;
         let mut assets_b64 = serde_json::Map::new();
+        if !out.assets.is_empty() {
+            let _ = std::fs::create_dir_all(&images_dir);
+        }
+        let mut sess_guard = session.lock().ok();
         for (path, bytes) in &out.assets {
+            if let Some(sess) = sess_guard.as_deref_mut() {
+                sess.add_package_asset(path.clone(), bytes.clone());
+            }
+            if let Some(fname) = std::path::Path::new(path)
+                .file_name()
+                .and_then(|n| n.to_str())
+            {
+                let safe_name = tok_engine_service::io::sanitize_asset_filename(fname);
+                let _ = std::fs::write(images_dir.join(safe_name), bytes);
+            }
             let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
             assets_b64.insert(path.clone(), Value::String(encoded));
         }
+        drop(sess_guard);
         Ok(json!({
             "document": out.document,
             "assetPaths": out.asset_paths,

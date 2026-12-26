@@ -129,6 +129,8 @@ export interface ImportResult {
   paragraphCount: number;
   referencedFonts?: string[];
   metadata?: Record<string, unknown>;
+  /** Preserved full-fidelity document fields when imported by the Rust backend (styles, settings, sections, etc.). */
+  documentStateExtras?: Partial<import('./FlowPaginator.js').MultiFlowDocumentState>;
 }
 
 /**
@@ -898,6 +900,16 @@ export function extractDocxArchive(raw: Uint8Array | ArrayBuffer, options?: Impo
   ]);
   const extracted: Record<string, string> = {};
 
+  const MAX_DOCX_ENTRIES = 10_000;
+  const MAX_DOCX_ENTRY_BYTES = 64 * 1024 * 1024;
+  const MAX_DOCX_TOTAL_BYTES = 256 * 1024 * 1024;
+  let totalDecompressedBytes = 0;
+
+  const isSafeZipEntry = (name: string): boolean => {
+    if (!name || name.includes('\0') || name.includes('\\') || name.startsWith('/')) return false;
+    return !name.split('/').some((seg) => seg === '..');
+  };
+
   // 1. Try Central Directory first (handles data descriptors where local header compressedSize == 0)
   let eocdOffset = -1;
   const minEocdSearch = Math.max(0, bytes.length - 65557);
@@ -910,11 +922,19 @@ export function extractDocxArchive(raw: Uint8Array | ArrayBuffer, options?: Impo
 
   if (eocdOffset !== -1) {
     const cdCount = view.getUint16(eocdOffset + 10, true);
+    if (cdCount > MAX_DOCX_ENTRIES) {
+      throw new DocumentImportError(
+        'CORRUPTED_FILE',
+        `DOCX archive exceeds max entry limit (${MAX_DOCX_ENTRIES})`,
+        'קובץ ה-DOCX מכיל יותר מדי פריטים ואינו תקין'
+      );
+    }
     let cdOffset = view.getUint32(eocdOffset + 16, true);
     for (let idx = 0; idx < cdCount && cdOffset + 46 <= bytes.length; idx++) {
       if (view.getUint32(cdOffset, true) !== 0x02014b50) break;
       const compressionMethod = view.getUint16(cdOffset + 10, true);
       const compressedSize = view.getUint32(cdOffset + 20, true);
+      const uncompressedSize = view.getUint32(cdOffset + 24, true);
       const fileNameLen = view.getUint16(cdOffset + 28, true);
       const extraFieldLen = view.getUint16(cdOffset + 30, true);
       const commentLen = view.getUint16(cdOffset + 32, true);
@@ -924,13 +944,28 @@ export function extractDocxArchive(raw: Uint8Array | ArrayBuffer, options?: Impo
         bytes.subarray(cdOffset + 46, cdOffset + 46 + fileNameLen)
       );
 
-      if (wantedEntries.has(entryName) && localHeaderOffset + 30 <= bytes.length) {
+      if (isSafeZipEntry(entryName) && wantedEntries.has(entryName) && localHeaderOffset + 30 <= bytes.length) {
+        if (uncompressedSize > MAX_DOCX_ENTRY_BYTES || totalDecompressedBytes + uncompressedSize > MAX_DOCX_TOTAL_BYTES) {
+          throw new DocumentImportError(
+            'CORRUPTED_FILE',
+            `DOCX entry ${entryName} exceeds size limit`,
+            'קובץ ה-DOCX גדול מדי לפענוח בטוח'
+          );
+        }
         const localNameLen = view.getUint16(localHeaderOffset + 26, true);
         const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
         const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
         if (dataStart + compressedSize <= bytes.length) {
           const entryBytes = bytes.subarray(dataStart, dataStart + compressedSize);
-          extracted[entryName] = decompressZipEntryBytes(entryBytes, compressionMethod, entryName);
+          const xml = decompressZipEntryBytes(entryBytes, compressionMethod, entryName);
+          if (xml.length > MAX_DOCX_ENTRY_BYTES || (totalDecompressedBytes += xml.length) > MAX_DOCX_TOTAL_BYTES) {
+            throw new DocumentImportError(
+              'CORRUPTED_FILE',
+              `DOCX entry ${entryName} exceeds decompressed size limit`,
+              'קובץ ה-DOCX גדול מדי לפענוח בטוח'
+            );
+          }
+          extracted[entryName] = xml;
         }
       }
 
@@ -940,7 +975,9 @@ export function extractDocxArchive(raw: Uint8Array | ArrayBuffer, options?: Impo
 
   // 2. Fallback / supplement via Local File Headers scan
   let offset = 0;
-  while (offset + 30 <= bytes.length) {
+  let localCount = 0;
+  while (offset + 30 <= bytes.length && localCount < MAX_DOCX_ENTRIES) {
+    localCount++;
     const sig = view.getUint32(offset, true);
     if (sig !== 0x04034b50) {
       break;
@@ -955,9 +992,17 @@ export function extractDocxArchive(raw: Uint8Array | ArrayBuffer, options?: Impo
     const entryName = new TextDecoder('utf-8').decode(fileNameBytes);
     const dataStart = offset + 30 + fileNameLen + extraFieldLen;
 
-    if (wantedEntries.has(entryName) && !extracted[entryName] && compressedSize > 0 && dataStart + compressedSize <= bytes.length) {
+    if (isSafeZipEntry(entryName) && wantedEntries.has(entryName) && !extracted[entryName] && compressedSize > 0 && dataStart + compressedSize <= bytes.length) {
       const entryBytes = bytes.subarray(dataStart, dataStart + compressedSize);
-      extracted[entryName] = decompressZipEntryBytes(entryBytes, compressionMethod, entryName);
+      const xml = decompressZipEntryBytes(entryBytes, compressionMethod, entryName);
+      if (xml.length > MAX_DOCX_ENTRY_BYTES || (totalDecompressedBytes += xml.length) > MAX_DOCX_TOTAL_BYTES) {
+        throw new DocumentImportError(
+          'CORRUPTED_FILE',
+          `DOCX entry ${entryName} exceeds decompressed size limit`,
+          'קובץ ה-DOCX גדול מדי לפענוח בטוח'
+        );
+      }
+      extracted[entryName] = xml;
     }
 
     if (compressedSize === 0 && (view.getUint16(offset + 6, true) & 0x08) !== 0) {
@@ -1408,7 +1453,16 @@ export function parseDocxStylesXml(stylesXml?: string): Map<string, DocxStyleDef
           paragraphPatch.spaceAfterPt = Math.round((parseInt(afterMatch[1], 10) / 20) * 10) / 10;
         }
         if (lineMatch) {
-          paragraphPatch.lineHeightPt = Math.round((parseInt(lineMatch[1], 10) / 20) * 10) / 10;
+          const rawLine = parseInt(lineMatch[1], 10);
+          const ruleMatch = /w:lineRule="([^"]+)"/i.exec(spAttrs);
+          const rule = (ruleMatch?.[1] || 'auto').toLowerCase();
+          if (rule === 'exact' || rule === 'atleast') {
+            paragraphPatch.lineHeightPt = Math.round((rawLine / 20) * 10) / 10;
+          } else {
+            const mult = Math.max(0.8, Math.min(3.0, rawLine / 240));
+            const baseSz = paragraphPatch.fontSizePt || 12;
+            paragraphPatch.lineHeightPt = Math.round(baseSz * 1.2 * mult * 10) / 10;
+          }
         }
       }
     }
@@ -1433,14 +1487,18 @@ export function parseDocxStylesXml(stylesXml?: string): Map<string, DocxStyleDef
         }
       }
 
-      // Bold
-      if (/<w:b(?:\s|\/|>)/.test(rPrXml) && !/<w:b\s+w:val="(?:0|false|none)"/i.test(rPrXml)) {
+      // Bold (including complex-script Hebrew/Arabic w:bCs)
+      const hasLatinBold = /<w:b(?:\s|\/|>)/.test(rPrXml) && !/<w:b\s+w:val="(?:0|false|none)"/i.test(rPrXml);
+      const hasCsBold = /<w:bCs(?:\s|\/|>)/.test(rPrXml) && !/<w:bCs\s+w:val="(?:0|false|none)"/i.test(rPrXml);
+      if (hasLatinBold || hasCsBold) {
         characterFormat.fontWeight = 700;
         paragraphPatch.fontWeight = 700;
       }
 
-      // Italic
-      if (/<w:i(?:\s|\/|>)/.test(rPrXml) && !/<w:i\s+w:val="(?:0|false|none)"/i.test(rPrXml)) {
+      // Italic (including complex-script Hebrew/Arabic w:iCs)
+      const hasLatinItalic = /<w:i(?:\s|\/|>)/.test(rPrXml) && !/<w:i\s+w:val="(?:0|false|none)"/i.test(rPrXml);
+      const hasCsItalic = /<w:iCs(?:\s|\/|>)/.test(rPrXml) && !/<w:iCs\s+w:val="(?:0|false|none)"/i.test(rPrXml);
+      if (hasLatinItalic || hasCsItalic) {
         characterFormat.italic = true;
       }
 
@@ -1835,7 +1893,7 @@ function parseDocxParagraphElement(
   if (jcMatch) {
     const jc = jcMatch[1].toLowerCase();
     if (jc === 'center') patch.alignment = 'Center';
-    else if (jc === 'both' || jc === 'distribute' || jc === 'ThaiDistribute') patch.alignment = 'Justified';
+    else if (jc === 'both' || jc === 'distribute' || jc === 'thaidistribute') patch.alignment = 'Justified';
     else if (jc === 'left' || jc === 'end') patch.alignment = 'Left';
     else if (jc === 'right' || jc === 'start') patch.alignment = 'Right';
   }
@@ -1849,8 +1907,11 @@ function parseDocxParagraphElement(
   const indTagMatch = /<w:ind\b([^>]*)\/?>/i.exec(pXml);
   if (indTagMatch) {
     const indAttrs = indTagMatch[1];
-    const startDxa = /(?:w:start|w:right|w:left)="(\d+)"/i.exec(indAttrs);
-    const firstLineDxa = /w:firstLine="(\d+)"/i.exec(indAttrs);
+    const isRtlPara = patch.direction === 'Rtl';
+    const startDxa = isRtlPara
+      ? /(?:w:start|w:right)="(-?\d+)"/i.exec(indAttrs)
+      : /(?:w:start|w:left)="(-?\d+)"/i.exec(indAttrs);
+    const firstLineDxa = /w:firstLine="(-?\d+)"/i.exec(indAttrs);
     const endDxa = /(?:w:end|w:right)="(\d+)"/i.exec(indAttrs);
     if (startDxa) {
       patch.indentStartPt = Math.round((parseInt(startDxa[1], 10) / 20) * 10) / 10;

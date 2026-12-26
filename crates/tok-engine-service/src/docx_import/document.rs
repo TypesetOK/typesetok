@@ -51,10 +51,52 @@ pub fn parse_field_instruction(raw: &str) -> Option<IrLinkTarget> {
 }
 
 #[derive(Debug, Default)]
-struct ComplexFieldState {
+struct FieldFrame {
     collecting_instr: bool,
     instr_buf: String,
     active_link: Option<IrLinkTarget>,
+}
+
+#[derive(Debug, Default)]
+struct ComplexFieldState {
+    stack: Vec<FieldFrame>,
+}
+
+impl ComplexFieldState {
+    fn collecting_instr(&self) -> bool {
+        self.stack.last().is_some_and(|f| f.collecting_instr)
+    }
+
+    fn active_link(&self) -> Option<IrLinkTarget> {
+        self.stack.iter().rev().find_map(|f| f.active_link.clone())
+    }
+
+    fn push_instr(&mut self, text: &str) {
+        if let Some(top) = self.stack.last_mut() {
+            if top.collecting_instr {
+                top.instr_buf.push_str(text);
+            }
+        }
+    }
+
+    fn begin(&mut self) {
+        self.stack.push(FieldFrame {
+            collecting_instr: true,
+            instr_buf: String::new(),
+            active_link: None,
+        });
+    }
+
+    fn separate(&mut self) {
+        if let Some(top) = self.stack.last_mut() {
+            top.collecting_instr = false;
+            top.active_link = parse_field_instruction(&top.instr_buf);
+        }
+    }
+
+    fn end(&mut self) {
+        self.stack.pop();
+    }
 }
 
 /// Skips all events until the matching closing tag of `target_local`.
@@ -133,6 +175,28 @@ pub fn parse_paragraph<R: BufRead>(
                             "Skipped tracked deletion (<w:del>) during import",
                         ));
                     }
+                    "moveFrom" => {
+                        skip_element(reader, "moveFrom")?;
+                        warnings.push(ImportWarning::info(
+                            "DOCX_TRACKED_MOVE_FROM_SKIPPED",
+                            "Skipped tracked move source (<w:moveFrom>) to avoid duplicating text",
+                        ));
+                    }
+                    "oMath" | "oMathPara" => {
+                        let tag = local.as_ref().to_string();
+                        skip_element(reader, &tag)?;
+                        warnings.push(ImportWarning::warn(
+                            "DOCX_OMML_UNSUPPORTED",
+                            "Equation (OMML) was skipped during DOCX import",
+                        ));
+                    }
+                    "pict" => {
+                        skip_element(reader, "pict")?;
+                        warnings.push(ImportWarning::warn(
+                            "DOCX_VML_UNSUPPORTED",
+                            "Legacy VML shape or drawing (<w:pict>) was skipped during DOCX import",
+                        ));
+                    }
                     "Fallback" => {
                         skip_element(reader, "Fallback")?;
                     }
@@ -140,9 +204,10 @@ pub fn parse_paragraph<R: BufRead>(
                         let current_link = hyperlink_stack
                             .last()
                             .and_then(|l| l.clone())
-                            .or_else(|| field_state.active_link.clone());
+                            .or_else(|| field_state.active_link());
                         parse_run(
                             reader,
+                            rels,
                             current_link,
                             &mut field_state,
                             &mut para.inlines,
@@ -183,6 +248,7 @@ pub fn parse_paragraph<R: BufRead>(
 
 fn parse_run<R: BufRead>(
     reader: &mut Reader<R>,
+    rels: &HashMap<String, RelTarget>,
     link: Option<IrLinkTarget>,
     field_state: &mut ComplexFieldState,
     out: &mut Vec<IrInline>,
@@ -203,13 +269,22 @@ fn parse_run<R: BufRead>(
                     "t" => in_text = true,
                     "instrText" => in_instr = true,
                     "drawing" => {
-                        if let Some((img, txbx_inlines)) = parse_drawing_inline(reader, warnings)? {
+                        if let Some((img, txbx_inlines)) =
+                            parse_drawing_inline(reader, rels, warnings)?
+                        {
                             flush_text(&mut text_buf, &props, &link, out);
                             if let Some(image) = img {
                                 out.push(IrInline::Image(image));
                             }
                             out.extend(txbx_inlines);
                         }
+                    }
+                    "pict" => {
+                        skip_element(reader, "pict")?;
+                        warnings.push(ImportWarning::warn(
+                            "DOCX_VML_UNSUPPORTED",
+                            "Legacy VML shape or drawing (<w:pict>) was skipped during DOCX import",
+                        ));
                     }
                     _ => handle_run_empty(
                         reader,
@@ -239,10 +314,10 @@ fn parse_run<R: BufRead>(
             Ok(Event::Text(ref e)) => {
                 let raw: &str = e.as_ref();
                 let t = quick_xml::escape::unescape(raw).unwrap_or(std::borrow::Cow::Borrowed(raw));
-                if in_text && !field_state.collecting_instr {
+                if in_text && !field_state.collecting_instr() {
                     text_buf.push_str(&t);
-                } else if in_instr && field_state.collecting_instr {
-                    field_state.instr_buf.push_str(&t);
+                } else if in_instr && field_state.collecting_instr() {
+                    field_state.push_instr(&t);
                 }
             }
             Ok(Event::End(ref e)) => match e.local_name().as_ref() {
@@ -315,20 +390,9 @@ fn handle_run_empty<R: BufRead>(
         "fldChar" => {
             if let Some(ft) = attr_val(reader, e, "fldCharType") {
                 match ft.as_str() {
-                    "begin" => {
-                        field_state.collecting_instr = true;
-                        field_state.instr_buf.clear();
-                        field_state.active_link = None;
-                    }
-                    "separate" => {
-                        field_state.collecting_instr = false;
-                        field_state.active_link = parse_field_instruction(&field_state.instr_buf);
-                    }
-                    "end" => {
-                        field_state.collecting_instr = false;
-                        field_state.instr_buf.clear();
-                        field_state.active_link = None;
-                    }
+                    "begin" => field_state.begin(),
+                    "separate" => field_state.separate(),
+                    "end" => field_state.end(),
                     _ => {}
                 }
             }
@@ -375,6 +439,7 @@ type ParsedDrawing = (Option<IrImageRef>, Vec<IrInline>);
 /// Parses `<w:drawing>` until `</w:drawing>`, extracting `IrImageRef` and any `w:txbxContent` text.
 fn parse_drawing_inline<R: BufRead>(
     reader: &mut Reader<R>,
+    rels: &HashMap<String, RelTarget>,
     warnings: &mut Vec<ImportWarning>,
 ) -> Result<Option<ParsedDrawing>, DocxImportError> {
     let mut buf = Vec::new();
@@ -384,7 +449,6 @@ fn parse_drawing_inline<R: BufRead>(
     let mut alt_text: Option<String> = None;
     let mut is_floating = false;
     let mut txbx_inlines: Vec<IrInline> = Vec::new();
-    let empty_rels = HashMap::new();
 
     loop {
         match reader.read_event_into(&mut buf) {
@@ -398,7 +462,7 @@ fn parse_drawing_inline<R: BufRead>(
                         loop {
                             match reader.read_event_into(&mut tb_buf) {
                                 Ok(Event::Start(ref pe)) if pe.local_name().as_ref() == "p" => {
-                                    let p = parse_paragraph(reader, &empty_rels, warnings)?;
+                                    let p = parse_paragraph(reader, rels, warnings)?;
                                     if !txbx_inlines.is_empty() && !p.inlines.is_empty() {
                                         txbx_inlines.push(IrInline::Text {
                                             text: " ".to_string(),

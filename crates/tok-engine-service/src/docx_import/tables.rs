@@ -23,6 +23,8 @@ pub fn parse_table<R: BufRead>(
     let mut buf = Vec::new();
     let mut in_tbl_pr = false;
     let mut in_tbl_borders = false;
+    let mut border_sides_seen = 0usize;
+    let mut border_sides_none = 0usize;
 
     loop {
         match reader.read_event_into(&mut buf) {
@@ -60,10 +62,15 @@ pub fn parse_table<R: BufRead>(
                         }
                     }
                     "top" | "bottom" | "left" | "right" | "insideH" | "insideV"
-                        if in_tbl_borders
-                            && attr_val(reader, e, "val").as_deref() == Some("none") =>
+                        if in_tbl_borders =>
                     {
-                        table.has_borders = false;
+                        border_sides_seen += 1;
+                        if matches!(
+                            attr_val(reader, e, "val").as_deref(),
+                            Some("none") | Some("nil")
+                        ) {
+                            border_sides_none += 1;
+                        }
                     }
                     _ => {}
                 }
@@ -84,6 +91,10 @@ pub fn parse_table<R: BufRead>(
             _ => {}
         }
         buf.clear();
+    }
+
+    if border_sides_seen > 0 && border_sides_none == border_sides_seen {
+        table.has_borders = false;
     }
 
     Ok(table)
@@ -185,10 +196,20 @@ fn parse_cell<R: BufRead>(
                 if in_tc_pr {
                     match e.local_name().as_ref() {
                         "tcW" => {
-                            if let Some(w) =
-                                attr_val(reader, e, "w").and_then(|s| s.parse::<f32>().ok())
-                            {
-                                cell.width_pt = Some(((w / 20.0 * 10.0).round() / 10.0).max(18.0));
+                            let w_type = attr_val(reader, e, "type");
+                            let is_dxa = w_type
+                                .as_deref()
+                                .map(|t| t.eq_ignore_ascii_case("dxa"))
+                                .unwrap_or(true);
+                            if is_dxa {
+                                if let Some(w) =
+                                    attr_val(reader, e, "w").and_then(|s| s.parse::<f32>().ok())
+                                {
+                                    if w > 0.0 {
+                                        cell.width_pt =
+                                            Some(((w / 20.0 * 10.0).round() / 10.0).max(18.0));
+                                    }
+                                }
                             }
                         }
                         "gridSpan" => {

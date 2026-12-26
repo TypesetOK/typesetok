@@ -230,7 +230,15 @@ impl NumberingState {
             .unwrap_or(((ilvl + 1) * 18) as f32);
 
         if num_fmt.eq_ignore_ascii_case("bullet") {
-            return ("•".to_string(), indent_pt);
+            let glyph = lvl_def
+                .map(|d| d.lvl_text.trim())
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.chars()
+                            .all(|c| !c.is_control() && !('\u{E000}'..='\u{F8FF}').contains(&c))
+                })
+                .unwrap_or("•");
+            return (glyph.to_string(), indent_pt);
         }
 
         let pattern = lvl_def

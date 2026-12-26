@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,14 +14,14 @@ fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
 execSync(
-  `npx esbuild packages/tok-ui/src/engine/nakdanLocal.ts packages/tok-ui/src/engine/fontCapabilities.ts packages/tok-ui/src/engine/nikudTransferEngine.ts --bundle --format=esm --platform=node --outdir=${outDir}`,
+  `npx esbuild packages/tok-ui/src/engine/nakdanLocal.ts packages/tok-ui/src/engine/fontCapabilities.ts packages/tok-ui/src/engine/nikudTransferEngine.ts --bundle --format=esm --platform=node --outdir="${outDir}"`,
   { cwd: rootDir, stdio: 'inherit' }
 );
 
-const { vocalizeTextLocal } = await import(path.join(outDir, 'nakdanLocal.js'));
-const { inspectFontCapabilities, selectJaltLevel } = await import(path.join(outDir, 'fontCapabilities.js'));
+const { vocalizeTextLocal } = await import(pathToFileURL(path.join(outDir, 'nakdanLocal.js')).href);
+const { inspectFontCapabilities, selectJaltLevel } = await import(pathToFileURL(path.join(outDir, 'fontCapabilities.js')).href);
 const { buildNikudTransferPlan, serializeTransferReportJson, DEFAULT_TRANSFER_OPTIONS } = await import(
-  path.join(outDir, 'nikudTransferEngine.js')
+  pathToFileURL(path.join(outDir, 'nikudTransferEngine.js')).href
 );
 
 function buildMinimalFont({

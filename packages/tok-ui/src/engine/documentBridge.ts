@@ -2285,6 +2285,7 @@ export function importResultToDocumentState(
   options?: { targetFlow?: string; settings?: DocumentSettings }
 ): MultiFlowDocumentState {
   const targetFlow = options?.targetFlow || 'gemara';
+  const extras = importResult.documentStateExtras;
   const flowMap: MultiFlowDocumentState['flows'] = {
     gemara: [],
     rashi: [],
@@ -2292,24 +2293,48 @@ export function importResultToDocumentState(
     notes: []
   };
 
-  flowMap[targetFlow] = [...importResult.paragraphs];
+  // Preserve Markdown/imported tables that are not already embedded on paragraph nodes.
+  const importedParagraphs = [...importResult.paragraphs];
+  if (importResult.tables && importResult.tables.length > 0 && !importedParagraphs.some((p) => Boolean(p.table))) {
+    for (const tbl of importResult.tables) {
+      importedParagraphs.push({
+        id: generateCrockfordUlid(),
+        styleId: 'default-body',
+        text: '',
+        table: tbl as unknown as TableBlockData
+      });
+    }
+  }
+
+  flowMap[targetFlow] = importedParagraphs;
   if (importResult.footnotes && importResult.footnotes.length > 0) {
     flowMap.notes = [...importResult.footnotes];
+  } else if (extras?.flows?.notes && extras.flows.notes.length > 0) {
+    flowMap.notes = [...extras.flows.notes];
   }
 
   const effectiveTemplate: TemplateType =
-    templateType === 'prose' && importResult.footnotes && importResult.footnotes.length > 0
+    templateType === 'prose' && flowMap.notes.length > 0
       ? 'notes'
       : templateType;
 
   return {
+    ...(extras?.styles ? { styles: extras.styles } : {}),
+    ...(extras?.footnoteApparatuses ? { footnoteApparatuses: extras.footnoteApparatuses } : {}),
+    ...(extras?.grepRules ? { grepRules: extras.grepRules } : {}),
+    ...(extras?.masterPages ? { masterPages: extras.masterPages } : {}),
+    ...(extras?.characterStyles ? { characterStyles: extras.characterStyles } : {}),
+    ...(extras?.preservedSections ? { preservedSections: extras.preservedSections } : {}),
+    ...(extras?.outline ? { outline: extras.outline } : {}),
+    ...(extras?.trackChangesEnabled !== undefined ? { trackChangesEnabled: extras.trackChangesEnabled } : {}),
+    ...(extras?.trackChangesView !== undefined ? { trackChangesView: extras.trackChangesView } : {}),
     title: importResult.title || 'מסמך מיובא',
     templateType: effectiveTemplate,
     flows: flowMap,
-    settings: options?.settings,
+    settings: options?.settings ?? extras?.settings,
     multiFlowAnchors: importResult.multiFlowAnchors && importResult.multiFlowAnchors.length > 0
       ? [...importResult.multiFlowAnchors]
-      : undefined
+      : extras?.multiFlowAnchors
   };
 }
 
@@ -2372,11 +2397,13 @@ export function documentRootToImportResult(
       ? 'mixed'
       : 'he');
 
+  const { flows: _discardFlows, title: _discardTitle, templateType: _discardTpl, ...stateExtras } = state;
   return {
     title: state.title || 'מסמך מיובא',
     paragraphs,
     footnotes,
     multiFlowAnchors: state.multiFlowAnchors,
+    documentStateExtras: stateExtras,
     format: 'docx',
     detectedLanguage,
     detectedDirection,

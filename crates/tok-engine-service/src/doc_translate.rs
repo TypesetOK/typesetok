@@ -78,10 +78,16 @@ impl ExtractedPdf {
 }
 
 fn is_translatable_docx_xml(name: &str) -> bool {
+    if name.contains('\0') || name.contains('\\') || name.contains("..") {
+        return false;
+    }
     if !name.starts_with("word/") || !name.ends_with(".xml") {
         return false;
     }
     let file = &name["word/".len()..];
+    if file.contains('/') {
+        return false;
+    }
     file == "document.xml"
         || file == "footnotes.xml"
         || file == "endnotes.xml"
@@ -91,11 +97,44 @@ fn is_translatable_docx_xml(name: &str) -> bool {
 }
 
 fn decode_xml_entities(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
+    let mut out = String::with_capacity(s.len());
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'&' {
+            if let Some(semi_rel) = s[i..].find(';') {
+                let entity = &s[i + 1..i + semi_rel];
+                let decoded = match entity {
+                    "amp" => Some('&'.to_string()),
+                    "lt" => Some('<'.to_string()),
+                    "gt" => Some('>'.to_string()),
+                    "quot" => Some('"'.to_string()),
+                    "apos" => Some('\''.to_string()),
+                    _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                        u32::from_str_radix(&entity[2..], 16)
+                            .ok()
+                            .and_then(char::from_u32)
+                            .map(|c| c.to_string())
+                    }
+                    _ if entity.starts_with('#') => entity[1..]
+                        .parse::<u32>()
+                        .ok()
+                        .and_then(char::from_u32)
+                        .map(|c| c.to_string()),
+                    _ => None,
+                };
+                if let Some(ch) = decoded {
+                    out.push_str(&ch);
+                    i += semi_rel + 1;
+                    continue;
+                }
+            }
+        }
+        let ch = s[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
 }
 
 fn encode_xml_entities(s: &str) -> String {
