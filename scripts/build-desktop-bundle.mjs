@@ -26,22 +26,29 @@ function fail(msg) {
 console.log('[BUNDLE] Packaging TypesetOK Tauri v2 Standalone Windows Desktop App...');
 execSync('node scripts/bundle-ui.mjs --tauri', { cwd: rootDir, stdio: 'inherit' });
 
+const allowDebug = process.argv.includes('--allow-debug');
 const candidateDesktopPaths = [
   process.env.TOK_DESKTOP_PATH,
   ...(process.env.CARGO_TARGET_DIR ? [
     path.join(process.env.CARGO_TARGET_DIR, 'release/tok-desktop.exe'),
     path.join(process.env.CARGO_TARGET_DIR, 'release/tok-desktop'),
-    path.join(process.env.CARGO_TARGET_DIR, 'debug/tok-desktop.exe'),
-    path.join(process.env.CARGO_TARGET_DIR, 'debug/tok-desktop')
+    ...(allowDebug ? [
+      path.join(process.env.CARGO_TARGET_DIR, 'debug/tok-desktop.exe'),
+      path.join(process.env.CARGO_TARGET_DIR, 'debug/tok-desktop')
+    ] : [])
   ] : []),
   ...(process.env.LOCALAPPDATA ? [
     path.join(process.env.LOCALAPPDATA, 'tok_target/release/tok-desktop.exe'),
-    path.join(process.env.LOCALAPPDATA, 'tok_target/debug/tok-desktop.exe')
+    ...(allowDebug ? [
+      path.join(process.env.LOCALAPPDATA, 'tok_target/debug/tok-desktop.exe')
+    ] : [])
   ] : []),
   path.join(rootDir, 'target/release/tok-desktop.exe'),
   path.join(rootDir, 'target/release/tok-desktop'),
-  path.join(rootDir, 'target/debug/tok-desktop.exe'),
-  path.join(rootDir, 'target/debug/tok-desktop'),
+  ...(allowDebug ? [
+    path.join(rootDir, 'target/debug/tok-desktop.exe'),
+    path.join(rootDir, 'target/debug/tok-desktop'),
+  ] : []),
 ].filter(Boolean);
 
 const foundDesktop = candidateDesktopPaths.find((p) => fs.existsSync(p));

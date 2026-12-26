@@ -64,12 +64,40 @@ jobs:
           fi
 
   # ──────────────────────────────────────────────
+  # 0b. Verify checks before building release
+  # ──────────────────────────────────────────────
+  verify-release:
+    name: Verify Release Gates
+    needs: [check-release]
+    if: needs.check-release.outputs.should_release == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Install dependencies & build UI
+        run: npm ci && npm run build
+      - name: Run frontend unit tests
+        run: npm test
+      - name: Run Rust workspace tests
+        run: cargo test --workspace
+      - name: Verify determinism
+        run: cargo run -p tok-cli -- verify-determinism
+
+  # ──────────────────────────────────────────────
   # 1. Build tok-cli native binaries
   #    and Windows desktop installers
   # ──────────────────────────────────────────────
   build-binaries:
     name: Build Binary (windows-x64)
-    needs: [check-release]
+    needs: [check-release, verify-release]
     if: needs.check-release.outputs.should_release == 'true'
     runs-on: windows-latest
     steps:
@@ -132,6 +160,9 @@ jobs:
       # Build the standard Windows installer (without offline WebView2 or portable zip)
       - name: Compile Official Windows Installer (Inno Setup)
         shell: pwsh
+        env:
+          CODESIGN_PFX_BASE64: ${{ secrets.CODESIGN_PFX_BASE64 }}
+          CODESIGN_PFX_PASSWORD: ${{ secrets.CODESIGN_PFX_PASSWORD }}
         run: |
           $tag = "${{ needs.check-release.outputs.tag_name }}"
           $ver = $tag.TrimStart('v')
@@ -149,24 +180,66 @@ jobs:
           if (-not [string]::IsNullOrWhiteSpace($env:CODESIGN_PFX_BASE64)) {
             $pfxPath = Join-Path $env:RUNNER_TEMP "typesetok-codesign.pfx"
             [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:CODESIGN_PFX_BASE64))
-            $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+            $signtool = Get-Command signtool.exe -ErrorAction SilentlyContinue
+            if (-not $signtool) {
+              $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+            }
+            if (-not $signtool) { throw "signtool.exe not found" }
             & $signtool.FullName sign /f $pfxPath /p $env:CODESIGN_PFX_PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 "TypesetOK-${tag}-Setup.exe"
+            $signExit = $LASTEXITCODE
             Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
-            if ($LASTEXITCODE -ne 0) { throw "SignTool failed for installer" }
+            if ($signExit -ne 0) { throw "SignTool failed for installer" }
           }
 
-      # Upload installer
+      - name: Sign release artifacts with Ed25519 (.sig)
+        shell: pwsh
+        env:
+          TOK_UPDATER_PRIVKEY: ${{ secrets.TOK_UPDATER_PRIVKEY }}
+          TOK_UPDATER_PUBKEY: ${{ secrets.TOK_UPDATER_PUBKEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TOK_UPDATER_PRIVKEY)) {
+            if (-not [string]::IsNullOrWhiteSpace($env:TOK_UPDATER_PUBKEY)) {
+              throw "TOK_UPDATER_PUBKEY is set but TOK_UPDATER_PRIVKEY is missing; refusing to ship unsigned update artifacts."
+            }
+            Write-Host "TOK_UPDATER_PRIVKEY not configured; skipping Ed25519 .sig generation."
+            exit 0
+          }
+          $tag = "${{ needs.check-release.outputs.tag_name }}"
+          node --input-type=module -e "
+            import crypto from 'node:crypto';
+            import fs from 'node:fs';
+            const raw = process.env.TOK_UPDATER_PRIVKEY.trim();
+            const keyBuf = raw.includes('BEGIN PRIVATE KEY')
+              ? raw
+              : Buffer.from(raw, /^[0-9a-fA-F]{64,}$/.test(raw) ? 'hex' : 'base64');
+            const privKey = typeof keyBuf === 'string'
+              ? crypto.createPrivateKey(keyBuf)
+              : crypto.createPrivateKey({ key: keyBuf, format: 'der', type: 'pkcs8' });
+            for (const f of ['TypesetOK-${tag}-Setup.exe', 'tok-cli-${tag}-windows-x64.zip']) {
+              if (!fs.existsSync(f)) continue;
+              const data = fs.readFileSync(f);
+              const sig = crypto.sign(null, data, privKey);
+              fs.writeFileSync(f + '.sig', sig.toString('hex'));
+              console.log('Signed ' + f + '.sig (' + sig.length + ' bytes)');
+            }
+          "
+
+      # Upload installer and signatures
       - name: Upload Windows Installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows-installer
-          path: TypesetOK-*-Setup.exe
+          path: |
+            TypesetOK-*-Setup.exe
+            TypesetOK-*-Setup.exe.sig
 
       - name: Upload binary artifact
         uses: actions/upload-artifact@v4
         with:
           name: tok-cli-binary
-          path: tok-cli-*-windows-x64.zip
+          path: |
+            tok-cli-*-windows-x64.zip
+            tok-cli-*-windows-x64.zip.sig
 
   # ──────────────────────────────────────────────
   # 2. Create GitHub Release & Attach Assets
