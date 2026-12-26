@@ -33,6 +33,8 @@ pub struct BuiltNikudFont {
     /// Requested marks that the donor font does not contain.
     pub unavailable: Vec<u32>,
     pub plan: NikudTransferPlan,
+    /// Family name of the target font before the suffix was added.
+    pub original_family: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -264,6 +266,16 @@ fn rename(font: &FontRef) -> Option<Vec<u8>> {
         .collect();
     name.name_record = records.into_iter().collect();
     dump_table(&name).ok()
+}
+
+fn family_name(face: &ttf_parser::Face) -> Option<String> {
+    // Typographic family (16) wins over the legacy family (1).
+    [16, 1].iter().find_map(|&id| {
+        face.names()
+            .into_iter()
+            .filter(|n| n.name_id == id)
+            .find_map(|n| n.to_string())
+    })
 }
 
 pub fn build_nikud_font(
@@ -653,6 +665,7 @@ pub fn build_nikud_font(
         added: added.iter().map(|g| g.cp).collect(),
         unavailable,
         plan,
+        original_family: family_name(&target),
     })
 }
 

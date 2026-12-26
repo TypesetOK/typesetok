@@ -2753,12 +2753,32 @@ export class TypesetOkApp {
       this.nikudTransferModalPromise = import('./components/NikudTransferModal').then(({ NikudTransferModal: Ctor }) => {
         this.nikudTransferModalInstance = new Ctor({
           onToast: (msg) => this.showToast(msg),
+          onFontBuilt: (font) => this.useBuiltFont(font),
         });
         this.root.appendChild(this.nikudTransferModalInstance.element);
         return this.nikudTransferModalInstance;
       });
     }
     return this.nikudTransferModalPromise;
+  }
+
+  /** Registers a freshly built font and switches the open document to it. */
+  private useBuiltFont(font: { family: string; originalFamily?: string; assetUrl: string }): void {
+    const styleId = `tok-custom-font-${font.family.replace(/[^a-z0-9_-]/gi, '_')}`;
+    // A rebuild keeps the family name, so the previous face has to be replaced.
+    document.getElementById(styleId)?.remove();
+    const face = document.createElement('style');
+    face.id = styleId;
+    face.textContent = `@font-face { font-family: '${font.family.replace(/'/g, "\\'")}'; src: url('${font.assetUrl.replace(/'/g, "\\'")}') format('truetype'); font-display: swap; }`;
+    document.head.appendChild(face);
+    registerFontFamily(font.family);
+
+    if (this.workbench.getAttribute('data-has-document') !== 'true') return;
+    const styles = this.documentState.styles ?? (this.documentState.styles = {});
+    const main = styles['main-text'] ?? { id: 'main-text', name: 'טקסט ראשי', fontSizePt: 12, lineHeightPt: 18 };
+    styles['main-text'] = { ...main, fontFamily: font.family };
+    const original = font.originalFamily ?? main.fontFamily ?? 'Frank Ruhl Libre';
+    this.applyFontSubstitutions({ [original]: font.family });
   }
 
   public openNikudTransferModal(fontFamily?: string): void {

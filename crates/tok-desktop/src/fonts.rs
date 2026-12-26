@@ -130,6 +130,35 @@ pub fn install_font(source_path: &Path, fonts_dir: &Path) -> Result<Value, Strin
     }))
 }
 
+/// Writes a generated font into the user font directory.
+pub fn install_font_bytes(
+    bytes: &[u8],
+    source_name: &str,
+    fonts_dir: &Path,
+) -> Result<Value, String> {
+    use std::hash::{Hash, Hasher};
+    let stem: String = Path::new(source_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("font")
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    // Non-ASCII names sanitize alike, so the name also identifies the content.
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    let file_name = format!("{stem}-Nikud-{:08x}.ttf", hasher.finish() as u32);
+    fs::create_dir_all(fonts_dir).map_err(|e| e.to_string())?;
+    let dest = fonts_dir.join(&file_name);
+    write_atomic(&dest, bytes).map_err(|e| e.to_string())?;
+    let inspection = inspect_font_file(&dest).map_err(|e| e.to_string())?;
+    Ok(json!({
+        "path": dest.to_string_lossy(),
+        "assetUrl": tok_asset_font_url(&file_name),
+        "report": inspection.get("report"),
+    }))
+}
+
 pub fn list_user_fonts(fonts_dir: &Path) -> Vec<UserFontEntry> {
     if !fonts_dir.is_dir() {
         return Vec::new();

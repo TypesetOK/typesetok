@@ -1547,6 +1547,58 @@ fn contains_canon(voc: &str, pat: &str) -> bool {
     fold_qamats_qatan(voc).contains(&canonicalize_hebrew(pat))
 }
 
+#[derive(Debug, PartialEq)]
+enum WordShape {
+    /// `qamats + patah` (pa'al past).
+    PastVerb,
+    /// `holam + tsere` (active participle).
+    Participle,
+    Other,
+}
+
+fn word_shape(voc: &str) -> WordShape {
+    let clusters = split_clusters(voc);
+    if clusters.len() != 3 {
+        return WordShape::Other;
+    }
+    let has = |i: usize, mark: char| clusters[i].1.contains(mark);
+    if has(0, '\u{05B8}') && has(1, '\u{05B7}') {
+        WordShape::PastVerb
+    } else if has(0, '\u{05B9}') && has(1, '\u{05B5}') {
+        WordShape::Participle
+    } else {
+        WordShape::Other
+    }
+}
+
+/// How strongly the neighbouring words favour a verb or a non-verb reading.
+fn syntax_weight(voc: &str, prev: Option<&str>, next: Option<&str>) -> i64 {
+    const SUBJECTS: &[&str] = &["הוא", "היא", "הם", "הן", "אני", "אתה", "אנחנו", "מי"];
+    const VERB_OPENERS: &[&str] = &["לא", "אשר", "כאשר", "שלא", "ולא"];
+    const NOUN_OPENERS: &[&str] = &[
+        "את", "של", "על", "אל", "עם", "מן", "בין", "כל", "אצל", "כמו", "תחת", "זה",
+    ];
+    let shape = word_shape(voc);
+    let is_in = |list: &[&str], word: Option<&str>| word.is_some_and(|w| list.contains(&w));
+    let verb = shape != WordShape::Other;
+    if is_in(NOUN_OPENERS, prev) {
+        if verb {
+            1
+        } else {
+            4
+        }
+    } else if is_in(SUBJECTS, prev) || is_in(VERB_OPENERS, prev) || next == Some("את") {
+        // `את` marks a direct object, so the word before it is usually a verb.
+        if verb {
+            4
+        } else {
+            1
+        }
+    } else {
+        1
+    }
+}
+
 /// Deterministic context-aware re-ranking for homographs using neighboring words within clause.
 fn rank_with_context(
     cons: &str,
@@ -1563,6 +1615,11 @@ fn rank_with_context(
         .iter()
         .map(|(v, w)| (v.clone(), *w as i64))
         .collect();
+
+    // Grammatical context first; the word-specific rules below can still override it.
+    for (voc, score) in scored.iter_mut() {
+        *score *= syntax_weight(voc, prev_cons, next_cons);
+    }
 
     let (prefix, stem) = split_context_stem(cons);
 
@@ -2524,6 +2581,16 @@ pub fn vocalize_word_candidates(word: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn syntax_context_prefers_matching_word_shape() {
+        let verb = canonicalize_hebrew("אָמַר");
+        let noun = canonicalize_hebrew("אֹמֶר");
+        assert!(syntax_weight(&verb, Some("לא"), None) > syntax_weight(&noun, Some("לא"), None));
+        assert!(syntax_weight(&noun, Some("על"), None) > syntax_weight(&verb, Some("על"), None));
+        assert!(syntax_weight(&verb, None, Some("את")) > syntax_weight(&noun, None, Some("את")));
+        assert_eq!(syntax_weight(&verb, None, None), 1);
+    }
 
     #[test]
     fn test_basic_lashon_hakodesh_vocalization() {

@@ -19,6 +19,13 @@ import {
 export interface NikudTransferModalCallbacks {
   onToast?: (msg: string) => void;
   onClose?: () => void;
+  onFontBuilt?: (font: BuiltFont) => void;
+}
+
+export interface BuiltFont {
+  family: string;
+  originalFamily?: string;
+  assetUrl: string;
 }
 
 const HEBREW_LETTERS = [
@@ -159,20 +166,26 @@ export class NikudTransferModal {
       return;
     }
     try {
-      const result = await invoke<{ canceled: boolean; path?: string; added?: number[]; unavailable?: number[] }>(
-        'tok_build_nikud_font',
-        {
-          sourceBase64: toBase64(this.sourceBytes),
-          targetBase64: toBase64(this.targetBytes),
-          targetName: this.targetName,
-          options: this.options,
-        }
-      );
-      if (result.canceled) return;
+      const result = await invoke<{
+        assetUrl: string;
+        report?: { family_name?: string };
+        originalFamily?: string;
+        added?: number[];
+        unavailable?: number[];
+      }>('tok_build_nikud_font', {
+        sourceBase64: toBase64(this.sourceBytes),
+        targetBase64: toBase64(this.targetBytes),
+        targetName: this.targetName,
+        options: this.options,
+      });
+      const family = result.report?.family_name;
+      if (!family) throw new Error('הגופן נבנה אך לא ניתן לקרוא את שמו.');
+      this.callbacks.onFontBuilt?.({ family, originalFamily: result.originalFamily, assetUrl: result.assetUrl });
       const missing = result.unavailable?.length
         ? ` חסרים בגופן המקור: ${result.unavailable.map(formatCodepointHex).join(', ')}`
         : '';
-      this.callbacks.onToast?.(`הגופן נשמר ב-${result.path} (${result.added?.length ?? 0} סימנים נוספו).${missing}`);
+      this.callbacks.onToast?.(`הגופן "${family}" הותקן (${result.added?.length ?? 0} סימנים נוספו).${missing}`);
+      this.hide();
     } catch (err) {
       this.errorMsg = err instanceof Error ? err.message : String(err);
       this.render();
@@ -486,7 +499,7 @@ export class NikudTransferModal {
       className: 'tok-btn tok-btn-secondary',
       onClick: () => this.runPlan(),
     }));
-    footer.appendChild(button('בנה ושמור גופן', {
+    footer.appendChild(button('בנה, התקן והחל במסמך', {
       className: 'tok-btn tok-btn-primary',
       onClick: () => void this.buildFont(),
     }));
