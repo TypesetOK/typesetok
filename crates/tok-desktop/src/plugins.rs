@@ -56,11 +56,21 @@ struct PersistedPluginState {
 }
 
 pub fn is_safer_environment() -> bool {
-    false
+    std::env::var("TOK_SAFER_MODE")
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        .unwrap_or(false)
 }
 
 pub fn is_safe_mode_requested() -> bool {
-    false
+    if std::env::args()
+        .skip(1)
+        .any(|a| a == "--safe-mode" || a == "--disable-plugins")
+    {
+        return true;
+    }
+    std::env::var("TOK_SAFE_MODE")
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        .unwrap_or(false)
 }
 
 /// Comprehensive TypeScript-to-JavaScript type stripper for user plugins.
@@ -534,7 +544,20 @@ impl PluginSystem {
             let source_type = if is_ts { "ts" } else { "js" };
 
             if safe_mode || self.safer_active {
-                // Safe Mode / Safer mode removed; always load plugins.
+                out.push(LoadedPlugin {
+                    manifest,
+                    dir_path: dir.to_string_lossy().into_owned(),
+                    source_type,
+                    compiled_code: String::new(),
+                    enabled: false,
+                    error: Some(if self.safer_active {
+                        "Plugin disabled by Safer Mode environment".to_string()
+                    } else {
+                        "Plugin blocked while Safe Mode is active".to_string()
+                    }),
+                    safe_mode_blocked: true,
+                });
+                continue;
             }
 
             let (compiled_code, error) = match resolve_safe_plugin_entry(&dir, &manifest.main) {

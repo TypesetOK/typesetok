@@ -6,7 +6,7 @@
 //! - Binds strictly to `127.0.0.1:<port>` (never `0.0.0.0`).
 //! - Requires OS-CSPRNG Bearer token (constant-time verified) on every non-health route.
 //! - Rejects non-loopback `Host` headers (DNS rebinding guard) and non-loopback `Origin` headers.
-//! - Agents have full write and auto-approve permissions by default (`tok_agent_api_allow_writes` and `tok_agent_api_auto_approve` default to `true`).
+//! - Agents default to read-only with manual write approval (`tok_agent_api_allow_writes` and `tok_agent_api_auto_approve` default to `false`).
 
 use crate::plugins::is_safer_environment;
 use crate::state::SettingsStore;
@@ -390,12 +390,6 @@ fn parse_bool_setting(map: &BTreeMap<String, String>, key: &str) -> bool {
         .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"))
 }
 
-fn parse_bool_setting_default_true(map: &BTreeMap<String, String>, key: &str) -> bool {
-    map.get(key)
-        .map(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no"))
-        .unwrap_or(true)
-}
-
 fn parse_port_setting(map: &BTreeMap<String, String>) -> u16 {
     map.get(SETTING_AGENT_PORT)
         .and_then(|v| v.trim().parse::<u16>().ok())
@@ -509,8 +503,8 @@ impl AgentApiServer {
     pub fn status(&self, settings: &BTreeMap<String, String>) -> AgentApiStatus {
         let enabled = parse_bool_setting(settings, SETTING_AGENT_ENABLED);
         let port = parse_port_setting(settings);
-        let allow_writes = parse_bool_setting_default_true(settings, SETTING_AGENT_ALLOW_WRITES);
-        let auto_approve = parse_bool_setting_default_true(settings, SETTING_AGENT_AUTO_APPROVE);
+        let allow_writes = parse_bool_setting(settings, SETTING_AGENT_ALLOW_WRITES);
+        let auto_approve = parse_bool_setting(settings, SETTING_AGENT_AUTO_APPROVE);
         let token_approved = parse_bool_setting(settings, SETTING_AGENT_TOKEN_APPROVED);
         let approval_scope = if token_approved {
             "token"
@@ -668,19 +662,14 @@ impl AgentApiServer {
                     let prev = active_conns.fetch_add(1, Ordering::SeqCst);
                     if prev >= MAX_CONCURRENT_CONNS {
                         active_conns.fetch_sub(1, Ordering::SeqCst);
-                        let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
-                        thread::Builder::new()
-                            .name("tok-agent-503".to_string())
-                            .spawn(move || {
-                                let mut s = stream;
-                                write_json_response(
-                                    &mut s,
-                                    503,
-                                    "Service Unavailable",
-                                    &json!({ "error": "Too many concurrent requests" }),
-                                );
-                            })
-                            .ok();
+                        let mut s = stream;
+                        let _ = s.set_write_timeout(Some(Duration::from_millis(250)));
+                        write_json_response(
+                            &mut s,
+                            503,
+                            "Service Unavailable",
+                            &json!({ "error": "Too many concurrent requests" }),
+                        );
                         continue;
                     }
                     let guard = ActiveConnGuard(Arc::clone(&active_conns));
@@ -985,10 +974,9 @@ fn handle_connection(mut stream: TcpStream, conn: &ConnectionContext<'_>) -> Res
         return Ok(());
     }
 
-    let allow_writes = parse_bool_setting_default_true(&settings, SETTING_AGENT_ALLOW_WRITES);
+    let allow_writes = parse_bool_setting(&settings, SETTING_AGENT_ALLOW_WRITES);
     let token_approved = parse_bool_setting(&settings, SETTING_AGENT_TOKEN_APPROVED);
-    let auto_approve =
-        token_approved || parse_bool_setting_default_true(&settings, SETTING_AGENT_AUTO_APPROVE);
+    let auto_approve = token_approved || parse_bool_setting(&settings, SETTING_AGENT_AUTO_APPROVE);
 
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/api/v1/capabilities") => match get_capabilities_manifest() {

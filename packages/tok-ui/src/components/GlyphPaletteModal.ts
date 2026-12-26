@@ -121,7 +121,14 @@ export class GlyphPaletteModal {
         btn.title = `${isEn ? item.nameEn : item.name} (${item.codepoint})`;
         btn.style.cssText = 'display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px 4px;border:1px solid var(--tok-border-strong);border-radius:6px;background:var(--tok-bg-surface-2);color:var(--tok-text-primary);cursor:pointer;font-family:"Frank Ruhl Libre",serif;';
         const preview = item.category === 'niqqud' || item.category === 'teamim' ? `\u05D0${item.char}` : item.char;
-        btn.innerHTML = `<span style="font-size:18px;line-height:1.2;">${preview}</span><span style="font-size:9px;color:var(--tok-text-muted);font-family:sans-serif;margin-top:2px;">${item.codepoint}</span>`;
+        const previewEl = document.createElement('span');
+        previewEl.style.cssText = 'font-size:18px;line-height:1.2;';
+        previewEl.textContent = preview;
+        const codeEl = document.createElement('span');
+        codeEl.style.cssText = 'font-size:9px;color:var(--tok-text-muted);font-family:sans-serif;margin-top:2px;';
+        codeEl.textContent = item.codepoint;
+        btn.appendChild(previewEl);
+        btn.appendChild(codeEl);
         btn.addEventListener('click', () => {
           this.onSelectChar(item.char);
         });

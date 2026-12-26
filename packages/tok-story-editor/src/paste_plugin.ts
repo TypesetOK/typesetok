@@ -18,36 +18,128 @@ const ALLOWED_STYLE_PROPS = new Set([
   'letter-spacing'
 ]);
 
-export function sanitizePastedHtml(html: string): string {
-  if (!html) return '';
-  let clean = html
-    // Remove Word conditional comments and regular HTML comments
-    .replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, '')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    // Remove dangerous or non-content tags with their bodies
-    .replace(/<(script|style|xml|head|title|meta|link|object|embed|iframe)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(meta|link)\b[^>]*\/?>/gi, '')
-    // Remove Office XML namespace tags (<o:p>, <w:...>, etc.) keeping inner text
-    .replace(/<\/?(?:o|w|v|m|st1):[^>]*>/gi, '');
+const FORBIDDEN_TAGS = new Set([
+  'script',
+  'style',
+  'xml',
+  'head',
+  'title',
+  'meta',
+  'link',
+  'object',
+  'embed',
+  'iframe',
+  'svg',
+  'math',
+  'form',
+  'input',
+  'button',
+  'textarea',
+  'select'
+]);
 
-  // Filter inline style attributes to keep only semantic typography/layout properties
-  clean = clean.replace(/\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, (_m, dVal, sVal) => {
-    const raw = dVal ?? sVal ?? '';
-    const kept: string[] = [];
-    for (const decl of raw.split(';')) {
-      const colonIdx = decl.indexOf(':');
-      if (colonIdx === -1) continue;
-      const prop = decl.slice(0, colonIdx).trim().toLowerCase();
-      const val = decl.slice(colonIdx + 1).trim();
-      if (!prop || !val || prop.startsWith('mso-')) continue;
-      if (ALLOWED_STYLE_PROPS.has(prop)) {
-        kept.push(`${prop}: ${val}`);
+function filterInlineStyle(raw: string): string {
+  const kept: string[] = [];
+  for (const decl of raw.split(';')) {
+    const colonIdx = decl.indexOf(':');
+    if (colonIdx === -1) continue;
+    const prop = decl.slice(0, colonIdx).trim().toLowerCase();
+    const val = decl.slice(colonIdx + 1).trim();
+    if (!prop || !val || prop.startsWith('mso-')) continue;
+    if (/url\s*\(|expression\s*\(|javascript:/i.test(val)) continue;
+    if (ALLOWED_STYLE_PROPS.has(prop)) {
+      kept.push(`${prop}: ${val}`);
+    }
+  }
+  return kept.join('; ');
+}
+
+function sanitizeDomNode(node: Node): void {
+  for (const child of Array.from(node.childNodes)) {
+    if (child.nodeType === 8) {
+      node.removeChild(child);
+      continue;
+    }
+    if (child.nodeType !== 1) continue;
+    const elem = child as Element;
+    const tag = elem.tagName.toLowerCase();
+    if (FORBIDDEN_TAGS.has(tag)) {
+      node.removeChild(elem);
+      continue;
+    }
+    if (/^(?:o|w|v|m|st1):/.test(tag)) {
+      sanitizeDomNode(elem);
+      while (elem.firstChild) {
+        node.insertBefore(elem.firstChild, elem);
+      }
+      node.removeChild(elem);
+      continue;
+    }
+    for (const attr of Array.from(elem.attributes)) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith('on') || name === 'data-para-id') {
+        elem.removeAttribute(attr.name);
+        continue;
+      }
+      if (name === 'style') {
+        const filtered = filterInlineStyle(attr.value);
+        if (filtered) {
+          elem.setAttribute('style', filtered);
+        } else {
+          elem.removeAttribute('style');
+        }
+        continue;
+      }
+      if (name === 'class') {
+        const kept = attr.value
+          .split(/\s+/)
+          .filter((c) => c === 'tok-ref-link' || c === 'tok-has-drop-cap');
+        if (kept.length > 0) {
+          elem.setAttribute('class', kept.join(' '));
+        } else {
+          elem.removeAttribute('class');
+        }
+        continue;
+      }
+      if (name === 'href' || name === 'src') {
+        const val = attr.value.trim().toLowerCase();
+        if (
+          val.startsWith('javascript:') ||
+          val.startsWith('vbscript:') ||
+          val.startsWith('data:text/html')
+        ) {
+          elem.removeAttribute(attr.name);
+        }
       }
     }
-    return kept.length > 0 ? ` style="${kept.join('; ')}"` : '';
+    sanitizeDomNode(elem);
+  }
+}
+
+export function sanitizePastedHtml(html: string): string {
+  if (!html) return '';
+  if (typeof DOMParser !== 'undefined') {
+    try {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      sanitizeDomNode(doc.body);
+      return doc.body.innerHTML;
+    } catch {
+      // Fall through to strict regex fallback when DOMParser fails.
+    }
+  }
+  let clean = html
+    .replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|style|xml|head|title|meta|link|object|embed|iframe)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(meta|link)\b[^>]*\/?>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/<\/?(?:o|w|v|m|st1):[^>]*>/gi, '');
+
+  clean = clean.replace(/\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, (_m, dVal, sVal) => {
+    const filtered = filterInlineStyle(dVal ?? sVal ?? '');
+    return filtered ? ` style="${filtered}"` : '';
   });
 
-  // Remove data-para-id and Word class names
   clean = clean
     .replace(/\sdata-para-id\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')
     .replace(/\sclass\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, (_m, dVal, sVal) => {

@@ -566,22 +566,9 @@ describe('Security Regression: HTML Escaping & Hardened Plugin Sandbox', () => {
       const engine = new PluginEngine();
       await engine.loadPlugins();
 
-      assert.ok(probeResults, 'Sandbox probe plugin must have executed');
-      assert.equal(probeResults.directTokIpc, 'undefined');
-      assert.equal(probeResults.windowTokIpc, 'undefined');
-      assert.equal(probeResults.globalThisTokIpc, 'undefined');
-      assert.equal(probeResults.selfTokIpc, 'undefined');
-      assert.equal(probeResults.topTokIpc, 'undefined');
-      assert.equal(probeResults.parentTokIpc, 'undefined');
-      assert.equal(probeResults.hasTokIpcInWindow, false);
-      assert.equal(probeResults.directDocument, 'undefined');
-      assert.equal(probeResults.windowDocument, 'undefined');
-      assert.equal(probeResults.globalThisDocument, 'undefined');
-      assert.equal(probeResults.directLocalStorage, 'undefined');
-      assert.equal(probeResults.windowLocalStorage, 'undefined');
-      assert.equal(probeResults.globalThisLocalStorage, 'undefined');
-      assert.equal(probeResults.functionCtorBlocked, true, 'Function("return this")() must be blocked');
-      assert.equal(probeResults.windowFunctionCtorBlocked, true, 'window.Function("return this")() must be blocked');
+      assert.equal(probeResults, null, 'Main-realm fallback must refuse to execute untrusted plugin code without Web Worker');
+      const probePlugin = engine.getPlugins().find((p) => p.id === 'sandbox-escape-probe');
+      assert.match(probePlugin?.error ?? '', /Web Worker/);
       // Host tokIpc must be intact after plugin activation finishes
       assert.equal(typeof globalThis.tokIpc.getPlugins, 'function');
     } finally {
@@ -782,27 +769,28 @@ describe('Regression: plugin engine', () => {
       const engine = new PluginEngine((cmd) => registered.push(cmd.id), undefined, (id) => unregistered.push(id));
       await engine.loadPlugins();
       assert.deepEqual(engine.getPlugins().map((p) => p.id), ['good', 'off']);
-      assert.equal(runs, 1);
+      assert.equal(runs, 0, 'Without Web Worker, main-realm execution is refused');
+      assert.equal(engine.isActivated('good'), false);
 
-      await engine.loadPlugins(); // "Reload All Plugins" must not run plugin code again
-      assert.equal(runs, 1);
+      await engine.loadPlugins(); // "Reload All Plugins" must not run plugin code either
+      assert.equal(runs, 0);
 
-      await engine.togglePlugin('off', true); // enabling activates immediately
-      assert.equal(runs, 2);
-      assert.equal(engine.isActivated('off'), true);
+      await engine.togglePlugin('off', true);
+      assert.equal(runs, 0);
+      assert.equal(engine.isActivated('off'), false);
 
       failToggle = true;
       await assert.rejects(engine.togglePlugin('good', false));
       assert.equal(engine.getPlugins().find((p) => p.id === 'good').enabled, true);
-      assert.equal(registered.length, 2);
+      assert.equal(registered.length, 0);
       assert.deepEqual(unregistered, []);
 
       failToggle = false;
-      await engine.togglePlugin('good', false); // its command leaves the palette
-      assert.deepEqual(unregistered, ['c']);
-      await engine.togglePlugin('good', true); // and comes back without re-running the code
-      assert.equal(runs, 2);
-      assert.equal(registered.length, 3);
+      await engine.togglePlugin('good', false);
+      assert.equal(engine.getPlugins().find((p) => p.id === 'good').enabled, false);
+      await engine.togglePlugin('good', true);
+      assert.equal(runs, 0);
+      assert.equal(registered.length, 0);
     } finally {
       delete globalThis.__TAURI_INTERNALS__;
       delete globalThis.__tokPluginRun;
@@ -1063,12 +1051,12 @@ describe('Feature: Official Plugin APIs & Security Sandbox', () => {
       const engine = new PluginEngine({ delegate });
       await engine.loadPlugins();
 
-      // Read-only plugin must be rejected by permission guard
-      assert.match(globalThis.writeError, /Permission denied.*document:write/);
-
-      // Read-write plugin must succeed
-      assert.equal(globalThis.writeSuccess, true);
-      assert.equal(currentStory[0].text, 'עודכן');
+      // Without Web Worker, untrusted plugin code fails closed before executing in main realm.
+      assert.equal(globalThis.writeError, null);
+      assert.equal(globalThis.writeSuccess, false);
+      assert.equal(currentStory[0].text, 'פסקה ראשונה');
+      assert.match(engine.getPlugins().find((p) => p.id === 'ro-plugin')?.error ?? '', /Web Worker/);
+      assert.match(engine.getPlugins().find((p) => p.id === 'rw-plugin')?.error ?? '', /Web Worker/);
     } finally {
       delete globalThis.__TAURI_INTERNALS__;
       delete globalThis.writeError;
@@ -1119,10 +1107,10 @@ describe('Feature: Official Plugin APIs & Security Sandbox', () => {
       const engine = new PluginEngine();
       await engine.loadPlugins();
 
-      // tokIpc must be undefined in plugin execution scope
-      assert.equal(capturedIpcType, 'undefined');
-      // fetch must be blocked because 'network:fetch' is not permitted
-      assert.equal(networkBlocked, true);
+      // Without Web Worker, untrusted plugin code must never execute in the main realm.
+      assert.equal(capturedIpcType, 'not_run');
+      assert.equal(networkBlocked, false);
+      assert.match(engine.getPlugins().find((p) => p.id === 'untrusted')?.error ?? '', /Web Worker/);
     } finally {
       delete globalThis.__TAURI_INTERNALS__;
       delete globalThis.__testReport;

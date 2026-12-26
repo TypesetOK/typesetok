@@ -222,18 +222,8 @@ describe('Phase 0 Host Bridge & Persistent Settings', () => {
       const engine = new PluginEngine();
       await engine.loadPlugins();
 
-      assert.ok(probe, 'Sandbox probe plugin must have run');
-      assert.equal(probe.tokIpcDirect, 'undefined');
-      assert.equal(probe.tokIpcWin, 'undefined');
-      assert.equal(probe.bootstrapDirect, 'undefined');
-      assert.equal(probe.bootstrapWin, 'undefined');
-      assert.equal(probe.hasBootstrap, false);
-      assert.equal(probe.tauriInternalsDirect, 'undefined');
-      assert.equal(probe.tauriInternalsWin, 'undefined');
-      assert.equal(probe.hasTauriInternals, false);
-      assert.equal(probe.tauriDirect, 'undefined');
-      assert.equal(probe.tauriWin, 'undefined');
-      assert.equal(probe.hasTauri, false);
+      assert.equal(probe, null, 'Main-realm fallback must refuse to execute untrusted plugin code without Web Worker');
+      assert.match(engine.getPlugins().find((p) => p.id === 'bridge-probe')?.error ?? '', /Web Worker/);
 
       // Host globals are intact after plugin execution finishes
       assert.equal(globalThis.__TOK_BOOTSTRAP__.platform, 'tauri');
