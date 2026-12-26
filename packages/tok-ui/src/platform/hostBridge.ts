@@ -334,9 +334,15 @@ export interface TokHostMethods {
   saveDraftRecovery: (snapshot: unknown) => Promise<{ success: boolean }>;
   loadDraftRecovery: (docKey?: string) => Promise<unknown | null>;
   clearDraftRecovery: (docKey?: string) => Promise<{ success: boolean }>;
-  applyTransaction?: (payload: { description: string; operations: unknown[] }) => Promise<unknown>;
-  undoTransaction?: () => Promise<unknown>;
-  redoTransaction?: () => Promise<unknown>;
+  applyTransaction?: (payload: {
+    transaction: { description: string; operations: unknown[]; [key: string]: unknown };
+    coalesce?: boolean;
+    retypeset?: boolean;
+    viewportPage?: number;
+    viewportRadius?: number;
+  }) => Promise<{ success: boolean; canUndo: boolean; canRedo: boolean; pages?: unknown }>;
+  undoTransaction?: () => Promise<{ success: boolean; canUndo: boolean; canRedo: boolean; pages?: unknown }>;
+  redoTransaction?: () => Promise<{ success: boolean; canUndo: boolean; canRedo: boolean; pages?: unknown }>;
   canUndoRedo?: () => Promise<[boolean, boolean]>;
   typesetDocument: (
     payload:

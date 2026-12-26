@@ -4510,6 +4510,52 @@ export class TypesetOkApp {
     this.showToast(t('otzariaLinkRemovedToast'));
   }
 
+  /** Refreshes the toolbar undo/redo button state from the Rust transaction stack. */
+  public async syncHistoryStateFromRust(): Promise<void> {
+    const bridge = getHostBridge();
+    if (typeof bridge.canUndoRedo !== 'function') return;
+    try {
+      const state = await bridge.canUndoRedo();
+      if (Array.isArray(state) && state.length === 2) {
+        this.topBar?.setHistoryState(Boolean(state[0]), Boolean(state[1]));
+      }
+    } catch {
+      // Non-fatal in browser fallback mode
+    }
+  }
+
+  /** Applies an incremental Rust CompoundTransaction without re-serializing the full document JSON. */
+  public async applyRustTransaction(
+    description: string,
+    operations: unknown[],
+    options: { coalesce?: boolean; retypeset?: boolean } = {}
+  ): Promise<boolean> {
+    const bridge = getHostBridge();
+    if (typeof bridge.applyTransaction !== 'function') return false;
+    try {
+      const res = await bridge.applyTransaction({
+        transaction: { description, operations },
+        coalesce: options.coalesce ?? false,
+        retypeset: options.retypeset ?? true,
+        viewportPage: this.activePageIndex,
+        viewportRadius: 3,
+      });
+      if (res && typeof res.canUndo === 'boolean' && typeof res.canRedo === 'boolean') {
+        this.topBar?.setHistoryState(res.canUndo, res.canRedo);
+      }
+      if (res?.success) {
+        this.setDirty(true);
+        this.scheduleWordCountUpdate();
+        if (!Array.isArray(res.pages)) {
+          this.scheduleRepaginate();
+        }
+      }
+      return Boolean(res?.success);
+    } catch {
+      return false;
+    }
+  }
+
   /** Undo/redo in the active editor, falling back to the Rust transaction stack when available. */
   private runEditCommand(command: 'undo' | 'redo'): void {
     const editor = this.getActiveEditor();
@@ -4529,10 +4575,21 @@ export class TypesetOkApp {
     const bridge = getHostBridge();
     const fn = command === 'undo' ? bridge.undoTransaction : bridge.redoTransaction;
     if (typeof fn === 'function') {
-      void fn.call(bridge).then(() => {
-        this.scheduleWordCountUpdate();
-        this.scheduleRepaginate();
-      }).catch(() => {});
+      void fn
+        .call(bridge)
+        .then((res) => {
+          if (res && typeof res.canUndo === 'boolean' && typeof res.canRedo === 'boolean') {
+            this.topBar?.setHistoryState(res.canUndo, res.canRedo);
+          } else {
+            void this.syncHistoryStateFromRust();
+          }
+          if (res?.success) {
+            this.setDirty(true);
+            this.scheduleWordCountUpdate();
+            this.scheduleRepaginate();
+          }
+        })
+        .catch(() => {});
     }
   }
 
@@ -7289,6 +7346,8 @@ export class TypesetOkApp {
       const snapshot = {
         savedAt: new Date().toISOString(),
         title: this.documentTitle || 'פרויקט ללא שם',
+        filePath: this.currentFilePath || undefined,
+        documentId: docRoot?.id || undefined,
         templateType: this.documentState.templateType,
         document: docRoot
       };
@@ -7308,8 +7367,9 @@ export class TypesetOkApp {
 
   public clearDraftRecovery(): void {
     const host = getHostBridge();
+    const docKey = this.currentFilePath || this.documentTitle || undefined;
     if (host.has('clearDraftRecovery')) {
-      void host.clearDraftRecovery().catch((err: unknown) => {
+      void host.clearDraftRecovery(docKey).catch((err: unknown) => {
         console.warn('[TOK] Failed to clear disk draft recovery:', err);
       });
     }
@@ -7319,6 +7379,7 @@ export class TypesetOkApp {
   private async checkDraftRecoveryOnStartup(): Promise<void> {
     try {
       const host = getHostBridge();
+      const docKey = this.currentFilePath || this.documentTitle || undefined;
       let parsed: {
         savedAt?: string;
         title?: string;
@@ -7326,7 +7387,7 @@ export class TypesetOkApp {
         document?: Parameters<TypesetOkApp['loadDocumentRoot']>[0];
       } | null = null;
       if (host.has('loadDraftRecovery')) {
-        parsed = (await host.loadDraftRecovery()) as typeof parsed;
+        parsed = (await host.loadDraftRecovery(docKey)) as typeof parsed;
       }
       if (!parsed) {
         const raw = hostSettings.get('tok_draft_recovery');

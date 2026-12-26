@@ -402,15 +402,28 @@ export class TauriHostAdapter implements TokHostBridge {
   }
   // Rust-backed transactional Undo / Redo
   public applyTransaction(payload: {
-    description: string;
-    operations: unknown[];
-  }): Promise<unknown> {
+    transaction: { description: string; operations: unknown[]; [key: string]: unknown };
+    coalesce?: boolean;
+    retypeset?: boolean;
+    viewportPage?: number;
+    viewportRadius?: number;
+  }): Promise<{ success: boolean; canUndo: boolean; canRedo: boolean; pages?: unknown }> {
     return this.invokeCmd('tok_apply_transaction', { payload });
   }
-  public undoTransaction(): Promise<unknown> {
+  public undoTransaction(): Promise<{
+    success: boolean;
+    canUndo: boolean;
+    canRedo: boolean;
+    pages?: unknown;
+  }> {
     return this.invokeCmd('tok_undo');
   }
-  public redoTransaction(): Promise<unknown> {
+  public redoTransaction(): Promise<{
+    success: boolean;
+    canUndo: boolean;
+    canRedo: boolean;
+    pages?: unknown;
+  }> {
     return this.invokeCmd('tok_redo');
   }
   public canUndoRedo(): Promise<[boolean, boolean]> {
