@@ -7,6 +7,7 @@
 //! 4. Composable prefix (`מש"ה וכל"ב` + `ד'`) + suffix + feminine `-ה` -> `-וֹת`/`-ַת` analyzer
 //! 5. Deterministic context disambiguation & syllabic phonological fallback
 
+use super::grammar;
 use crate::normalizer::canonicalize_hebrew;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -1247,7 +1248,18 @@ fn generate_candidates(cons: &str) -> Vec<(String, u32)> {
         return prefix_results;
     }
 
-    // 3. Rule-based syllabic fallback
+    // 3. Verb pattern analysis, optionally behind a single vav or shin proclitic
+    if let Some(voc) = grammar::analyze(cons) {
+        return vec![(voc, 2)];
+    }
+    if let Some(&prefix @ ('ו' | 'ש')) = chars.first() {
+        let stem: String = chars[1..].iter().collect();
+        if let Some(voc) = grammar::analyze(&stem) {
+            return vec![(attach_prefix(prefix, &voc, true), 2)];
+        }
+    }
+
+    // 4. Rule-based syllabic fallback
     let fallback = rule_based_fallback(cons);
     if extract_consonants(&fallback) == cons {
         vec![(fallback, 1)]

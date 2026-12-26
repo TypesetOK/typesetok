@@ -1,5 +1,6 @@
 //! Hebrew orthographic and typographic normalization utilities.
 
+pub mod grammar;
 pub mod nikud;
 pub mod normalization;
 
