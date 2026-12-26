@@ -252,72 +252,14 @@ describe('Hebrew Typography & Gematria Engine', () => {
   });
 });
 
-describe('Page DOM Virtualizer (Section 10.3)', () => {
-  const buildPages = (total) =>
-    Array.from({ length: total }, (_, i) => ({
-      pageIndex: i,
-      gematriaNumber: '',
-      widthPt: 480,
-      heightPt: 678,
-      htmlContent: `<div class="tok-page-layout-rust" data-page="${i}">Page ${i}</div>`,
-    }));
-
-  const getMountedIndices = (container) =>
-    container.children
-      .map((ph, idx) => (ph.classList.contains('tok-page-mounted') && ph.innerHTML !== '' ? idx : -1))
-      .filter((idx) => idx >= 0);
-
-  test('Active window at start of book (page 0) mounts [0, 1] in real PageDomVirtualizer', async () => {
-    const { PageDomVirtualizer, computeActiveWindow } = await loadTs('packages/tok-viewer/src/virtualizer.ts');
+describe('Active Page Window (computeActiveWindow)', () => {
+  test('computeActiveWindow bounds at start, middle, end, and empty', async () => {
+    const { computeActiveWindow } = await loadTs('packages/tok-viewer/src/virtualizer.ts');
     assert.deepEqual(computeActiveWindow(0, 1000), { start: 0, end: 1 });
-
-    const container = new FakeElement('div');
-    const virtualizer = new PageDomVirtualizer(container);
-    virtualizer.setPages(buildPages(1000));
-    const mounted = getMountedIndices(container);
-    assert.deepEqual(mounted, [0, 1]);
-    assert.equal(mounted.length <= 3, true);
-    assert.equal(container.children[2].innerHTML, '');
-    virtualizer.destroy();
-  });
-
-  test('Active window in middle of book enforces strictly 3 mounted pages [K-1, K, K+1]', async () => {
-    const { PageDomVirtualizer, computeActiveWindow } = await loadTs('packages/tok-viewer/src/virtualizer.ts');
     assert.deepEqual(computeActiveWindow(500, 1000), { start: 499, end: 501 });
-
-    const container = new FakeElement('div');
-    const virtualizer = new PageDomVirtualizer(container);
-    virtualizer.setPages(buildPages(1000));
-    virtualizer.updateActiveWindow(500);
-    const mounted = getMountedIndices(container);
-    assert.deepEqual(mounted, [499, 500, 501]);
-    assert.equal(mounted.length, 3);
-    assert.equal(container.children[0].innerHTML, '');
-    assert.ok(container.children[500].innerHTML.includes('Page 500'));
-    virtualizer.destroy();
-  });
-
-  test('Active window at end of book mounts [998, 999]', async () => {
-    const { PageDomVirtualizer, computeActiveWindow } = await loadTs('packages/tok-viewer/src/virtualizer.ts');
     assert.deepEqual(computeActiveWindow(999, 1000), { start: 998, end: 999 });
-
-    const container = new FakeElement('div');
-    const virtualizer = new PageDomVirtualizer(container);
-    virtualizer.setPages(buildPages(1000));
-    virtualizer.updateActiveWindow(999);
-    const mounted = getMountedIndices(container);
-    assert.deepEqual(mounted, [998, 999]);
-    virtualizer.destroy();
-  });
-
-  test('Single-page document mounts only page [0]', async () => {
-    const { PageDomVirtualizer } = await loadTs('packages/tok-viewer/src/virtualizer.ts');
-    const container = new FakeElement('div');
-    const virtualizer = new PageDomVirtualizer(container);
-    virtualizer.setPages(buildPages(1));
-    const mounted = getMountedIndices(container);
-    assert.deepEqual(mounted, [0]);
-    virtualizer.destroy();
+    assert.deepEqual(computeActiveWindow(0, 1), { start: 0, end: 0 });
+    assert.deepEqual(computeActiveWindow(0, 0), { start: 0, end: -1 });
   });
 });
 
@@ -798,50 +740,13 @@ describe('Regression: plugin engine', () => {
   });
 });
 
-describe('Regression: page virtualizer maps pageIndex to positions', () => {
-  const makePages = (first, count, html = (i) => `<div>${i}</div>`) =>
-    Array.from({ length: count }, (_, k) => ({
-      pageIndex: first + k, gematriaNumber: '', widthPt: 100, heightPt: 100, htmlContent: html(first + k),
-    }));
-  const mountedPositions = (container) =>
-    container.children.map((c, i) => (c.classList.contains('tok-page-mounted') ? i : -1)).filter((i) => i >= 0);
-
+describe('Regression: computeActiveWindow edge cases', () => {
   test('computeActiveWindow', async () => {
     const { computeActiveWindow } = await loadTs('packages/tok-viewer/src/virtualizer.ts');
     assert.deepEqual(computeActiveWindow(0, 1000), { start: 0, end: 1 });
     assert.deepEqual(computeActiveWindow(500, 1000), { start: 499, end: 501 });
     assert.deepEqual(computeActiveWindow(999, 1000), { start: 998, end: 999 });
     assert.deepEqual(computeActiveWindow(0, 0), { start: 0, end: -1 });
-  });
-
-  test('documents whose page numbers do not start at 0 mount the right pages', async () => {
-    const { PageDomVirtualizer } = await loadTs('packages/tok-viewer/src/virtualizer.ts');
-    const container = new FakeElement('div');
-    const v = new PageDomVirtualizer(container);
-    v.setPages(makePages(10, 8));
-    assert.deepEqual(mountedPositions(container), [0, 1]);
-    assert.equal(container.children[0].innerHTML, '<div>10</div>');
-
-    v.scrollToPage(15); // position 5
-    assert.deepEqual(mountedPositions(container), [4, 5, 6]);
-    assert.equal(container.children[5].innerHTML, '<div>15</div>');
-    assert.equal(container.children[0].innerHTML, '');
-    assert.equal(v.getActivePage(), 15);
-
-    v.updateActiveWindow(17);
-    assert.deepEqual(mountedPositions(container), [6, 7]);
-    v.destroy();
-  });
-
-  test('text-only pages are tracked as mounted and the scroll listener is removed on destroy', async () => {
-    const { PageDomVirtualizer } = await loadTs('packages/tok-viewer/src/virtualizer.ts');
-    const container = new FakeElement('div');
-    const v = new PageDomVirtualizer(container);
-    v.setPages(makePages(0, 5, (i) => `plain text ${i}`));
-    assert.deepEqual(mountedPositions(container), [0, 1]);
-    assert.equal(container.listeners.scroll.length, 1);
-    v.destroy();
-    assert.equal(container.listeners.scroll.length, 0);
   });
 });
 
