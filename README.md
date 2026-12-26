@@ -36,20 +36,20 @@
 ### Hebrew & Bidirectional Typography
 - **Full RTL & Bidi Support:** Accurate handling of right-to-left Hebrew alongside embedded left-to-right text.
 - **Niqqud & Biblical Cantillation (*Te'amim*):** Proper mark positioning for vocalized texts, Masoretic marks, and biblical editions.
-- **Offline Hebrew Vocalizer (*Nakdan*):** Built-in rule- and lexicon-based nikud engine with interactive disambiguation—works completely offline.
+- **Offline Hebrew Vocalizer (*Nakdan* v2) & Font Transfer Planner:** Built-in rule- and lexicon-based nikud engine with interactive disambiguation and special Hebrew marks—works completely offline—alongside an offline font niqqud/*te'amim* transfer planner and shaping overlap scanner (JSON report output; does not modify font binaries).
 - **Hebrew Justification & Numbering:** Balanced line justification including letter elongation (*Ahaltaram*), special alignments (such as inverted goblet and centered last line), Hebrew drop caps, structured lists (bullet, decimal, Hebrew, gematria), endnotes, and automatic Hebrew gematria numbering.
 
 ### Multi-Stream & Sacred Book Layouts
 - **Live *Tzurat HaDaf*:** Synchronized 2-, 3-, and 4-column layouts for Talmud (*Shas*) and *Mikraot Gedolot*, including automatic L-shaped commentary wrapping around the main text.
 - **Multi-Layered Footnotes:** Parallel footnote apparatus streams with support for tables and images inside both body text and footnotes.
-- **Sacred Book Design Wizard:** Guided setup for traditional book layouts, dedication and memorial pages, and a local ornaments library (SVG, PNG, JPEG).
+- **Sacred Book Design Wizard:** Guided setup for traditional book layouts, dedication and memorial pages, and a local ornaments library (SVG, PNG, JPEG) including editable vector divider flourishes with PDF parity.
 - **Layout Template Detection:** Import an existing PDF or scanned page to automatically detect its structure and match it to a TypesetOK template.
 
 ### Writing, AI Assistant & Editing Workspace
 - **Welcome Shelf & Studio Shell:** Bound leather-style book covers with real cover previews on the welcome screen, unified window controls, a reorganized 36px status bar with a print-check pill, and full Hebrew/English localization across all dialogs and the built-in user guide.
 - **Focused Workspace Modes:** Switch between **Writing** and **Typesetting** views with an optional split-view toggle, persistent structure sidebar, and non-blocking docked drawers alongside the live page canvas.
-- **Interactive Canvas & Story Editor:** Edit long chapters smoothly in the ProseMirror-based Story Editor with an upgraded toolbar (popovers, free font sizing, contrast handling, and preserved alignment modes), double-click a page frame for inline adjustments, or drag interactive canvas handles to resize margins and frames with live mm/pt readouts.
-- **AI Assistant & External Agents (Opt-In):** Docked AI side panel powered by the shared `AI Action IR v3.0.0` schema (48 ops) with streaming responses, support for local (Ollama, LM Studio) and cloud providers (OpenAI-compatible, Anthropic, Gemini), smart text chunking, sacred-name protection, a secured local Agent API (`MCP`/`ACP`), and a `tok-cli mcp` stdio server. See [`docs/AI_ASSISTANT.md`](./docs/AI_ASSISTANT.md).
+- **Interactive Canvas & Story Editor:** Edit long chapters smoothly in the ProseMirror-based Story Editor with popovers, free font sizing, contrast handling, preserved alignment modes, and custom desktop and pages context menus; double-click a page frame for inline adjustments, or drag interactive canvas handles to resize margins and frames with live mm/pt readouts.
+- **AI Assistant & External Agents (Opt-In):** Docked AI side panel powered by the shared `AI Action IR v3.0.0` schema (55 ops) with streaming responses, support for local (Ollama, LM Studio) and cloud providers (OpenAI-compatible, Anthropic, Gemini), smart text chunking, sacred-name protection, a secured local Agent API (`MCP`/`ACP`), and a `tok-cli mcp` stdio server with document lifecycle tools (consent-gated), SVG/PNG page previews, layout diagnostics, and installed font listing. See [`docs/AI_ASSISTANT.md`](./docs/AI_ASSISTANT.md).
 - **External Translation & Otzaria Integration:** Hebrew/English translation via user-configured external APIs (with Windows DPAPI-encrypted key storage), alongside Otzaria citation detection, deep links, and batch reference verification. See [`docs/OTZARIA_INTEGRATION.md`](./docs/OTZARIA_INTEGRATION.md).
 - **Self-Contained Project Files (`.tok`) & Diagnostics:** Documents, fonts, and embedded assets are saved atomically in a single portable `.tok` package, backed by plain-language error messages, unclean-exit recovery prompts, and a Problem Report dialog with copyable diagnostic logs.
 
