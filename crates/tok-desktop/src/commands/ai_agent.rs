@@ -117,8 +117,12 @@ pub fn tok_ai_get_capabilities() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn tok_ai_validate_ir(raw_json: String) -> Result<crate::ai_ir::AiIrValidationResult, String> {
-    crate::ai_ir::validate_ir_plan(&raw_json)
+pub async fn tok_ai_validate_ir(
+    raw_json: String,
+) -> Result<crate::ai_ir::AiIrValidationResult, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::ai_ir::validate_ir_plan(&raw_json))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -192,11 +196,16 @@ pub async fn tok_ai_plan_commands_stream(
 }
 
 #[tauri::command]
-pub fn tok_ai_run_tool(
+pub async fn tok_ai_run_tool(
     state: State<'_, AppState>,
     payload: crate::ai_tools::AiToolCallRequest,
-) -> crate::ai_tools::AiToolCallResponse {
-    crate::ai_tools::execute_read_only_tool(&state.session, &payload)
+) -> Result<crate::ai_tools::AiToolCallResponse, String> {
+    let session = Arc::clone(&state.session);
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::ai_tools::execute_read_only_tool(&session, &payload)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -265,16 +274,21 @@ pub fn tok_agent_api_configure(
 }
 
 #[tauri::command]
-pub fn tok_agent_api_rotate_token(state: State<'_, AppState>) -> Result<String, String> {
-    let token = crate::agent_api::generate_os_token()?;
-    state
-        .settings
-        .lock()
-        .map_err(|_| "Settings lock poisoned".to_string())?
-        .set(
-            crate::agent_api::SETTING_AGENT_TOKEN.to_string(),
-            token.clone(),
-        )?;
+pub async fn tok_agent_api_rotate_token(state: State<'_, AppState>) -> Result<String, String> {
+    let settings = Arc::clone(&state.settings);
+    let token = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        let token = crate::agent_api::generate_os_token()?;
+        settings
+            .lock()
+            .map_err(|_| "Settings lock poisoned".to_string())?
+            .set(
+                crate::agent_api::SETTING_AGENT_TOKEN.to_string(),
+                token.clone(),
+            )?;
+        Ok(token)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     state.agent_api.revoke_approval(&state.settings);
     Ok(token)
 }

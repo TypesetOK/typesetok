@@ -81,20 +81,27 @@ pub async fn tok_reload_plugins(state: State<'_, AppState>) -> Result<Vec<Loaded
 }
 
 #[tauri::command]
-pub fn tok_toggle_plugin(
+pub async fn tok_toggle_plugin(
     state: State<'_, AppState>,
     plugin_id: String,
     enabled: bool,
 ) -> Result<bool, String> {
-    let mut guard = state
-        .plugins
-        .lock()
-        .map_err(|_| "PluginSystem lock poisoned".to_string())?;
-    guard.toggle_plugin(&plugin_id, enabled)
+    let plugins = Arc::clone(&state.plugins);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = plugins
+            .lock()
+            .map_err(|_| "PluginSystem lock poisoned".to_string())?;
+        guard.toggle_plugin(&plugin_id, enabled)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn tok_open_plugins_folder(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+pub async fn tok_open_plugins_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
     let dir = {
         let guard = state
             .plugins
@@ -102,11 +109,15 @@ pub fn tok_open_plugins_folder(app: AppHandle, state: State<'_, AppState>) -> Re
             .map_err(|_| "PluginSystem lock poisoned".to_string())?;
         guard.user_plugins_dir().to_path_buf()
     };
-    let _ = fs::create_dir_all(&dir);
-    app.opener()
-        .open_path(dir.to_string_lossy().into_owned(), None::<&str>)
-        .map_err(|e| e.to_string())?;
-    Ok(true)
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = fs::create_dir_all(&dir);
+        app.opener()
+            .open_path(dir.to_string_lossy().into_owned(), None::<&str>)
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -121,12 +132,19 @@ pub fn tok_get_plugin_system_status(
 }
 
 #[tauri::command]
-pub fn tok_set_plugin_safe_mode(state: State<'_, AppState>, enabled: bool) -> Result<bool, String> {
-    let mut guard = state
-        .plugins
-        .lock()
-        .map_err(|_| "PluginSystem lock poisoned".to_string())?;
-    guard.set_safe_mode(enabled)
+pub async fn tok_set_plugin_safe_mode(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<bool, String> {
+    let plugins = Arc::clone(&state.plugins);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = plugins
+            .lock()
+            .map_err(|_| "PluginSystem lock poisoned".to_string())?;
+        guard.set_safe_mode(enabled)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -283,7 +301,7 @@ pub async fn tok_apply_update(
 }
 
 #[tauri::command]
-pub fn tok_inspect_offline_update(
+pub async fn tok_inspect_offline_update(
     state: State<'_, AppState>,
     file_path: String,
 ) -> Result<Option<OfflineUpdateCandidate>, String> {
@@ -294,10 +312,11 @@ pub fn tok_inspect_offline_update(
             .map_err(|_| "PathPolicy lock poisoned".to_string())?;
         paths.assert_authorized_update(&PathBuf::from(&file_path))?
     };
-    Ok(updater::inspect_offline_file(
-        &resolved,
-        env!("CARGO_PKG_VERSION"),
-    ))
+    tauri::async_runtime::spawn_blocking(move || {
+        updater::inspect_offline_file(&resolved, env!("CARGO_PKG_VERSION"))
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

@@ -71,18 +71,31 @@ pub async fn tok_get_recent_logs(state: State<'_, AppState>) -> Result<Vec<Strin
 }
 
 #[tauri::command]
-pub fn tok_open_logs_folder(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
-    let dir = state.logger.logs_dir();
-    let _ = fs::create_dir_all(dir);
-    app.opener()
-        .open_path(dir.to_string_lossy().into_owned(), None::<&str>)
-        .map_err(|e| e.to_string())?;
-    Ok(true)
+pub async fn tok_open_logs_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let dir = state.logger.logs_dir().to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = fs::create_dir_all(&dir);
+        app.opener()
+            .open_path(dir.to_string_lossy().into_owned(), None::<&str>)
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn tok_clean_old_logs(state: State<'_, AppState>, days: Option<u64>) -> usize {
-    state.logger.clean_old_logs(days)
+pub async fn tok_clean_old_logs(
+    state: State<'_, AppState>,
+    days: Option<u64>,
+) -> Result<usize, String> {
+    let logger = Arc::clone(&state.logger);
+    tauri::async_runtime::spawn_blocking(move || logger.clean_old_logs(days))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

@@ -274,90 +274,124 @@ pub async fn analyze_page_layout(
 }
 
 #[tauri::command]
-pub fn tok_insert_dedication_section(
+pub async fn tok_insert_dedication_section(
     mut doc_json: Value,
     spec: tok_engine_service::sacred_pages::DedicationSpec,
     insert_index: Option<usize>,
 ) -> Result<Value, String> {
-    let mut root: tok_core::model::DocumentRoot =
-        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
-    tok_engine_service::sacred_pages::insert_dedication_section(&mut root, &spec, insert_index);
-    serde_json::to_value(root).map_err(|e| e.to_string())
+    let raw = doc_json.take();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut root: tok_core::model::DocumentRoot =
+            serde_json::from_value(raw).map_err(|e| e.to_string())?;
+        tok_engine_service::sacred_pages::insert_dedication_section(&mut root, &spec, insert_index);
+        serde_json::to_value(root).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn tok_insert_divider_section(
+pub async fn tok_insert_divider_section(
     mut doc_json: Value,
     spec: tok_engine_service::sacred_pages::DividerSpec,
     insert_index: Option<usize>,
 ) -> Result<Value, String> {
-    let mut root: tok_core::model::DocumentRoot =
-        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
-    tok_engine_service::sacred_pages::insert_divider_section(&mut root, &spec, insert_index);
-    serde_json::to_value(root).map_err(|e| e.to_string())
+    let raw = doc_json.take();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut root: tok_core::model::DocumentRoot =
+            serde_json::from_value(raw).map_err(|e| e.to_string())?;
+        tok_engine_service::sacred_pages::insert_divider_section(&mut root, &spec, insert_index);
+        serde_json::to_value(root).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn tok_generate_toc(
+pub async fn tok_generate_toc(
     mut doc_json: Value,
     config: tok_typeset::toc::TocConfig,
 ) -> Result<Value, String> {
-    let root: tok_core::model::DocumentRoot =
-        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
-    let preview = tok_engine_service::toc_service::generate_toc_preview(&root, &config);
-    serde_json::to_value(preview).map_err(|e| e.to_string())
+    let raw = doc_json.take();
+    tauri::async_runtime::spawn_blocking(move || {
+        let root: tok_core::model::DocumentRoot =
+            serde_json::from_value(raw).map_err(|e| e.to_string())?;
+        let preview = tok_engine_service::toc_service::generate_toc_preview(&root, &config);
+        serde_json::to_value(preview).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn tok_insert_toc_section(
+pub async fn tok_insert_toc_section(
     mut doc_json: Value,
     config: tok_typeset::toc::TocConfig,
     insert_index: Option<usize>,
 ) -> Result<Value, String> {
-    let mut root: tok_core::model::DocumentRoot =
-        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
-    let entries =
-        tok_engine_service::toc_service::insert_toc_section(&mut root, &config, insert_index);
-    let document = serde_json::to_value(root).map_err(|e| e.to_string())?;
-    Ok(serde_json::json!({ "document": document, "entries": entries }))
+    let raw = doc_json.take();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut root: tok_core::model::DocumentRoot =
+            serde_json::from_value(raw).map_err(|e| e.to_string())?;
+        let entries =
+            tok_engine_service::toc_service::insert_toc_section(&mut root, &config, insert_index);
+        let document = serde_json::to_value(root).map_err(|e| e.to_string())?;
+        Ok(serde_json::json!({ "document": document, "entries": entries }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn tok_generate_indexes(
+pub async fn tok_generate_indexes(
     mut doc_json: Value,
     config: tok_engine_service::index_service::IndexAppendixConfig,
 ) -> Result<Value, String> {
-    let root: tok_core::model::DocumentRoot =
-        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
-    let report = tok_engine_service::index_service::generate_indexes_report(&root, &config);
-    serde_json::to_value(report).map_err(|e| e.to_string())
+    let raw = doc_json.take();
+    tauri::async_runtime::spawn_blocking(move || {
+        let root: tok_core::model::DocumentRoot =
+            serde_json::from_value(raw).map_err(|e| e.to_string())?;
+        let report = tok_engine_service::index_service::generate_indexes_report(&root, &config);
+        serde_json::to_value(report).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn tok_insert_index_appendix(
+pub async fn tok_insert_index_appendix(
     mut doc_json: Value,
     config: tok_engine_service::index_service::IndexAppendixConfig,
 ) -> Result<Value, String> {
-    let mut root: tok_core::model::DocumentRoot =
-        serde_json::from_value(doc_json.take()).map_err(|e| e.to_string())?;
-    let report = tok_engine_service::index_service::insert_index_appendix(&mut root, &config);
-    let document = serde_json::to_value(root).map_err(|e| e.to_string())?;
-    Ok(serde_json::json!({ "document": document, "report": report }))
+    let raw = doc_json.take();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut root: tok_core::model::DocumentRoot =
+            serde_json::from_value(raw).map_err(|e| e.to_string())?;
+        let report = tok_engine_service::index_service::insert_index_appendix(&mut root, &config);
+        let document = serde_json::to_value(root).map_err(|e| e.to_string())?;
+        Ok(serde_json::json!({ "document": document, "report": report }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn tok_apply_preflight_waivers(
+pub async fn tok_apply_preflight_waivers(
     report_json: Value,
     waivers: Vec<tok_engine_service::proof::PreflightWaiver>,
 ) -> Result<Value, String> {
-    let mut report: tok_pdf::preflight::PreflightReport =
-        serde_json::from_value(report_json).map_err(|e| e.to_string())?;
-    tok_engine_service::proof::apply_preflight_waivers(&mut report, &waivers);
-    serde_json::to_value(report).map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut report: tok_pdf::preflight::PreflightReport =
+            serde_json::from_value(report_json).map_err(|e| e.to_string())?;
+        tok_engine_service::proof::apply_preflight_waivers(&mut report, &waivers);
+        serde_json::to_value(report).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn tok_list_local_ornaments(
+pub async fn tok_list_local_ornaments(
     state: State<'_, AppState>,
 ) -> Result<Vec<tok_engine_service::ornaments_lib::LocalOrnamentEntry>, String> {
     let ornaments_dir = state
@@ -365,12 +399,16 @@ pub fn tok_list_local_ornaments(
         .parent()
         .unwrap_or(&state.fonts_dir)
         .join("ornaments");
-    tok_engine_service::ornaments_lib::list_local_ornaments(&ornaments_dir)
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        tok_engine_service::ornaments_lib::list_local_ornaments(&ornaments_dir)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn tok_import_local_ornament(
+pub async fn tok_import_local_ornament(
     state: State<'_, AppState>,
     file_path: String,
 ) -> Result<tok_engine_service::ornaments_lib::LocalOrnamentEntry, String> {
@@ -380,76 +418,87 @@ pub fn tok_import_local_ornament(
         .parent()
         .unwrap_or(&state.fonts_dir)
         .join("ornaments");
-    let entry = tok_engine_service::ornaments_lib::import_local_ornament(&resolved, &ornaments_dir)
-        .map_err(|e| e.to_string())?;
-    // Embed bytes into the active package so PDF export and WebView asset protocol can both serve it.
-    if let Ok(bytes) = std::fs::read(&entry.path) {
-        if let Some(file_name) = Path::new(&entry.path).file_name().and_then(|n| n.to_str()) {
-            let pkg_key = format!("ornaments/{file_name}");
-            if let Ok(mut sess) = state.session.lock() {
-                sess.add_package_asset(pkg_key, bytes);
+    let session = Arc::clone(&state.session);
+    tauri::async_runtime::spawn_blocking(move || {
+        let entry =
+            tok_engine_service::ornaments_lib::import_local_ornament(&resolved, &ornaments_dir)
+                .map_err(|e| e.to_string())?;
+        // Embed bytes into the active package so PDF export and WebView asset protocol can both serve it.
+        if let Ok(bytes) = std::fs::read(&entry.path) {
+            if let Some(file_name) = Path::new(&entry.path).file_name().and_then(|n| n.to_str()) {
+                let pkg_key = format!("ornaments/{file_name}");
+                if let Ok(mut sess) = session.lock() {
+                    sess.add_package_asset(pkg_key, bytes);
+                }
             }
         }
-    }
-    Ok(entry)
+        Ok(entry)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn tok_import_image_asset(
+pub async fn tok_import_image_asset(
     state: State<'_, AppState>,
     file_path: String,
 ) -> Result<Value, String> {
     let resolved = authorize_read_path(&state, &file_path)?;
-    let ext = resolved
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "svg" | "webp" | "gif"))
-        .ok_or_else(|| {
-            "Unsupported image format; expected PNG, JPEG, SVG, WebP, or GIF".to_string()
-        })?;
-    let bytes = std::fs::read(&resolved).map_err(|e| e.to_string())?;
-    let raw_name = resolved
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("image.png");
-    let safe_name = tok_engine_service::io::sanitize_asset_filename(raw_name);
+    let session = Arc::clone(&state.session);
     let images_dir = state.user_data_dir.join("images");
-    let _ = std::fs::create_dir_all(&images_dir);
-    let local_copy = images_dir.join(&safe_name);
-    std::fs::write(&local_copy, &bytes).map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let ext = resolved
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "svg" | "webp" | "gif"))
+            .ok_or_else(|| {
+                "Unsupported image format; expected PNG, JPEG, SVG, WebP, or GIF".to_string()
+            })?;
+        let bytes = std::fs::read(&resolved).map_err(|e| e.to_string())?;
+        let raw_name = resolved
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("image.png");
+        let safe_name = tok_engine_service::io::sanitize_asset_filename(raw_name);
+        let _ = std::fs::create_dir_all(&images_dir);
+        let local_copy = images_dir.join(&safe_name);
+        std::fs::write(&local_copy, &bytes).map_err(|e| e.to_string())?;
 
-    let asset_path = format!("images/{safe_name}");
-    if let Ok(mut sess) = state.session.lock() {
-        sess.add_package_asset(asset_path.clone(), bytes.clone());
-    }
-    let display_name = resolved
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("image")
-        .to_string();
-    let encoded: String = safe_name
-        .bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect();
-    let preview_url = if cfg!(windows) {
-        format!("http://tok-asset.localhost/images/{encoded}")
-    } else {
-        format!("tok-asset://localhost/images/{encoded}")
-    };
-    Ok(json!({
-        "assetPath": asset_path,
-        "name": display_name,
-        "fileName": safe_name,
-        "format": ext,
-        "sizeBytes": bytes.len(),
-        "previewUrl": preview_url,
-    }))
+        let asset_path = format!("images/{safe_name}");
+        if let Ok(mut sess) = session.lock() {
+            sess.add_package_asset(asset_path.clone(), bytes.clone());
+        }
+        let display_name = resolved
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("image")
+            .to_string();
+        let encoded: String = safe_name
+            .bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                    (b as char).to_string()
+                }
+                _ => format!("%{b:02X}"),
+            })
+            .collect();
+        let preview_url = if cfg!(windows) {
+            format!("http://tok-asset.localhost/images/{encoded}")
+        } else {
+            format!("tok-asset://localhost/images/{encoded}")
+        };
+        Ok(json!({
+            "assetPath": asset_path,
+            "name": display_name,
+            "fileName": safe_name,
+            "format": ext,
+            "sizeBytes": bytes.len(),
+            "previewUrl": preview_url,
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

@@ -23,33 +23,45 @@ use tok_engine_service::{write_atomic, PdfRenderRequest, PreflightRequest, Works
 use zip::ZipArchive;
 
 #[tauri::command]
-pub fn tok_proofread_sacred_text(
+pub async fn tok_proofread_sacred_text(
     doc_json: Value,
     options: Option<tok_engine_service::proof::ProofreadOptions>,
 ) -> Result<Vec<tok_engine_service::proof::SacredProofIssue>, String> {
-    let root: tok_core::model::DocumentRoot =
-        serde_json::from_value(doc_json).map_err(|e| e.to_string())?;
-    let opts = options.unwrap_or_default();
-    Ok(tok_engine_service::proof::proofread_sacred_text_with_options(&root, &opts))
+    tauri::async_runtime::spawn_blocking(move || {
+        let root: tok_core::model::DocumentRoot =
+            serde_json::from_value(doc_json).map_err(|e| e.to_string())?;
+        let opts = options.unwrap_or_default();
+        Ok(tok_engine_service::proof::proofread_sacred_text_with_options(&root, &opts))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn tok_vocalize_text(
+pub async fn tok_vocalize_text(
     text: String,
     options: Option<tok_core::hebrew::NikudOptions>,
-) -> tok_core::hebrew::VocalizeResult {
-    let opts = options.unwrap_or_default();
-    tok_core::hebrew::vocalize_text(&text, &opts)
+) -> Result<tok_core::hebrew::VocalizeResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let opts = options.unwrap_or_default();
+        tok_core::hebrew::vocalize_text(&text, &opts)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn tok_strip_nikud(text: String) -> String {
-    tok_core::hebrew::strip_nikud(&text)
+pub async fn tok_strip_nikud(text: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || tok_core::hebrew::strip_nikud(&text))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn tok_vocalize_word_candidates(word: String) -> Vec<String> {
-    tok_core::hebrew::vocalize_word_candidates(&word)
+pub async fn tok_vocalize_word_candidates(word: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || tok_core::hebrew::vocalize_word_candidates(&word))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
