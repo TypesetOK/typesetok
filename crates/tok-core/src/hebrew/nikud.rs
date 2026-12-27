@@ -8,6 +8,7 @@
 //! 5. Deterministic context disambiguation & syllabic phonological fallback
 
 use super::grammar;
+use super::lexicon_extra::{ARAMAIC_LEXICON, MODERN_HEBREW_LEXICON};
 use crate::normalizer::canonicalize_hebrew;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -160,7 +161,7 @@ const COMMON_WORDS: &[(&str, &[(&str, u32)])] = &[
     ("חזק", &[("חָזָק", 90_000)]),
     ("חלש", &[("חַלָּשׁ", 90_000)]),
     ("ישן", &[("יָשָׁן", 90_000)]),
-    ("חדש", &[("חָדָשׁ", 90_000)]),
+    ("חדש", &[("חָדָשׁ", 90_000), ("חֹדֶשׁ", 80_000)]),
     ("יפה", &[("יָפֶה", 90_000)]),
     ("קשה", &[("קָשָׁה", 90_000)]),
     ("גדול", &[("גָּדוֹל", 90_000)]),
@@ -172,7 +173,7 @@ const COMMON_WORDS: &[(&str, &[(&str, u32)])] = &[
     ("למד", &[("לָמַד", 90_000), ("לִמֵּד", 90_000)]),
     ("כתב", &[("כָּתַב", 90_000)]),
     ("קרא", &[("קָרָא", 90_000)]),
-    ("אכל", &[("אָכַל", 90_000)]),
+    ("אכל", &[("אָכַל", 90_000), ("אֹכֶל", 75_000), ("אֹכֵל", 45_000)]),
     ("שתה", &[("שָׁתָה", 90_000)]),
     ("הלך", &[("הָלַךְ", 90_000)]),
     ("ירד", &[("יָרַד", 90_000)]),
@@ -505,7 +506,12 @@ fn lexicon() -> &'static LexiconMap {
             }
         }
 
-        for &(cons, extra_entries) in SUPPLEMENTAL_LEXICON.iter().chain(COMMON_WORDS) {
+        for &(cons, extra_entries) in SUPPLEMENTAL_LEXICON
+            .iter()
+            .chain(ARAMAIC_LEXICON)
+            .chain(MODERN_HEBREW_LEXICON)
+            .chain(COMMON_WORDS)
+        {
             let list = map.entry(cons.to_string()).or_default();
             for &(voc, weight) in extra_entries {
                 let canon = mark_qamats_qatan(&canonicalize_hebrew(voc));
@@ -1184,14 +1190,86 @@ fn rule_based_fallback(cons: &str) -> String {
     let mut clusters: Vec<(char, String)> = Vec::with_capacity(chars.len());
     let mut i = 0;
 
-    // Hitpael prefix הת... on 5+ letter words (הִתְ...)
-    if chars.len() >= 5 && chars[0] == 'ה' && chars[1] == 'ת' && chars[2] != 'ו' {
-        clusters.push(('ה', "\u{05B4}".to_string()));
+    // Hitpael prefix הת... / מת... on 5+ letter words (הִתְ... / מִתְ...)
+    if chars.len() >= 5 && matches!(chars[0], 'ה' | 'מ') && chars[1] == 'ת' && chars[2] != 'ו' {
+        clusters.push((chars[0], "\u{05B4}".to_string()));
         clusters.push(('ת', "\u{05B0}".to_string()));
         i = 2;
     }
 
-    while i < chars.len() {
+    // Reserve known Aramaic and Modern Hebrew suffixes so they keep canonical endings.
+    let tail_override: Option<(usize, Vec<(char, String)>)> =
+        if chars.len() >= 5 && chars[chars.len() - 3..] == ['ו', 'ת', 'א'] {
+        // Aramaic abstract emphatic `-וּתָא`
+        Some((
+            chars.len() - 3,
+            vec![
+                ('ו', "\u{05BC}".to_string()),
+                ('ת', "\u{05B8}".to_string()),
+                ('א', String::new()),
+            ],
+        ))
+    } else if chars.len() >= 5 && chars[chars.len() - 3..] == ['י', 'ו', 'ת'] {
+        // Modern Hebrew abstract `-ִיּוּת`
+        Some((
+            chars.len() - 3,
+            vec![
+                ('י', "\u{05BC}".to_string()),
+                ('ו', "\u{05BC}".to_string()),
+                ('ת', String::new()),
+            ],
+        ))
+    } else if chars.len() >= 6 && chars[chars.len() - 3..] == ['ו', 'ה', 'י'] {
+        // Aramaic 3ms plural possessive `-וֹהִי`
+        Some((
+            chars.len() - 3,
+            vec![
+                ('ו', "\u{05B9}".to_string()),
+                ('ה', "\u{05B4}".to_string()),
+                ('י', String::new()),
+            ],
+        ))
+    } else if chars.len() >= 4
+        && chars[chars.len() - 2..] == ['י', 'ן']
+        && !matches!(chars[chars.len() - 3], 'י' | 'ו')
+    {
+        // Aramaic plural masculine `-ִין`
+        Some((
+            chars.len() - 2,
+            vec![('י', String::new()), ('ן', String::new())],
+        ))
+    } else if chars.len() >= 4
+        && chars[chars.len() - 2..] == ['ו', 'ן']
+        && !matches!(chars[chars.len() - 3], 'ו' | 'י')
+    {
+        // Modern Hebrew nominal suffix `-וֹן`
+        Some((
+            chars.len() - 2,
+            vec![('ו', "\u{05B9}".to_string()), ('ן', String::new())],
+        ))
+    } else if chars.len() >= 4
+        && chars[chars.len() - 2..] == ['י', 'ת']
+        && !matches!(chars[chars.len() - 3], 'י' | 'ו')
+    {
+        // Modern Hebrew feminine/adjective suffix `-ִית`
+        Some((
+            chars.len() - 2,
+            vec![('י', String::new()), ('ת', String::new())],
+        ))
+    } else if chars.len() >= 4
+        && chars[chars.len() - 1] == 'א'
+        && !matches!(chars[chars.len() - 2], 'א' | 'ו' | 'י' | 'ה')
+    {
+        // Aramaic emphatic singular `-ָא`
+        Some((chars.len() - 1, vec![('א', String::new())]))
+    } else {
+        None
+    };
+    let loop_end = tail_override
+        .as_ref()
+        .map_or(chars.len(), |(start, _)| *start);
+
+    while i < loop_end {
         let c = chars[i];
         let next = chars.get(i + 1).copied();
         let mut marks = String::new();
@@ -1273,6 +1351,24 @@ fn rule_based_fallback(cons: &str) -> String {
                 i += 1;
             }
         }
+    }
+
+    if let Some((_, tail)) = tail_override {
+        if let (Some((last_c, last_marks)), Some(&(first_tail, _))) =
+            (clusters.last_mut(), tail.first())
+        {
+            if matches!(first_tail, 'י' | 'ו' | 'א') {
+                remove_shva(last_marks);
+                if !has_non_mater_vowel(last_marks) {
+                    match first_tail {
+                        'י' => last_marks.push('\u{05B4}'),
+                        'א' if *last_c != 'א' => last_marks.push('\u{05B8}'),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        clusters.extend(tail);
     }
 
     join_clusters(&clusters)
@@ -1360,9 +1456,12 @@ fn generate_candidates(cons: &str) -> Vec<(String, u32)> {
     if let Some(voc) = grammar::analyze(cons) {
         return vec![(voc, 2)];
     }
-    if let Some(&prefix @ ('ו' | 'ש')) = chars.first() {
+    if let Some(&prefix @ ('ו' | 'ש' | 'ה' | 'ב' | 'כ' | 'ל' | 'מ')) = chars.first() {
         let stem: String = chars[1..].iter().collect();
-        if let Some(voc) = grammar::analyze(&stem) {
+        if let Some(voc) = (stem.chars().count() >= 4)
+            .then(|| grammar::analyze(&stem))
+            .flatten()
+        {
             return vec![(attach_prefix(prefix, &voc, true), 2)];
         }
     }
@@ -1679,12 +1778,169 @@ fn word_shape(voc: &str) -> WordShape {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SubjectHint {
+    Unknown,
+    MascSg,
+    FemSg,
+    MascPl,
+    FemPl,
+}
+
+/// Clause-level context extracted once per sentence/clause before ranking homographs.
+struct SentenceContext<'a> {
+    prev: Option<&'a str>,
+    prev2: Option<&'a str>,
+    next: Option<&'a str>,
+    next2: Option<&'a str>,
+    is_aramaic: bool,
+    has_past_cue: bool,
+    has_future_cue: bool,
+    has_present_cue: bool,
+    is_question: bool,
+    subject_hint: SubjectHint,
+    clause_pos: usize,
+    before_et: bool,
+    clause_words: &'a [&'a str],
+}
+
+impl<'a> SentenceContext<'a> {
+    fn has_any(&self, words: &[&str]) -> bool {
+        self.clause_words.iter().any(|w| words.contains(w))
+    }
+
+    fn window_in(&self, words: &[&str]) -> bool {
+        self.prev.is_some_and(|w| words.contains(&w))
+            || self.prev2.is_some_and(|w| words.contains(&w))
+            || self.next.is_some_and(|w| words.contains(&w))
+            || self.next2.is_some_and(|w| words.contains(&w))
+    }
+}
+
+fn build_sentence_context<'a>(
+    clause_words: &'a [&'a str],
+    pos_in_clause: usize,
+    ends_with_question: bool,
+) -> SentenceContext<'a> {
+    const ARAMAIC_MARKERS: &[&str] = &[
+        "מאי", "הכי", "הכא", "התם", "איכא", "ליכא", "תנן", "תניא", "מתניתין",
+        "גמרא", "קשיא", "תיובתא", "תיקו", "מסתברא", "הלכתא", "מילתא", "גברא",
+        "קאמר", "קמשמע", "דאמר", "אמרי", "אמאי", "היכי", "דלמא", "דילמא",
+        "שפיר", "פשיטא", "נמי", "לאו", "היינו", "דאורייתא", "דרבנן",
+        "מדאורייתא", "מדרבנן", "אורייתא", "שכינתא", "קודשא", "בריך", "אביי",
+        "רבא", "רבנן", "תנא", "ברייתא", "סוגיא", "מנייהו", "מינייהו", "בינייהו",
+        "עלייהו", "כולהו", "כלהו", "דהא", "דאי", "מנא", "טפי", "תו", "סלקא",
+        "דעתך", "בעי", "איבעיא", "אבעיא", "מצי", "סברי", "אית", "לית", "האי",
+        "הך", "ההוא", "ההיא", "הני", "מילי", "מידי", "עלמא", "בעלמא", "דעלמא",
+        "קמא", "בתרא", "תרתי", "חדא", "שמיא", "ארעא", "בבא", "רישא", "סיפא",
+        "גופא",
+    ];
+    const PAST_CUES: &[&str] = &[
+        "אתמול", "שלשום", "אמש", "כבר", "פעם", "שעבר", "שעברה", "בעבר",
+        "דאשתקד", "בזמנו", "מעולם",
+    ];
+    const FUTURE_CUES: &[&str] = &[
+        "מחר", "מחרתיים", "בעתיד", "בקרוב", "אולי", "כנראה", "הבא", "הבאה",
+        "לקראת", "עתיד", "עתידה", "רוצה", "צריך", "צריכה", "יכול", "יכולה",
+        "אפשר", "חייב", "חייבת",
+    ];
+    const PRESENT_CUES: &[&str] = &[
+        "עכשיו", "כרגע", "היום", "תמיד", "לפעמים", "יומיום", "כעת", "עדיין",
+        "עדין",
+    ];
+    const QUESTION_WORDS: &[&str] = &[
+        "האם", "מאי", "אמאי", "היכי", "מדוע", "למה", "כיצד", "איך", "מתי",
+        "איפה", "היכן", "כמה", "מנא",
+    ];
+    const MASC_SG_SUBJ: &[&str] = &[
+        "הוא", "אתה", "אבא", "סבא", "ילד", "הילד", "איש", "האיש", "רב",
+        "הרב", "תלמיד", "התלמיד", "מורה", "המורה", "שופט", "רופא", "מנהל",
+        "מלך", "המלך", "בחור", "הבחור",
+    ];
+    const FEM_SG_SUBJ: &[&str] = &[
+        "היא", "אמא", "סבתא", "ילדה", "הילדה", "אשה", "אישה", "האשה",
+        "האישה", "תלמידה", "מנהלת", "רופאה",
+    ];
+    const MASC_PL_SUBJ: &[&str] = &[
+        "הם", "אנחנו", "ילדים", "הילדים", "תלמידים", "התלמידים", "אנשים",
+        "האנשים", "חברים", "רבנן", "עובדים", "סטודנטים",
+    ];
+    const FEM_PL_SUBJ: &[&str] = &["הן", "ילדות", "תלמידות", "נשים", "בנות"];
+
+    let prev = pos_in_clause
+        .checked_sub(1)
+        .and_then(|i| clause_words.get(i).copied());
+    let prev2 = pos_in_clause
+        .checked_sub(2)
+        .and_then(|i| clause_words.get(i).copied());
+    let next = clause_words.get(pos_in_clause + 1).copied();
+    let next2 = clause_words.get(pos_in_clause + 2).copied();
+
+    let is_aramaic = clause_words.iter().any(|w| ARAMAIC_MARKERS.contains(w));
+    let has_past_cue = clause_words.iter().any(|w| PAST_CUES.contains(w));
+    let has_future_cue = clause_words.iter().any(|w| FUTURE_CUES.contains(w));
+    let has_present_cue = clause_words.iter().any(|w| PRESENT_CUES.contains(w));
+    let is_question =
+        ends_with_question || clause_words.iter().any(|w| QUESTION_WORDS.contains(w));
+    let before_et = clause_words
+        .get(pos_in_clause + 1..)
+        .is_some_and(|tail| tail.first() == Some(&"את"));
+
+    let mut subject_hint = SubjectHint::Unknown;
+    for &w in clause_words.iter().take(pos_in_clause + 1).rev() {
+        if MASC_SG_SUBJ.contains(&w) {
+            subject_hint = SubjectHint::MascSg;
+            break;
+        }
+        if FEM_SG_SUBJ.contains(&w) {
+            subject_hint = SubjectHint::FemSg;
+            break;
+        }
+        if MASC_PL_SUBJ.contains(&w) {
+            subject_hint = SubjectHint::MascPl;
+            break;
+        }
+        if FEM_PL_SUBJ.contains(&w) {
+            subject_hint = SubjectHint::FemPl;
+            break;
+        }
+    }
+
+    SentenceContext {
+        prev,
+        prev2,
+        next,
+        next2,
+        is_aramaic,
+        has_past_cue,
+        has_future_cue,
+        has_present_cue,
+        is_question,
+        subject_hint,
+        clause_pos: pos_in_clause,
+        before_et,
+        clause_words,
+    }
+}
+
 /// How strongly the neighbouring words favour a verb or a non-verb reading.
 fn syntax_weight(voc: &str, prev: Option<&str>, next: Option<&str>) -> i64 {
-    const SUBJECTS: &[&str] = &["הוא", "היא", "הם", "הן", "אני", "אתה", "אנחנו", "מי"];
-    const VERB_OPENERS: &[&str] = &["לא", "אשר", "כאשר", "שלא", "ולא"];
+    const SUBJECTS: &[&str] = &[
+        "הוא", "היא", "הם", "הן", "אני", "אתה", "אנחנו", "מי", "אדם", "איש",
+        "אשה", "אישה", "ילד", "ילדה", "ילדים", "בחור", "תלמיד", "מורה", "רב",
+        "הרב", "אבא", "אמא", "סבא", "סבתא", "מלך", "המלך", "רבי", "אביי",
+        "רבא", "רופא", "שופט", "מנהל", "עובד", "סטודנט",
+    ];
+    const VERB_OPENERS: &[&str] = &[
+        "לא", "ולא", "שלא", "אשר", "כאשר", "שוב", "כבר", "טרם", "עדיין",
+        "עכשיו", "פתאום", "ואז", "מחר", "אתמול", "מיד", "לבסוף", "לפתע",
+    ];
     const NOUN_OPENERS: &[&str] = &[
-        "את", "של", "על", "אל", "עם", "מן", "בין", "כל", "אצל", "כמו", "תחת", "זה",
+        "את", "של", "על", "אל", "עם", "מן", "בין", "כל", "אצל", "כמו", "תחת",
+        "זה", "ליד", "בתוך", "מול", "לפני", "אחרי", "בלי", "ללא", "בעד",
+        "נגד", "באמצע", "בשביל", "בגלל", "מפני", "עבור", "לאחר", "עד", "שתי",
+        "שני", "כמה", "הרבה", "קצת", "איזה", "איזו", "אילו", "אותו", "אותה",
+        "אותם", "אותן", "הזה", "הזאת", "האלה", "הללו",
     ];
     let shape = word_shape(voc);
     let is_in = |list: &[&str], word: Option<&str>| word.is_some_and(|w| list.contains(&w));
@@ -1707,26 +1963,42 @@ fn syntax_weight(voc: &str, prev: Option<&str>, next: Option<&str>) -> i64 {
     }
 }
 
-/// Deterministic context-aware re-ranking for homographs using neighboring words within clause.
+/// Deterministic context-aware re-ranking for homographs using sentence- and clause-level cues.
 fn rank_with_context(
     cons: &str,
     candidates: &[(String, u32)],
-    prev_cons: Option<&str>,
-    next_cons: Option<&str>,
+    ctx: &SentenceContext<'_>,
     mode: NikudMode,
 ) -> Vec<String> {
     if candidates.len() <= 1 {
         return candidates.iter().map(|(v, _)| v.clone()).collect();
     }
 
+    let prev_cons = ctx.prev;
+    let next_cons = ctx.next;
+
     let mut scored: Vec<(String, i64)> = candidates
         .iter()
         .map(|(v, w)| (v.clone(), *w as i64))
         .collect();
 
-    // Grammatical context first; the word-specific rules below can still override it.
+    // Grammatical and sentence-tense context first; word-specific rules below can override it.
     for (voc, score) in scored.iter_mut() {
         *score *= syntax_weight(voc, prev_cons, next_cons);
+        match word_shape(voc) {
+            WordShape::PastVerb
+                if ctx.has_past_cue && !ctx.has_present_cue && !ctx.has_future_cue =>
+            {
+                *score *= 2;
+            }
+            WordShape::Participle if ctx.has_present_cue && !ctx.has_past_cue => {
+                *score *= 2;
+            }
+            _ => {}
+        }
+        if ctx.is_question && ctx.clause_pos == 0 && word_shape(voc) == WordShape::PastVerb {
+            *score /= 2;
+        }
     }
 
     let (prefix, stem) = split_context_stem(cons);
@@ -2027,10 +2299,32 @@ fn rank_with_context(
 
         match cons {
             "ספר" => {
-                if prev_is_prep && eq_canon(voc, "סֵפֶר") {
-                    *score += 50_000;
-                } else if prev_is_verb_cue && eq_canon(voc, "סִפֵּר") {
-                    *score += 40_000;
+                let book_cue = prev_is_prep
+                    || next_sefer_construct
+                    || matches!(
+                        next_cons,
+                        Some(
+                            "ישן" | "חדש" | "טוב" | "מעניין" | "גדול" | "קטן" | "כבד"
+                                | "עבה" | "שלם" | "קצר" | "של" | "שלי" | "שלו" | "שלה"
+                                | "זה" | "הזה"
+                        )
+                    )
+                    || matches!(
+                        prev_cons,
+                        Some("קרא" | "מצא" | "מצאנו" | "קנה" | "כתב" | "לקח" | "פתח" | "סגר")
+                    );
+                let tell_cue = prev_is_verb_cue
+                    || matches!(prev_cons, Some("סבא" | "סבתא" | "אבא" | "אמא"))
+                    || matches!(
+                        next_cons,
+                        Some("לנו" | "לי" | "לו" | "לה" | "להם" | "מעשה" | "סיפור")
+                    );
+                if book_cue && !tell_cue && eq_canon(voc, "סֵפֶר") {
+                    *score += 90_000;
+                } else if matches!(next_cons, Some("סתם")) && eq_canon(voc, "סֹפֵר") {
+                    *score += 120_000;
+                } else if tell_cue && eq_canon(voc, "סִפֵּר") {
+                    *score += 70_000;
                 }
             }
             "לספר" => {
@@ -2137,6 +2431,403 @@ fn rank_with_context(
             }
             "את" if next_cons.is_some() && eq_canon(voc, "אֶת") => *score += 80_000,
             "כל" if next_cons.is_some() && eq_canon(voc, "כָּל") => *score += 80_000,
+            "אב" => {
+                let ab_construct = matches!(
+                    next_cons,
+                    Some("בית" | "הדין" | "הרחמים" | "טומאה" | "מלאכה" | "נזיקין" | "זקני")
+                );
+                if ab_construct && eq_canon(voc, "אַב") {
+                    *score += 90_000;
+                } else if !ab_construct && eq_canon(voc, "אָב") {
+                    *score += 60_000;
+                }
+            }
+            "בר" => {
+                let bar_son = ctx.is_aramaic
+                    || matches!(
+                        next_cons,
+                        Some(
+                            "יוחאי"
+                                | "אילעאי"
+                                | "כפרא"
+                                | "קפרא"
+                                | "עמי"
+                                | "נחמן"
+                                | "אבא"
+                                | "היני"
+                                | "מצוה"
+                                | "מצווה"
+                                | "דעת"
+                                | "סמכא"
+                                | "אוריין"
+                                | "נשיא"
+                        )
+                    );
+                if bar_son && eq_canon(voc, "בַּר") {
+                    *score += 90_000;
+                } else if matches!(prev_cons, Some("קציר" | "שבולת")) && eq_canon(voc, "בָּר") {
+                    *score += 80_000;
+                }
+            }
+            "אכל" => {
+                let food_cue = matches!(
+                    prev_cons,
+                    Some(
+                        "יש" | "אין" | "הרבה" | "קצת" | "המון" | "של" | "את" | "להכין"
+                            | "לקנות" | "להביא" | "לאכול" | "מזון"
+                    )
+                ) || matches!(
+                    next_cons,
+                    Some("טעים" | "חם" | "קר" | "בריא" | "טוב" | "מוכן" | "שלם")
+                );
+                let verb_past = ctx.has_past_cue
+                    || ctx.before_et
+                    || (matches!(ctx.subject_hint, SubjectHint::MascSg | SubjectHint::Unknown)
+                        && prev_cons.is_some_and(|p| matches!(p, "לא" | "הוא" | "אבא" | "ילד")));
+                if food_cue && eq_canon(voc, "אֹכֶל") {
+                    *score += 180_000;
+                } else if ctx.has_present_cue && !food_cue && eq_canon(voc, "אֹכֵל") {
+                    *score += 160_000;
+                } else if verb_past && !food_cue && eq_canon(voc, "אָכַל") {
+                    *score += 120_000;
+                }
+            }
+            "שנה" => {
+                let sleep_cue = ctx.window_in(&[
+                    "שנת", "חוסר", "עמוקה", "קלה", "ערב", "צהריים", "לילה", "מיטה",
+                    "נדודי", "קם", "התעורר", "בזמן",
+                ]);
+                let year_cue = ctx.window_in(&[
+                    "טובה", "חדשה", "שעברה", "הבאה", "הזאת", "זו", "אחת", "כל", "סוף",
+                    "ראש", "תחילת", "אמצע", "חצי", "כלל", "עבודה", "לימודים", "כספים",
+                    "תקציב", "מסים", "לאחר", "לפני", "בכל", "בתוך",
+                ]);
+                if sleep_cue && !year_cue && eq_canon(voc, "שֵׁנָה") {
+                    *score += 140_000;
+                } else if year_cue && eq_canon(voc, "שָׁנָה") {
+                    *score += 90_000;
+                }
+            }
+            "חדש" => {
+                let month_cue = ctx.window_in(&[
+                    "ראש", "ימי", "חצי", "סוף", "תחילת", "אחד", "שני", "שעבר", "הבא",
+                    "הזה", "אב", "אלול", "תשרי", "ניסן", "אייר", "סיון", "תמוז",
+                    "חשון", "כסלו", "טבת", "שבט", "אדר", "ינואר", "פברואר", "מרץ",
+                    "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר",
+                    "נובמבר", "דצמבר", "בכל",
+                ]);
+                let new_adj_cue = matches!(
+                    prev_cons,
+                    Some(
+                        "ספר" | "בית" | "בגד" | "שיר" | "דבר" | "חוק" | "חבר" | "מוצר"
+                            | "מחשב" | "קובץ" | "פרויקט" | "עדכון" | "טלפון" | "כביש"
+                            | "שולחן" | "מקרר" | "שעון" | "תיק" | "רעיון" | "נושא"
+                            | "תלמיד" | "מורה" | "עובד" | "מנהל" | "מאמר" | "סיפור"
+                            | "מכשיר" | "מפתח" | "אדם" | "יום" | "עולם"
+                    )
+                ) || matches!(next_cons, Some("לגמרי" | "מאוד"));
+                if new_adj_cue && !month_cue && eq_canon(voc, "חָדָשׁ") {
+                    *score += 140_000;
+                } else if month_cue && !new_adj_cue && eq_canon(voc, "חֹדֶשׁ") {
+                    *score += 160_000;
+                }
+            }
+            "חלב" => {
+                let suet_cue = ctx.has_any(&[
+                    "ודם", "בהמה", "הקרב", "קרבן", "קורבן", "כסלים", "איסור", "כרת",
+                    "חטאת", "מזבח", "כליות", "אליה",
+                ]);
+                if suet_cue && eq_canon(voc, "חֵלֶב") {
+                    *score += 120_000;
+                } else if !suet_cue && eq_canon(voc, "חָלָב") {
+                    *score += 80_000;
+                }
+            }
+            "שמן" => {
+                let oil_cue = ctx.has_any(&[
+                    "זית", "שקדים", "זך", "המשחה", "נר", "נרות", "הדליק", "השמן",
+                    "לטיגון", "כתית", "כוס", "בקבוק", "פך", "טיפה", "מנורה",
+                ]);
+                let fat_cue = matches!(
+                    prev_cons,
+                    Some("איש" | "ילד" | "בשר" | "בקר" | "עגל" | "פרה" | "חתול" | "כלב" | "ספר")
+                ) || matches!(next_cons, Some("מאוד" | "ומוצק"));
+                if oil_cue && eq_canon(voc, "שֶׁמֶן") {
+                    *score += 110_000;
+                } else if fat_cue && !oil_cue && eq_canon(voc, "שָׁמֵן") {
+                    *score += 110_000;
+                }
+            }
+            "לחם" => {
+                let fight_cue = ctx.window_in(&["במלחמה", "נגד", "באויב", "בעד", "למען"])
+                    && prev_cons.is_some_and(|p| matches!(p, "הוא" | "לא" | "אשר" | "ש" | "מי"));
+                if fight_cue && eq_canon(voc, "לָחַם") {
+                    *score += 120_000;
+                } else if eq_canon(voc, "לֶחֶם") {
+                    *score += 60_000;
+                }
+            }
+            "בקר" => {
+                let cattle_cue = ctx.has_any(&[
+                    "וצאן", "צאן", "עדר", "עדרי", "רעה", "משק", "בשר", "חולב", "שור",
+                    "פרה", "פרו",
+                ]);
+                if cattle_cue && eq_canon(voc, "בָּקָר") {
+                    *score += 120_000;
+                } else if eq_canon(voc, "בֹּקֶר") {
+                    *score += 60_000;
+                }
+            }
+            "עבר" => {
+                let side_cue = matches!(
+                    next_cons,
+                    Some("הירדן" | "הים" | "הנהר" | "השני" | "הכביש" | "הרחוב" | "השולחן")
+                );
+                let past_noun_cue = matches!(
+                    prev_cons,
+                    Some("זמן" | "של" | "למען" | "מה" | "מן" | "לא")
+                ) && next_cons.is_none();
+                let past_verb_cue = ctx.has_past_cue
+                    || ctx.before_et
+                    || matches!(prev_cons, Some("הוא" | "הזמן" | "לא" | "כבר" | "שעבר"));
+                let present_cue = ctx.has_present_cue
+                    || matches!(next_cons, Some("אורח" | "ושב" | "עבירה" | "לפני"));
+                if side_cue && eq_canon(voc, "עֵבֶר") {
+                    *score += 140_000;
+                } else if present_cue && eq_canon(voc, "עֹבֵר") {
+                    *score += 110_000;
+                } else if past_verb_cue && !side_cue && eq_canon(voc, "עָבַר") {
+                    *score += 120_000;
+                } else if past_noun_cue && eq_canon(voc, "עָבָר") {
+                    *score += 90_000;
+                }
+            }
+            "כבד" => {
+                let honor_imp = ctx.clause_pos == 0 && next_cons == Some("את");
+                if honor_imp && eq_canon(voc, "כַּבֵּד") {
+                    *score += 140_000;
+                } else if eq_canon(voc, "כָּבֵד") {
+                    *score += 60_000;
+                }
+            }
+            "רע" => {
+                let friend_cue = ctx.window_in(&["כמוך", "נאמן", "אהוב", "טוב", "קרוב", "אח"])
+                    && !ctx.window_in(&["וטוב", "לב", "יצר", "מעשה", "מאוד", "עין"]);
+                if friend_cue && eq_canon(voc, "רֵעַ") {
+                    *score += 110_000;
+                } else if matches!(next_cons, Some("לב" | "מעלליו" | "מזג"))
+                    && eq_canon(voc, "רֹעַ")
+                {
+                    *score += 110_000;
+                } else if eq_canon(voc, "רָע") {
+                    *score += 40_000;
+                }
+            }
+            "צר" => {
+                let enemy_cue = ctx.has_any(&["ואויב", "אויב", "שונא", "ישראל", "לנו"]);
+                let narrow_cue = ctx.window_in(&[
+                    "דרך", "שביל", "מקום", "חלון", "רחוב", "וקצר", "מאוד", "אופק",
+                    "פתח", "מעבר",
+                ]);
+                if enemy_cue && !narrow_cue && eq_canon(voc, "צָר") {
+                    *score += 110_000;
+                } else if narrow_cue && eq_canon(voc, "צַר") {
+                    *score += 110_000;
+                }
+            }
+            "פנים" => {
+                let turn_cue = matches!(
+                    next_cons,
+                    Some("אל" | "אליו" | "אליה" | "אליהם" | "למעלה" | "למטה" | "ימינה" | "שמאלה")
+                ) && ctx.subject_hint == SubjectHint::MascPl;
+                if turn_cue && eq_canon(voc, "פֹּנִים") {
+                    *score += 120_000;
+                } else if eq_canon(voc, "פָּנִים") {
+                    *score += 60_000;
+                }
+            }
+            "זכר" => {
+                let memory_cue = matches!(
+                    next_cons,
+                    Some("צדיק" | "יציאת" | "עולם" | "לברכה" | "היסטורי" | "כלשהו")
+                ) || matches!(prev_cons, Some("ללא" | "אין" | "שום"));
+                let imp_cue = ctx.clause_pos == 0
+                    && matches!(next_cons, Some("את" | "נא" | "כי" | "אל" | "תמיד"));
+                let verb_cue = ctx.has_past_cue
+                    || ctx.before_et
+                    || matches!(prev_cons, Some("לא" | "הוא" | "היא" | "אבא" | "סבא" | "עדיין"));
+                let male_cue = ctx.window_in(&["ונקבה", "נקבה", "בריא", "שלם", "ילד", "תינוק"]);
+                if memory_cue && eq_canon(voc, "זֵכֶר") {
+                    *score += 140_000;
+                } else if imp_cue && eq_canon(voc, "זְכֹר") {
+                    *score += 140_000;
+                } else if male_cue && eq_canon(voc, "זָכָר") {
+                    *score += 140_000;
+                } else if verb_cue && !male_cue && eq_canon(voc, "זָכַר") {
+                    *score += 120_000;
+                }
+            }
+            "קרא" => {
+                let imp_cue = ctx.clause_pos == 0
+                    && matches!(next_cons, Some("לי" | "לו" | "לה" | "להם" | "נא" | "בקול"));
+                let present_cue = ctx.has_present_cue
+                    || matches!(prev_cons, Some("יושב" | "עומד"))
+                    || (matches!(next_cons, Some("ספר" | "מאמר" | "הודעה")) && ctx.has_present_cue);
+                let past_cue = ctx.has_past_cue
+                    || ctx.before_et
+                    || matches!(prev_cons, Some("לא" | "הוא" | "הרב" | "אבא" | "סבא" | "תלמיד"));
+                if imp_cue && eq_canon(voc, "קְרָא") {
+                    *score += 130_000;
+                } else if present_cue && !ctx.has_past_cue && eq_canon(voc, "קֹרֵא") {
+                    *score += 130_000;
+                } else if past_cue && eq_canon(voc, "קָרָא") {
+                    *score += 100_000;
+                }
+            }
+            "ישן" => {
+                let sleep_cue = matches!(
+                    prev_cons,
+                    Some("הוא" | "היא" | "ילד" | "תינוק" | "אדם" | "איש" | "סבא" | "אבא" | "אמא")
+                ) || ctx.window_in(&["טוב", "עמוק", "בלילה", "בצהריים", "עכשיו", "כבר"]);
+                let old_cue = matches!(
+                    prev_cons,
+                    Some(
+                        "ספר" | "בית" | "בגד" | "כלי" | "מכשיר" | "שיר" | "חפץ"
+                            | "קובץ" | "שולחן" | "מחשב" | "סיפור" | "דבר" | "רעיון"
+                    )
+                );
+                if sleep_cue && !old_cue && eq_canon(voc, "יָשֵׁן") {
+                    *score += 140_000;
+                } else if old_cue && eq_canon(voc, "יָשָׁן") {
+                    *score += 140_000;
+                }
+            }
+            "זקן" => {
+                let beard_cue = ctx.window_in(&[
+                    "ופאות", "פאות", "לבן", "שחור", "ארוך", "קצר", "גידל", "גילח", "שלו",
+                ]);
+                if beard_cue && eq_canon(voc, "זָקָן") {
+                    *score += 120_000;
+                } else if eq_canon(voc, "זָקֵן") {
+                    *score += 60_000;
+                }
+            }
+            "דרך" => {
+                let verb_cue = ctx.has_past_cue
+                    && matches!(prev_cons, Some("הוא" | "היא" | "לא"))
+                    && next_cons == Some("על");
+                if verb_cue && eq_canon(voc, "דָּרַךְ") {
+                    *score += 120_000;
+                } else if eq_canon(voc, "דֶּרֶךְ") {
+                    *score += 60_000;
+                }
+            }
+            "פתח" => {
+                let noun_cue = prev_is_prep
+                    || matches!(prev_cons, Some("ליד" | "מול" | "על" | "עד" | "בכל"))
+                    || matches!(
+                        next_cons,
+                        Some("הבית" | "הדלת" | "המערה" | "האוהל" | "העיר" | "תקווה" | "היכל")
+                    );
+                let verb_cue = ctx.before_et
+                    || ctx.has_past_cue
+                    || matches!(prev_cons, Some("הוא" | "אבא" | "לא" | "כבר"))
+                    || matches!(
+                        next_cons,
+                        Some("דלת" | "חלון" | "ספר" | "פגישה" | "חשבון" | "שיחה")
+                    );
+                if noun_cue && !verb_cue && eq_canon(voc, "פֶּתַח") {
+                    *score += 140_000;
+                } else if verb_cue && eq_canon(voc, "פָּתַח") {
+                    *score += 140_000;
+                }
+            }
+            "שבר" => {
+                let verb_cue = ctx.before_et
+                    || ctx.has_past_cue
+                    || matches!(prev_cons, Some("הוא" | "לא" | "ילד" | "הילד"));
+                let noun_cue = prev_is_prep
+                    || matches!(next_cons, Some("כלי" | "עצם" | "פשוט" | "עשרוני" | "גדול"));
+                if verb_cue && !noun_cue && eq_canon(voc, "שָׁבַר") {
+                    *score += 120_000;
+                } else if noun_cue && eq_canon(voc, "שֶׁבֶר") {
+                    *score += 120_000;
+                }
+            }
+            "שער" => {
+                let hair_cue = ctx.window_in(&[
+                    "ראשו", "ראשה", "לבן", "שחור", "ארוך", "קצר", "גולש", "מסופר",
+                    "אפור", "צומח", "רך", "שערו",
+                ]);
+                if hair_cue && eq_canon(voc, "שֵׂעָר") {
+                    *score += 140_000;
+                } else if eq_canon(voc, "שַׁעַר") {
+                    *score += 60_000;
+                }
+            }
+            "שכר" => {
+                let drink_cue = ctx.window_in(&["ויין", "יין", "שיכור", "משתה", "שתה", "ישתה"]);
+                if drink_cue && eq_canon(voc, "שֵׁכָר") {
+                    *score += 140_000;
+                } else if eq_canon(voc, "שָׂכָר") {
+                    *score += 80_000;
+                }
+            }
+            "ענה" => {
+                let past_cue = ctx.has_past_cue
+                    || matches!(next_cons, Some("לו" | "לה" | "להם" | "לי" | "לשאלה" | "תשובה"))
+                    || matches!(prev_cons, Some("הוא" | "הרב" | "אבא" | "לא" | "כבר"));
+                let afflict_cue = matches!(next_cons, Some("נפשו" | "אותו" | "אותם"));
+                if afflict_cue && eq_canon(voc, "עִנָּה") {
+                    *score += 120_000;
+                } else if ctx.has_present_cue && eq_canon(voc, "עֹנֶה") {
+                    *score += 110_000;
+                } else if past_cue && eq_canon(voc, "עָנָה") {
+                    *score += 100_000;
+                }
+            }
+            "למד" => {
+                let taught_cue = ctx.has_any(&["אותנו", "אותי", "אותו", "אותה", "אותם", "זכות"])
+                    && !ctx.window_in(&["בבית", "תורה"]);
+                if taught_cue && eq_canon(voc, "לִמֵּד") {
+                    *score += 120_000;
+                } else if eq_canon(voc, "לָמַד") {
+                    *score += 60_000;
+                }
+            }
+            "אחר" => {
+                let prep_cue = matches!(
+                    next_cons,
+                    Some("כך" | "מכן" | "זה" | "הצהריים" | "השקיעה" | "הגשם" | "התפילה" | "הפגישה")
+                );
+                let adj_cue = matches!(
+                    prev_cons,
+                    Some(
+                        "דבר" | "מקום" | "אדם" | "ספר" | "יום" | "פעם" | "צורה" | "אופן"
+                            | "כיוון" | "זמן" | "תחום" | "עניין" | "סיפור" | "מצב" | "נושא"
+                            | "חבר" | "משרד" | "חדר"
+                    )
+                );
+                if prep_cue && eq_canon(voc, "אַחַר") {
+                    *score += 120_000;
+                } else if adj_cue && eq_canon(voc, "אַחֵר") {
+                    *score += 120_000;
+                }
+            }
+            "חם" => {
+                let heat_cue = matches!(prev_cons, Some("מרוב" | "גלי" | "של" | "מפני"));
+                if heat_cue && eq_canon(voc, "חֹם") {
+                    *score += 110_000;
+                } else if eq_canon(voc, "חַם") {
+                    *score += 40_000;
+                }
+            }
+            "מר" => {
+                let title_or_bitter = matches!(next_cons, Some("מאוד" | "ולענה" | "נפש"));
+                if title_or_bitter && eq_canon(voc, "מַר") {
+                    *score += 80_000;
+                }
+            }
             _ => {}
         }
     }
@@ -2349,10 +3040,15 @@ fn tokenize_preserving_layout(input: &str) -> Vec<(String, bool)> {
 /// Builds a concise Hebrew rationale describing how the token was vocalized.
 fn classify_vocalization_reason(
     cons: &str,
-    prev_cons: Option<&str>,
-    next_cons: Option<&str>,
+    ctx: &SentenceContext<'_>,
     is_ambiguous: bool,
 ) -> String {
+    if ctx.is_aramaic {
+        if is_ambiguous {
+            return "הכרעת הקשר ארמי (חלופות)".to_string();
+        }
+        return "מילון + הקשר ארמי".to_string();
+    }
     if cons.chars().count() >= 3
         && matches!(
             cons.chars().next(),
@@ -2364,7 +3060,7 @@ fn classify_vocalization_reason(
         }
         return "ניתוח תחילית ומורפולוגיה".to_string();
     }
-    if prev_cons.is_some() || next_cons.is_some() {
+    if ctx.prev.is_some() || ctx.next.is_some() {
         if is_ambiguous {
             return "הכרעת הקשר פסוקית (חלופות)".to_string();
         }
@@ -2431,6 +3127,26 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
     } else {
         0
     };
+
+    // Group consonant-only words and question markers by clause for sentence-level context.
+    let mut clause_word_lists: Vec<Vec<&str>> = vec![Vec::new(); clauses_count];
+    let mut clause_has_question: Vec<bool> = vec![false; clauses_count];
+    let mut pos_in_clause: Vec<usize> = vec![0; raw_segments.len()];
+    for (idx, (seg, is_word)) in raw_segments.iter().enumerate() {
+        let c_idx = clause_indices[idx];
+        if c_idx >= clauses_count {
+            continue;
+        }
+        if !*is_word && seg.contains('?') {
+            clause_has_question[c_idx] = true;
+        }
+        if *is_word {
+            if let Some(c) = word_cons[idx].as_deref() {
+                pos_in_clause[idx] = clause_word_lists[c_idx].len();
+                clause_word_lists[c_idx].push(c);
+            }
+        }
+    }
 
     let mut tokens = Vec::with_capacity(raw_segments.len());
     let mut output = String::with_capacity(input.len() * 2);
@@ -2535,36 +3251,18 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
             continue;
         }
 
-        // Gather immediate previous and next words strictly inside the same clause.
-        let mut prev_cons = None;
-        for j in (0..idx).rev() {
-            if clause_indices[j] != clause_idx {
-                break;
-            }
-            if !raw_segments[j].1 && is_clause_boundary_segment(&raw_segments[j].0) {
-                break;
-            }
-            if let Some(c) = word_cons[j].as_deref() {
-                prev_cons = Some(c);
-                break;
-            }
-        }
-        let mut next_cons = None;
-        for j in (idx + 1)..word_cons.len() {
-            if clause_indices[j] != clause_idx {
-                break;
-            }
-            if !raw_segments[j].1 && is_clause_boundary_segment(&raw_segments[j].0) {
-                break;
-            }
-            if let Some(c) = word_cons[j].as_deref() {
-                next_cons = Some(c);
-                break;
-            }
-        }
+        let empty_words: &[&str] = &[];
+        let clause_words = clause_word_lists
+            .get(clause_idx)
+            .map_or(empty_words, Vec::as_slice);
+        let ends_q = clause_has_question
+            .get(clause_idx)
+            .copied()
+            .unwrap_or(false);
+        let ctx = build_sentence_context(clause_words, pos_in_clause[idx], ends_q);
 
         let raw_cands = generate_candidates(cons);
-        let mut ranked = rank_with_context(cons, &raw_cands, prev_cons, next_cons, options.mode);
+        let mut ranked = rank_with_context(cons, &raw_cands, &ctx, options.mode);
 
         // Re-attach non-letter punctuation (e.g. ׳ or ״ when preserve_acronyms is false)
         // while guaranteeing no base character is ever dropped or added.
@@ -2641,12 +3339,7 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
             ambiguous_words += 1;
         }
         let confidence = if is_ambiguous { 0.72 } else { 0.96 };
-        let reason = Some(classify_vocalization_reason(
-            cons,
-            prev_cons,
-            next_cons,
-            is_ambiguous,
-        ));
+        let reason = Some(classify_vocalization_reason(cons, &ctx, is_ambiguous));
         words_vocalized += 1;
 
         output.push_str(&chosen);
@@ -2981,5 +3674,110 @@ mod tests {
         };
         let res_uni = vocalize_text("בראשית", &opts_uni);
         assert!(res_uni.text.contains('\u{05C8}'));
+    }
+
+    #[test]
+    fn test_aramaic_and_modern_lexicon_invariant() {
+        for (name, table) in [
+            ("ARAMAIC_LEXICON", ARAMAIC_LEXICON),
+            ("MODERN_HEBREW_LEXICON", MODERN_HEBREW_LEXICON),
+        ] {
+            let mut seen = HashSet::new();
+            for &(cons, entries) in table {
+                assert!(seen.insert(cons), "Duplicate key {cons:?} in {name}");
+                for &(voc, _) in entries {
+                    assert_eq!(
+                        extract_consonants(voc),
+                        cons,
+                        "{name} entry {voc:?} must match consonants {cons:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_aramaic_vocabulary_and_sentence_context() {
+        let opts = NikudOptions::default();
+        let res = vocalize_text("מאי קאמר תנא איכא תיובתא פשיטא דאורייתא", &opts);
+        assert_eq!(
+            strip_nikud(&res.text),
+            "מאי קאמר תנא איכא תיובתא פשיטא דאורייתא"
+        );
+        for expected in ["מַאי", "קָאָמַר", "אִיכָּא", "תְּיוּבְתָּא", "פְּשִׁיטָא"] {
+            assert!(
+                res.text.contains(&canonicalize_hebrew(expected)),
+                "Expected {expected:?} in {:?}",
+                res.text
+            );
+        }
+        assert!(res.tokens.iter().any(|t| {
+            t.reason
+                .as_deref()
+                .is_some_and(|r| r.contains("ארמי"))
+        }));
+    }
+
+    #[test]
+    fn test_modern_hebrew_vocabulary() {
+        let opts = NikudOptions::default();
+        let res = vocalize_text("אפשר לקבוע פגישה במשרד לאחר בדיקת הממשלה והחברה", &opts);
+        assert_eq!(
+            strip_nikud(&res.text),
+            "אפשר לקבוע פגישה במשרד לאחר בדיקת הממשלה והחברה"
+        );
+        assert!(res.text.contains(&canonicalize_hebrew("אֶפְשָׁר")));
+        assert!(res.text.contains(&canonicalize_hebrew("פְּגִישָׁה")));
+        assert!(res.text.contains(&canonicalize_hebrew("בְּמִשְׂרָד")));
+    }
+
+    #[test]
+    fn test_homograph_disambiguation_by_sentence_context() {
+        let opts = NikudOptions::default();
+        let cases = [
+            ("חוסר שנה עמוקה", "שֵׁנָה"),
+            ("שנה טובה ומתוקה", "שָׁנָה"),
+            ("ספר חדש לגמרי", "חָדָשׁ"),
+            ("ראש חדש אב", "חֹדֶשׁ"),
+            ("כוס חלב טרי", "חָלָב"),
+            ("איסור חלב ודם", "חֵלֶב"),
+            ("בקבוק שמן זית", "שֶׁמֶן"),
+            ("איש שמן מאוד", "שָׁמֵן"),
+            ("כבד את אביך", "כַּבֵּד"),
+            ("ספר ישן מאוד", "סֵפֶר"),
+            ("סבא ספר לנו מעשה", "סִפֵּר"),
+            ("הוא ישן טוב בלילה", "יָשֵׁן"),
+            ("מחשב ישן", "יָשָׁן"),
+            ("הוא פתח את הדלת", "פָּתַח"),
+            ("על פתח הבית", "פֶּתַח"),
+            ("שכר ועונש", "שָׂכָר"),
+            ("יין ושכר", "שֵׁכָר"),
+            ("זכר צדיק לברכה", "זֵכֶר"),
+            ("שער ראשו לבן", "שֵׂעָר"),
+            ("יש אכל טעים", "אֹכֶל"),
+            ("אב בית הדין", "אַב"),
+            ("איש בר דעת", "בַּר"),
+            ("הדבר מותר וחייב", "מוּתָּר"),
+        ];
+        for (input, expected) in cases {
+            let res = vocalize_text(input, &opts);
+            assert_eq!(strip_nikud(&res.text), input);
+            assert!(
+                res.text.contains(&canonicalize_hebrew(expected)),
+                "Expected {expected:?} in {:?} for input {input:?}",
+                res.text
+            );
+        }
+    }
+
+    #[test]
+    fn test_oov_aramaic_and_modern_fallback_patterns() {
+        let opts = NikudOptions::default();
+        let corpus = ["קברנותא", "גברתיות", "בסטיונין", "פולחנא", "דיווחון", "גרפית"];
+        for word in corpus {
+            let res = vocalize_text(word, &opts);
+            assert_eq!(strip_nikud(&res.text), word);
+            assert!(has_nikud(&res.text), "Expected nikud for {word:?}");
+        }
     }
 }

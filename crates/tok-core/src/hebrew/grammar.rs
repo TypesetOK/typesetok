@@ -10,9 +10,17 @@ use crate::normalizer::canonicalize_hebrew;
 const TEMPLATES: &[&str] = &[
     // Hitpa'el
     "הִתְ+1ַ*2ֵ3",
+    "הִתְ+1ַ*2ְ3וּ",
+    "הִתְ+1ַ*2ְ3ָה",
+    "הִתְ+1ַ*2ַ3ְתִּי",
+    "הִתְ+1ַ*2ַ3ְתָּ",
+    "הִתְ+1ַ*2ַ3ְנוּ",
+    "הִתְ+1ַ*2ַ3ְתֶּם",
     "מִתְ+1ַ*2ֵ3",
     "יִתְ+1ַ*2ֵ3",
+    "יִתְ+1ַ*2ְ3וּ",
     "תִּתְ+1ַ*2ֵ3",
+    "תִּתְ+1ַ*2ְ3וּ",
     "נִתְ+1ַ*2ֵ3",
     "אֶתְ+1ַ*2ֵ3",
     "לְהִתְ+1ַ*2ֵ3",
@@ -22,18 +30,72 @@ const TEMPLATES: &[&str] = &[
     "הִתְ+1ַ*2ְ3וּת",
     // Hif'il
     "הִ1ְ+2ִי3",
+    "הִ1ְ+2ִי3ָה",
+    "הִ1ְ+2ִי3וּ",
+    "הִ1ְ+2ַ3ְתִּי",
+    "הִ1ְ+2ַ3ְנוּ",
+    "הִ1ְ+2ַ3ְתֶּם",
     "מַ1ְ+2ִי3",
+    "מַ1ְ+2ִי3ָה",
     "מַ1ְ+2ִי3ִים",
+    "מַ1ְ+2ִי3וֹת",
     "לְהַ1ְ+2ִי3",
+    "יַ1ְ+2ִי3",
+    "יַ1ְ+2ִי3וּ",
+    "תַּ1ְ+2ִי3",
+    "תַּ1ְ+2ִי3וּ",
+    "נַ1ְ+2ִי3",
+    "אַ1ְ+2ִי3",
+    "הַ1ְ+2ָ3ָה",
+    "הַ1ְ+2ָ3וֹת",
+    // Huf'al (Ktiv Male)
+    "הוּ1ְ+2ַ3",
+    "הוּ1ְ+2ְ3ָה",
+    "הוּ1ְ+2ְ3וּ",
+    "מוּ1ְ+2ָ3",
+    "מוּ1ְ+2ֶ3ֶת",
+    "מוּ1ְ+2ָ3ִים",
+    "מוּ1ְ+2ָ3וֹת",
+    // Pu'al (Ktiv Male)
+    "מְ+1וּ*2ָ3",
+    "מְ+1וּ*2ֶ3ֶת",
+    "מְ+1וּ*2ָ3ִים",
+    "מְ+1וּ*2ָ3וֹת",
+    // Nif'al
+    "לְהִי*1ָ2ֵ3",
+    "לְהִ*1ָ2ֵ3",
+    "נִ1ְ+2ַ3ְתִּי",
+    "נִ1ְ+2ַ3ְנוּ",
+    "נִ1ְ+2ַ3ְתֶּם",
+    "נִ1ְ+2ְ3וּ",
+    "נִ1ְ+2ְ3ָה",
+    "נִ1ְ+2ָ3ִים",
+    "נִ1ְ+2ָ3וֹת",
+    "נִ1ְ+2ֶ3ֶת",
+    // Nominal mishkalim
+    "תַּ1ְ+2ִי3ִים",
+    "תַּ1ְ+2ִי3וֹת",
+    "1ִי*2וּ3ִים",
+    "1ִי*2וּ3וֹת",
+    "1ִי*2וּ3",
+    "1ְ2ִי3ָה",
+    "1ְ2ִי3וֹת",
     // Pa'al
     "1ָ2ַ3ְתִּי",
+    "1ָ2ַ3ְתָּ",
     "1ָ2ַ3ְנוּ",
     "1ְ2ַ3ְתֶּם",
+    "1ְ2ַ3ְתֶּן",
     "לִ1ְ+2וֹ3",
     "אֶ1ְ+2וֹ3",
     "יִ1ְ+2וֹ3",
+    "תִּ1ְ+2וֹ3",
+    "נִ1ְ+2וֹ3",
+    "יִ1ְ+2ְ3וּ",
+    "תִּ1ְ+2ְ3וּ",
     "1וֹ2ֵ3",
     "1וֹ2ְ3ִים",
+    "1וֹ2ְ3וֹת",
     "1וֹ2ֶ3ֶת",
     // Passive participle
     "1ָ2וּ3",
@@ -122,7 +184,8 @@ fn render(template: &str, word: &[char]) -> String {
                     out.push(SHIN_DOT);
                 }
                 let initial = index == 0 && "בגדכפת".contains(letter);
-                if forte || initial || (lene && "בגדכפת".contains(letter)) {
+                let takes_forte = forte && !"אהחער".contains(letter);
+                if takes_forte || initial || (lene && "בגדכפת".contains(letter)) {
                     out.push(DAGESH);
                 }
                 (lene, forte) = (false, false);
@@ -137,7 +200,7 @@ fn render(template: &str, word: &[char]) -> String {
     canonicalize_hebrew(&out)
 }
 
-/// Returns the vocalized form when exactly one pattern explains the word.
+/// Returns the vocalized form when a pattern cleanly explains the word.
 pub fn analyze(consonants: &str) -> Option<String> {
     let word: Vec<char> = consonants.chars().collect();
     let mut found: Option<String> = None;
@@ -145,7 +208,7 @@ pub fn analyze(consonants: &str) -> Option<String> {
     for template in TEMPLATES {
         let direct = match_template(template, &word)
             .filter(|&root| {
-                strong_root(root) && !"סשצז".contains(root[0]) | !template.contains("תְ+1")
+                strong_root(root) && (!"סשצז".contains(root[0]) || !template.contains("תְ+1"))
             })
             .map(|_| render(template, &word));
         let swapped = || {
@@ -166,10 +229,14 @@ pub fn analyze(consonants: &str) -> Option<String> {
 }
 
 /// Like [`analyze`], but only for openings that are very unlikely to be a stack of
-/// proclitics (hitpa'el, `לה`), so the result may outrank prefix stripping.
+/// proclitics (hitpa'el, sibilant metathesis, `לה`), so the result may outrank prefix stripping.
 pub fn analyze_distinctive(consonants: &str) -> Option<String> {
     let long = consonants.chars().count() >= 5;
-    let opens = ["הת", "מת", "לה"].iter().any(|p| consonants.starts_with(p));
+    let opens = [
+        "הת", "מת", "לה", "הסת", "הצט", "הזד", "השת", "מסת", "מצט", "מזד", "משת",
+    ]
+    .iter()
+    .any(|p| consonants.starts_with(p));
     (long && opens).then(|| analyze(consonants)).flatten()
 }
 
@@ -184,15 +251,23 @@ mod tests {
     #[test]
     fn vocalizes_by_pattern() {
         check("התלבש", "הִתְלַבֵּשׁ");
+        check("התלבשו", "הִתְלַבְּשׁוּ");
         check("מתרגשים", "מִתְרַגְּשִׁים");
         check("מתקדמים", "מִתְקַדְּמִים");
         check("הסתפק", "הִסְתַּפֵּק");
         check("הצטדק", "הִצְטַדֵּק");
         check("הזדקנות", "הִזְדַּקְּנוּת");
         check("הגדיל", "הִגְדִּיל");
+        check("הגדילו", "הִגְדִּילוּ");
+        check("הסברה", "הַסְבָּרָה");
         check("להסביר", "לְהַסְבִּיר");
+        check("להישמר", "לְהִישָּׁמֵר");
+        check("נשמרנו", "נִשְׁמַרְנוּ");
+        check("מוסבר", "מוּסְבָּר");
+        check("מסודרים", "מְסוּדָּרִים");
         check("כתבתי", "כָּתַבְתִּי");
         check("לשמור", "לִשְׁמוֹר");
+        check("שמירה", "שְׁמִירָה");
         check("סגורה", "סְגוּרָה");
     }
 
