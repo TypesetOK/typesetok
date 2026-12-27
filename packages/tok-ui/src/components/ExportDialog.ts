@@ -79,11 +79,36 @@ const FORMATS: { id: ExportFormat; code: string; titleKey: string; descKey: stri
 /** Pixel width the real page preview is fitted to. */
 const PREVIEW_WIDTH_PX = 252;
 
+interface ExportRefs {
+  subtitle: HTMLElement;
+  formatDesc: HTMLElement;
+  formatGroup: HTMLElement;
+  rangeGroup: HTMLElement;
+  rangeExtra: HTMLElement;
+  rangeFromInput: HTMLInputElement;
+  rangeToInput: HTMLInputElement;
+  rangeInputsWrap: HTMLElement;
+  rangeSummary: HTMLElement;
+  profileSelect: HTMLSelectElement;
+  intentSelect: HTMLSelectElement;
+  bleedSwitch: HTMLButtonElement | null;
+  cropSwitch: HTMLButtonElement | null;
+  regSwitch: HTMLButtonElement | null;
+  impositionSwitch: HTMLButtonElement | null;
+  nameInput: HTMLInputElement;
+  saveDirLabel: HTMLElement;
+  preview: HTMLElement;
+  spreadLabel: HTMLElement;
+  checkSlot: HTMLElement;
+}
+
 export class ExportDialog {
   public element: HTMLElement;
   private callbacks: ExportDialogCallbacks;
   private modal: ModalController;
   private isVisible = false;
+  private mountedLang = '';
+  private refs: ExportRefs | null = null;
   /** Folder the PDF is written to unless the user picks another one (the projects folder). */
   private saveDir = '';
   private context: ExportDialogContext = { documentTitle: '', pageCount: 0, spreadLabels: [], preflightStatus: 'clean', preflightReport: null };
@@ -104,7 +129,11 @@ export class ExportDialog {
     this.element = el('div', 'tok-overlay tok-export-overlay');
     this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
     i18n.onChange(() => {
-      if (this.isVisible) this.render();
+      if (this.isVisible) {
+        this.ensureMounted(true);
+        this.syncContext();
+        this.syncOptions();
+      }
     });
   }
 
@@ -116,7 +145,9 @@ export class ExportDialog {
     if (docChanged) this.options.toPage = Math.max(1, context.pageCount);
     this.isVisible = true;
     this.element.classList.add('tok-open');
-    this.render();
+    this.ensureMounted(false);
+    this.syncContext();
+    this.syncOptions();
     this.modal.opened();
     if (!this.saveDir) void this.loadDefaultSaveDir();
   }
@@ -129,7 +160,7 @@ export class ExportDialog {
       const dir = await host.getProjectsDir();
       if (dir && !this.saveDir) {
         this.saveDir = dir;
-        if (this.isVisible) this.render();
+        if (this.isVisible) this.syncSaveDir();
       }
     } catch {
       /* without a known folder the host decides where a bare file name goes */
@@ -154,128 +185,135 @@ export class ExportDialog {
     this.modal.closed();
   }
 
-  private render(): void {
-    const focusKey = this.modal.captureFocus();
-    this.renderContent();
-    this.modal.afterRender(focusKey);
-  }
-
-  private renderContent(): void {
+  private ensureMounted(forceRebuild: boolean): void {
+    const lang = i18n.getLanguage();
+    if (!forceRebuild && this.refs && this.mountedLang === lang) return;
+    const focusKey = forceRebuild ? this.modal.captureFocus() : null;
+    this.mountedLang = lang;
     this.element.innerHTML = '';
     this.element.dir = i18n.getDirection();
     const o = this.options;
 
     const card = el('div', 'tok-dialog tok-export-card');
 
-    // Header
     const head = el('div', 'tok-dialog-head');
     const headText = el('div', 'tok-dialog-head-text');
     headText.appendChild(el('h2', undefined, { 'data-modal-title': '' }, t('exportTitle')));
-    headText.appendChild(el('p', undefined, undefined, tf('exportSubtitle', { doc: this.context.documentTitle.replace(/\.tok$/i, ''), n: this.context.pageCount })));
+    const subtitle = el('p');
+    headText.appendChild(subtitle);
     head.appendChild(headText);
-    head.appendChild(iconButton('close', t('aboutClose'), () => this.hide(), { attrs: { 'data-focus-key': 'close' } }));
+    head.appendChild(iconButton('close', t('exportCancel'), () => this.hide(), { attrs: { 'data-focus-key': 'close' } }));
     card.appendChild(head);
 
     const body = el('div', 'tok-dialog-body');
 
-    // ---- Options (short and in one column) ----
     const form = el('div', 'tok-export-form');
     form.style.gap = '14px';
 
-    // Format: one segmented control and a one-line description of the chosen format.
     const fmtBox = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:6px' });
-    fmtBox.appendChild(segmented(t('exportFormat'), FORMATS.map((f) => ({ id: f.id, label: f.recommended ? `${f.code} ★` : f.code })), o.format, (id) => {
-      o.format = id;
-      this.callbacks.onSettingsChange?.({ format: o.format, bleed: o.bleed });
-      this.render();
-    }, { fill: true, focusPrefix: 'format' }));
-    const chosen = FORMATS.find((f) => f.id === o.format) ?? FORMATS[0];
-    fmtBox.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary)' }, `${t(chosen.titleKey)} — ${t(chosen.descKey)}`));
+    const formatGroup = segmented(
+      t('exportFormat'),
+      FORMATS.map((f) => ({ id: f.id, label: f.recommended ? `${f.code} ★` : f.code })),
+      o.format,
+      (id) => {
+        o.format = id;
+        this.callbacks.onSettingsChange?.({ format: o.format, bleed: o.bleed });
+        this.syncOptions();
+      },
+      { fill: true, focusPrefix: 'format' }
+    );
+    fmtBox.appendChild(formatGroup);
+    const formatDesc = el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary)' });
+    fmtBox.appendChild(formatDesc);
     form.appendChild(group(t('exportFormat'), fmtBox));
 
-    // Page range
     const rangeRow = el('div', undefined, { style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap' });
-    rangeRow.appendChild(segmented(t('exportPages'), [
+    const rangeGroup = segmented(t('exportPages'), [
       { id: 'all', label: t('exportAllPages') },
       { id: 'spread', label: t('exportCurrentSpread') },
       { id: 'range', label: t('exportRange') }
     ], o.range, (id) => {
       o.range = id;
-      this.render();
-    }, { focusPrefix: 'range' }));
-    if (o.range === 'range') {
-      const num = (labelKey: string, value: number, set: (v: number) => void, key: string) => {
-        const wrap = el('label', undefined, { style: 'display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tok-text-secondary)' });
-        wrap.appendChild(el('span', undefined, undefined, t(labelKey)));
-        const input = el('input', 'tok-input tok-input-number', { type: 'number', min: '1', max: String(this.context.pageCount), 'data-focus-key': key });
-        input.value = String(value);
-        input.style.width = '72px';
-        input.addEventListener('change', () => {
-          const v = Math.max(1, Math.min(this.context.pageCount, parseInt(input.value, 10) || 1));
-          input.value = String(v);
-          set(v);
-        });
-        wrap.appendChild(input);
-        return wrap;
-      };
-      rangeRow.appendChild(num('exportRangeFrom', o.fromPage, (v) => {
-        o.fromPage = v;
-        if (o.fromPage > o.toPage) o.toPage = o.fromPage;
-        this.render();
-      }, 'range-from'));
-      rangeRow.appendChild(num('exportRangeTo', o.toPage, (v) => {
-        o.toPage = v;
-        if (o.toPage < o.fromPage) o.fromPage = o.toPage;
-        this.render();
-      }, 'range-to'));
-    } else {
-      const summary = o.range === 'all'
-        ? tf('welcomePagesCount', { n: this.context.pageCount })
-        : this.context.spreadLabels.join(' – ');
-      rangeRow.appendChild(el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary)' }, summary));
-    }
+      this.syncRange();
+    }, { focusPrefix: 'range' });
+    rangeRow.appendChild(rangeGroup);
+
+    const rangeExtra = el('div', undefined, { style: 'display:contents' });
+    const rangeInputsWrap = el('div', undefined, { style: 'display:none;align-items:center;gap:12px;flex-wrap:wrap' });
+    const makeNum = (labelKey: string, key: string, set: (v: number) => void) => {
+      const wrap = el('label', undefined, { style: 'display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tok-text-secondary)' });
+      wrap.appendChild(el('span', undefined, undefined, t(labelKey)));
+      const input = el('input', 'tok-input tok-input-number', { type: 'number', min: '1', max: '1', 'data-focus-key': key }) as HTMLInputElement;
+      input.style.width = '72px';
+      input.addEventListener('change', () => {
+        const max = Math.max(1, this.context.pageCount);
+        const v = Math.max(1, Math.min(max, parseInt(input.value, 10) || 1));
+        input.value = String(v);
+        set(v);
+      });
+      wrap.appendChild(input);
+      return { wrap, input };
+    };
+    const fromField = makeNum('exportRangeFrom', 'range-from', (v) => {
+      o.fromPage = v;
+      if (o.fromPage > o.toPage) o.toPage = o.fromPage;
+      this.syncRange();
+    });
+    const toField = makeNum('exportRangeTo', 'range-to', (v) => {
+      o.toPage = v;
+      if (o.toPage < o.fromPage) o.fromPage = o.toPage;
+      this.syncRange();
+    });
+    rangeInputsWrap.appendChild(fromField.wrap);
+    rangeInputsWrap.appendChild(toField.wrap);
+    const rangeSummary = el('span', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary)' });
+    rangeExtra.appendChild(rangeInputsWrap);
+    rangeExtra.appendChild(rangeSummary);
+    rangeRow.appendChild(rangeExtra);
     form.appendChild(group(t('exportPages'), rangeRow));
 
-    // Print marks and colour profile, side by side.
     const two = el('div', undefined, { style: 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start' });
     const marks = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:2px' });
-    marks.appendChild(switchRow(t('exportBleed'), o.bleed, (v) => {
+    const bleedRow = switchRow(t('exportBleed'), o.bleed, (v) => {
       o.bleed = v;
       this.callbacks.onSettingsChange?.({ format: o.format, bleed: o.bleed });
-    }, { focusKey: 'bleed' }));
-    marks.appendChild(switchRow(t('exportCropMarks'), o.cropMarks, (v) => (o.cropMarks = v), { focusKey: 'crop' }));
-    marks.appendChild(switchRow(t('exportRegMarks'), o.registrationMarks, (v) => (o.registrationMarks = v), { focusKey: 'reg' }));
+    }, { focusKey: 'bleed' });
+    const cropRow = switchRow(t('exportCropMarks'), o.cropMarks, (v) => (o.cropMarks = v), { focusKey: 'crop' });
+    const regRow = switchRow(t('exportRegMarks'), o.registrationMarks, (v) => (o.registrationMarks = v), { focusKey: 'reg' });
+    marks.appendChild(bleedRow);
+    marks.appendChild(cropRow);
+    marks.appendChild(regRow);
     two.appendChild(group(t('exportMarks'), marks));
-    two.appendChild(group(t('exportProfile'), selectField(t('exportProfile'), [
+    const profileSelect = selectField(t('exportProfile'), [
       { value: 'fogra39', label: t('exportProfileFogra39') },
       { value: 'fogra51', label: t('exportProfileFogra51') },
       { value: 'iso-coated-v2', label: t('exportProfileIsoCoated') },
       { value: 'gracol', label: t('exportProfileGracol') },
       { value: 'swop', label: t('exportProfileSwop') }
-    ], o.colorProfile, (v) => (o.colorProfile = v as ExportOptions['colorProfile']), { 'data-focus-key': 'profile', disabled: o.format === 'pdf' })));
+    ], o.colorProfile, (v) => (o.colorProfile = v as ExportOptions['colorProfile']), { 'data-focus-key': 'profile', disabled: o.format === 'pdf' });
+    two.appendChild(group(t('exportProfile'), profileSelect));
     form.appendChild(two);
 
-    // Prepress advanced: 2-up Booklet Imposition & Rendering Intent
     const prepressAdv = el('div', undefined, { style: 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start' });
     const impBox = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:2px' });
-    impBox.appendChild(switchRow(t('exportImpositionBooklet'), Boolean(o.impositionBooklet), (v) => {
+    const impositionRow = switchRow(t('exportImpositionBooklet'), Boolean(o.impositionBooklet), (v) => {
       o.impositionBooklet = v;
       if (v && o.impositionRtl === undefined) o.impositionRtl = true;
-    }));
+    }, { focusKey: 'imposition-booklet' });
+    impBox.appendChild(impositionRow);
     prepressAdv.appendChild(group(t('exportImpositionSection'), impBox));
-    prepressAdv.appendChild(group(t('exportRenderingIntent'), selectField(t('exportRenderingIntent'), [
+    const intentSelect = selectField(t('exportRenderingIntent'), [
       { value: 'relative-colorimetric', label: t('exportIntentRelative') },
       { value: 'perceptual', label: t('exportIntentPerceptual') },
       { value: 'saturation', label: t('exportIntentSaturation') },
       { value: 'absolute-colorimetric', label: t('exportIntentAbsolute') }
-    ], o.renderingIntent || 'relative-colorimetric', (v) => (o.renderingIntent = v as ExportOptions['renderingIntent']))));
+    ], o.renderingIntent || 'relative-colorimetric', (v) => (o.renderingIntent = v as ExportOptions['renderingIntent']), { 'data-focus-key': 'rendering-intent' });
+    prepressAdv.appendChild(group(t('exportRenderingIntent'), intentSelect));
     form.appendChild(prepressAdv);
 
-    // File name and folder (the projects folder unless another one is chosen).
     const fileBox = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:6px' });
     const nameWrap = el('div', undefined, { style: 'display:flex;align-items:center;gap:6px' });
-    const nameInput = el('input', 'tok-input', { id: 'tok-export-name', type: 'text', 'data-focus-key': 'file-name', spellcheck: 'false', 'aria-label': t('exportFileName') });
-    nameInput.value = o.fileName;
+    const nameInput = el('input', 'tok-input', { id: 'tok-export-name', type: 'text', 'data-focus-key': 'file-name', spellcheck: 'false', 'aria-label': t('exportFileName') }) as HTMLInputElement;
     nameInput.style.flex = '1';
     nameInput.style.minWidth = '0';
     nameInput.addEventListener('input', () => (o.fileName = nameInput.value));
@@ -295,33 +333,30 @@ export class ExportDialog {
           if (path) {
             this.saveDir = dirName(path) || this.saveDir;
             o.fileName = baseName(path);
-            this.render();
+            this.syncFileInputs();
           }
         }
       }));
     }
     fileBox.appendChild(nameWrap);
-    if (this.saveDir) {
-      fileBox.appendChild(el('span', undefined, {
-        dir: 'ltr',
-        title: this.saveDir,
-        style: 'font-size:12px;color:var(--tok-text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start'
-      }, `${t('exportSaveIn')}: ${this.saveDir}`));
-    }
+    const saveDirLabel = el('span', undefined, {
+      dir: 'ltr',
+      style: 'display:none;font-size:12px;color:var(--tok-text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start'
+    });
+    fileBox.appendChild(saveDirLabel);
     form.appendChild(group(t('exportFileName'), fileBox));
     body.appendChild(form);
 
-    // ---- Real page preview and a short print check ----
     const side = el('aside', 'tok-export-side', { 'aria-label': t('exportCheckAria') });
-    const preview = el('div', 'tok-export-preview', { role: 'img', 'aria-label': `${t('exportPreview')}: ${this.context.spreadLabels.join(' – ')}` });
-    preview.appendChild(this.buildPagePreview());
+    const preview = el('div', 'tok-export-preview', { role: 'img' });
     side.appendChild(preview);
-    side.appendChild(el('span', undefined, { style: 'text-align:center;font-size:12px;color:var(--tok-text-secondary)' }, this.context.spreadLabels.join(' – ')));
-    side.appendChild(this.buildCheckSummary());
+    const spreadLabel = el('span', undefined, { style: 'text-align:center;font-size:12px;color:var(--tok-text-secondary)' });
+    side.appendChild(spreadLabel);
+    const checkSlot = el('div', undefined, { style: 'display:contents' });
+    side.appendChild(checkSlot);
     body.appendChild(side);
     card.appendChild(body);
 
-    // ---- Footer: actions only ----
     const foot = el('div', 'tok-dialog-foot');
     foot.appendChild(el('span', 'tok-grow'));
     foot.appendChild(button(t('exportCancel'), { attrs: { 'data-focus-key': 'cancel' }, onClick: () => this.hide() }));
@@ -359,6 +394,113 @@ export class ExportDialog {
     card.appendChild(foot);
 
     this.element.appendChild(card);
+
+    this.refs = {
+      subtitle,
+      formatDesc,
+      formatGroup,
+      rangeGroup,
+      rangeExtra,
+      rangeFromInput: fromField.input,
+      rangeToInput: toField.input,
+      rangeInputsWrap,
+      rangeSummary,
+      profileSelect,
+      intentSelect,
+      bleedSwitch: bleedRow.querySelector<HTMLButtonElement>('[role="switch"]'),
+      cropSwitch: cropRow.querySelector<HTMLButtonElement>('[role="switch"]'),
+      regSwitch: regRow.querySelector<HTMLButtonElement>('[role="switch"]'),
+      impositionSwitch: impositionRow.querySelector<HTMLButtonElement>('[role="switch"]'),
+      nameInput,
+      saveDirLabel,
+      preview,
+      spreadLabel,
+      checkSlot
+    };
+    this.modal.afterRender(focusKey);
+  }
+
+  private syncContext(): void {
+    const r = this.refs;
+    if (!r) return;
+    r.subtitle.textContent = tf('exportSubtitle', {
+      doc: this.context.documentTitle.replace(/\.tok$/i, ''),
+      n: this.context.pageCount
+    });
+    const maxPage = String(Math.max(1, this.context.pageCount));
+    r.rangeFromInput.setAttribute('max', maxPage);
+    r.rangeToInput.setAttribute('max', maxPage);
+    const spreadText = this.context.spreadLabels.join(' – ');
+    r.preview.setAttribute('aria-label', `${t('exportPreview')}: ${spreadText}`);
+    r.preview.replaceChildren(this.buildPagePreview());
+    r.spreadLabel.textContent = spreadText;
+    r.checkSlot.replaceChildren(this.buildCheckSummary());
+    this.syncSaveDir();
+  }
+
+  private syncOptions(): void {
+    const r = this.refs;
+    if (!r) return;
+    const o = this.options;
+    const chosen = FORMATS.find((f) => f.id === o.format) ?? FORMATS[0];
+    r.formatDesc.textContent = `${t(chosen.titleKey)} — ${t(chosen.descKey)}`;
+    r.formatGroup.querySelectorAll<HTMLButtonElement>('.tok-seg-btn').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.focusKey === `format-${o.format}`));
+    });
+    r.profileSelect.value = o.colorProfile;
+    r.profileSelect.disabled = o.format === 'pdf';
+    if (o.format === 'pdf') r.profileSelect.setAttribute('disabled', '');
+    else if (typeof r.profileSelect.removeAttribute === 'function') r.profileSelect.removeAttribute('disabled');
+    r.intentSelect.value = o.renderingIntent || 'relative-colorimetric';
+    r.bleedSwitch?.setAttribute('aria-checked', String(o.bleed));
+    r.cropSwitch?.setAttribute('aria-checked', String(o.cropMarks));
+    r.regSwitch?.setAttribute('aria-checked', String(o.registrationMarks));
+    r.impositionSwitch?.setAttribute('aria-checked', String(Boolean(o.impositionBooklet)));
+    this.syncRange();
+    this.syncFileInputs();
+  }
+
+  private syncRange(): void {
+    const r = this.refs;
+    if (!r) return;
+    const o = this.options;
+    r.rangeGroup.querySelectorAll<HTMLButtonElement>('.tok-seg-btn').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.focusKey === `range-${o.range}`));
+    });
+    if (o.range === 'range') {
+      r.rangeInputsWrap.style.display = 'flex';
+      r.rangeSummary.style.display = 'none';
+      r.rangeFromInput.value = String(o.fromPage);
+      r.rangeToInput.value = String(o.toPage);
+    } else {
+      r.rangeInputsWrap.style.display = 'none';
+      r.rangeSummary.style.display = '';
+      r.rangeSummary.textContent = o.range === 'all'
+        ? tf('welcomePagesCount', { n: this.context.pageCount })
+        : this.context.spreadLabels.join(' – ');
+    }
+  }
+
+  private syncFileInputs(): void {
+    const r = this.refs;
+    if (!r) return;
+    if (r.nameInput.value !== this.options.fileName) {
+      r.nameInput.value = this.options.fileName;
+    }
+    this.syncSaveDir();
+  }
+
+  private syncSaveDir(): void {
+    const r = this.refs;
+    if (!r) return;
+    if (this.saveDir) {
+      r.saveDirLabel.style.display = '';
+      r.saveDirLabel.title = this.saveDir;
+      r.saveDirLabel.textContent = `${t('exportSaveIn')}: ${this.saveDir}`;
+    } else {
+      r.saveDirLabel.style.display = 'none';
+      r.saveDirLabel.textContent = '';
+    }
   }
 
   /** The current spread as the page viewer draws it, scaled to the side column. */
@@ -375,7 +517,6 @@ export class ExportDialog {
     const totalWidthPx = sizes.reduce((n, s) => n + s.w * PT_TO_PX, 0);
     const scale = Math.min(1, PREVIEW_WIDTH_PX / totalWidthPx);
     const spread = el('div');
-    // Right-hand page first: the book reads right to left.
     spread.dir = 'rtl';
     sheets.forEach((sheet, i) => {
       const holder = el('div', undefined, {

@@ -13,9 +13,17 @@ const FOCUSABLE =
 let titleSeq = 0;
 const openModalStack: ModalController[] = [];
 
+interface ScrollSnapshot {
+  key: string;
+  top: number;
+  left: number;
+}
+
 export class ModalController {
   private previousFocus: HTMLElement | null = null;
   private open = false;
+  private pendingScrolls: ScrollSnapshot[] = [];
+  private pendingSelection: { key: string; start: number | null; end: number | null } | null = null;
 
   constructor(
     private readonly overlay: HTMLElement,
@@ -77,26 +85,101 @@ export class ModalController {
     if (prev && prev.isConnected) prev.focus();
   }
 
-  /** Returns the focus key of the focused control inside the dialog (call before re-rendering). */
-  public captureFocus(): string | null {
-    const active = document.activeElement as HTMLElement | null;
-    if (!active || !this.overlay.contains(active)) return null;
-    return active.dataset.focusKey ?? null;
+  private scrollCandidates(): HTMLElement[] {
+    if (typeof this.overlay.querySelectorAll !== 'function') return [];
+    const nodes = this.overlay.querySelectorAll<HTMLElement>(
+      '[data-scroll-key], .tok-settings-scroll, .tok-modal-body, .tok-modal-form, .tok-proof-col, .tok-guide-content, .tok-guide-nav, .tok-dialog-body, .tok-export-form, .tok-export-side'
+    );
+    return Array.from(nodes);
   }
 
-  /** Re-applies aria-labelledby and restores focus after a re-render. */
+  private scrollKey(node: HTMLElement, idx: number): string {
+    return node.dataset?.scrollKey || `${node.className || node.tagName}#${idx}`;
+  }
+
+  private focusWithNoScroll(el: HTMLElement): void {
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+      el.focus();
+    }
+  }
+
+  /** Returns the focus key of the focused control inside the dialog (call before re-rendering). */
+  public captureFocus(): string | null {
+    this.pendingScrolls = [];
+    this.pendingSelection = null;
+    const scrollables = this.scrollCandidates();
+    for (let i = 0; i < scrollables.length; i++) {
+      const node = scrollables[i];
+      const top = Number(node.scrollTop) || 0;
+      const left = Number(node.scrollLeft) || 0;
+      if (top !== 0 || left !== 0) {
+        this.pendingScrolls.push({ key: this.scrollKey(node, i), top, left });
+      }
+    }
+    const active = document.activeElement as HTMLElement | null;
+    if (!active || !this.overlay.contains(active)) return null;
+    const key = active.dataset?.focusKey ?? null;
+    if (key && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+      const input = active as HTMLInputElement | HTMLTextAreaElement;
+      try {
+        if (typeof input.selectionStart === 'number' || typeof input.selectionEnd === 'number') {
+          this.pendingSelection = { key, start: input.selectionStart, end: input.selectionEnd };
+        }
+      } catch {
+        // number/date inputs do not expose selection range
+      }
+    }
+    return key;
+  }
+
+  /** Re-applies aria-labelledby and restores scroll position and focus after a re-render. */
   public afterRender(focusKey: string | null): void {
     const title = this.overlay.querySelector<HTMLElement>('[data-modal-title]');
     if (title) {
       if (!title.id) title.id = `tok-modal-title-${++titleSeq}`;
       this.overlay.setAttribute('aria-labelledby', title.id);
     }
+    const scrolls = this.pendingScrolls;
+    const sel = this.pendingSelection;
+    this.pendingScrolls = [];
+    this.pendingSelection = null;
+
+    if (scrolls.length > 0) {
+      const scrollables = this.scrollCandidates();
+      const byKey = new Map<string, HTMLElement>();
+      for (let i = 0; i < scrollables.length; i++) {
+        byKey.set(this.scrollKey(scrollables[i], i), scrollables[i]);
+      }
+      for (const s of scrolls) {
+        const node = byKey.get(s.key);
+        if (node) {
+          node.scrollTop = s.top;
+          node.scrollLeft = s.left;
+        }
+      }
+    }
+
     if (!this.open) return;
     const target = focusKey
       ? this.overlay.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKey)}"]`)
       : null;
-    if (target) target.focus();
-    else if (!this.overlay.contains(document.activeElement)) this.focusFirst();
+    if (target) {
+      this.focusWithNoScroll(target);
+      if (sel && sel.key === focusKey && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+        const input = target as HTMLInputElement | HTMLTextAreaElement;
+        try {
+          if (sel.start !== null && sel.end !== null && typeof input.setSelectionRange === 'function') {
+            input.setSelectionRange(sel.start, sel.end);
+          }
+        } catch {
+          // ignore unsupported input types
+        }
+      }
+    } else if (!this.overlay.contains(document.activeElement)) {
+      this.focusFirst();
+    }
   }
 
   private focusables(): HTMLElement[] {

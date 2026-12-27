@@ -51,7 +51,7 @@ export function appIcon(size = 24, fallbackSize = Math.round(size * 0.65)): HTML
     alt: '',
     width: String(size),
     height: String(size),
-    decoding: 'async',
+    decoding: 'sync',
     style: 'width:100%;height:100%;object-fit:cover;display:block;'
   });
   let triedFallbackPng = uiHref === baseHref;

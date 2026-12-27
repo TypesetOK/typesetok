@@ -30,6 +30,29 @@ export interface TextCleanupModalCallbacks {
   onClose?: () => void;
 }
 
+const PROOF_CATEGORIES: { id: ProofCategory; label: string }[] = [
+  { id: 'pairs', label: 'סוגריים שלא נסגרו' },
+  { id: 'spaces', label: 'רווחים וסימני פיסוק' },
+  { id: 'geresh', label: 'גרש וגרשיים' },
+  { id: 'maqaf', label: 'מקף במקום מקף עליון' },
+  { id: 'niqqud', label: 'ניקוד שבור' },
+  { id: 'divine', label: 'שם ה׳ כתוב במלואו' }
+];
+
+interface CleanupRefs {
+  catButtons: Map<ProofCategory, { btn: HTMLButtonElement; countEl: HTMLElement }>;
+  divineSwitch: HTMLButtonElement | null;
+  listTitle: HTMLElement;
+  listItems: HTMLElement;
+  listCol: HTMLElement;
+  activeFlowLabelEl: HTMLElement;
+  activeRadioInput: HTMLInputElement;
+  allRadioInput: HTMLInputElement;
+  optionSwitches: Map<string, HTMLButtonElement | null>;
+  delimRow: HTMLElement;
+  delimSelect: HTMLSelectElement;
+}
+
 export class TextCleanupModal {
   public element: HTMLElement;
   private callbacks: TextCleanupModalCallbacks;
@@ -41,6 +64,8 @@ export class TextCleanupModal {
   private activeCategory: ProofCategory = 'pairs';
   private checkDivineNames = true;
   private ignoredKeys: Set<string> = new Set();
+  private mountedLang = '';
+  private refs: CleanupRefs | null = null;
 
   constructor(callbacks: TextCleanupModalCallbacks) {
     this.callbacks = callbacks;
@@ -48,7 +73,12 @@ export class TextCleanupModal {
     this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
 
     i18n.onChange(() => {
-      if (this.isVisible) this.render();
+      if (this.isVisible) {
+        this.ensureMounted(true);
+        this.syncOptions();
+        this.updateProofColumns();
+        this.updateLiveSummary();
+      }
     });
   }
 
@@ -60,7 +90,10 @@ export class TextCleanupModal {
     };
     this.isVisible = true;
     this.element.classList.add('tok-open');
-    this.render();
+    this.ensureMounted(false);
+    this.syncOptions();
+    this.updateProofColumns();
+    this.updateLiveSummary();
     this.modal.opened();
   }
 
@@ -73,15 +106,13 @@ export class TextCleanupModal {
     this.callbacks.onClose?.();
   }
 
-  private render(): void {
-    const focusKey = this.modal.captureFocus();
-    this.renderContent();
-    this.modal.afterRender(focusKey);
-  }
-
-  private renderContent(): void {
+  private ensureMounted(forceRebuild: boolean): void {
+    const lang = i18n.getLanguage();
+    if (!forceRebuild && this.refs && this.mountedLang === lang) return;
+    const focusKey = forceRebuild ? this.modal.captureFocus() : null;
+    this.mountedLang = lang;
     this.element.innerHTML = '';
-    const isEn = i18n.getLanguage() === 'en';
+    const isEn = lang === 'en';
     this.element.dir = isEn ? 'ltr' : 'rtl';
 
     const card = el('div', 'tok-dialog tok-cleanup-card');
@@ -91,7 +122,6 @@ export class TextCleanupModal {
     card.style.display = 'flex';
     card.style.flexDirection = 'column';
 
-    // Header
     const head = el('div', 'tok-dialog-head');
     const headText = el('div', 'tok-dialog-head-text');
     headText.appendChild(el('h2', undefined, { 'data-modal-title': '' }, t('textCleanupTitle')));
@@ -102,215 +132,143 @@ export class TextCleanupModal {
     }));
     card.appendChild(head);
 
-    // Body: 3-column Proofreading & Cleanup layout
     const body = el('div', 'tok-dialog-body tok-proof-grid');
 
-    const issuesByCat = this.scanProofIssues();
-
-    // Column 1: 6 Hebrew/Torah Proofreading Categories
-    const catCol = el('div', 'tok-proof-col tok-proof-cat-list');
+    const catCol = el('div', 'tok-proof-col tok-proof-cat-list', { 'data-scroll-key': 'cleanup-cats' });
     catCol.appendChild(el('strong', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);margin-bottom:4px;' }, 'קטגוריות הגהה'));
 
-    const categories: { id: ProofCategory; label: string }[] = [
-      { id: 'pairs', label: 'סוגריים שלא נסגרו' },
-      { id: 'spaces', label: 'רווחים וסימני פיסוק' },
-      { id: 'geresh', label: 'גרש וגרשיים' },
-      { id: 'maqaf', label: 'מקף במקום מקף עליון' },
-      { id: 'niqqud', label: 'ניקוד שבור' },
-      { id: 'divine', label: 'שם ה׳ כתוב במלואו' }
-    ];
-
-    for (const cat of categories) {
-      const count = (issuesByCat[cat.id] || []).length;
-      const btn = el('button', `tok-proof-cat-btn${this.activeCategory === cat.id ? ' is-active' : ''}`, {
+    const catButtons = new Map<ProofCategory, { btn: HTMLButtonElement; countEl: HTMLElement }>();
+    for (const cat of PROOF_CATEGORIES) {
+      const btn = el('button', 'tok-proof-cat-btn', {
         type: 'button',
         'aria-pressed': String(this.activeCategory === cat.id),
         'data-focus-key': `cat-${cat.id}`
-      });
+      }) as HTMLButtonElement;
       btn.appendChild(el('span', undefined, undefined, cat.label));
-      btn.appendChild(el('span', 'tok-proof-count', undefined, String(count)));
+      const countEl = el('span', 'tok-proof-count', undefined, '0');
+      btn.appendChild(countEl);
       btn.addEventListener('click', () => {
+        if (this.activeCategory === cat.id) return;
         this.activeCategory = cat.id;
-        this.render();
+        this.updateProofColumns();
       });
+      catButtons.set(cat.id, { btn, countEl });
       catCol.appendChild(btn);
     }
 
     const divineWrap = el('div', undefined, { style: 'margin-top:8px;padding-top:8px;border-top:1px solid var(--tok-border-subtle);' });
-    divineWrap.appendChild(switchRow('בדוק שמות ה׳', this.checkDivineNames, (on) => {
+    const divineRow = switchRow('בדוק שמות ה׳', this.checkDivineNames, (on) => {
       this.checkDivineNames = on;
-      this.render();
-    }));
+      this.updateProofColumns();
+    }, { focusKey: 'check-divine' });
+    divineWrap.appendChild(divineRow);
     catCol.appendChild(divineWrap);
     body.appendChild(catCol);
 
-    // Column 2: Detected issues in active category
-    const listCol = el('div', 'tok-proof-col tok-proof-issue-list');
-    const catIssues = issuesByCat[this.activeCategory] || [];
+    const listCol = el('div', 'tok-proof-col tok-proof-issue-list', { 'data-scroll-key': 'cleanup-issues' });
     const listHead = el('div', undefined, { style: 'display:flex;align-items:center;justify-content:space-between;' });
-    listHead.appendChild(el('strong', undefined, { style: 'font-size:13px;' },
-      `${categories.find((c) => c.id === this.activeCategory)?.label || ''} (${catIssues.length})`));
+    const listTitle = el('strong', undefined, { style: 'font-size:13px;' });
+    listHead.appendChild(listTitle);
     listCol.appendChild(listHead);
-
-    if (catIssues.length === 0) {
-      listCol.appendChild(el('div', undefined, {
-        style: 'padding:28px 16px;text-align:center;color:var(--tok-text-muted);font-size:13px;background:var(--tok-bg-surface-2);border-radius:8px;'
-      }, 'לא נמצאו ממצאים בקטגוריה זו.'));
-    } else {
-      for (const issue of catIssues) {
-        const item = el('div', 'tok-proof-issue-card');
-        item.appendChild(el('div', 'tok-proof-snippet', undefined, issue.snippet));
-        item.appendChild(el('div', 'tok-proof-suggestion', undefined, `הצעה: ${issue.suggestion}`));
-        const acts = el('div', undefined, { style: 'display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap;' });
-        if (issue.fixedText !== undefined && this.callbacks.onFixParagraph) {
-          acts.appendChild(button('החל תיקון', {
-            className: 'tok-btn tok-btn-xs tok-btn-primary',
-            onClick: () => {
-              this.callbacks.onFixParagraph?.(issue.paraId, issue.fixedText!);
-              this.render();
-            }
-          }));
-        }
-        if (this.callbacks.onJumpToParagraph) {
-          acts.appendChild(button('קפוץ לפסקה', {
-            className: 'tok-btn tok-btn-xs tok-btn-ghost',
-            onClick: () => {
-              this.callbacks.onJumpToParagraph?.(issue.paraId);
-              this.hide();
-            }
-          }));
-        }
-        acts.appendChild(button('התעלם בספר זה', {
-          className: 'tok-btn tok-btn-xs tok-btn-secondary',
-          onClick: () => {
-            this.ignoredKeys.add(issue.key);
-            this.render();
-          }
-        }));
-        item.appendChild(acts);
-        listCol.appendChild(item);
-      }
-    }
+    const listItems = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:8px;' });
+    listCol.appendChild(listItems);
     body.appendChild(listCol);
 
-    // Column 3: Batch cleanup options & summary
-    const optCol = el('div', 'tok-proof-col tok-proof-opt-col');
+    const optCol = el('div', 'tok-proof-col tok-proof-opt-col', { 'data-scroll-key': 'cleanup-opts' });
 
-    // 1. Scope selection
     const scopeBox = el('div', 'tok-cleanup-section', {
       style: 'background:var(--tok-bg-surface-2);border:1px solid var(--tok-border-subtle);border-radius:6px;padding:10px 14px;display:flex;flex-direction:column;gap:8px;'
     });
     scopeBox.appendChild(el('span', undefined, { style: 'font-weight:600;font-size:12px;color:var(--tok-text-primary);' }, t('textCleanupScope')));
 
     const scopeRow = el('div', undefined, { style: 'display:flex;flex-wrap:wrap;gap:10px 16px;font-size:12px;' });
-
-    const activeFlowLabel = `${t('textCleanupScopeActive')} (${this.context?.activeFlowDisplayName || ''})`;
-    const activeRadio = this.createRadio('tok-cleanup-scope', 'activeFlow', this.options.scope === 'activeFlow', activeFlowLabel, (v) => {
+    const activeRadio = this.createRadio('tok-cleanup-scope', 'activeFlow', this.options.scope === 'activeFlow', '', (v) => {
       if (v) {
         this.options.scope = 'activeFlow';
+        this.updateProofColumns();
         this.updateLiveSummary();
       }
-    });
-
+    }, 'scope-active');
     const allRadio = this.createRadio('tok-cleanup-scope', 'allFlows', this.options.scope === 'allFlows', t('textCleanupScopeAll'), (v) => {
       if (v) {
         this.options.scope = 'allFlows';
+        this.updateProofColumns();
         this.updateLiveSummary();
       }
-    });
-
-    scopeRow.appendChild(activeRadio);
-    scopeRow.appendChild(allRadio);
+    }, 'scope-all');
+    scopeRow.appendChild(activeRadio.wrapper);
+    scopeRow.appendChild(allRadio.wrapper);
     scopeBox.appendChild(scopeRow);
     optCol.appendChild(scopeBox);
 
-    // 2. Standard typography cleanups
     const cleanupsBox = el('div', 'tok-cleanup-section', {
       style: 'display:flex;flex-direction:column;gap:6px;'
     });
+    const optionSwitches = new Map<string, HTMLButtonElement | null>();
+    const addOptSwitch = (key: string, label: string, initial: boolean, onChange: (val: boolean) => void, description?: string) => {
+      const row = switchRow(label, initial, onChange, { focusKey: key, description });
+      optionSwitches.set(key, row.querySelector<HTMLButtonElement>('[role="switch"]'));
+      return row;
+    };
 
-    cleanupsBox.appendChild(
-      switchRow(t('textCleanupDoubleSpaces'), this.options.cleanDoubleSpaces, (val) => {
-        this.options.cleanDoubleSpaces = val;
-        this.updateLiveSummary();
-      })
-    );
-
-    cleanupsBox.appendChild(
-      switchRow(t('textCleanupSpacesBeforePunct'), this.options.cleanSpacesBeforePunct, (val) => {
-        this.options.cleanSpacesBeforePunct = val;
-        this.updateLiveSummary();
-      })
-    );
-
-    cleanupsBox.appendChild(
-      switchRow(t('textCleanupSpacesAfterPunct'), this.options.ensureSpaceAfterPunct, (val) => {
-        this.options.ensureSpaceAfterPunct = val;
-        this.updateLiveSummary();
-      })
-    );
-
-    cleanupsBox.appendChild(
-      switchRow(t('textCleanupQuotes'), this.options.normalizeQuotesAndGeresh, (val) => {
-        this.options.normalizeQuotesAndGeresh = val;
-        this.updateLiveSummary();
-      })
-    );
-
-    cleanupsBox.appendChild(
-      switchRow(t('textCleanupEmptyParagraphs'), this.options.collapseEmptyParagraphs, (val) => {
-        this.options.collapseEmptyParagraphs = val;
-        this.updateLiveSummary();
-      })
-    );
-
+    cleanupsBox.appendChild(addOptSwitch('opt-double-spaces', t('textCleanupDoubleSpaces'), this.options.cleanDoubleSpaces, (val) => {
+      this.options.cleanDoubleSpaces = val;
+      this.updateLiveSummary();
+    }));
+    cleanupsBox.appendChild(addOptSwitch('opt-before-punct', t('textCleanupSpacesBeforePunct'), this.options.cleanSpacesBeforePunct, (val) => {
+      this.options.cleanSpacesBeforePunct = val;
+      this.updateLiveSummary();
+    }));
+    cleanupsBox.appendChild(addOptSwitch('opt-after-punct', t('textCleanupSpacesAfterPunct'), this.options.ensureSpaceAfterPunct, (val) => {
+      this.options.ensureSpaceAfterPunct = val;
+      this.updateLiveSummary();
+    }));
+    cleanupsBox.appendChild(addOptSwitch('opt-quotes', t('textCleanupQuotes'), this.options.normalizeQuotesAndGeresh, (val) => {
+      this.options.normalizeQuotesAndGeresh = val;
+      this.updateLiveSummary();
+    }));
+    cleanupsBox.appendChild(addOptSwitch('opt-empty-paras', t('textCleanupEmptyParagraphs'), this.options.collapseEmptyParagraphs, (val) => {
+      this.options.collapseEmptyParagraphs = val;
+      this.updateLiveSummary();
+    }));
     optCol.appendChild(cleanupsBox);
 
-    // 3. Dibur HaMatchil section
     const diburBox = el('div', 'tok-cleanup-section', {
       style: 'background:var(--tok-bg-surface-2);border:1px solid var(--tok-border-subtle);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;'
     });
-
-    diburBox.appendChild(
-      switchRow(t('textCleanupDiburTitle'), this.options.boldDiburHaMatchil, (val) => {
-        this.options.boldDiburHaMatchil = val;
-        delimRow.style.display = val ? 'flex' : 'none';
-        this.updateLiveSummary();
-      }, { description: t('textCleanupDiburDesc') })
-    );
-
     const delimRow = el('div', undefined, {
       style: `display:${this.options.boldDiburHaMatchil ? 'flex' : 'none'};align-items:center;gap:10px;font-size:12px;padding-top:4px;`
     });
-    delimRow.appendChild(el('span', undefined, { style: 'color:var(--tok-text-muted);' }, t('textCleanupDelimiter')));
+    diburBox.appendChild(addOptSwitch('opt-dibur', t('textCleanupDiburTitle'), this.options.boldDiburHaMatchil, (val) => {
+      this.options.boldDiburHaMatchil = val;
+      delimRow.style.display = val ? 'flex' : 'none';
+      this.updateLiveSummary();
+    }, t('textCleanupDiburDesc')));
 
+    delimRow.appendChild(el('span', undefined, { style: 'color:var(--tok-text-muted);' }, t('textCleanupDelimiter')));
     const delimSelect = el('select', 'tok-select tok-select-sm', {
+      'data-focus-key': 'dibur-delimiter',
       style: 'background-color:var(--tok-bg-surface-1);color:var(--tok-text-primary);border:1px solid var(--tok-border-subtle);border-radius:4px;padding-inline:8px 26px;font-size:12px;'
     }) as HTMLSelectElement;
-
     const delims: { id: CleanupOptions['diburDelimiter']; label: string }[] = [
       { id: 'any', label: t('textCleanupDelimAny') },
       { id: 'period', label: t('textCleanupDelimPeriod') },
       { id: 'colon', label: t('textCleanupDelimColon') },
       { id: 'dash', label: t('textCleanupDelimDash') }
     ];
-
     for (const d of delims) {
       const opt = el('option', undefined, { value: d.id }, d.label) as HTMLOptionElement;
       if (d.id === this.options.diburDelimiter) opt.selected = true;
       delimSelect.appendChild(opt);
     }
-
     delimSelect.addEventListener('change', () => {
       this.options.diburDelimiter = delimSelect.value as CleanupOptions['diburDelimiter'];
       this.updateLiveSummary();
     });
-
     delimRow.appendChild(delimSelect);
     diburBox.appendChild(delimRow);
     optCol.appendChild(diburBox);
 
-    // 3b. Unified Sacred-text Proofreading, Continuity & Personal Dictionary
     const sacredBox = el('div', 'tok-cleanup-section', {
       style: 'background:var(--tok-bg-surface-2);border:1px solid var(--tok-border-subtle);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;'
     });
@@ -328,17 +286,18 @@ export class TextCleanupModal {
     sacredBox.appendChild(switchRow('בדיקת איות עברי/ארמי/ר"ת (כבוי כברירת מחדל בספרי קודש)', spellcheckOn, (checked) => {
       spellcheckOn = checked;
       document.documentElement.dataset.sacredSpellcheck = checked ? 'on' : 'off';
-    }, { description: 'משתמש במילון ארמי וראשי תיבות מובנה + מילון אישי' }));
+    }, { description: 'משתמש במילון ארמי וראשי תיבות מובנה + מילון אישי', focusKey: 'sacred-spellcheck' }));
 
     sacredBox.appendChild(switchRow('בדיקת רציפות סימנים, פרקים וסעיפים', continuityOn, (checked) => {
       continuityOn = checked;
-    }));
+    }, { focusKey: 'sacred-continuity' }));
 
     const dictRow = el('div', undefined, { style: 'display:flex;gap:6px;align-items:center;' });
     const dictInput = el('input', 'tok-input', {
       type: 'text',
       value: personalDict,
       placeholder: 'מילון אישי (מילים/ר"ת מופרד בפסיק)',
+      'data-focus-key': 'sacred-dict',
       style: 'flex:1;font-size:12px;'
     }) as HTMLInputElement;
     dictInput.onchange = () => {
@@ -354,6 +313,7 @@ export class TextCleanupModal {
 
     sacredBox.appendChild(button('סרוק הגהת קודש, רציפות ואיות', {
       className: 'tok-btn tok-btn-secondary tok-btn-sm',
+      attrs: { 'data-focus-key': 'sacred-scan' },
       onClick: async () => {
         const paras = this.context?.getParagraphs('allFlows') ?? [];
         const dictList = dictInput.value.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
@@ -424,7 +384,6 @@ export class TextCleanupModal {
     sacredBox.appendChild(sacredResults);
     optCol.appendChild(sacredBox);
 
-    // 4. Live summary status
     this.summaryEl = el('div', 'tok-cleanup-summary', {
       style: 'font-size:12px;color:var(--tok-text-secondary);background:var(--tok-bg-surface-2);border-radius:4px;padding:8px 12px;display:flex;align-items:center;gap:8px;'
     });
@@ -433,31 +392,125 @@ export class TextCleanupModal {
 
     card.appendChild(body);
 
-    // Footer actions
     const footer = el('div', 'tok-dialog-foot', {
       style: 'height:auto;min-height:58px;padding:12px 22px;border-top:1px solid var(--tok-border-subtle);display:flex;justify-content:flex-end;gap:10px;'
     });
-
     footer.appendChild(button(t('textCleanupCancel'), {
       className: 'tok-btn tok-btn-ghost tok-btn-sm',
+      attrs: { 'data-focus-key': 'cancel' },
       onClick: () => this.hide()
     }));
-
-    const applyBtn = button(t('textCleanupApply'), {
+    footer.appendChild(button(t('textCleanupApply'), {
       className: 'tok-btn tok-btn-primary tok-btn-sm',
       icon: 'sparkle',
       iconSize: 14,
+      attrs: { 'data-focus-key': 'apply' },
       onClick: () => {
         this.callbacks.onApply({ ...this.options });
         this.hide();
       }
-    });
-    footer.appendChild(applyBtn);
-
+    }));
     card.appendChild(footer);
     this.element.appendChild(card);
 
-    this.updateLiveSummary();
+    this.refs = {
+      catButtons,
+      divineSwitch: divineRow.querySelector<HTMLButtonElement>('[role="switch"]'),
+      listTitle,
+      listItems,
+      listCol,
+      activeFlowLabelEl: activeRadio.labelEl,
+      activeRadioInput: activeRadio.input,
+      allRadioInput: allRadio.input,
+      optionSwitches,
+      delimRow,
+      delimSelect
+    };
+    this.modal.afterRender(focusKey);
+  }
+
+  private syncOptions(): void {
+    const r = this.refs;
+    if (!r) return;
+    r.activeFlowLabelEl.textContent = `${t('textCleanupScopeActive')} (${this.context?.activeFlowDisplayName || ''})`;
+    r.activeRadioInput.checked = this.options.scope === 'activeFlow';
+    r.allRadioInput.checked = this.options.scope === 'allFlows';
+    r.divineSwitch?.setAttribute('aria-checked', String(this.checkDivineNames));
+    r.optionSwitches.get('opt-double-spaces')?.setAttribute('aria-checked', String(this.options.cleanDoubleSpaces));
+    r.optionSwitches.get('opt-before-punct')?.setAttribute('aria-checked', String(this.options.cleanSpacesBeforePunct));
+    r.optionSwitches.get('opt-after-punct')?.setAttribute('aria-checked', String(this.options.ensureSpaceAfterPunct));
+    r.optionSwitches.get('opt-quotes')?.setAttribute('aria-checked', String(this.options.normalizeQuotesAndGeresh));
+    r.optionSwitches.get('opt-empty-paras')?.setAttribute('aria-checked', String(this.options.collapseEmptyParagraphs));
+    r.optionSwitches.get('opt-dibur')?.setAttribute('aria-checked', String(this.options.boldDiburHaMatchil));
+    r.delimRow.style.display = this.options.boldDiburHaMatchil ? 'flex' : 'none';
+    r.delimSelect.value = this.options.diburDelimiter;
+  }
+
+  private updateProofColumns(): void {
+    const r = this.refs;
+    if (!r) return;
+    const issuesByCat = this.scanProofIssues();
+
+    for (const cat of PROOF_CATEGORIES) {
+      const entry = r.catButtons.get(cat.id);
+      if (!entry) continue;
+      const isActive = this.activeCategory === cat.id;
+      entry.btn.className = `tok-proof-cat-btn${isActive ? ' is-active' : ''}`;
+      entry.btn.setAttribute('aria-pressed', String(isActive));
+      entry.countEl.textContent = String((issuesByCat[cat.id] || []).length);
+    }
+
+    const catIssues = issuesByCat[this.activeCategory] || [];
+    const activeLabel = PROOF_CATEGORIES.find((c) => c.id === this.activeCategory)?.label || '';
+    r.listTitle.textContent = `${activeLabel} (${catIssues.length})`;
+
+    const prevTop = Number(r.listCol.scrollTop) || 0;
+    const frag = document.createDocumentFragment();
+    if (catIssues.length === 0) {
+      frag.appendChild(el('div', undefined, {
+        style: 'padding:28px 16px;text-align:center;color:var(--tok-text-muted);font-size:13px;background:var(--tok-bg-surface-2);border-radius:8px;'
+      }, 'לא נמצאו ממצאים בקטגוריה זו.'));
+    } else {
+      for (const issue of catIssues) {
+        const item = el('div', 'tok-proof-issue-card');
+        item.appendChild(el('div', 'tok-proof-snippet', undefined, issue.snippet));
+        item.appendChild(el('div', 'tok-proof-suggestion', undefined, `הצעה: ${issue.suggestion}`));
+        const acts = el('div', undefined, { style: 'display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap;' });
+        if (issue.fixedText !== undefined && this.callbacks.onFixParagraph) {
+          acts.appendChild(button('החל תיקון', {
+            className: 'tok-btn tok-btn-xs tok-btn-primary',
+            attrs: { 'data-focus-key': `fix-${issue.key}` },
+            onClick: () => {
+              this.callbacks.onFixParagraph?.(issue.paraId, issue.fixedText!);
+              this.updateProofColumns();
+              this.updateLiveSummary();
+            }
+          }));
+        }
+        if (this.callbacks.onJumpToParagraph) {
+          acts.appendChild(button('קפוץ לפסקה', {
+            className: 'tok-btn tok-btn-xs tok-btn-ghost',
+            attrs: { 'data-focus-key': `jump-${issue.key}` },
+            onClick: () => {
+              this.callbacks.onJumpToParagraph?.(issue.paraId);
+              this.hide();
+            }
+          }));
+        }
+        acts.appendChild(button('התעלם בספר זה', {
+          className: 'tok-btn tok-btn-xs tok-btn-secondary',
+          attrs: { 'data-focus-key': `ignore-${issue.key}` },
+          onClick: () => {
+            this.ignoredKeys.add(issue.key);
+            this.updateProofColumns();
+          }
+        }));
+        item.appendChild(acts);
+        frag.appendChild(item);
+      }
+    }
+    r.listItems.replaceChildren(frag);
+    r.listCol.scrollTop = prevTop;
   }
 
   private scanProofIssues(): Record<ProofCategory, ProofIssue[]> {
@@ -530,18 +583,27 @@ export class TextCleanupModal {
     return out;
   }
 
-  private createRadio(name: string, value: string, checked: boolean, label: string, onChange: (checked: boolean) => void): HTMLElement {
+  private createRadio(
+    name: string,
+    value: string,
+    checked: boolean,
+    label: string,
+    onChange: (checked: boolean) => void,
+    focusKey?: string
+  ): { wrapper: HTMLElement; input: HTMLInputElement; labelEl: HTMLElement } {
     const wrapper = el('label', undefined, { style: 'display:inline-flex;align-items:center;gap:6px;cursor:pointer;' });
     const input = el('input', undefined, {
       type: 'radio',
       name,
-      value
+      value,
+      'data-focus-key': focusKey
     }) as HTMLInputElement;
     input.checked = checked;
     input.addEventListener('change', () => onChange(input.checked));
+    const labelEl = el('span', undefined, undefined, label);
     wrapper.appendChild(input);
-    wrapper.appendChild(el('span', undefined, undefined, label));
-    return wrapper;
+    wrapper.appendChild(labelEl);
+    return { wrapper, input, labelEl };
   }
 
   private updateLiveSummary(): void {

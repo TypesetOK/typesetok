@@ -295,7 +295,10 @@ export class SettingsModal {
     this.element.appendChild(card);
   }
 
-  private renderTabContent(scroll: HTMLElement): void {
+  private renderTabContent(scroll: HTMLElement, preserveState = false): void {
+    const prevTop = preserveState ? (Number(scroll.scrollTop) || 0) : 0;
+    const prevLeft = preserveState ? (Number(scroll.scrollLeft) || 0) : 0;
+    const focusKey = preserveState ? this.modal.captureFocus() : null;
     scroll.replaceChildren();
     switch (this.activeTab) {
       case 'appearance': this.renderAppearanceTab(scroll); break;
@@ -306,6 +309,13 @@ export class SettingsModal {
       case 'logs': this.renderLogsTab(scroll); break;
       case 'updates': this.renderUpdatesTab(scroll); break;
       case 'plugins': this.renderPluginsTab(scroll); break;
+    }
+    if (preserveState) {
+      scroll.scrollTop = prevTop;
+      scroll.scrollLeft = prevLeft;
+      this.modal.afterRender(focusKey);
+    } else {
+      scroll.scrollTop = 0;
     }
   }
 
@@ -608,7 +618,7 @@ export class SettingsModal {
       iconSize: 14,
       onClick: async () => {
         await discoverSystemFonts(true);
-        if (this.scrollPanel) this.renderTabContent(this.scrollPanel);
+        if (this.scrollPanel) this.renderTabContent(this.scrollPanel, true);
         this.callbacks.showToast(isEn ? 'System fonts refreshed' : 'רשימת גופני המערכת רועננה');
       }
     }));
@@ -719,7 +729,7 @@ export class SettingsModal {
           message: isEn ? `Font rejected: ${msg}` : `הגופן נדחה: ${msg}`,
           isError: true
         };
-        if (this.scrollPanel) this.renderTabContent(this.scrollPanel);
+        if (this.scrollPanel) this.renderTabContent(this.scrollPanel, true);
         return;
       }
       const installedName: string = res.report.family_name || 'Custom Font';
@@ -732,7 +742,7 @@ export class SettingsModal {
         isError: false
       };
       this.callbacks.showToast(this.fontInstallStatus.message);
-      if (this.scrollPanel) this.renderTabContent(this.scrollPanel);
+      if (this.scrollPanel) this.renderTabContent(this.scrollPanel, true);
       return;
     }
 
@@ -754,7 +764,7 @@ export class SettingsModal {
         isError: false
       };
       this.callbacks.showToast(this.fontInstallStatus.message);
-      if (this.scrollPanel) this.renderTabContent(this.scrollPanel);
+      if (this.scrollPanel) this.renderTabContent(this.scrollPanel, true);
     };
     input.click();
   }
@@ -891,7 +901,7 @@ export class SettingsModal {
           } catch (e: any) {
             this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(e)}`);
           }
-          if (this.isVisible && this.activeTab === 'logs') this.render();
+          if (this.isVisible && this.activeTab === 'logs' && this.scrollPanel) this.renderTabContent(this.scrollPanel, true);
         } else {
           this.callbacks.showToast(t('logsCleaned'));
         }
@@ -1203,13 +1213,14 @@ export class SettingsModal {
       } catch (e: any) {
         this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(e)}`);
       }
-      if (this.isVisible && this.activeTab === 'plugins') this.render();
+      if (this.isVisible && this.activeTab === 'plugins' && this.scrollPanel) this.renderTabContent(this.scrollPanel, true);
       else reload.disabled = false;
     });
     actions.appendChild(reload);
 
     const disableAll = button(t('pluginsDisableAll'), {
       className: 'tok-btn tok-btn-ghost tok-btn-sm',
+      attrs: { 'data-focus-key': 'plugins-disable-all' },
       onClick: async () => {
         const plugins = this.callbacks.pluginEngine.getPlugins();
         for (const p of plugins) {
@@ -1218,7 +1229,7 @@ export class SettingsModal {
           }
         }
         this.callbacks.showToast(t('pluginsAllDisabled'));
-        if (this.isVisible && this.activeTab === 'plugins') this.render();
+        if (this.isVisible && this.activeTab === 'plugins' && this.scrollPanel) this.renderTabContent(this.scrollPanel, true);
       }
     });
     actions.appendChild(disableAll);
@@ -1450,7 +1461,7 @@ export class SettingsModal {
             .then(() => {
               apiKeyInput.value = '';
               this.callbacks.showToast(t('aiApiKeySavedToast'));
-              this.renderTabContent(container);
+              this.renderTabContent(container, true);
             })
             .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`));
         },
@@ -1462,7 +1473,7 @@ export class SettingsModal {
           void removeSetting('tok_ai_api_key', true)
             .then(() => {
               this.callbacks.showToast(t('aiApiKeyClearedToast'));
-              this.renderTabContent(container);
+              this.renderTabContent(container, true);
             })
             .catch((err: any) => this.callbacks.showToast(`${t('actionFailed')}: ${friendlyErrorText(err)}`));
         },
