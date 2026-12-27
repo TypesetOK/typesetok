@@ -16,13 +16,31 @@ export interface TocModalCallbacks {
   onNotify?: (message: string, kind?: 'info' | 'success' | 'error') => void;
 }
 
+interface TocRefs {
+  titleInput: HTMLInputElement;
+  modeSelect: HTMLSelectElement;
+  levelSelect: HTMLSelectElement;
+  dotFieldWrap: HTMLElement;
+  dotSelect: HTMLSelectElement;
+  sepFieldWrap: HTMLElement;
+  sepSelect: HTMLSelectElement;
+  sizeInput: HTMLInputElement;
+  gematriaSwitch: HTMLButtonElement | null;
+  statusEl: HTMLElement;
+  refreshBtn: HTMLButtonElement;
+  refreshLabel: HTMLElement;
+  previewBox: HTMLElement;
+  insertBtn: HTMLButtonElement;
+}
+
 export class TocModal {
-  public element: HTMLElement;
+  public readonly element: HTMLElement;
   private modal: ModalController;
   private callbacks: TocModalCallbacks;
   private isVisible = false;
   private isLoading = false;
-
+  private mountedLang = '';
+  private refs: TocRefs | null = null;
   private config: TocConfigPayload = {
     title: t('tocDefaultTitle'),
     mode: 'LineByLine',
@@ -35,7 +53,6 @@ export class TocModal {
     font_size_pt: 11.5,
     line_height_pt: 16,
   };
-
   private entries: TocEntryPayload[] = [];
   private statusText = '';
 
@@ -43,12 +60,21 @@ export class TocModal {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-toc-overlay');
     this.modal = new ModalController(this.element, () => this.hide(), { closeOnBackdrop: true });
+    i18n.onChange(() => {
+      if (this.isVisible) {
+        this.ensureMounted(true);
+        this.syncControls();
+        this.syncPreview();
+      }
+    });
   }
 
   public show(): void {
     this.isVisible = true;
     this.element.dir = i18n.getDirection();
-    this.render();
+    this.ensureMounted(false);
+    this.syncControls();
+    this.syncPreview();
     this.element.classList.add('tok-open');
     this.modal.opened();
     void this.refreshPreview();
@@ -65,12 +91,12 @@ export class TocModal {
     const bridge = this.callbacks.getHostBridge();
     if (!bridge?.generateToc) {
       this.statusText = t('tocDesktopOnly');
-      this.render();
+      this.syncPreview();
       return;
     }
     this.isLoading = true;
     this.statusText = t('tocComputing');
-    this.render();
+    this.syncPreview();
     try {
       const docJson = this.callbacks.getDocumentJson();
       const res = await bridge.generateToc(docJson, this.config);
@@ -82,7 +108,7 @@ export class TocModal {
       this.statusText = tf('tocComputeError', { error: friendlyErrorText(err) });
     } finally {
       this.isLoading = false;
-      if (this.isVisible) this.render();
+      if (this.isVisible) this.syncPreview();
     }
   }
 
@@ -93,7 +119,7 @@ export class TocModal {
       return;
     }
     this.isLoading = true;
-    this.render();
+    this.syncPreview();
     try {
       const docJson = this.callbacks.getDocumentJson();
       const res = await bridge.insertTocSection(docJson, this.config, 0);
@@ -109,12 +135,15 @@ export class TocModal {
       this.statusText = tf('tocInsertError', { error: friendlyErrorText(err) });
     } finally {
       this.isLoading = false;
-      if (this.isVisible) this.render();
+      if (this.isVisible) this.syncPreview();
     }
   }
 
-  private render(): void {
-    const focusKey = this.modal.captureFocus();
+  private ensureMounted(forceRebuild: boolean): void {
+    const lang = i18n.getLanguage();
+    if (!forceRebuild && this.refs && this.mountedLang === lang) return;
+    const focusKey = forceRebuild ? this.modal.captureFocus() : null;
+    this.mountedLang = lang;
     this.element.innerHTML = '';
 
     const dialog = el('div', 'tok-dialog tok-modal-card', {
@@ -133,7 +162,7 @@ export class TocModal {
         t('tocModalTitle')
       )
     );
-    head.appendChild(iconButton('close', t('close'), () => this.hide(), { size: 16 }));
+    head.appendChild(iconButton('close', t('close'), () => this.hide(), { size: 16, attrs: { 'data-focus-key': 'toc-close' } }));
     dialog.appendChild(head);
 
     const body = el('div', 'tok-modal-form', {
@@ -155,8 +184,7 @@ export class TocModal {
     body.appendChild(rowTitle);
 
     const grid = el('div', 'tok-two-col-grid');
-
-    const modeField = selectField(
+    const modeSelect = selectField(
       t('tocModeLabel'),
       [
         { value: 'LineByLine', label: t('tocModeLineByLine') },
@@ -165,12 +193,14 @@ export class TocModal {
       this.config.mode,
       (v) => {
         this.config.mode = v as TocLayoutMode;
-        this.render();
-      }
+        this.syncControls();
+        this.syncPreview();
+      },
+      { 'data-focus-key': 'toc-mode' }
     );
-    grid.appendChild(modeField);
+    grid.appendChild(modeSelect);
 
-    const levelField = selectField(
+    const levelSelect = selectField(
       t('tocMaxLevelLabel'),
       [
         { value: '1', label: t('tocLevel1') },
@@ -182,45 +212,49 @@ export class TocModal {
       (v) => {
         this.config.max_level = Number(v) || 3;
         void this.refreshPreview();
-      }
+      },
+      { 'data-focus-key': 'toc-level' }
     );
-    grid.appendChild(levelField);
+    grid.appendChild(levelSelect);
     body.appendChild(grid);
 
     const grid2 = el('div', 'tok-two-col-grid');
+    const dotFieldWrap = el('div', undefined, { style: 'display:contents' });
+    const dotSelect = selectField(
+      t('tocDotLeaderLabel'),
+      [
+        { value: '.', label: t('tocLeaderDots') },
+        { value: '-', label: t('tocLeaderDashes') },
+        { value: ' ', label: t('tocLeaderNone') },
+      ],
+      this.config.dot_leader_char,
+      (v) => {
+        this.config.dot_leader_char = v || '.';
+        this.syncPreview();
+      },
+      { 'data-focus-key': 'toc-leader' }
+    );
+    dotFieldWrap.appendChild(dotSelect);
+    grid2.appendChild(dotFieldWrap);
 
-    if (this.config.mode === 'LineByLine') {
-      const dotField = selectField(
-        t('tocDotLeaderLabel'),
-        [
-          { value: '.', label: t('tocLeaderDots') },
-          { value: '-', label: t('tocLeaderDashes') },
-          { value: ' ', label: t('tocLeaderNone') },
-        ],
-        this.config.dot_leader_char,
-        (v) => {
-          this.config.dot_leader_char = v || '.';
-          this.render();
-        }
-      );
-      grid2.appendChild(dotField);
-    } else {
-      const sepField = selectField(
-        t('tocInlineSepLabel'),
-        [
-          { value: ' ◆ ', label: t('tocSepDiamond') },
-          { value: ' ❖ ', label: t('tocSepOrnament') },
-          { value: ' • ', label: t('tocSepBullet') },
-          { value: ' | ', label: t('tocSepPipe') },
-        ],
-        this.config.inline_separator,
-        (v) => {
-          this.config.inline_separator = v;
-          this.render();
-        }
-      );
-      grid2.appendChild(sepField);
-    }
+    const sepFieldWrap = el('div', undefined, { style: 'display:none' });
+    const sepSelect = selectField(
+      t('tocInlineSepLabel'),
+      [
+        { value: ' ◆ ', label: t('tocSepDiamond') },
+        { value: ' ❖ ', label: t('tocSepOrnament') },
+        { value: ' • ', label: t('tocSepBullet') },
+        { value: ' | ', label: t('tocSepPipe') },
+      ],
+      this.config.inline_separator,
+      (v) => {
+        this.config.inline_separator = v;
+        this.syncPreview();
+      },
+      { 'data-focus-key': 'toc-separator' }
+    );
+    sepFieldWrap.appendChild(sepSelect);
+    grid2.appendChild(sepFieldWrap);
 
     const sizeRow = el('div', 'tok-field');
     sizeRow.appendChild(el('label', 'tok-field-label', undefined, t('tocFontSizeLabel')));
@@ -230,6 +264,7 @@ export class TocModal {
       max: '24',
       step: '0.5',
       value: String(this.config.font_size_pt),
+      'data-focus-key': 'toc-size',
     }) as HTMLInputElement;
     sizeInput.oninput = () => {
       const val = parseFloat(sizeInput.value);
@@ -242,44 +277,108 @@ export class TocModal {
     grid2.appendChild(sizeRow);
     body.appendChild(grid2);
 
-    body.appendChild(
-      switchRow(
-        t('torahIndexUseGematria'),
-        this.config.use_gematria_pages,
-        (checked) => {
-          this.config.use_gematria_pages = checked;
-          this.render();
-        }
-      )
+    const gematriaRow = switchRow(
+      t('torahIndexUseGematria'),
+      this.config.use_gematria_pages,
+      (checked) => {
+        this.config.use_gematria_pages = checked;
+        this.syncPreview();
+      },
+      { focusKey: 'toc-gematria' }
     );
+    body.appendChild(gematriaRow);
 
     const previewHeader = el('div', undefined, {
       style: 'display:flex;align-items:center;justify-content:space-between;margin-top:4px;',
     });
-    previewHeader.appendChild(
-      el(
-        'span',
-        undefined,
-        { style: 'font-size:12px;color:var(--tok-text-muted);' },
-        this.statusText
-      )
+    const statusEl = el(
+      'span',
+      undefined,
+      { style: 'font-size:12px;color:var(--tok-text-muted);' },
+      this.statusText
     );
-    previewHeader.appendChild(
-      button(t(this.isLoading ? 'tocComputingShort' : 'tocRefreshPreview'), {
-        className: 'tok-btn',
-        attrs: { disabled: this.isLoading },
-        onClick: () => void this.refreshPreview(),
-      })
-    );
+    previewHeader.appendChild(statusEl);
+    const refreshBtn = el('button', 'tok-btn', { type: 'button', 'data-focus-key': 'toc-refresh' });
+    const refreshLabel = el('span', undefined, undefined, t('tocRefreshPreview'));
+    refreshBtn.appendChild(refreshLabel);
+    refreshBtn.addEventListener('click', () => void this.refreshPreview());
+    previewHeader.appendChild(refreshBtn);
     body.appendChild(previewHeader);
 
     const previewBox = el('div', undefined, {
+      'data-scroll-key': 'toc-preview',
       style:
         'border:1px solid var(--tok-border-subtle);border-radius:8px;padding:12px;max-height:220px;overflow:auto;background:var(--tok-bg-surface-2);font-family:var(--tok-font-hebrew-body);font-size:13px;',
     });
+    body.appendChild(previewBox);
+    dialog.appendChild(body);
 
+    const footer = el('div', 'tok-modal-footer', {
+      style:
+        'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
+    });
+    footer.appendChild(button(t('cancel'), { className: 'tok-btn', attrs: { 'data-focus-key': 'toc-cancel' }, onClick: () => this.hide() }));
+    const insertBtn = button(t('tocInsertBtn'), {
+      className: 'tok-btn tok-btn-primary',
+      attrs: { 'data-focus-key': 'toc-insert' },
+      onClick: () => void this.applyToDocument(),
+    });
+    footer.appendChild(insertBtn);
+    dialog.appendChild(footer);
+
+    this.element.appendChild(dialog);
+    this.refs = {
+      titleInput,
+      modeSelect,
+      levelSelect,
+      dotFieldWrap,
+      dotSelect,
+      sepFieldWrap,
+      sepSelect,
+      sizeInput,
+      gematriaSwitch: gematriaRow.querySelector<HTMLButtonElement>('[role="switch"]'),
+      statusEl,
+      refreshBtn,
+      refreshLabel,
+      previewBox,
+      insertBtn,
+    };
+    this.modal.afterRender(focusKey);
+  }
+
+  private syncControls(): void {
+    const r = this.refs;
+    if (!r) return;
+    if (r.titleInput.value !== this.config.title) r.titleInput.value = this.config.title;
+    r.modeSelect.value = this.config.mode;
+    r.levelSelect.value = String(this.config.max_level);
+    r.dotSelect.value = this.config.dot_leader_char;
+    r.sepSelect.value = this.config.inline_separator;
+    r.dotFieldWrap.style.display = this.config.mode === 'LineByLine' ? 'contents' : 'none';
+    r.sepFieldWrap.style.display = this.config.mode === 'InlineRunIn' ? 'contents' : 'none';
+    if (r.sizeInput.value !== String(this.config.font_size_pt)) {
+      r.sizeInput.value = String(this.config.font_size_pt);
+    }
+    r.gematriaSwitch?.setAttribute('aria-checked', String(this.config.use_gematria_pages));
+  }
+
+  private syncPreview(): void {
+    const r = this.refs;
+    if (!r) return;
+    r.statusEl.textContent = this.statusText;
+    r.refreshLabel.textContent = t(this.isLoading ? 'tocComputingShort' : 'tocRefreshPreview');
+    r.refreshBtn.disabled = this.isLoading;
+    if (this.isLoading) r.refreshBtn.setAttribute('disabled', '');
+    else if (typeof r.refreshBtn.removeAttribute === 'function') r.refreshBtn.removeAttribute('disabled');
+    const insertDisabled = this.isLoading || this.entries.length === 0;
+    r.insertBtn.disabled = insertDisabled;
+    if (insertDisabled) r.insertBtn.setAttribute('disabled', '');
+    else if (typeof r.insertBtn.removeAttribute === 'function') r.insertBtn.removeAttribute('disabled');
+
+    const prevTop = Number(r.previewBox.scrollTop) || 0;
+    r.previewBox.replaceChildren();
     if (this.entries.length === 0) {
-      previewBox.appendChild(
+      r.previewBox.appendChild(
         el(
           'div',
           undefined,
@@ -306,7 +405,7 @@ export class TocModal {
           })
         );
         row.appendChild(el('span', undefined, { style: 'font-weight:600;' }, pageStr));
-        previewBox.appendChild(row);
+        r.previewBox.appendChild(row);
       }
     } else {
       const joined = this.entries
@@ -317,27 +416,8 @@ export class TocModal {
           return `${entry.title} (${pageStr})`;
         })
         .join(this.config.inline_separator);
-      previewBox.appendChild(el('div', undefined, { style: 'line-height:1.6;text-align:justify;' }, joined));
+      r.previewBox.appendChild(el('div', undefined, { style: 'line-height:1.6;text-align:justify;' }, joined));
     }
-
-    body.appendChild(previewBox);
-    dialog.appendChild(body);
-
-    const footer = el('div', 'tok-modal-footer', {
-      style:
-        'display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--tok-border-subtle);',
-    });
-    footer.appendChild(button(t('cancel'), { className: 'tok-btn', onClick: () => this.hide() }));
-    footer.appendChild(
-      button(t('tocInsertBtn'), {
-        className: 'tok-btn tok-btn-primary',
-        attrs: { disabled: this.isLoading || this.entries.length === 0 },
-        onClick: () => void this.applyToDocument(),
-      })
-    );
-    dialog.appendChild(footer);
-
-    this.element.appendChild(dialog);
-    this.modal.afterRender(focusKey);
+    r.previewBox.scrollTop = prevTop;
   }
 }
