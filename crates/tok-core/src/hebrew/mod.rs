@@ -1,5 +1,7 @@
 //! Hebrew orthographic and typographic normalization utilities.
 
+pub mod grammar;
+mod lexicon_extra;
 pub mod nikud;
 pub mod normalization;
 

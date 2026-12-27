@@ -40,6 +40,7 @@ pub mod layout_template;
 pub mod masoretic;
 pub mod mpt;
 pub mod multi_flow;
+pub mod nikud_build;
 pub mod nikud_transfer;
 pub mod optical_margin;
 pub mod page_break;

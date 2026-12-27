@@ -10,8 +10,7 @@
 //! - OpenType capability detection (`jalt`, `ss06`, `mark`, `mkmk`, `OS/2 fsType`, `U+05C6..=U+05C9`).
 //! - `rustybuzz`-based shaping overlap scanner producing a serializable JSON report.
 //!
-//! Note: This module outputs a JSON transfer plan and overlap report only; it does not
-//! write or export a modified TTF/OTF font binary.
+//! This module produces the transfer plan; `nikud_build` writes the derived font.
 
 use crate::shaper::TextShaper;
 use serde::{Deserialize, Serialize};
@@ -45,6 +44,7 @@ pub enum NikudTransferMode {
 pub enum ShevaNaTransferEncoding {
     /// Preserves canonical `U+05B0` in document text and maps sheva na via OpenType `ss06`.
     #[default]
+    #[serde(alias = "ss06")]
     Ss06Feature,
     /// Reserved non-standard codepoint (`U+05C8`) outside the Unicode Hebrew block (`..=U+05C7`);
     /// IvriType-specific convention that does not render properly in standard system fonts.
