@@ -1315,7 +1315,7 @@ fn rule_based_fallback(cons: &str) -> String {
         }
 
         match next {
-            Some('ו') if c != 'ו' && i + 1 < chars.len() => {
+            Some('ו') if c != 'ו' && i + 1 < loop_end => {
                 clusters.push((c, marks));
                 if i >= 1 && i + 2 == chars.len() - 1 && chars[i + 2] == 'ת' && c == 'י' {
                     clusters.push(('ו', "\u{05BC}".to_string()));
@@ -1325,14 +1325,14 @@ fn rule_based_fallback(cons: &str) -> String {
                 i += 2;
                 continue;
             }
-            Some('י') if c != 'י' && i + 1 < chars.len() => {
+            Some('י') if c != 'י' && i + 1 < loop_end => {
                 marks.push('\u{05B4}');
                 clusters.push((c, marks));
                 clusters.push(('י', String::new()));
                 i += 2;
                 continue;
             }
-            Some('ה') if i + 1 == chars.len() - 1 => {
+            Some('ה') if i + 1 == chars.len() - 1 && i + 1 < loop_end => {
                 marks.push('\u{05B8}');
                 clusters.push((c, marks));
                 clusters.push(('ה', String::new()));
@@ -1358,13 +1358,11 @@ fn rule_based_fallback(cons: &str) -> String {
             (clusters.last_mut(), tail.first())
         {
             if matches!(first_tail, 'י' | 'ו' | 'א') {
-                remove_shva(last_marks);
-                if !has_non_mater_vowel(last_marks) {
-                    match first_tail {
-                        'י' => last_marks.push('\u{05B4}'),
-                        'א' if *last_c != 'א' => last_marks.push('\u{05B8}'),
-                        _ => {}
-                    }
+                last_marks.retain(|m| !matches!(m, '\u{05B0}'..='\u{05BB}' | '\u{05C7}'));
+                match first_tail {
+                    'י' => last_marks.push('\u{05B4}'),
+                    'א' if *last_c != 'א' => last_marks.push('\u{05B8}'),
+                    _ => {}
                 }
             }
         }
@@ -2980,7 +2978,8 @@ fn rank_with_context(
                 let friend_cue = ctx.window_in(&["כמוך", "נאמן", "אהוב", "טוב", "קרוב", "אח"])
                     && !ctx.window_in(&["וטוב", "לב", "יצר", "מעשה", "מאוד", "עין"]);
                 let evil_cue = matches!(next_cons, Some("לב" | "מעלליו" | "מזג"));
-                if (friend_cue && eq_canon(voc, "רֵעַ")) || (evil_cue && eq_canon(voc, "רֹעַ")) {
+                if (friend_cue && eq_canon(voc, "רֵעַ")) || (evil_cue && eq_canon(voc, "רֹעַ"))
+                {
                     *score += 110_000;
                 } else if eq_canon(voc, "רָע") {
                     *score += 40_000;
@@ -3249,7 +3248,8 @@ fn rank_with_context(
                             | "חדר"
                     )
                 );
-                if (prep_cue && eq_canon(voc, "אַחַר")) || (adj_cue && eq_canon(voc, "אַחֵר")) {
+                if (prep_cue && eq_canon(voc, "אַחַר")) || (adj_cue && eq_canon(voc, "אַחֵר"))
+                {
                     *score += 120_000;
                 }
             }
