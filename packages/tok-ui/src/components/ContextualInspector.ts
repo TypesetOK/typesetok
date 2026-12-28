@@ -113,6 +113,20 @@ export class ContextualInspector {
   private completedWizardSteps: Set<number> = new Set();
   private activeTemplateId = 'prose';
   private renderedStructureSig = '';
+  private shellMounted = false;
+  private bodyInitialized = false;
+  private lastRenderedCollapsed = false;
+  private mainCol: HTMLElement | null = null;
+  private mainInner: HTMLElement | null = null;
+  private collapseBtn: HTMLElement | null = null;
+  private stepsTabBtn: HTMLElement | null = null;
+  private settingsTabBtn: HTMLElement | null = null;
+  private bodyEl: HTMLElement | null = null;
+  private railEl: HTMLElement | null = null;
+  private stepsExpandBtn: HTMLElement | null = null;
+  private lastCollapseDir = '';
+  private lastStepsExpandDir = '';
+  private railButtons: Map<InspectorTab, { btn: HTMLElement; labelEl: HTMLElement }> = new Map();
   private hoverPreviewTimer: ReturnType<typeof setTimeout> | null = null;
   private activeScrubbers = 0;
   private pendingExternalRender = false;
@@ -564,78 +578,199 @@ export class ContextualInspector {
     return true;
   }
 
-  private render(): void {
-    this.lastModeSig = '';
-    this.lastNonScrubberSig = this.computeNonScrubberSig();
-    this.renderedStructureSig = `${this.panelMode}|${this.activeTab}|${this.mode}|${this.isCollapsed ? 1 : 0}|${this.wizardStep}`;
-    const prevBody = this.element.querySelector<HTMLElement>('.tok-inspector-body');
-    if (prevBody) {
-      this.savedScrollTop = prevBody.scrollTop;
-    }
-    this.element.innerHTML = '';
+  private getRailTabs(): { id: InspectorTab; label: string; icon: IconName }[] {
+    return [
+      { id: 'marking', label: t('inspTabMarking'), icon: 'edit' },
+      { id: 'typography', label: t('inspTabTypo'), icon: 'typography' },
+      { id: 'document', label: t('inspTabDoc'), icon: 'pages' },
+      { id: 'numbering', label: t('inspTabNumbering'), icon: 'file' },
+      { id: 'frame', label: t('inspTabFrame'), icon: 'frame' },
+      { id: 'advanced', label: t('inspTabAdvanced'), icon: 'settings' }
+    ];
+  }
 
-    if (this.isCollapsed) {
-      this.element.classList.add('tok-collapsed');
-      this.element.classList.remove('tok-insp-no-rail');
-      // Collapsed: only the tool rail stays (same rail as when expanded).
-      this.element.appendChild(this.buildRail(true));
-      return;
-    }
+  /** Mounts the persistent main pane + tool rail once so toggling only animates content. */
+  private ensureShell(): void {
+    if (this.shellMounted) return;
+    this.shellMounted = true;
 
-    this.element.classList.remove('tok-collapsed');
-    this.element.classList.toggle('tok-insp-no-rail', this.panelMode === 'steps');
+    this.mainCol = el('div', 'tok-inspector-main', { id: 'tok-inspector-main' });
+    this.mainInner = el('div', 'tok-inspector-main-inner');
 
-    const mainCol = el('div', 'tok-inspector-main');
-
-    // 1. Unified compact top bar: collapse button + mode switch (Step-by-step vs Settings)
     const topBar = el('div', 'tok-inspector-top-bar');
-
-    const collapseBtn = el('button', 'tok-btn tok-btn-ghost tok-insp-toggle-btn', {
+    this.collapseBtn = el('button', 'tok-btn tok-btn-ghost tok-insp-toggle-btn', {
       type: 'button',
       title: t('inspCollapse'),
       'aria-label': t('inspCollapse')
     });
-    const collapseIcon = i18n.getDirection() === 'rtl' ? 'chevronLeft' : 'chevronRight';
-    collapseBtn.appendChild(icon(collapseIcon, 16));
-    collapseBtn.addEventListener('click', () => this.toggleCollapse());
-    topBar.appendChild(collapseBtn);
+    this.collapseBtn.addEventListener('click', () => this.toggleCollapse());
+    topBar.appendChild(this.collapseBtn);
 
     const modeSeg = el('div', 'tok-seg tok-seg-compact', { role: 'tablist', 'aria-label': 'מצב פאנל עיצוב' });
-    const stepsTabBtn = el('button', 'tok-seg-btn', {
+    this.stepsTabBtn = el('button', 'tok-seg-btn', {
       type: 'button',
       role: 'tab',
       'aria-selected': String(this.panelMode === 'steps'),
       'aria-pressed': String(this.panelMode === 'steps')
     }, 'צעד אחר צעד');
-    stepsTabBtn.addEventListener('click', () => {
+    this.stepsTabBtn.addEventListener('click', () => {
       if (this.panelMode !== 'steps') {
         this.panelMode = 'steps';
+        this.savedScrollTop = 0;
         this.render();
         this.callbacks.onPanelModeChange?.('steps');
       }
     });
-    const settingsTabBtn = el('button', 'tok-seg-btn', {
+    this.settingsTabBtn = el('button', 'tok-seg-btn', {
       type: 'button',
       role: 'tab',
       'aria-selected': String(this.panelMode === 'settings'),
       'aria-pressed': String(this.panelMode === 'settings')
     }, 'הגדרות');
-    settingsTabBtn.addEventListener('click', () => {
+    this.settingsTabBtn.addEventListener('click', () => {
       if (this.panelMode !== 'settings') {
         this.panelMode = 'settings';
+        this.savedScrollTop = 0;
         this.render();
         this.callbacks.onPanelModeChange?.('settings');
       }
     });
-    modeSeg.appendChild(stepsTabBtn);
-    modeSeg.appendChild(settingsTabBtn);
+    modeSeg.appendChild(this.stepsTabBtn);
+    modeSeg.appendChild(this.settingsTabBtn);
     topBar.appendChild(modeSeg);
+    this.mainInner.appendChild(topBar);
 
-    mainCol.appendChild(topBar);
+    this.bodyEl = el('div', 'tok-inspector-body');
+    this.mainInner.appendChild(this.bodyEl);
+    this.mainCol.appendChild(this.mainInner);
 
-    // 2. Scrollable Body (fixed list of tools, never hidden by context)
-    const body = el('div', 'tok-inspector-body');
-    mainCol.appendChild(body);
+    this.railEl = el('nav', 'tok-insp-rail', { 'aria-label': t('inspInspectorTitle') });
+    this.stepsExpandBtn = el('button', 'tok-btn tok-btn-ghost tok-insp-toggle-btn', {
+      type: 'button',
+      title: t('inspExpand'),
+      'aria-label': t('inspExpand')
+    });
+    this.stepsExpandBtn.addEventListener('click', () => this.toggleCollapse());
+
+    for (const tab of this.getRailTabs()) {
+      const btn = el('button', 'tok-rail-btn', {
+        type: 'button',
+        'data-insp-tab': tab.id,
+        'aria-controls': 'tok-inspector-main',
+        title: tab.label
+      });
+      btn.appendChild(icon(tab.icon, 18));
+      const labelEl = el('span', undefined, undefined, tab.label);
+      btn.appendChild(labelEl);
+      btn.addEventListener('click', () => {
+        if (this.panelMode === 'settings' && this.activeTab === tab.id && !this.isCollapsed) {
+          this.setCollapsed(true);
+          return;
+        }
+        const modeChanged = this.panelMode !== 'settings';
+        this.panelMode = 'settings';
+        this.activeTab = tab.id;
+        this.savedScrollTop = 0;
+        if (modeChanged) this.callbacks.onPanelModeChange?.('settings');
+        if (this.isCollapsed) {
+          this.setCollapsed(false);
+        } else {
+          this.render();
+        }
+      });
+      this.railButtons.set(tab.id, { btn, labelEl });
+      this.railEl.appendChild(btn);
+    }
+
+    this.element.appendChild(this.mainCol);
+    this.element.appendChild(this.railEl);
+  }
+
+  private syncTopBar(): void {
+    if (this.collapseBtn) {
+      this.collapseBtn.setAttribute('title', t('inspCollapse'));
+      this.collapseBtn.setAttribute('aria-label', t('inspCollapse'));
+      const dir = i18n.getDirection();
+      if (this.lastCollapseDir !== dir) {
+        this.lastCollapseDir = dir;
+        this.collapseBtn.innerHTML = '';
+        const collapseIcon: IconName = dir === 'rtl' ? 'chevronLeft' : 'chevronRight';
+        this.collapseBtn.appendChild(icon(collapseIcon, 16));
+      }
+    }
+    this.stepsTabBtn?.setAttribute('aria-selected', String(this.panelMode === 'steps'));
+    this.stepsTabBtn?.setAttribute('aria-pressed', String(this.panelMode === 'steps'));
+    this.settingsTabBtn?.setAttribute('aria-selected', String(this.panelMode === 'settings'));
+    this.settingsTabBtn?.setAttribute('aria-pressed', String(this.panelMode === 'settings'));
+  }
+
+  private syncRail(): void {
+    if (!this.railEl) return;
+    this.railEl.setAttribute('aria-label', t('inspInspectorTitle'));
+
+    const isStepsCollapsed = this.panelMode === 'steps' && this.isCollapsed;
+    if (this.stepsExpandBtn) {
+      if (isStepsCollapsed) {
+        this.stepsExpandBtn.setAttribute('title', t('inspExpand'));
+        this.stepsExpandBtn.setAttribute('aria-label', t('inspExpand'));
+        const dir = i18n.getDirection();
+        if (this.lastStepsExpandDir !== dir) {
+          this.lastStepsExpandDir = dir;
+          this.stepsExpandBtn.innerHTML = '';
+          this.stepsExpandBtn.appendChild(icon(dir === 'rtl' ? 'chevronRight' : 'chevronLeft', 16));
+        }
+        if (!this.stepsExpandBtn.parentElement) {
+          this.railEl.appendChild(this.stepsExpandBtn);
+        }
+      } else if (this.stepsExpandBtn.parentElement) {
+        this.stepsExpandBtn.remove();
+      }
+    }
+
+    const showTabs = this.panelMode === 'settings';
+    for (const tab of this.getRailTabs()) {
+      const entry = this.railButtons.get(tab.id);
+      if (!entry) continue;
+      entry.btn.style.display = showTabs ? '' : 'none';
+      entry.btn.setAttribute('title', tab.label);
+      entry.btn.setAttribute('aria-label', tab.label);
+      entry.labelEl.textContent = tab.label;
+      const isActive = !this.isCollapsed && this.panelMode === 'settings' && this.activeTab === tab.id;
+      entry.btn.setAttribute('aria-pressed', String(isActive));
+      entry.btn.setAttribute('aria-expanded', String(isActive));
+    }
+  }
+
+  private render(): void {
+    this.lastModeSig = '';
+    this.lastNonScrubberSig = this.computeNonScrubberSig();
+    this.renderedStructureSig = `${this.panelMode}|${this.activeTab}|${this.mode}|${this.isCollapsed ? 1 : 0}|${this.wizardStep}`;
+
+    const wasCollapsed = this.lastRenderedCollapsed;
+    this.lastRenderedCollapsed = this.isCollapsed;
+
+    this.ensureShell();
+
+    if (this.bodyEl && !wasCollapsed && !this.isCollapsed) {
+      this.savedScrollTop = this.bodyEl.scrollTop;
+    }
+
+    this.element.classList.toggle('tok-collapsed', this.isCollapsed);
+    this.element.classList.toggle('tok-insp-no-rail', this.panelMode === 'steps' && !this.isCollapsed);
+    this.mainCol?.setAttribute('aria-hidden', String(this.isCollapsed));
+
+    this.syncTopBar();
+    this.syncRail();
+
+    // Keep existing body DOM mounted while collapsing so the content slides closed smoothly.
+    if (this.isCollapsed && this.bodyInitialized) {
+      return;
+    }
+    if (!this.bodyEl) return;
+
+    const body = this.bodyEl;
+    body.innerHTML = '';
+    this.bodyInitialized = true;
 
     if (this.panelMode === 'steps') {
       this.renderStepByStepWizard(body);
@@ -670,12 +805,6 @@ export class ContextualInspector {
       }
     }
     body.appendChild(el('div', 'tok-insp-spacer'));
-
-    // 4. Fixed Tool Rail (only in advanced settings mode)
-    this.element.appendChild(mainCol);
-    if (this.panelMode === 'settings') {
-      this.element.appendChild(this.buildRail(false));
-    }
 
     if (this.savedScrollTop > 0) {
       body.scrollTop = this.savedScrollTop;
@@ -932,60 +1061,6 @@ export class ContextualInspector {
         container.appendChild(tocCard);
       }
     }
-  }
-
-  /** The tool rail: tab buttons that stay visible when the inspector is collapsed. */
-  private buildRail(collapsed: boolean): HTMLElement {
-    const rail = el('nav', 'tok-insp-rail', { 'aria-label': t('inspInspectorTitle') });
-
-    if (collapsed) {
-      const expandBtn = el('button', 'tok-btn tok-btn-ghost tok-insp-toggle-btn', {
-        type: 'button',
-        title: t('inspExpand'),
-        'aria-label': t('inspExpand')
-      });
-      expandBtn.appendChild(icon(i18n.getDirection() === 'rtl' ? 'chevronRight' : 'chevronLeft', 16));
-      expandBtn.addEventListener('click', () => this.toggleCollapse());
-      rail.appendChild(expandBtn);
-    }
-
-    if (this.panelMode === 'steps') {
-      return rail;
-    }
-
-    const tabs: { id: InspectorTab; label: string; icon: IconName }[] = [
-      { id: 'marking', label: t('inspTabMarking'), icon: 'edit' },
-      { id: 'typography', label: t('inspTabTypo'), icon: 'typography' },
-      { id: 'document', label: t('inspTabDoc'), icon: 'pages' },
-      { id: 'numbering', label: t('inspTabNumbering'), icon: 'file' },
-      { id: 'frame', label: t('inspTabFrame'), icon: 'frame' },
-      { id: 'advanced', label: t('inspTabAdvanced'), icon: 'settings' }
-    ];
-    for (const tab of tabs) {
-      const btn = el('button', 'tok-rail-btn', {
-        type: 'button',
-        'data-insp-tab': tab.id,
-        'aria-pressed': String(this.panelMode === 'settings' && this.activeTab === tab.id),
-        title: tab.label
-      });
-      btn.appendChild(icon(tab.icon, 18));
-      btn.appendChild(el('span', undefined, undefined, tab.label));
-      btn.addEventListener('click', () => {
-        const modeChanged = this.panelMode !== 'settings';
-        this.panelMode = 'settings';
-        this.activeTab = tab.id;
-        this.savedScrollTop = 0;
-        if (modeChanged) this.callbacks.onPanelModeChange?.('settings');
-        if (this.isCollapsed) {
-          this.setCollapsed(false);
-        } else {
-          this.render();
-        }
-      });
-      rail.appendChild(btn);
-    }
-
-    return rail;
   }
 
   private renderContextHeader(c: HTMLElement): void {
