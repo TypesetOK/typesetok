@@ -1940,17 +1940,21 @@
     .tok-tool-body > .tok-cover-hint, .tok-tool-body > .tok-cover-row { margin: 0; align-items: center; }
 
     .tok-optimizer-progress { width: 100%; height: 10px; accent-color: var(--tok-accent-primary); }
-    .tok-optimizer-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
-    .tok-optimizer-card { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--tok-border-strong); border-radius: 12px; }
-    .tok-optimizer-card h3 { margin: 0; font-size: 15px; }
-    .tok-optimizer-card ul { flex: 1; margin: 0; padding-inline-start: 18px; line-height: 1.7; }
+    .tok-optimizer-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+    .tok-optimizer-card { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--tok-border-subtle); border-radius: 12px; background: var(--tok-bg-surface-2); }
+    .tok-optimizer-card.tok-best { border-color: var(--tok-accent-primary); box-shadow: 0 0 0 1px var(--tok-accent-primary); }
+    .tok-optimizer-card h3 { margin: 0; font-size: 14px; color: var(--tok-accent-text); }
+    .tok-optimizer-pages { margin: 0; color: var(--tok-text-secondary); }
+    .tok-optimizer-pages strong { margin-inline-end: 6px; font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--tok-text-primary); }
+    .tok-optimizer-card ul { flex: 1; list-style: none; margin: 0 0 4px; padding: 0; font-size: 13px; line-height: 1.7; }
 
     .tok-mockup-stage { height: min(56vh, 520px); display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: linear-gradient(#fbf8f1, #ddd4c2); color: #3a352c; cursor: grab; touch-action: none; }
     .tok-mockup-stage:active { cursor: grabbing; }
     .tok-mockup-stage canvas { width: 100%; height: 100%; display: block; }
 
-    .tok-proof-list { list-style: none; margin: 0; padding: 0; }
-    .tok-proof-note { padding: 12px 0; border-top: 1px solid var(--tok-border-strong); }
+    .tok-proof-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+    .tok-proof-note { padding: 10px 14px 12px; border: 1px solid var(--tok-border-subtle); border-inline-start: 3px solid var(--tok-accent-primary); border-radius: 8px; background: var(--tok-bg-surface-2); }
+    .tok-proof-note.tok-resolved { border-inline-start-color: var(--tok-status-success); }
     .tok-proof-note .tok-cover-row { align-items: center; }
     .tok-proof-note q { color: var(--tok-text-secondary); font-size: 12.5px; }
     .tok-proof-note p { margin: 4px 0 0; overflow-wrap: anywhere; }
@@ -1966,7 +1970,8 @@
     .tok-first-run-text { flex: 1; display: flex; flex-direction: column; gap: 2px; }
     .tok-first-run-text strong { font-size: 13px; font-weight: 600; }
     .tok-first-run-text span { font-size: 12px; color: var(--tok-text-secondary); }
-    .tok-recent-empty { grid-column: 1 / -1; padding: 24px 12px; text-align: center; font-size: 13px; color: var(--tok-text-secondary); line-height: 1.6; }
+    .tok-recent-empty { grid-column: 1 / -1; padding: 12px; text-align: center; font-size: 13px; color: var(--tok-text-secondary); line-height: 1.6; }
+    .tok-recent-empty-icon { display: flex; width: 52px; height: 52px; margin: 0 auto 8px; align-items: center; justify-content: center; border-radius: 50%; background: var(--tok-accent-soft); color: var(--tok-accent-text); }
     .tok-dropzone { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 14px 16px; border: 1.5px dashed var(--tok-border-strong); border-radius: 12px; color: var(--tok-text-secondary); text-align: center; font-size: 13px; transition: background 0.12s, border-color 0.12s; }
     .tok-shelf-dropzone { grid-column: 1 / -1; width: 100%; max-width: 540px; margin: 4px auto 0; background: var(--tok-bg-surface-1); cursor: pointer; }
     .tok-shelf-dropzone:hover, .tok-shelf-dropzone:focus-visible { border-color: var(--tok-accent-text); color: var(--tok-text-primary); }
@@ -3325,7 +3330,7 @@
       z-index: 25; display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
       gap: 2px; padding: 3px 6px; max-width: calc(100% - 24px);
       background: var(--tok-bg-elevated); border: 1px solid var(--tok-border-strong);
-      border-radius: 999px; box-shadow: var(--tok-shadow-float);
+      border-radius: 18px; box-shadow: var(--tok-shadow-float);
       user-select: none; white-space: nowrap;
     }
     .tok-capsule-btn {
@@ -3482,6 +3487,7 @@
     .tok-nakdan-controls { background: var(--tok-bg-surface-2); border: 1px solid var(--tok-border-subtle); border-radius: 8px; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
     .tok-nakdan-controls .tok-switch-row, .tok-transfer-body .tok-switch-row { flex-direction: row-reverse; justify-content: flex-end; gap: 10px; }
     .tok-nakdan-controls .tok-switch-text, .tok-transfer-body .tok-switch-text { flex: 1; text-align: start; align-items: flex-start; }
+    .tok-nakdan-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 2px 18px; }
     .tok-nakdan-controls > .tok-btn-ghost { align-self: flex-start; }
     .tok-nakdan-row { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; align-items: center; }
     .tok-nakdan-row-label { font-weight: 600; color: var(--tok-text-primary); }

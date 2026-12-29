@@ -174,23 +174,26 @@ export class BookOptimizerModal {
     }
     const cards = el('div', 'tok-optimizer-cards');
     const titles = { economical: 'optimizerEconomical', balanced: 'optimizerBalanced', even: 'optimizerEven' } as const;
-    for (const rec of recommendations) {
-      const card = el('section', 'tok-optimizer-card');
+    const isBest = (rec: Recommendation) => rec.kind === 'balanced' || recommendations.length === 1;
+    for (const rec of [...recommendations].sort((a, b) => Number(isBest(b)) - Number(isBest(a)))) {
+      const best = isBest(rec);
+      const card = el('section', best ? 'tok-optimizer-card tok-best' : 'tok-optimizer-card');
       const saved = baseline.signatures - rec.measure.signatures;
       const list = el('ul');
       for (const text of [
-        rec.measure.pages === baseline.pages
-          ? tf('optimizerSamePages', { pages: rec.measure.pages })
-          : tf('optimizerPages', { pages: rec.measure.pages, delta: signed(rec.measure.pages - baseline.pages) }),
         saved > 0 ? tf('optimizerSaves', { n: saved }) : tf('optimizerSignatures', { n: rec.measure.signatures }),
         tf('optimizerEvenness', { n: evenness(rec.measure), before: evenness(baseline) }),
         ...(rec.measure.poorLines || baseline.poorLines ? [tf('optimizerPoor', { n: rec.measure.poorLines, before: baseline.poorLines })] : []),
         ...describeVariant(rec.variant)
       ]) list.appendChild(el('li', undefined, undefined, text));
+      const pages = el('p', 'tok-optimizer-pages');
+      const change = rec.measure.pages - baseline.pages;
+      pages.append(el('strong', undefined, undefined, String(rec.measure.pages)), change ? tf('optimizerPages', { delta: signed(change) }) : t('optimizerSamePages'));
       card.append(
         el('h3', undefined, undefined, t(titles[rec.kind])),
+        pages,
         list,
-        button(t('optimizerApply'), { className: 'tok-btn tok-btn-primary', attrs: { 'data-focus-key': `apply-${rec.kind}` }, onClick: () => void this.apply(rec) })
+        button(t('optimizerApply'), { className: best ? 'tok-btn tok-btn-primary' : 'tok-btn tok-btn-secondary', attrs: { 'data-focus-key': `apply-${rec.kind}` }, onClick: () => void this.apply(rec) })
       );
       cards.appendChild(card);
     }

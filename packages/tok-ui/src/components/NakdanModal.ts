@@ -434,23 +434,25 @@ export class NakdanModal {
     }
     if (byRules) controlsBox.appendChild(modeRow);
 
-    controlsBox.appendChild(switchRow(t('nakdanOnlyUnvocalized'), this.options.onlyUnvocalized, (v) => {
+    const switches = el('div', 'tok-nakdan-switches');
+    switches.appendChild(switchRow(t('nakdanOnlyUnvocalized'), this.options.onlyUnvocalized, (v) => {
       this.options.onlyUnvocalized = v;
       void this.runVocalize();
     }));
-    controlsBox.appendChild(switchRow(t('nakdanPreserveAcronyms'), this.options.preserveAcronyms, (v) => {
+    switches.appendChild(switchRow(t('nakdanPreserveAcronyms'), this.options.preserveAcronyms, (v) => {
       this.options.preserveAcronyms = v;
       void this.runVocalize();
     }));
-    controlsBox.appendChild(switchRow(t('nakdanQamatsQatan'), this.options.qamatsQatan, (v) => {
+    switches.appendChild(switchRow(t('nakdanQamatsQatan'), this.options.qamatsQatan, (v) => {
       this.options.qamatsQatan = v;
       void this.runVocalize();
     }));
-    if (byRules) controlsBox.appendChild(switchRow(t('nakdanMarkShevaNa'), this.options.markShevaNa, (v) => {
+    if (byRules) switches.appendChild(switchRow(t('nakdanMarkShevaNa'), this.options.markShevaNa, (v) => {
       this.options.markShevaNa = v;
       this.render();
       void this.runVocalize();
     }));
+    controlsBox.appendChild(switches);
     if (byRules && this.options.markShevaNa) {
       const snRow = el('div', 'tok-nakdan-row');
       for (const sn of [

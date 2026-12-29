@@ -362,7 +362,14 @@ export class WelcomeModal {
     const list = q ? matches : matches.slice(0, SHELF_LIMIT);
 
     if (!list.length) {
-      shelf.appendChild(el('div', 'tok-recent-empty', { role: 'listitem' }, t(all.length ? 'shelfNoMatch' : 'shelfEmpty')));
+      const empty = el('div', 'tok-recent-empty', { role: 'listitem' });
+      if (!all.length) {
+        const badge = el('div', 'tok-recent-empty-icon');
+        badge.appendChild(icon('templateBook', 24));
+        empty.appendChild(badge);
+      }
+      empty.append(t(all.length ? 'shelfNoMatch' : 'shelfEmpty'));
+      shelf.appendChild(empty);
     }
     for (const rec of list) shelf.appendChild(this.bookCard(rec));
 
