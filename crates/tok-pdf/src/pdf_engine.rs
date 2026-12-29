@@ -27,7 +27,9 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use thiserror::Error;
 use tok_core::styles::Color;
-use tok_typeset::font::{FontManager, EMBEDDED_NOTO_SERIF_HEBREW};
+use tok_typeset::font::{
+    FontManager, EMBEDDED_DAVID_LIBRE, EMBEDDED_FRANK_RUHL_LIBRE, EMBEDDED_NOTO_SERIF_HEBREW,
+};
 use tok_typeset::geometry::{GlyphBox, LineBox, PageLayoutBox, PhysicalRect};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,6 +197,14 @@ struct FontRegistry<'a> {
     slots: Vec<FontSlot<'a>>,
     by_family: BTreeMap<&'a str, usize>,
     legacy: Option<usize>,
+    folio_fallback: Option<usize>,
+}
+
+fn face_covers_all(data: &[u8], face_index: u32, text: &str) -> bool {
+    let Ok(face) = ttf_parser::Face::parse(data, face_index) else {
+        return false;
+    };
+    text.chars().all(|ch| face.glyph_index(ch).is_some())
 }
 
 impl<'a> FontRegistry<'a> {
@@ -218,6 +228,50 @@ impl<'a> FontRegistry<'a> {
                 .push(FontSlot::new(LEGACY_LABEL, self.legacy_data, 0));
             self.slots.len() - 1
         })
+    }
+
+    fn folio_fallback(&mut self) -> usize {
+        *self.folio_fallback.get_or_insert_with(|| {
+            let (label, data, face_index) = self
+                .fonts
+                .font_exact("Frank Ruhl Libre")
+                .map(|f| ("Frank Ruhl Libre", f.raw_bytes.as_slice(), f.face_index))
+                .unwrap_or(("Frank Ruhl Libre", EMBEDDED_FRANK_RUHL_LIBRE, 0));
+            self.slots.push(FontSlot::new(label, data, face_index));
+            self.slots.len() - 1
+        })
+    }
+
+    /// Selects a font slot capable of rendering the page number string.
+    /// `EMBEDDED_NOTO_SERIF_HEBREW` lacks ASCII digits, Latin Roman numerals, `.`, and `:`,
+    /// so non-Hebrew numbering styles must fall back to Frank Ruhl Libre or David Libre.
+    fn pick_folio_slot(
+        &mut self,
+        legacy_face: &ttf_parser::Face<'_>,
+        requested_family: Option<&'a str>,
+        text: &str,
+    ) -> usize {
+        if let Some(fam) = requested_family.map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(f) = self.fonts.font_exact(fam) {
+                if face_covers_all(f.raw_bytes.as_slice(), f.face_index, text) {
+                    if let Ok(slot) = self.family(fam) {
+                        return slot;
+                    }
+                }
+            }
+        }
+        if text.chars().all(|ch| legacy_face.glyph_index(ch).is_some()) {
+            return self.legacy();
+        }
+        if face_covers_all(EMBEDDED_FRANK_RUHL_LIBRE, 0, text) {
+            return self.folio_fallback();
+        }
+        if face_covers_all(EMBEDDED_DAVID_LIBRE, 0, text) {
+            self.slots
+                .push(FontSlot::new("David Libre", EMBEDDED_DAVID_LIBRE, 0));
+            return self.slots.len() - 1;
+        }
+        self.folio_fallback()
     }
 }
 
@@ -604,6 +658,7 @@ impl PdfPrePressEngine {
             slots: Vec::new(),
             by_family: BTreeMap::new(),
             legacy: None,
+            folio_fallback: None,
         };
         fn mark_line<'a>(
             registry: &mut FontRegistry<'a>,
@@ -724,16 +779,24 @@ impl PdfPrePressEngine {
                 }
             }
         }
-        if options.draw_page_numbers {
-            for p in iter_pages {
-                if !p.page_number_gematria.is_empty() {
-                    for ch in p.page_number_gematria.chars() {
-                        if let Some(gid) = legacy_face.glyph_index(ch) {
-                            let slot = registry.legacy();
-                            registry.slots[slot].mark(gid.0, Some(ch));
-                        }
+        let mut folio_slots: Vec<Option<usize>> = vec![None; iter_pages.len()];
+        for (idx, p) in iter_pages.iter().enumerate() {
+            let should_mark = (options.draw_page_numbers || p.page_number_style.is_some())
+                && !p.page_number_gematria.is_empty();
+            if !should_mark {
+                continue;
+            }
+            let req_fam = p.page_number_style.as_ref().map(|s| s.font_family.as_str());
+            let slot = registry.pick_folio_slot(&legacy_face, req_fam, &p.page_number_gematria);
+            let slot_data = registry.slots[slot].data;
+            let slot_face_index = registry.slots[slot].face_index;
+            if let Ok(face) = ttf_parser::Face::parse(slot_data, slot_face_index) {
+                for ch in p.page_number_gematria.chars() {
+                    if let Some(gid) = face.glyph_index(ch) {
+                        registry.slots[slot].mark(gid.0, Some(ch));
                     }
                 }
+                folio_slots[idx] = Some(slot);
             }
         }
 
@@ -1062,6 +1125,7 @@ impl PdfPrePressEngine {
                     &embedded,
                     &registry,
                     &legacy_face,
+                    folio_slots.get(page_idx).copied().flatten(),
                 );
                 let stream_bytes = if options.compress_streams {
                     miniz_oxide::deflate::compress_to_vec_zlib(&content, 6)
@@ -1539,7 +1603,8 @@ impl PdfPrePressEngine {
         ornament_assets: &BTreeMap<String, String>,
         embedded: &[EmbeddedFont],
         registry: &FontRegistry<'_>,
-        legacy_face: &ttf_parser::Face<'_>,
+        _legacy_face: &ttf_parser::Face<'_>,
+        folio_slot: Option<usize>,
     ) -> Vec<u8> {
         let mut content = Content::new();
 
@@ -2268,14 +2333,21 @@ impl PdfPrePressEngine {
             if active_fill != default_black {
                 content.set_fill_cmyk(0.0, 0.0, 0.0, 1.0);
             }
-            if let Some(font) = registry.legacy.and_then(|slot| embedded.get(slot)) {
+            let resolved_slot = folio_slot.or(registry.legacy);
+            let resolved_face = resolved_slot
+                .and_then(|slot| registry.slots.get(slot))
+                .and_then(|s| ttf_parser::Face::parse(s.data, s.face_index).ok());
+            if let (Some(font), Some(folio_face)) = (
+                resolved_slot.and_then(|slot| embedded.get(slot)),
+                resolved_face,
+            ) {
                 let style_spec = p_box.page_number_style.as_ref();
                 let folio_font_size = style_spec.map(|s| s.font_size_pt.max(6.0)).unwrap_or(10.0);
                 // Each glyph with its advance, in logical (reading) order.
                 let glyphs: Vec<(u16, f32)> = p_box
                     .page_number_gematria
                     .chars()
-                    .filter_map(|ch| legacy_face.glyph_index(ch))
+                    .filter_map(|ch| folio_face.glyph_index(ch))
                     .filter_map(|gid| font.cid(gid.0))
                     .map(|cid| {
                         let adv = font
@@ -2735,6 +2807,29 @@ mod tests {
         assert!(!s_uncomp.contains("/Filter /FlateDecode"));
     }
 
+
+    #[test]
+    fn test_pdf_export_all_page_number_styles_render_glyphs() {
+        let styles = ["12", "ב.", "ב:", "XIV", "xiv", "קמה", "קמ״ה"];
+        for num in styles {
+            let lines = typeset("בדיקת מספור עמוד", "Frank Ruhl Libre");
+            let mut p = page_with(lines);
+            p.page_number_gematria = num.to_string();
+            let options = PdfExportOptions {
+                draw_page_numbers: true,
+                ..Default::default()
+            };
+            let bytes = PdfPrePressEngine::export_pdf(&[p], &options).unwrap();
+            let decompressed = decompress_flate_streams(&bytes);
+            let bt_count: usize = decompressed.iter().map(|st| count(st, b"BT\n")).sum();
+            assert!(
+                bt_count >= 2,
+                "Folio style '{}' must render its glyphs (expected >=2 BT blocks, got {})",
+                num,
+                bt_count
+            );
+        }
+    }
     #[test]
     fn test_pdf_export_with_gematria_folio() {
         let lines = typeset("בדיקת מספר עמוד עברי", "Noto Serif Hebrew");

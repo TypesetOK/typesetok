@@ -12,6 +12,80 @@ pub fn lock_path_for(tok_path: &Path) -> PathBuf {
     PathBuf::from(os)
 }
 
+/// Compares two lockfile paths robustly across Windows casing/separators and symlinks.
+pub fn same_lock_path(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    if let (Ok(ca), Ok(cb)) = (fs::canonicalize(a), fs::canonicalize(b)) {
+        return ca == cb;
+    }
+    #[cfg(windows)]
+    {
+        let na = a.to_string_lossy().replace('/', "\\").to_lowercase();
+        let nb = b.to_string_lossy().replace('/', "\\").to_lowercase();
+        na == nb
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+fn parse_lock_pid(content: &str) -> Option<u32> {
+    content.lines().find_map(|line| {
+        line.trim()
+            .strip_prefix("pid=")
+            .and_then(|v| v.trim().parse::<u32>().ok())
+    })
+}
+
+fn is_process_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        std::process::Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+    #[cfg(windows)]
+    {
+        let needle = format!("\"{pid}\"");
+        std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+            .output()
+            .is_ok_and(|out| {
+                out.status.success() && String::from_utf8_lossy(&out.stdout).contains(&needle)
+            })
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        true
+    }
+}
+
+fn try_create_lock(lock_path: &Path) -> Result<TokFileLock, std::io::Error> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(lock_path)?;
+    let info = format!(
+        "pid={}\ntimestamp={}\n",
+        std::process::id(),
+        crate::atomic::utc_timestamp_now()
+    );
+    let _ = file.write_all(info.as_bytes());
+    let _ = file.sync_all();
+    Ok(TokFileLock {
+        lock_path: lock_path.to_path_buf(),
+    })
+}
+
 /// Exclusive lock handle for a `.tok` document file. Removed automatically on drop.
 #[derive(Debug)]
 pub struct TokFileLock {
@@ -20,7 +94,8 @@ pub struct TokFileLock {
 
 impl TokFileLock {
     /// Attempts to acquire an exclusive lockfile for `tok_path`.
-    /// Returns [`StorageError::FileLocked`] if another process/window holds the lock.
+    /// Reclaims stale lockfiles left behind by terminated processes.
+    /// Returns [`StorageError::FileLocked`] if a live process/window holds the lock.
     pub fn acquire(tok_path: impl AsRef<Path>) -> Result<Self, StorageError> {
         let tok_path = tok_path.as_ref();
         let lock_path = lock_path_for(tok_path);
@@ -30,26 +105,23 @@ impl TokFileLock {
             }
         }
 
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&lock_path)
-        {
-            Ok(mut file) => {
-                let info = format!(
-                    "pid={}\ntimestamp={}\n",
-                    std::process::id(),
-                    crate::atomic::utc_timestamp_now()
-                );
-                let _ = file.write_all(info.as_bytes());
-                let _ = file.sync_all();
-                Ok(Self { lock_path })
-            }
+        match try_create_lock(&lock_path) {
+            Ok(lock) => Ok(lock),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                let holder = fs::read_to_string(&lock_path)
-                    .unwrap_or_else(|_| "unknown".to_string())
-                    .trim()
-                    .replace('\n', ", ");
+                let raw = fs::read_to_string(&lock_path).unwrap_or_default();
+                if let Some(pid) = parse_lock_pid(&raw) {
+                    if pid != std::process::id() && !is_process_alive(pid) {
+                        let _ = fs::remove_file(&lock_path);
+                        if let Ok(lock) = try_create_lock(&lock_path) {
+                            return Ok(lock);
+                        }
+                    }
+                }
+                let holder = if raw.trim().is_empty() {
+                    "unknown".to_string()
+                } else {
+                    raw.trim().replace('\n', ", ")
+                };
                 Err(StorageError::FileLocked {
                     path: tok_path.display().to_string(),
                     holder,
@@ -101,5 +173,18 @@ mod tests {
         drop(lock1);
         assert!(!TokFileLock::is_locked(&tok_path));
         let _lock2 = TokFileLock::acquire(&tok_path).expect("Re-acquire after drop must succeed");
+    }
+
+    #[test]
+    fn tok_file_lock_reclaims_stale_dead_pid_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let tok_path = dir.path().join("stale.tok");
+        let lock_path = lock_path_for(&tok_path);
+        fs::write(&lock_path, "pid=99999999\ntimestamp=2025-01-01T00:00:00Z\n").unwrap();
+
+        let lock = TokFileLock::acquire(&tok_path).expect("Stale lock must be reclaimed");
+        assert!(lock.path().exists());
+        let contents = fs::read_to_string(lock.path()).unwrap();
+        assert!(contents.contains(&format!("pid={}", std::process::id())));
     }
 }

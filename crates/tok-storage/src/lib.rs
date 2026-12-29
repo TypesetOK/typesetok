@@ -16,7 +16,7 @@ pub mod workspace;
 
 pub use book::{BookVolumeEntry, TocEntry, TokBook};
 pub use error::StorageError;
-pub use lock::{lock_path_for, TokFileLock};
+pub use lock::{lock_path_for, same_lock_path, TokFileLock};
 pub use migration::{MigrationPipeline, CURRENT_SCHEMA_VERSION};
 pub use package::{TokManifest, TokPackage};
 pub use workspace::DocumentWorkspace;
