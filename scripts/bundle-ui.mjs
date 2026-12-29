@@ -13,6 +13,7 @@ import { syncChangelog } from './sync-changelog.mjs';
 const defaultRootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const TAURI_ASSET_REF_RE = /\.\.\/\.\.\/\.\.\/assets\/([^'")\s]+)/g;
+const ORT_FILES = ['ort-wasm-simd-threaded.wasm', 'ort-wasm-simd-threaded.mjs'];
 const CSP_META_RE = /(<meta\s+http-equiv=(["'])Content-Security-Policy\2\s+content=(["']))([\s\S]*?)(\3[^>]*>)/i;
 const INLINE_STYLE_RE = /(<style[^>]*>)([\s\S]*?)(<\/style>)/i;
 
@@ -115,6 +116,17 @@ export function buildTauriFrontendDist(
     fs.copyFileSync(updaterHtmlSrc, path.join(tauriDistDir, 'updater.html'));
   }
 
+  // The vocalization model, its ONNX runtime and the worker that runs them.
+  const workerSrc = path.join(distDir, 'nakdimonWorker.js');
+  if (fs.existsSync(workerSrc)) {
+    fs.copyFileSync(workerSrc, path.join(tauriDistDir, 'nakdimonWorker.js'));
+    const modelDest = path.join(tauriDistDir, 'assets/nakdimon');
+    fs.cpSync(path.join(rootDir, 'assets/nakdimon'), modelDest, { recursive: true });
+    for (const file of ORT_FILES) {
+      fs.copyFileSync(path.join(rootDir, 'node_modules/onnxruntime-web/dist', file), path.join(modelDest, file));
+    }
+  }
+
   const copiedAssets = [];
   for (const rel of uniqueAssets) {
     const srcAsset = path.join(rootDir, 'assets', rel);
@@ -192,6 +204,17 @@ export async function runBundleUi({
     charset: 'utf8',
     minify: !dev,
     sourcemap: dev ? 'inline' : false,
+    legalComments: 'none',
+    logLevel: 'info',
+  });
+  await esbuild.build({
+    entryPoints: [path.join(uiDir, 'src/engine/nakdimon/worker.ts')],
+    outfile: path.join(uiDir, 'dist/nakdimonWorker.js'),
+    format: 'esm',
+    bundle: true,
+    platform: 'browser',
+    target: 'es2022',
+    minify: !dev,
     legalComments: 'none',
     logLevel: 'info',
   });

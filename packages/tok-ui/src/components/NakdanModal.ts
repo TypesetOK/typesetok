@@ -5,12 +5,17 @@ import { getHostBridge } from '../platform/hostBridge.js';
 import type { StoryParagraph } from 'tok-story-editor';
 
 import { vocalizeTextLocal } from '../engine/nakdanLocal';
+import { NakdimonClient } from '../engine/nakdimon/client.js';
+import { applyPointing } from '../utils/nikudMarks.js';
 
 export type NakdanScope = 'activeFlow' | 'allFlows' | 'scratchpad';
 export type NakdanMode = 'lashonHaKodesh' | 'modernHebrew';
+/** The bundled neural model, or the lexicon and grammar rules. */
+export type NakdanEngine = 'model' | 'rules';
 export type NakdanShevaNaMode = 'ss06' | 'unicode05c8';
 
 export interface NakdanOptions {
+  engine: NakdanEngine;
   scope: NakdanScope;
   onlyUnvocalized: boolean;
   preserveAcronyms: boolean;
@@ -93,6 +98,7 @@ export class NakdanModal {
   private modal: ModalController;
   private context: NakdanContext | null = null;
   private options: NakdanOptions = {
+    engine: 'model',
     scope: 'activeFlow',
     onlyUnvocalized: true,
     preserveAcronyms: true,
@@ -110,7 +116,9 @@ export class NakdanModal {
   private exceptionsMap: Record<string, string> = {};
   private exceptionsText = '';
   private showExceptions = false;
-  private isBusy = false;
+  private readonly model = new NakdimonClient();
+  /** The latest vocalization run; an earlier one that is still going gives way to it. */
+  private runId = 0;
   private previewContainer: HTMLElement | null = null;
   private statsEl: HTMLElement | null = null;
   private nextAmbigBtn: HTMLButtonElement | null = null;
@@ -241,6 +249,8 @@ export class NakdanModal {
   public hide(): void {
     if (!this.isVisible) return;
     this.closePopover();
+    this.runId++;
+    this.model.dispose();
     this.isVisible = false;
     this.element.classList.remove('tok-open');
     this.modal.closed();
@@ -344,7 +354,7 @@ export class NakdanModal {
     headText.appendChild(el('p', 'tok-dialog-subtitle', undefined, t('nakdanSubtitle')));
     head.appendChild(headText);
     head.appendChild(iconButton('close', t('textCleanupCancel'), () => this.hide(), {
-      attrs: { 'data-focus-key': 'close' }
+      attrs: { 'data-keep-enabled': '', 'data-focus-key': 'close' }
     }));
     card.appendChild(head);
 
@@ -381,6 +391,24 @@ export class NakdanModal {
     }
     controlsBox.appendChild(scopeRow);
 
+    const engineRow = el('div', 'tok-nakdan-row');
+    engineRow.appendChild(el('span', 'tok-nakdan-row-label', undefined, t('nakdanEngineLabel')));
+    for (const engine of ['model', 'rules'] as const) {
+      const lbl = el('label', 'tok-nakdan-radio-label');
+      const radio = el('input', undefined, { type: 'radio', name: 'tok-nakdan-engine', 'data-focus-key': `engine-${engine}` });
+      radio.checked = this.options.engine === engine;
+      radio.addEventListener('change', () => {
+        this.options.engine = engine;
+        this.render();
+        void this.runVocalize();
+      });
+      lbl.append(radio, t(engine === 'model' ? 'nakdanEngineModel' : 'nakdanEngineRules'));
+      engineRow.appendChild(lbl);
+    }
+    controlsBox.appendChild(engineRow);
+    const byRules = this.options.engine === 'rules';
+    if (!byRules) controlsBox.appendChild(el('div', 'tok-nakdan-hint', undefined, t('nakdanModelHint')));
+
     // Mode & toggles
     const modeRow = el('div', 'tok-nakdan-row');
     modeRow.appendChild(el('span', 'tok-nakdan-row-label', undefined, t('nakdanModeLabel')));
@@ -404,7 +432,7 @@ export class NakdanModal {
       lbl.appendChild(document.createTextNode(m.label));
       modeRow.appendChild(lbl);
     }
-    controlsBox.appendChild(modeRow);
+    if (byRules) controlsBox.appendChild(modeRow);
 
     controlsBox.appendChild(switchRow(t('nakdanOnlyUnvocalized'), this.options.onlyUnvocalized, (v) => {
       this.options.onlyUnvocalized = v;
@@ -418,12 +446,12 @@ export class NakdanModal {
       this.options.qamatsQatan = v;
       void this.runVocalize();
     }));
-    controlsBox.appendChild(switchRow(t('nakdanMarkShevaNa'), this.options.markShevaNa, (v) => {
+    if (byRules) controlsBox.appendChild(switchRow(t('nakdanMarkShevaNa'), this.options.markShevaNa, (v) => {
       this.options.markShevaNa = v;
       this.render();
       void this.runVocalize();
     }));
-    if (this.options.markShevaNa) {
+    if (byRules && this.options.markShevaNa) {
       const snRow = el('div', 'tok-nakdan-row');
       for (const sn of [
         { id: 'ss06' as const, label: t('nakdanShevaNaSs06') },
@@ -516,7 +544,7 @@ export class NakdanModal {
     const legend = el('div', 'tok-nakdan-legend');
     const ambItem = el('span', 'tok-nakdan-legend-item');
     ambItem.appendChild(el('span', 'tok-nakdan-legend-swatch is-ambiguous'));
-    ambItem.appendChild(document.createTextNode(t('nakdanLegendAmbiguous')));
+    ambItem.appendChild(document.createTextNode(t(byRules ? 'nakdanLegendAmbiguous' : 'nakdanLegendUnsure')));
     const edItem = el('span', 'tok-nakdan-legend-item');
     edItem.appendChild(el('span', 'tok-nakdan-legend-swatch is-edited'));
     edItem.appendChild(document.createTextNode(t('nakdanLegendEdited')));
@@ -543,6 +571,7 @@ export class NakdanModal {
     const footer = el('div', 'tok-dialog-foot tok-nakdan-foot');
     footer.appendChild(button(t('textCleanupCancel'), {
       className: 'tok-btn tok-btn-secondary',
+      attrs: { 'data-keep-enabled': '' },
       onClick: () => this.hide(),
     }));
 
@@ -570,7 +599,7 @@ export class NakdanModal {
     this.statsEl.innerHTML = '';
     this.statsEl.appendChild(
       document.createTextNode(
-        tf('nakdanStatsV2', {
+        tf(this.options.engine === 'model' ? 'nakdanStatsModel' : 'nakdanStatsV2', {
           words: this.totalWords,
           clauses: this.totalClauses,
           acronyms: this.totalAcronyms,
@@ -589,7 +618,7 @@ export class NakdanModal {
   private setLoadingUi(loading: boolean): void {
     const buttons = this.element.querySelectorAll<HTMLButtonElement>('button');
     buttons.forEach((b) => {
-      if (!b.classList.contains('tok-close')) b.disabled = loading;
+      if (!b.classList.contains('tok-close') && !('keepEnabled' in b.dataset)) b.disabled = loading;
     });
     if (loading && this.statsEl) {
       this.statsEl.textContent = 'מנקד כעת...';
@@ -598,13 +627,14 @@ export class NakdanModal {
   }
 
   private async runVocalize(): Promise<void> {
-    if (this.isBusy) return;
+    const run = ++this.runId;
     this.closePopover();
-    this.isBusy = true;
     this.setLoadingUi(true);
+    let fallback = false;
     try {
       const bridge = getHostBridge();
       const sourceItems = this.getSourceItems();
+      const byModel = this.options.engine === 'model';
       const nextPreviews: NakdanParagraphPreview[] = [];
       let words = 0;
       let ambiguous = 0;
@@ -657,6 +687,15 @@ export class NakdanModal {
         });
       }
 
+      if (run !== this.runId) return;
+      if (byModel) {
+        const result = await this.pointWithModel(nextPreviews, run);
+        if (run !== this.runId) return;
+        fallback = !result;
+        if (result) ({ words, ambiguous } = result);
+        else this.options.engine = 'rules';
+      }
+
       this.previews = nextPreviews;
       this.totalWords = words;
       this.totalAmbiguous = ambiguous;
@@ -665,19 +704,56 @@ export class NakdanModal {
       this.updateStatsLabel();
       this.renderPreviewTokens();
     } catch (err) {
+      if (run !== this.runId) return;
       const msg = err instanceof Error ? err.message : String(err);
       if (this.statsEl) {
         this.statsEl.textContent = `שגיאה בניקוד: ${msg}`;
         this.statsEl.style.color = 'var(--tok-status-error, #EF4444)';
       }
     } finally {
-      this.isBusy = false;
-      this.setLoadingUi(false);
+      if (run === this.runId) this.setLoadingUi(false);
+    }
+    if (fallback && run === this.runId) this.render();
+  }
+
+  /** Replaces the rule engine's points with the model's. Null when the model could not run. */
+  private async pointWithModel(previews: NakdanParagraphPreview[], run: number): Promise<{ words: number; ambiguous: number } | null> {
+    try {
+      const pointings = await this.model.point(
+        previews.map((p) => p.originalText),
+        (done, total) => {
+          if (this.statsEl && run === this.runId) this.statsEl.textContent = tf('nakdanProgress', { percent: Math.floor((done / total) * 100) });
+        },
+        () => run !== this.runId
+      );
+      if (!pointings) return null;
+      let words = 0;
+      let ambiguous = 0;
+      previews.forEach((p, i) => {
+        const result = applyPointing(p.tokens, pointings[i], {
+          onlyUnvocalized: this.options.onlyUnvocalized,
+          qamatsQatan: this.options.qamatsQatan,
+          exceptions: this.exceptionsMap,
+          reason: t('nakdanModelReason'),
+          unsureReason: t('nakdanModelUnsure'),
+        });
+        words += result.words;
+        ambiguous += result.unsure;
+        for (const tok of p.tokens as NakdanToken[]) tok.initialVocalized = tok.vocalized;
+      });
+      return { words, ambiguous };
+    } catch (err) {
+      if (run === this.runId) {
+        console.error('[NAKDAN] The vocalization model failed:', err);
+        this.callbacks.onToast?.(t('nakdanModelError'));
+      }
+      return null;
     }
   }
 
   private async runStripNikud(): Promise<void> {
     this.closePopover();
+    this.runId++;
     const bridge = getHostBridge();
     const sourceItems = this.getSourceItems();
     const nextPreviews: NakdanParagraphPreview[] = [];

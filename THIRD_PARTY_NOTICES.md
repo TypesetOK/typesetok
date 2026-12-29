@@ -91,6 +91,7 @@ Check `audit.toml` before each commercial release (`cargo audit`) to review igno
 | :--- | :--- | :--- |
 | `@tauri-apps/api` | `MIT OR Apache-2.0` | TypeScript IPC client definitions for Tauri v2 |
 | `prosemirror-*` | `MIT` | Story editor document model, state, view, history, and commands |
+| `onnxruntime-web` | `MIT` | Runs the vocalization model in a worker; its WebAssembly file ships with the app (license: [`LICENSE-onnxruntime.txt`](./assets/nakdimon/LICENSE-onnxruntime.txt)) |
 | `typescript` | `Apache-2.0` | TypeScript compiler and typechecker (`tsc`) |
 | `esbuild` | `MIT` | Bundle builder for `packages/tok-ui/dist/renderer.js` |
 | Transitive build utilities | `MIT`, `ISC`, `BSD-2-Clause`, `BSD-3-Clause`, `Apache-2.0`, `BlueOak-1.0.0` | Build and test dependencies |
@@ -114,7 +115,15 @@ OFL-1.1 permits bundling and PDF subset embedding in commercial and non-commerci
 
 ---
 
-## 5. Summary of License Terms
+## 5. Bundled Vocalization Model (`assets/nakdimon/`)
+
+| Component | Version | Copyright | License |
+| :--- | :--- | :--- | :--- |
+| [Nakdimon](https://github.com/elazarg/nakdimon) model (`Nakdimon.onnx`, `Nakdimon.onnx.json`), and its text layer ported in `packages/tok-ui/src/engine/nakdimon/model.ts` | 2.0.0 | Copyright 2022, Elazar Gershuni | `MIT`, [`LICENSE-nakdimon.txt`](./assets/nakdimon/LICENSE-nakdimon.txt) |
+
+---
+
+## 6. Summary of License Terms
 
 - **MIT License:** Permission is granted to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies, retaining the copyright and permission notice, provided "AS IS" without warranty.
 - **Apache License 2.0:** Licensed under Apache 2.0 (`http://www.apache.org/licenses/LICENSE-2.0`); distribute with license notice and any modification notices, "AS IS" without warranty.
