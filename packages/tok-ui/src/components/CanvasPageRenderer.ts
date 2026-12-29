@@ -2,6 +2,7 @@ import { renderInlineOrnamentSvg } from 'tok-story-editor';
 import type { GlyphBox, LineBox, PageLayoutBox, PlacedImageBox, PlacedOrnamentBox, PlacedTableRowBox, TextFrameBox } from '../engine/typesetBridge.js';
 import { colorJsonToCss } from '../engine/documentBridge.js';
 import { safeCssColor } from '../engine/lineRuns.js';
+import { lineQualityTier } from '../utils/lineQuality.js';
 
 export type RendererMode = 'dom' | 'canvas';
 
@@ -379,11 +380,11 @@ export class CanvasPageRenderer {
   private renderLine(ctx: CanvasRenderingContext2D, frameX: number, frameY: number, line: LineBox): void {
     const baseY = frameY + line.baseline_y;
 
-    if (this.showHeatmap && typeof line.adjustment_ratio === 'number' && Number.isFinite(line.adjustment_ratio)) {
-      const absR = Math.abs(line.adjustment_ratio);
-      ctx.fillStyle = absR <= 0.5
+    const tier = this.showHeatmap ? lineQualityTier(line) : null;
+    if (tier) {
+      ctx.fillStyle = tier === 'good'
         ? 'rgba(34, 197, 94, 0.16)'
-        : absR <= 1.2
+        : tier === 'warn'
         ? 'rgba(245, 158, 11, 0.24)'
         : 'rgba(239, 68, 68, 0.30)';
       ctx.fillRect(frameX + (line.x_offset || 0), baseY - line.height, line.width || 0, line.height);

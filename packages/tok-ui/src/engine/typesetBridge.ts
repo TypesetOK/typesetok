@@ -11,6 +11,7 @@ import { renderInlineOrnamentSvg } from 'tok-story-editor';
 import { toHebrewGematria } from '../gematria.js';
 import { t } from '../i18n.js';
 import { ColorJson, colorJsonToCss } from './documentBridge.js';
+import { lineQualityTier } from '../utils/lineQuality.js';
 import { LineRunLookup, locateLines, renderStyledLine, safeCssColor } from './lineRuns.js';
 
 export interface PhysicalPoint {
@@ -693,10 +694,9 @@ export function layoutToPageDescriptors(
         const paraColor = line.visual_runs?.length || glyphExactHtml ? undefined : safeCssColor(located?.source.color);
         const colorStyle = paraColor ? ` color: ${paraColor};` : '';
         let hjAttrs = '';
-        if (typeof line.adjustment_ratio === 'number' && Number.isFinite(line.adjustment_ratio)) {
-          const absR = Math.abs(line.adjustment_ratio);
-          const tier = absR <= 0.5 ? 'good' : absR <= 1.2 ? 'warn' : 'bad';
-          hjAttrs = ` data-adj-ratio="${line.adjustment_ratio.toFixed(3)}" data-hj-tier="${tier}"`;
+        const tier = lineQualityTier(line);
+        if (tier) {
+          hjAttrs = ` data-adj-ratio="${line.adjustment_ratio!.toFixed(3)}" data-hj-tier="${tier}"`;
         }
 
         return `<div class="tok-line-box tok-line" data-line-index="${line.line_index}"${paraAttr} data-baseline-y="${line.baseline_y}" data-line-height="${line.height}" data-line-width="${line.width}" data-align="${lineAlign}"${isJustifiedLine ? ' data-justify="1"' : ''}${renderModeAttr}${hjAttrs}${fitAttrs} style="position: absolute; top: ${topOffsetPt.toFixed(2)}pt; ${boxBoundsStyle} height: ${lineHPt.toFixed(2)}pt; line-height: ${lineHPt.toFixed(2)}pt; text-align: ${textAlignCss}; ${fontStyle}${colorStyle} direction: ${line.is_rtl ? 'rtl' : 'ltr'}; font-feature-settings: 'kern' 1, 'mark' 1, 'mkmk' 1; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; white-space: nowrap !important; overflow: visible; contain: layout style;">${contentHtml}</div>`;

@@ -21,6 +21,7 @@ export const PERSISTED_SETTING_KEYS = [
   'tok_import_templates',
   'tok_custom_templates',
   'tok-tour-seen',
+  'tok_writing_goal',
 ] as const;
 
 interface StorageLike {

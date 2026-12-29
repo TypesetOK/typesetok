@@ -764,6 +764,44 @@ export class SpreadCanvas {
     return this.showJustificationHeatmap;
   }
 
+  /** Draws a page into a detached sheet for a read-only view, leaving the live page and its renderer alone. */
+  public renderStaticPage(position: number, host: HTMLElement): void {
+    const page = this.pages[position];
+    if (!page) return;
+    const sheet = el('div', 'tok-page-sheet tok-page-static', { inert: true, 'aria-hidden': 'true' });
+    sheet.style.width = `${page.widthPt || PAGE_WIDTH_PX}pt`;
+    sheet.style.height = `${page.heightPt || PAGE_HEIGHT_PX}pt`;
+    host.appendChild(sheet);
+    const live = this.canvasRenderers.get(page.pageIndex);
+    this.canvasRenderers.delete(page.pageIndex);
+    this.hydratePageSheet(sheet, page, position);
+    this.canvasRenderers.get(page.pageIndex)?.setShowHeatmap(false);
+    if (live) this.canvasRenderers.set(page.pageIndex, live);
+    else this.canvasRenderers.delete(page.pageIndex);
+  }
+
+  /** Scrolls to a line and frames it; null removes the frame. `rect` is in page points. */
+  public markLine(target: { pagePosition: number; rect: { x: number; y: number; width: number; height: number } } | null): void {
+    this.innerContainer.querySelectorAll('.tok-line-marker').forEach((n) => n.remove());
+    if (!target) return;
+    this.scrollToPage(target.pagePosition);
+    const sheet = this.innerContainer.querySelector<HTMLElement>(`.tok-page-sheet[data-page-index="${target.pagePosition}"]`);
+    if (!sheet) return;
+    const { x, y, width, height } = target.rect;
+    const marker = el('div', 'tok-line-marker', {
+      'aria-hidden': 'true',
+      style: `left:${x - 2}pt;top:${y}pt;width:${width + 4}pt;height:${height * 1.3}pt;`
+    });
+    sheet.appendChild(marker);
+    const m = marker.getBoundingClientRect();
+    const c = this.scroller.getBoundingClientRect();
+    this.scroller.scrollBy({
+      left: m.left + m.width / 2 - (c.left + c.width / 2),
+      top: m.top + m.height / 2 - (c.top + c.height / 2),
+      behavior: 'smooth'
+    });
+  }
+
   public setShowJustificationHeatmap(enabled: boolean): void {
     this.showJustificationHeatmap = enabled;
     this.innerContainer.classList.toggle('tok-heatmap-active', enabled);

@@ -61,7 +61,19 @@ const MENU_ITEMS: MenuItem[] = [
       { labelKey: 'menuToc', action: 'open-toc' },
       { labelKey: 'menuTorahIndex', action: 'open-torah-index' },
       { labelKey: 'menuImageProperties', action: 'open-image-properties' },
-      { labelKey: 'menuTableEditor', action: 'open-table-editor' }
+      { labelKey: 'menuTableEditor', action: 'open-table-editor' },
+      { labelKey: 'menuCoverWizard', action: 'open-cover-wizard' },
+      { labelKey: 'menuPrintSheets', action: 'open-print-sheets' }
+    ]
+  },
+  {
+    labelHe: 'תצוגה ובקרה',
+    labelEn: 'View & Review',
+    children: [
+      { labelKey: 'menuFocusMode', shortcut: 'F9', action: 'toggle-focus-mode' },
+      { labelKey: 'menuBookFlip', action: 'open-book-flip' },
+      { labelKey: 'menuLineQuality', action: 'toggle-line-quality' },
+      { labelKey: 'menuVersionTimeline', action: 'open-version-timeline' }
     ]
   },
   {
