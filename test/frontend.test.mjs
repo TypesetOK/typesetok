@@ -2573,3 +2573,114 @@ describe('Regression: Warm Paper default theme without Indigo palette and modal 
     }
   });
 });
+
+describe('ContextualInspector fixed left rail and content-only collapse animation', () => {
+  test('rail stays mounted without expand button in settings mode and toggles open/close like StructureBar', async () => {
+    const { JSDOM } = await import('jsdom');
+    const dom = new JSDOM('<!doctype html><html><body></body></html>');
+    const prev = {
+      document: globalThis.document,
+      window: globalThis.window,
+      HTMLElement: globalThis.HTMLElement,
+      HTMLInputElement: globalThis.HTMLInputElement,
+      HTMLSelectElement: globalThis.HTMLSelectElement,
+      CSS: globalThis.CSS
+    };
+    globalThis.document = dom.window.document;
+    globalThis.window = dom.window;
+    globalThis.HTMLElement = dom.window.HTMLElement;
+    globalThis.HTMLInputElement = dom.window.HTMLInputElement;
+    globalThis.HTMLSelectElement = dom.window.HTMLSelectElement;
+    globalThis.CSS = { escape: (v) => String(v) };
+    try {
+      const { ContextualInspector } = await loadTs('packages/tok-ui/src/components/ContextualInspector.ts');
+      const inspector = new ContextualInspector({
+        onDocumentChange: () => {},
+        onFrameChange: () => {},
+        onTypographyChange: () => {},
+        onSyncStyleToken: () => {},
+        onNormalizeNiqqud: () => {},
+        onAlignFrames: () => {}
+      });
+      dom.window.document.body.appendChild(inspector.element);
+
+      // Start in settings mode by clicking the settings segmented tab.
+      const segBtns = inspector.element.querySelectorAll('.tok-seg-btn');
+      segBtns[1].click();
+
+      const rail = inspector.element.querySelector('.tok-insp-rail');
+      const mainCol = inspector.element.querySelector('.tok-inspector-main');
+      const bodyEl = inspector.element.querySelector('.tok-inspector-body');
+      assert.ok(rail && mainCol && bodyEl);
+
+      const tabs = rail.querySelectorAll('.tok-rail-btn');
+      assert.equal(tabs.length, 6);
+      assert.equal(rail.querySelector('.tok-insp-toggle-btn'), null, 'no expand button on settings rail when open');
+      assert.equal(tabs[0].getAttribute('aria-pressed'), 'true');
+      assert.equal(tabs[0].getAttribute('aria-expanded'), 'true');
+
+      // Switch to second tab: rail and main shell stay the exact same DOM nodes.
+      tabs[1].click();
+      assert.equal(inspector.element.querySelector('.tok-insp-rail'), rail);
+      assert.equal(inspector.element.querySelector('.tok-inspector-main'), mainCol);
+      assert.equal(tabs[0].getAttribute('aria-pressed'), 'false');
+      assert.equal(tabs[1].getAttribute('aria-pressed'), 'true');
+      assert.equal(tabs[1].getAttribute('aria-expanded'), 'true');
+      assert.equal(inspector.isInspectorCollapsed(), false);
+
+      const bodyHtmlBeforeCollapse = bodyEl.innerHTML;
+      assert.ok(bodyHtmlBeforeCollapse.length > 0);
+
+      // Clicking the active tab again collapses the panel while keeping rail fixed and body intact for closing animation.
+      tabs[1].click();
+      assert.equal(inspector.isInspectorCollapsed(), true);
+      assert.equal(inspector.element.classList.contains('tok-collapsed'), true);
+      assert.equal(inspector.element.querySelector('.tok-insp-rail'), rail);
+      assert.equal(inspector.element.querySelector('.tok-inspector-main'), mainCol);
+      assert.equal(rail.querySelector('.tok-insp-toggle-btn'), null, 'no expand button on settings rail when collapsed');
+      assert.equal(mainCol.getAttribute('aria-hidden'), 'true');
+      assert.equal(bodyEl.innerHTML, bodyHtmlBeforeCollapse, 'body stays populated during collapse animation');
+      for (const tabBtn of tabs) {
+        assert.equal(tabBtn.getAttribute('aria-pressed'), 'false');
+        assert.equal(tabBtn.getAttribute('aria-expanded'), 'false');
+      }
+
+      // Clicking any tab while collapsed opens the panel directly to that tab without rebuilding the rail.
+      tabs[3].click();
+      assert.equal(inspector.isInspectorCollapsed(), false);
+      assert.equal(inspector.element.classList.contains('tok-collapsed'), false);
+      assert.equal(inspector.element.querySelector('.tok-insp-rail'), rail);
+      assert.equal(mainCol.getAttribute('aria-hidden'), 'false');
+      assert.equal(tabs[3].getAttribute('aria-pressed'), 'true');
+      assert.equal(tabs[3].getAttribute('aria-expanded'), 'true');
+
+      // In steps mode, collapsing keeps an expand button on the rail so the user can reopen.
+      segBtns[0].click();
+      inspector.setCollapsed(true);
+      assert.equal(inspector.element.classList.contains('tok-insp-no-rail'), false);
+      const stepsExpand = rail.querySelector('.tok-insp-toggle-btn');
+      assert.ok(stepsExpand, 'steps mode keeps expand button when collapsed');
+      stepsExpand.click();
+      assert.equal(inspector.isInspectorCollapsed(), false);
+      assert.equal(inspector.element.classList.contains('tok-insp-no-rail'), true);
+      assert.equal(rail.querySelector('.tok-insp-toggle-btn'), null);
+    } finally {
+      globalThis.document = prev.document;
+      globalThis.window = prev.window;
+      globalThis.HTMLElement = prev.HTMLElement;
+      globalThis.HTMLInputElement = prev.HTMLInputElement;
+      globalThis.HTMLSelectElement = prev.HTMLSelectElement;
+      globalThis.CSS = prev.CSS;
+    }
+  });
+
+  test('CSS keeps left rail fixed and animates only main content pane on collapse', () => {
+    const html = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/index.html'), 'utf-8');
+    assert.ok(html.includes('.tok-inspector-main-inner'), 'fixed-width inner wrapper must exist');
+    assert.ok(!/\.tok-inspector-bar\.tok-collapsed\s+\.tok-inspector-body\s*\{\s*display:\s*none/.test(html), 'collapsed body must not snap to display:none');
+    assert.ok(!/\.tok-inspector-bar\.tok-collapsed\s+\.tok-insp-rail\s*\{[^}]*flex:\s*1/.test(html), 'collapsed rail must not change flex sizing');
+    assert.ok(!/\.tok-inspector-bar\.tok-collapsed\s+\.tok-insp-rail\s*\{[^}]*border-inline-start:\s*none/.test(html), 'collapsed rail must keep border stable');
+    assert.ok(html.includes('.tok-inspector-bar.tok-collapsed .tok-inspector-main'), 'collapsed rule must target main content pane');
+    assert.ok(html.includes('.tok-inspector-resizer.is-resizing + .tok-inspector-bar .tok-inspector-main'), 'dragging resizer disables transition');
+  });
+});

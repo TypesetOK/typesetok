@@ -1089,20 +1089,51 @@
        Inspector
        ========================================================================== */
     .tok-inspector-bar {
-      width: calc(var(--tok-inspector-width) + var(--tok-insp-rail-width, 60px)); min-width: calc(var(--tok-inspector-width) + var(--tok-insp-rail-width, 60px)); flex: none;
+      width: auto; min-width: 0; flex: none;
       height: 100%; max-height: 100%; min-height: 0;
       display: flex; flex-direction: row; overflow: hidden;
-      background: var(--tok-bg-surface-1); border-inline-start: 1px solid var(--tok-border-subtle);
-      transition: width 0.18s cubic-bezier(0.16, 1, 0.3, 1), min-width 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+      background: var(--tok-bg-app);
       position: relative;
     }
-    .tok-inspector-bar.tok-insp-no-rail {
-      width: var(--tok-inspector-width); min-width: var(--tok-inspector-width);
+    .tok-inspector-bar.tok-insp-no-rail .tok-insp-rail {
+      display: none;
     }
     .tok-inspector-main {
-      flex: 1; min-width: 0; min-height: 0; height: 100%;
-      display: flex; flex-direction: column; overflow: hidden;
+      width: var(--tok-inspector-width); min-width: 0; max-width: var(--tok-inspector-width); flex: none;
+      min-height: 0; height: 100%;
+      overflow: hidden;
       background: var(--tok-bg-surface-1);
+      border-inline-start: 1px solid var(--tok-border-subtle);
+      visibility: visible;
+      opacity: 1;
+      transition:
+        width 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+        max-width 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.16s ease,
+        border-color 0.2s ease,
+        visibility 0s linear 0s;
+    }
+    .tok-inspector-bar.tok-collapsed .tok-inspector-main {
+      width: 0;
+      max-width: 0;
+      opacity: 0;
+      border-inline-start-color: transparent;
+      pointer-events: none;
+      visibility: hidden;
+      transition:
+        width 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+        max-width 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.14s ease,
+        border-color 0.2s ease,
+        visibility 0s linear 0.2s;
+    }
+    .tok-inspector-resizer.is-resizing + .tok-inspector-bar .tok-inspector-main {
+      transition: none;
+    }
+    .tok-inspector-main-inner {
+      width: var(--tok-inspector-width); min-width: var(--tok-inspector-width);
+      height: 100%; min-height: 0;
+      display: flex; flex-direction: column; overflow: hidden;
     }
     .tok-insp-rail {
       width: var(--tok-insp-rail-width, 60px); height: 100%; max-height: 100%; min-height: 0; flex: none; display: flex; flex-direction: column; align-items: center;
@@ -1118,14 +1149,8 @@
     .tok-insp-rail .tok-rail-btn span {
       max-width: 100%; overflow: hidden; text-overflow: ellipsis;
     }
-    .tok-inspector-bar.tok-collapsed .tok-insp-rail { border-inline-start: none; flex: 1; width: 100%; }
-    .tok-inspector-bar.tok-collapsed .tok-insp-rail .tok-insp-toggle-btn { margin: 4px 0 6px; flex: none; }
     .tok-marking-grid {
       display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
-    }
-    .tok-inspector-bar.tok-collapsed {
-      width: var(--tok-insp-rail-width, 60px) !important; min-width: var(--tok-insp-rail-width, 60px) !important;
-      background: var(--tok-bg-app);
     }
     .tok-inspector-top-bar {
       height: 44px; min-height: 44px; flex: none;
@@ -1135,9 +1160,6 @@
       border-bottom: 1px solid var(--tok-border-subtle);
     }
     .tok-inspector-top-bar .tok-seg { flex: 1; display: grid; grid-template-columns: 1fr 1fr; }
-    .tok-inspector-bar.tok-collapsed .tok-inspector-top-bar {
-      padding: 0; justify-content: center;
-    }
     .tok-insp-toggle-btn {
       width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;
       border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--tok-text-secondary);
@@ -1168,9 +1190,7 @@
     }
     .tok-inspector-body > * { flex-shrink: 0; }
     .tok-inspector-body > .tok-insp-spacer { flex: 1 0 12px; }
-    .tok-inspector-bar.tok-collapsed .tok-inspector-body {
-      display: none !important;
-    }
+
     .tok-inspector-collapsed-strip {
       display: none; flex-direction: column; align-items: center; gap: 12px;
       padding: 14px 0; flex: 1; cursor: pointer;
