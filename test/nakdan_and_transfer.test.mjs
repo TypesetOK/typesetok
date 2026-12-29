@@ -18,7 +18,7 @@ execSync(
   { cwd: rootDir, stdio: 'inherit' }
 );
 
-const { vocalizeTextLocal } = await import(pathToFileURL(path.join(outDir, 'nakdanLocal.js')).href);
+const { vocalizeTextLocal, remapSpansForVocalizedText, parsePersonalDictionaryText, formatPersonalDictionaryText } = await import(pathToFileURL(path.join(outDir, 'nakdanLocal.js')).href);
 const { inspectFontCapabilities, selectJaltLevel } = await import(pathToFileURL(path.join(outDir, 'fontCapabilities.js')).href);
 const { buildNikudTransferPlan, serializeTransferReportJson, DEFAULT_TRANSFER_OPTIONS } = await import(
   pathToFileURL(path.join(outDir, 'nikudTransferEngine.js')).href
@@ -217,4 +217,48 @@ test('Nikud transfer planner enforces license gate and outputs valid JSON report
 
 test.after(() => {
   fs.rmSync(outDir, { recursive: true, force: true });
+});
+
+
+test('remapSpansForVocalizedText keeps bold/underline/font/ref spans anchored to exact base words', () => {
+  const oldText = 'שלום עולם וברוך';
+  const newText = 'שָׁלוֹם עוֹלָם וּבָרוּךְ';
+  const spans = [
+    { start: 0, end: 4, format: { fontWeight: 700 } }, // שלום
+    { start: 5, end: 9, format: { underline: true, fontFamily: 'David Libre' } }, // עולם
+    { start: 10, end: 15, format: { refId: 'r1' } }, // וברוך
+  ];
+  const mapped = remapSpansForVocalizedText(oldText, newText, spans);
+  assert.equal(mapped.length, 3);
+  assert.equal(newText.slice(mapped[0].start, mapped[0].end), 'שָׁלוֹם');
+  assert.equal(mapped[0].format.fontWeight, 700);
+  assert.equal(newText.slice(mapped[1].start, mapped[1].end), 'עוֹלָם');
+  assert.equal(mapped[1].format.underline, true);
+  assert.equal(mapped[1].format.fontFamily, 'David Libre');
+  assert.equal(newText.slice(mapped[2].start, mapped[2].end), 'וּבָרוּךְ');
+  assert.equal(mapped[2].format.refId, 'r1');
+});
+
+test('personal dictionary import/export supports TXT, TSV, and JSON roundtrips', () => {
+  const dict = { תורני: 'תּוֹרָנִי', קיצור: '' };
+  const txt = formatPersonalDictionaryText(dict);
+  assert.deepEqual(parsePersonalDictionaryText(txt), dict);
+  assert.deepEqual(parsePersonalDictionaryText('תורני\tתּוֹרָנִי\n# comment\nקיצור'), dict);
+  assert.deepEqual(parsePersonalDictionaryText(JSON.stringify({ entries: dict })), dict);
+  assert.deepEqual(parsePersonalDictionaryText(JSON.stringify([{ word: 'תורני', vocalized: 'תּוֹרָנִי' }])), { תורני: 'תּוֹרָנִי' });
+});
+
+test('Nakdan local handles qamatz katan folding and Aramaic/context disambiguation', () => {
+  const withQq = vocalizeTextLocal('חכמה', { qamatsQatan: true });
+  assert.ok(withQq.text.includes('\u05C7'), `Expected qamatz katan in ${withQq.text}`);
+  const folded = vocalizeTextLocal('חכמה', { qamatsQatan: false });
+  assert.ok(!folded.text.includes('\u05C7'), `Expected folded qamatz in ${folded.text}`);
+  assert.ok(folded.text.includes('\u05B8'));
+
+  const ctxNation = vocalizeTextLocal('עם ישראל', { qamatsQatan: true });
+  assert.equal(ctxNation.tokens[0].vocalized, 'עַם');
+  const ctxName = vocalizeTextLocal('שם שמים', { qamatsQatan: true });
+  assert.equal(ctxName.tokens[0].vocalized, 'שֵׁם');
+  const ctxPlace = vocalizeTextLocal('יושב שם', { qamatsQatan: true });
+  assert.equal(ctxPlace.tokens[2].vocalized, 'שָׁם');
 });

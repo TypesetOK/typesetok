@@ -624,6 +624,13 @@ export class StoryEditor {
     (this.view.dom as HTMLElement).style.fontSize = `${px}px`;
   }
 
+  /** Sets the base editor display font family so document font changes reflect immediately. */
+  public setFontFamily(family: string): void {
+    const clean = (family || '').trim().replace(/["']/g, '');
+    const dom = this.view.dom as HTMLElement;
+    dom.style.fontFamily = clean ? `"${clean}", var(--tok-font-hebrew-body)` : '';
+  }
+
   public loadStory(paragraphs: StoryParagraph[], resetHistory = true): void {
     let mounted = paragraphs;
     if (this.virtualWindowSize > 0 && paragraphs.length > this.virtualWindowSize) {
