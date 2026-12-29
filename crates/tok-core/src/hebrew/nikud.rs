@@ -1190,6 +1190,115 @@ fn rule_based_fallback(cons: &str) -> String {
     let mut clusters: Vec<(char, String)> = Vec::with_capacity(chars.len());
     let mut i = 0;
 
+    // 5-letter nominal/verbal patterns (משקלים) for unknown words:
+    // - תַּקְטִיל (e.g. תַּלְמִיד, תַּפְקִיד, תַּרְגִּיל)
+    // - הַקְטָלָה (e.g. הַדְרָכָה, הַקְרָאָה, הַצְלָחָה)
+    // - תְּקוּלָה (e.g. תְּקוּפָה, תְּנוּעָה, תְּבוּנָה)
+    // - קְטִילָה (e.g. שְׁמִירָה, פְּגִישָׁה, כְּתִיבָה)
+    if chars.len() == 5
+        && !matches!(chars[1], 'א' | 'ה' | 'ח' | 'ע' | 'ר' | 'ו' | 'י')
+        && !matches!(chars[2], 'ו' | 'י')
+    {
+        if chars[0] == 'ת' && chars[3] == 'י' && !matches!(chars[4], 'ה' | 'ו' | 'י') {
+            let mut c2_marks = String::new();
+            if is_begadkefat(chars[2]) {
+                c2_marks.push('\u{05BC}');
+            }
+            if chars[2] == 'ש' {
+                c2_marks.push('\u{05C1}');
+            }
+            c2_marks.push('\u{05B4}');
+            let c4_marks = if chars[4] == 'ך' {
+                "\u{05B0}".to_string()
+            } else if matches!(chars[4], 'ח' | 'ע') {
+                "\u{05B7}".to_string()
+            } else {
+                String::new()
+            };
+            return join_clusters(&[
+                ('ת', "\u{05BC}\u{05B7}".to_string()),
+                (chars[1], "\u{05B0}".to_string()),
+                (chars[2], c2_marks),
+                ('י', String::new()),
+                (chars[4], c4_marks),
+            ]);
+        }
+        if chars[0] == 'ה' && chars[4] == 'ה' && !matches!(chars[3], 'ו' | 'י') {
+            let mut c2_marks = String::new();
+            if is_begadkefat(chars[2]) {
+                c2_marks.push('\u{05BC}');
+            }
+            if chars[2] == 'ש' {
+                c2_marks.push('\u{05C1}');
+            }
+            c2_marks.push('\u{05B8}');
+            let c3_marks = if chars[3] == 'ש' {
+                "\u{05C1}\u{05B8}".to_string()
+            } else {
+                "\u{05B8}".to_string()
+            };
+            return join_clusters(&[
+                ('ה', "\u{05B7}".to_string()),
+                (chars[1], "\u{05B0}".to_string()),
+                (chars[2], c2_marks),
+                (chars[3], c3_marks),
+                ('ה', String::new()),
+            ]);
+        }
+        if chars[0] == 'ת' && chars[2] == 'ו' && chars[4] == 'ה' {
+            let mut c1_marks = String::new();
+            if is_begadkefat(chars[1]) {
+                c1_marks.push('\u{05BC}');
+            }
+            if chars[1] == 'ש' {
+                c1_marks.push('\u{05C1}');
+            }
+            let c3_marks = if chars[3] == 'ש' {
+                "\u{05C1}\u{05B8}".to_string()
+            } else {
+                "\u{05B8}".to_string()
+            };
+            return join_clusters(&[
+                ('ת', "\u{05BC}\u{05B0}".to_string()),
+                (chars[1], c1_marks),
+                ('ו', "\u{05BC}".to_string()),
+                (chars[3], c3_marks),
+                ('ה', String::new()),
+            ]);
+        }
+        if chars[2] == 'י' && chars[4] == 'ה' && !matches!(chars[0], 'ו' | 'י') {
+            let mut c0_marks = String::new();
+            if is_begadkefat(chars[0]) {
+                c0_marks.push('\u{05BC}');
+            }
+            if chars[0] == 'ש' {
+                c0_marks.push('\u{05C1}');
+            }
+            c0_marks.push(if is_guttural(chars[0]) {
+                '\u{05B2}'
+            } else {
+                '\u{05B0}'
+            });
+            let c1_marks = if chars[1] == 'ש' {
+                "\u{05C1}\u{05B4}".to_string()
+            } else {
+                "\u{05B4}".to_string()
+            };
+            let c3_marks = if chars[3] == 'ש' {
+                "\u{05C1}\u{05B8}".to_string()
+            } else {
+                "\u{05B8}".to_string()
+            };
+            return join_clusters(&[
+                (chars[0], c0_marks),
+                (chars[1], c1_marks),
+                ('י', String::new()),
+                (chars[3], c3_marks),
+                ('ה', String::new()),
+            ]);
+        }
+    }
+
     // Hitpael prefix הת... / מת... on 5+ letter words (הִתְ... / מִתְ...)
     if chars.len() >= 5 && matches!(chars[0], 'ה' | 'מ') && chars[1] == 'ת' && chars[2] != 'ו' {
         clusters.push((chars[0], "\u{05B4}".to_string()));
@@ -3267,6 +3376,109 @@ fn rank_with_context(
                     *score += 80_000;
                 }
             }
+            "עם" => {
+                let nation_cue = matches!(
+                    next_cons,
+                    Some("ישראל" | "סגולה" | "קדוש" | "אחד" | "הארץ" | "עולם" | "הזה" | "שלם")
+                ) || matches!(prev_cons, Some("כל" | "בני" | "קהל" | "תולדות" | "ראש"));
+                if nation_cue && eq_canon(voc, "עַם") {
+                    *score += 140_000;
+                } else if !nation_cue && eq_canon(voc, "עִם") {
+                    *score += 60_000;
+                }
+            }
+            "שם" => {
+                let name_cue = matches!(
+                    next_cons,
+                    Some("שמים" | "המפורש" | "השם" | "האדם" | "טוב" | "חדש" | "עולם" | "הקובץ")
+                ) || matches!(prev_cons, Some("על" | "לכבוד" | "בעל" | "בקידוש" | "בשביל"));
+                let place_cue = matches!(
+                    prev_cons,
+                    Some("היה" | "יושב" | "עמד" | "גר" | "נמצא" | "כתוב" | "מופיע" | "אמרו")
+                );
+                if (name_cue && eq_canon(voc, "שֵׁם")) || (place_cue && eq_canon(voc, "שָׁם")) {
+                    *score += 120_000;
+                }
+            }
+            "כתב" => {
+                let noun_cue = matches!(
+                    next_cons,
+                    Some("יד" | "קודש" | "רשי" | "הרב" | "אשורי" | "עברי" | "העת" | "סתם")
+                ) || matches!(prev_cons, Some("על" | "באותיות" | "ספר" | "דיו"));
+                let verb_cue = matches!(
+                    prev_cons,
+                    Some("הוא" | "הרב" | "המחבר" | "משה" | "התנא" | "רבי" | "האיש" | "אבא")
+                ) || matches!(next_cons, Some("את" | "לו" | "לנו" | "שם" | "בספרו"));
+                if (noun_cue && eq_canon(voc, "כְּתָב")) || (verb_cue && eq_canon(voc, "כָּתַב")) {
+                    *score += 130_000;
+                }
+            }
+            "קדש" => {
+                let verb_cue = matches!(
+                    prev_cons,
+                    Some("הוא" | "רבי" | "האיש" | "האב" | "אדם" | "והרי")
+                ) || matches!(next_cons, Some("את" | "עצמו" | "שבת" | "היום" | "אשה"));
+                let noun_cue = matches!(
+                    prev_cons,
+                    Some("לשון" | "ארון" | "ספרי" | "שבת" | "בית" | "עיר" | "ימי" | "הר")
+                ) || matches!(next_cons, Some("קדשים" | "הקודש" | "ישראל"));
+                if (verb_cue && eq_canon(voc, "קִדֵּשׁ")) || (noun_cue && eq_canon(voc, "קֹדֶשׁ")) {
+                    *score += 120_000;
+                }
+            }
+            "שלם" => {
+                let verb_cue = matches!(next_cons, Some("את" | "לו" | "להם" | "כסף" | "נזק" | "שכר"))
+                    || matches!(prev_cons, Some("לא" | "כבר" | "הוא"));
+                let adj_cue = matches!(
+                    prev_cons,
+                    Some("לב" | "ספר" | "חודש" | "יום" | "בית" | "שלום" | "גוף" | "עמוד")
+                );
+                if (verb_cue && eq_canon(voc, "שִׁלֵּם")) || (adj_cue && eq_canon(voc, "שָׁלֵם")) {
+                    *score += 110_000;
+                }
+            }
+            "חלק" => {
+                let dist_cue = matches!(next_cons, Some("את" | "אותם" | "להם" | "בין"));
+                let disagree_cue = matches!(next_cons, Some("על" | "עליו" | "עליהם"));
+                let noun_cue = matches!(
+                    next_cons,
+                    Some("ראשון" | "שני" | "שלישי" | "גדול" | "קטן" | "עיקרי" | "זה")
+                ) || matches!(prev_cons, Some("כל" | "אין" | "אחוז"));
+                if (dist_cue && eq_canon(voc, "חִלֵּק"))
+                    || (disagree_cue && eq_canon(voc, "חָלַק"))
+                    || (noun_cue && eq_canon(voc, "חֵלֶק"))
+                {
+                    *score += 120_000;
+                }
+            }
+            "פעל" => {
+                let verb_cue = matches!(prev_cons, Some("הוא" | "לא" | "כך" | "אשר" | "כי"))
+                    || matches!(next_cons, Some("למען" | "כדי" | "ברצינות"));
+                let noun_cue = matches!(prev_cons, Some("שם" | "צורת" | "בניין" | "על" | "מילת"));
+                if (verb_cue && eq_canon(voc, "פָּעַל")) || (noun_cue && eq_canon(voc, "פֹּעַל")) {
+                    *score += 110_000;
+                }
+            }
+            "בני" => {
+                let construct_cue = matches!(
+                    next_cons,
+                    Some(
+                        "ישראל"
+                            | "אדם"
+                            | "בית"
+                            | "דור"
+                            | "עולם"
+                            | "יעקב"
+                            | "אהרן"
+                            | "הישיבה"
+                            | "תורה"
+                            | "בראשית"
+                    )
+                );
+                if construct_cue && eq_canon(voc, "בְּנֵי") {
+                    *score += 130_000;
+                }
+            }
             _ => {}
         }
     }
@@ -3648,7 +3860,7 @@ pub fn vocalize_text(input: &str, options: &NikudOptions) -> VocalizeResult {
                 is_acronym: false,
                 confidence: 1.0,
                 clause_index: clause_idx,
-                reason: Some("מילון חריגים אישי".to_string()),
+                reason: Some("מילון אישי".to_string()),
                 sheva_na_offsets,
             });
             continue;
