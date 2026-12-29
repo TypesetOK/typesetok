@@ -3377,10 +3377,20 @@ fn rank_with_context(
                 }
             }
             "עם" => {
-                let nation_cue = matches!(
-                    next_cons,
-                    Some("ישראל" | "סגולה" | "קדוש" | "אחד" | "הארץ" | "עולם" | "הזה" | "שלם")
-                ) || matches!(prev_cons, Some("כל" | "בני" | "קהל" | "תולדות" | "ראש"));
+                let nation_cue =
+                    matches!(
+                        next_cons,
+                        Some(
+                            "ישראל"
+                                | "סגולה"
+                                | "קדוש"
+                                | "אחד"
+                                | "הארץ"
+                                | "עולם"
+                                | "הזה"
+                                | "שלם"
+                        )
+                    ) || matches!(prev_cons, Some("כל" | "בני" | "קהל" | "תולדות" | "ראש"));
                 if nation_cue && eq_canon(voc, "עַם") {
                     *score += 140_000;
                 } else if !nation_cue && eq_canon(voc, "עִם") {
@@ -3388,15 +3398,26 @@ fn rank_with_context(
                 }
             }
             "שם" => {
-                let name_cue = matches!(
-                    next_cons,
-                    Some("שמים" | "המפורש" | "השם" | "האדם" | "טוב" | "חדש" | "עולם" | "הקובץ")
-                ) || matches!(prev_cons, Some("על" | "לכבוד" | "בעל" | "בקידוש" | "בשביל"));
+                let name_cue =
+                    matches!(
+                        next_cons,
+                        Some(
+                            "שמים"
+                                | "המפורש"
+                                | "השם"
+                                | "האדם"
+                                | "טוב"
+                                | "חדש"
+                                | "עולם"
+                                | "הקובץ"
+                        )
+                    ) || matches!(prev_cons, Some("על" | "לכבוד" | "בעל" | "בקידוש" | "בשביל"));
                 let place_cue = matches!(
                     prev_cons,
                     Some("היה" | "יושב" | "עמד" | "גר" | "נמצא" | "כתוב" | "מופיע" | "אמרו")
                 );
-                if (name_cue && eq_canon(voc, "שֵׁם")) || (place_cue && eq_canon(voc, "שָׁם")) {
+                if (name_cue && eq_canon(voc, "שֵׁם")) || (place_cue && eq_canon(voc, "שָׁם"))
+                {
                     *score += 120_000;
                 }
             }
@@ -3409,31 +3430,36 @@ fn rank_with_context(
                     prev_cons,
                     Some("הוא" | "הרב" | "המחבר" | "משה" | "התנא" | "רבי" | "האיש" | "אבא")
                 ) || matches!(next_cons, Some("את" | "לו" | "לנו" | "שם" | "בספרו"));
-                if (noun_cue && eq_canon(voc, "כְּתָב")) || (verb_cue && eq_canon(voc, "כָּתַב")) {
+                if (noun_cue && eq_canon(voc, "כְּתָב")) || (verb_cue && eq_canon(voc, "כָּתַב"))
+                {
                     *score += 130_000;
                 }
             }
             "קדש" => {
-                let verb_cue = matches!(
-                    prev_cons,
-                    Some("הוא" | "רבי" | "האיש" | "האב" | "אדם" | "והרי")
-                ) || matches!(next_cons, Some("את" | "עצמו" | "שבת" | "היום" | "אשה"));
+                let verb_cue =
+                    matches!(
+                        prev_cons,
+                        Some("הוא" | "רבי" | "האיש" | "האב" | "אדם" | "והרי")
+                    ) || matches!(next_cons, Some("את" | "עצמו" | "שבת" | "היום" | "אשה"));
                 let noun_cue = matches!(
                     prev_cons,
                     Some("לשון" | "ארון" | "ספרי" | "שבת" | "בית" | "עיר" | "ימי" | "הר")
                 ) || matches!(next_cons, Some("קדשים" | "הקודש" | "ישראל"));
-                if (verb_cue && eq_canon(voc, "קִדֵּשׁ")) || (noun_cue && eq_canon(voc, "קֹדֶשׁ")) {
+                if (verb_cue && eq_canon(voc, "קִדֵּשׁ")) || (noun_cue && eq_canon(voc, "קֹדֶשׁ"))
+                {
                     *score += 120_000;
                 }
             }
             "שלם" => {
-                let verb_cue = matches!(next_cons, Some("את" | "לו" | "להם" | "כסף" | "נזק" | "שכר"))
-                    || matches!(prev_cons, Some("לא" | "כבר" | "הוא"));
+                let verb_cue =
+                    matches!(next_cons, Some("את" | "לו" | "להם" | "כסף" | "נזק" | "שכר"))
+                        || matches!(prev_cons, Some("לא" | "כבר" | "הוא"));
                 let adj_cue = matches!(
                     prev_cons,
                     Some("לב" | "ספר" | "חודש" | "יום" | "בית" | "שלום" | "גוף" | "עמוד")
                 );
-                if (verb_cue && eq_canon(voc, "שִׁלֵּם")) || (adj_cue && eq_canon(voc, "שָׁלֵם")) {
+                if (verb_cue && eq_canon(voc, "שִׁלֵּם")) || (adj_cue && eq_canon(voc, "שָׁלֵם"))
+                {
                     *score += 110_000;
                 }
             }
@@ -3455,7 +3481,8 @@ fn rank_with_context(
                 let verb_cue = matches!(prev_cons, Some("הוא" | "לא" | "כך" | "אשר" | "כי"))
                     || matches!(next_cons, Some("למען" | "כדי" | "ברצינות"));
                 let noun_cue = matches!(prev_cons, Some("שם" | "צורת" | "בניין" | "על" | "מילת"));
-                if (verb_cue && eq_canon(voc, "פָּעַל")) || (noun_cue && eq_canon(voc, "פֹּעַל")) {
+                if (verb_cue && eq_canon(voc, "פָּעַל")) || (noun_cue && eq_canon(voc, "פֹּעַל"))
+                {
                     *score += 110_000;
                 }
             }

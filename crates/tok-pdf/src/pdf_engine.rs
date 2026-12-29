@@ -1103,7 +1103,8 @@ impl PdfPrePressEngine {
         let page_ids: Vec<Ref> = (0..iter_pages.len()).map(|_| alloc()).collect();
         let page_payloads: Vec<(PrePressPageBoxes, Vec<u8>, Vec<u8>)> = iter_pages
             .par_iter()
-            .map(|p_box| {
+            .enumerate()
+            .map(|(page_idx, p_box)| {
                 let page_boxes = PrePressPageBoxes::new(
                     p_box.dimensions.width,
                     p_box.dimensions.height,
@@ -1603,7 +1604,7 @@ impl PdfPrePressEngine {
         ornament_assets: &BTreeMap<String, String>,
         embedded: &[EmbeddedFont],
         registry: &FontRegistry<'_>,
-        _legacy_face: &ttf_parser::Face<'_>,
+        legacy_face: &ttf_parser::Face<'_>,
         folio_slot: Option<usize>,
     ) -> Vec<u8> {
         let mut content = Content::new();
@@ -2806,7 +2807,6 @@ mod tests {
         assert!(s_comp.contains("/Filter /FlateDecode"));
         assert!(!s_uncomp.contains("/Filter /FlateDecode"));
     }
-
 
     #[test]
     fn test_pdf_export_all_page_number_styles_render_glyphs() {
