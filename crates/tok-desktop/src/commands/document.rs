@@ -42,7 +42,10 @@ pub async fn tok_open_document(
         .active_file_lock
         .lock()
         .ok()
-        .and_then(|g| g.as_ref().map(|l| l.path() == expected_lock_path.as_path()))
+        .and_then(|g| {
+            g.as_ref()
+                .map(|l| tok_storage::same_lock_path(l.path(), &expected_lock_path))
+        })
         .unwrap_or(false);
     let new_lock = if already_locked_here {
         None
@@ -96,7 +99,10 @@ pub async fn tok_save_document(
         .active_file_lock
         .lock()
         .ok()
-        .and_then(|g| g.as_ref().map(|l| l.path() == expected_lock_path.as_path()))
+        .and_then(|g| {
+            g.as_ref()
+                .map(|l| tok_storage::same_lock_path(l.path(), &expected_lock_path))
+        })
         .unwrap_or(false);
     let new_lock = if already_locked_here {
         None
@@ -657,10 +663,12 @@ pub async fn tok_rename_document_file(
     if res.get("success").and_then(|v| v.as_bool()) == Some(true) {
         if let Ok(mut lock_guard) = state.active_file_lock.lock() {
             let old_lock_path = tok_storage::lock_path_for(&resolved_old);
-            if lock_guard
+            let held_old = lock_guard
                 .as_ref()
-                .is_some_and(|l| l.path() == old_lock_path.as_path())
-            {
+                .is_some_and(|l| tok_storage::same_lock_path(l.path(), &old_lock_path));
+            if held_old {
+                // Drop old lock first so old.tok.lock is removed cleanly before acquiring the new one.
+                *lock_guard = None;
                 *lock_guard = tok_storage::TokFileLock::acquire(&resolved_new).ok();
             }
         }

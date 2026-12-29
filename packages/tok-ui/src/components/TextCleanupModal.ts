@@ -234,10 +234,10 @@ export class TextCleanupModal {
     optCol.appendChild(cleanupsBox);
 
     const diburBox = el('div', 'tok-cleanup-section', {
-      style: 'background:var(--tok-bg-surface-2);border:1px solid var(--tok-border-subtle);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;'
+      style: 'background:var(--tok-bg-surface-2);border:1px solid var(--tok-border-subtle);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;min-width:0;box-sizing:border-box;'
     });
     const delimRow = el('div', undefined, {
-      style: `display:${this.options.boldDiburHaMatchil ? 'flex' : 'none'};align-items:center;gap:10px;font-size:12px;padding-top:4px;`
+      style: `display:${this.options.boldDiburHaMatchil ? 'flex' : 'none'};flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;padding-top:4px;min-width:0;width:100%;`
     });
     diburBox.appendChild(addOptSwitch('opt-dibur', t('textCleanupDiburTitle'), this.options.boldDiburHaMatchil, (val) => {
       this.options.boldDiburHaMatchil = val;
@@ -248,7 +248,7 @@ export class TextCleanupModal {
     delimRow.appendChild(el('span', undefined, { style: 'color:var(--tok-text-muted);' }, t('textCleanupDelimiter')));
     const delimSelect = el('select', 'tok-select tok-select-sm', {
       'data-focus-key': 'dibur-delimiter',
-      style: 'background-color:var(--tok-bg-surface-1);color:var(--tok-text-primary);border:1px solid var(--tok-border-subtle);border-radius:4px;padding-inline:8px 26px;font-size:12px;'
+      style: 'background-color:var(--tok-bg-surface-1);color:var(--tok-text-primary);border:1px solid var(--tok-border-subtle);border-radius:4px;padding-inline:8px 26px;font-size:12px;flex:1 1 160px;min-width:0;max-width:100%;width:100%;box-sizing:border-box;'
     }) as HTMLSelectElement;
     const delims: { id: CleanupOptions['diburDelimiter']; label: string }[] = [
       { id: 'any', label: t('textCleanupDelimAny') },

@@ -3347,7 +3347,10 @@
     .tok-proof-col { min-height: 0; min-width: 0; }
     .tok-proof-cat-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; border-inline-end: 1px solid var(--tok-border-subtle); padding-inline-end: 12px; }
     .tok-proof-issue-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding: 0 4px; }
-    .tok-proof-opt-col { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; border-inline-start: 1px solid var(--tok-border-subtle); padding-inline-start: 12px; }
+    .tok-proof-opt-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; overflow-y: auto; overflow-x: hidden; border-inline-start: 1px solid var(--tok-border-subtle); padding-inline-start: 12px; }
+    .tok-proof-opt-col .tok-switch-row { min-width: 0; align-items: flex-start; }
+    .tok-proof-opt-col .tok-switch-row > :first-child { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+    .tok-proof-opt-col .tok-switch-row > .tok-switch { flex: none; margin-top: 2px; }
     .tok-proof-cat-btn {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
       padding: 8px 10px; border: 1px solid transparent; border-radius: var(--tok-radius-sm);
@@ -3400,9 +3403,10 @@
     .tok-nakdan-reason-chip { font-size: 11px; color: var(--tok-text-secondary); background: var(--tok-bg-surface-2); border: 1px solid var(--tok-border-subtle); border-radius: 6px; padding: 3px 8px; }
     .tok-nakdan-stats-edited { color: var(--tok-status-success); font-weight: 600; margin-inline-start: 6px; }
     .tok-nakdan-preview {
+      font-family: var(--tok-nakdan-font, var(--tok-font-hebrew-body));
       min-height: 160px; max-height: 320px; flex-shrink: 0; overflow-y: auto; padding: 14px 16px;
       border-radius: 8px; border: 1px solid var(--tok-border-subtle); background: var(--tok-bg-surface-2);
-      font-family: var(--tok-font-hebrew-body); font-size: 20px; line-height: 1.95; color: var(--tok-text-primary);
+      font-size: 20px; line-height: 1.95; color: var(--tok-text-primary);
       white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text;
     }
     .tok-nakdan-para { margin-bottom: 6px; }
@@ -3452,7 +3456,7 @@
     .tok-nakdan-popover-source { font-size: 11.5px; color: var(--tok-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tok-nakdan-cands { display: flex; flex-wrap: wrap; gap: 6px; }
     .tok-nakdan-cand-btn {
-      font-family: var(--tok-font-hebrew-body); font-size: 18px; padding: 3px 10px; border-radius: 6px; cursor: pointer;
+      font-family: var(--tok-nakdan-font, var(--tok-font-hebrew-body)); font-size: 18px; padding: 3px 10px; border-radius: 6px; cursor: pointer;
       border: 1px solid var(--tok-border-subtle); background: var(--tok-bg-surface-2); color: var(--tok-text-primary);
       transition: background 0.12s ease, border-color 0.12s ease;
     }
@@ -3461,7 +3465,7 @@
     .tok-nakdan-manual-input {
       width: 100%; box-sizing: border-box; padding: 6px 10px; border-radius: 6px;
       border: 1px solid var(--tok-border-strong); background: var(--tok-bg-surface-2); color: var(--tok-text-primary);
-      font-family: var(--tok-font-hebrew-body); font-size: 20px;
+      font-family: var(--tok-nakdan-font, var(--tok-font-hebrew-body)); font-size: 20px;
     }
     .tok-nakdan-manual-input:focus { border-color: var(--tok-border-focus); box-shadow: 0 0 0 3px var(--tok-accent-soft); outline: none; }
     .tok-nakdan-palette { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -3471,6 +3475,14 @@
       display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
     }
     .tok-nakdan-mark-btn:hover { background: var(--tok-bg-surface-hover); border-color: var(--tok-border-strong); }
+    .tok-nakdan-dict-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .tok-nakdan-dict-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .tok-nakdan-mark-btn.is-special { border-style: dashed; border-color: var(--tok-accent-primary); }
+    .tok-nakdan-mark-btn.is-wide { width: auto; min-width: 28px; padding: 0 6px; font-size: 13px; }
+    .tok-nakdan-palette-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--tok-text-secondary); }
+    .tok-nakdan-special-toggle { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; font-size: 11px; color: var(--tok-text-secondary); }
+    .tok-nakdan-special-toggle input { margin: 0; cursor: pointer; }
+
     .tok-nakdan-popover-nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
     .tok-nakdan-base-warn {
       font-size: 11px; color: var(--tok-status-warning); background: var(--tok-warning-soft);
