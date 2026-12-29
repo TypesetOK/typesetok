@@ -2756,6 +2756,28 @@ fn rank_with_context(
                 } else if prev_sham_cue && eq_canon(voc, "שָׁם") {
                     *score += 50_000;
                 }
+                let name_cue =
+                    matches!(
+                        next_cons,
+                        Some(
+                            "שמים"
+                                | "המפורש"
+                                | "השם"
+                                | "האדם"
+                                | "טוב"
+                                | "חדש"
+                                | "עולם"
+                                | "הקובץ"
+                        )
+                    ) || matches!(prev_cons, Some("על" | "לכבוד" | "בעל" | "בקידוש" | "בשביל"));
+                let place_cue = matches!(
+                    prev_cons,
+                    Some("היה" | "יושב" | "עמד" | "גר" | "נמצא" | "כתוב" | "מופיע" | "אמרו")
+                );
+                if (name_cue && eq_canon(voc, "שֵׁם")) || (place_cue && eq_canon(voc, "שָׁם"))
+                {
+                    *score += 120_000;
+                }
             }
             "סוף" => {
                 if prev_cons == Some("ים") && eq_canon(voc, "סוּף") {
@@ -3395,30 +3417,6 @@ fn rank_with_context(
                     *score += 140_000;
                 } else if !nation_cue && eq_canon(voc, "עִם") {
                     *score += 60_000;
-                }
-            }
-            "שם" => {
-                let name_cue =
-                    matches!(
-                        next_cons,
-                        Some(
-                            "שמים"
-                                | "המפורש"
-                                | "השם"
-                                | "האדם"
-                                | "טוב"
-                                | "חדש"
-                                | "עולם"
-                                | "הקובץ"
-                        )
-                    ) || matches!(prev_cons, Some("על" | "לכבוד" | "בעל" | "בקידוש" | "בשביל"));
-                let place_cue = matches!(
-                    prev_cons,
-                    Some("היה" | "יושב" | "עמד" | "גר" | "נמצא" | "כתוב" | "מופיע" | "אמרו")
-                );
-                if (name_cue && eq_canon(voc, "שֵׁם")) || (place_cue && eq_canon(voc, "שָׁם"))
-                {
-                    *score += 120_000;
                 }
             }
             "כתב" => {
