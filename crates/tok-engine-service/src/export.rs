@@ -267,6 +267,7 @@ fn collect_bookmarks_and_links(
 
     let mut heading_meta: HashMap<tok_core::id::NodeId, (u8, String)> = HashMap::new();
     let mut para_urls: HashMap<tok_core::id::NodeId, Vec<String>> = HashMap::new();
+    let mut para_page_jumps: HashMap<tok_core::id::NodeId, Vec<usize>> = HashMap::new();
     let mut para_xrefs: HashMap<tok_core::id::NodeId, Vec<tok_core::id::NodeId>> = HashMap::new();
 
     for sec in &doc.sections {
@@ -298,8 +299,41 @@ fn collect_bookmarks_and_links(
                         heading_meta.insert(p.id, (level, title.chars().take(120).collect()));
                     }
                 }
-                // Extract HTTP/HTTPS/mailto links from paragraph text
+                // Extract explicit links from formatted spans (web, otzaria, internal jumps, footnotes)
                 let mut urls = Vec::new();
+                let mut page_jumps = Vec::new();
+                for span in &p.spans {
+                    if let Some(ref raw_url) = span.format.link_url {
+                        let url = raw_url.trim();
+                        if url.starts_with("https://")
+                            || url.starts_with("http://")
+                            || url.starts_with("mailto:")
+                            || url.starts_with("otzaria:")
+                        {
+                            if !urls.contains(&url.to_string()) {
+                                urls.push(url.to_string());
+                            }
+                        } else if let Some(rest) = url.strip_prefix("#page=") {
+                            if let Ok(pnum) = rest.parse::<usize>() {
+                                if pnum >= 1 {
+                                    page_jumps.push(pnum - 1);
+                                }
+                            }
+                        } else if let Some(pid_str) = url
+                            .strip_prefix("#para=")
+                            .or_else(|| url.strip_prefix("#note-ref-"))
+                            .or_else(|| url.strip_prefix("#note-"))
+                        {
+                            if let Ok(ulid) = tok_core::id::Ulid::from_string(pid_str) {
+                                para_xrefs
+                                    .entry(p.id)
+                                    .or_default()
+                                    .push(tok_core::id::NodeId(ulid));
+                            }
+                        }
+                    }
+                }
+                // Also detect plain HTTP/HTTPS/mailto links inside paragraph text
                 for token in p.text.split_whitespace() {
                     let cleaned = token.trim_matches(|c: char| {
                         matches!(
@@ -307,15 +341,19 @@ fn collect_bookmarks_and_links(
                             '(' | ')' | '[' | ']' | '<' | '>' | ',' | '.' | ';' | '"' | '\''
                         )
                     });
-                    if cleaned.starts_with("https://")
+                    if (cleaned.starts_with("https://")
                         || cleaned.starts_with("http://")
-                        || cleaned.starts_with("mailto:")
+                        || cleaned.starts_with("mailto:"))
+                        && !urls.contains(&cleaned.to_string())
                     {
                         urls.push(cleaned.to_string());
                     }
                 }
                 if !urls.is_empty() {
                     para_urls.insert(p.id, urls);
+                }
+                if !page_jumps.is_empty() {
+                    para_page_jumps.insert(p.id, page_jumps);
                 }
             }
         }
@@ -375,6 +413,7 @@ fn collect_bookmarks_and_links(
 
     // Create URI and internal GoTo link annotations for matched lines
     let mut seen_uri_para: HashSet<tok_core::id::NodeId> = HashSet::new();
+    let mut seen_page_jump_para: HashSet<tok_core::id::NodeId> = HashSet::new();
     let mut seen_xref_para: HashSet<tok_core::id::NodeId> = HashSet::new();
     for (page_idx, page) in pages.iter().enumerate() {
         let ph = page.dimensions.height;
@@ -401,6 +440,21 @@ fn collect_bookmarks_and_links(
                                 target_y_pt: pdf_y_top,
                                 target_uri: Some(url.clone()),
                             });
+                        }
+                    }
+                }
+                if let Some(target_pages) = para_page_jumps.get(&pid) {
+                    if seen_page_jump_para.insert(pid) {
+                        for &dst_page in target_pages {
+                            if let Some(target_page_box) = pages.get(dst_page) {
+                                links.push(PdfLinkAnnotation {
+                                    source_page_index: page_idx,
+                                    rect,
+                                    target_page_index: dst_page,
+                                    target_y_pt: target_page_box.dimensions.height,
+                                    target_uri: None,
+                                });
+                            }
                         }
                     }
                 }

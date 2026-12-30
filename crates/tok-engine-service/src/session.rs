@@ -81,6 +81,82 @@ fn compute_fonts_dir_fingerprint(dir: &Path) -> Option<FontsDirFingerprint> {
     })
 }
 
+
+/// Returns `true` only when `target_id` exists in both documents and no other field, style,
+/// section property, or sibling paragraph differs between `prev` and `next`.
+fn only_paragraph_changed(
+    prev: &DocumentRoot,
+    next: &DocumentRoot,
+    target_id: NodeId,
+) -> bool {
+    if prev.id != next.id
+        || prev.metadata != next.metadata
+        || prev.paragraph_styles != next.paragraph_styles
+        || prev.character_styles != next.character_styles
+        || prev.outline != next.outline
+        || prev.cross_references != next.cross_references
+        || prev.running_header != next.running_header
+        || prev.footnote_apparatus != next.footnote_apparatus
+        || prev.footnote_apparatuses != next.footnote_apparatuses
+        || prev.grep_rules != next.grep_rules
+        || prev.dependency_tracker != next.dependency_tracker
+        || prev.multi_flow_anchors != next.multi_flow_anchors
+        || prev.commentary_sync_mode != next.commentary_sync_mode
+        || prev.master_pages != next.master_pages
+        || prev.track_changes_enabled != next.track_changes_enabled
+        || prev.track_changes_view != next.track_changes_view
+        || prev.sections.len() != next.sections.len()
+    {
+        return false;
+    }
+
+    let mut found_target = false;
+    for (ps, ns) in prev.sections.iter().zip(next.sections.iter()) {
+        if ps.id != ns.id
+            || ps.name != ns.name
+            || ps.page_style != ns.page_style
+            || ps.layout_kind != ns.layout_kind
+            || ps.column_proportions != ns.column_proportions
+            || ps.expansion_flow_id != ns.expansion_flow_id
+            || ps.anchors != ns.anchors
+            || ps.start_on_odd_page != ns.start_on_odd_page
+            || ps.page_break_mode != ns.page_break_mode
+            || ps.column_count != ns.column_count
+            || ps.column_gutter_pt != ns.column_gutter_pt
+            || ps.column_distribution != ns.column_distribution
+            || ps.draw_column_rule != ns.draw_column_rule
+            || ps.sidenote_config != ns.sidenote_config
+            || ps.running_header != ns.running_header
+            || ps.master_page_id != ns.master_page_id
+            || ps.frame_graph != ns.frame_graph
+            || ps.flows.len() != ns.flows.len()
+        {
+            return false;
+        }
+        for (pf, nf) in ps.flows.iter().zip(ns.flows.iter()) {
+            if pf.id != nf.id
+                || pf.flow_type != nf.flow_type
+                || pf.width_ratio != nf.width_ratio
+                || pf.placement_role != nf.placement_role
+                || pf.paragraphs.len() != nf.paragraphs.len()
+            {
+                return false;
+            }
+            for (pp, np) in pf.paragraphs.iter().zip(nf.paragraphs.iter()) {
+                if pp.id != np.id {
+                    return false;
+                }
+                if pp.id == target_id {
+                    found_target = true;
+                } else if pp != np {
+                    return false;
+                }
+            }
+        }
+    }
+    found_target
+}
+
 fn is_single_section_multi_flow(doc: &DocumentRoot) -> bool {
     if doc.sections.len() != 1 {
         return false;
@@ -463,17 +539,28 @@ impl WorkspaceSession {
             self.last_pages.clear();
         }
 
+        // Verify modified_node_id truly represents the only change vs self.document so a stale
+        // node id from a previous edit can never short-circuit the zero-cascade fast path.
+        let verified_modified_id = match (modified_node_id, self.document.as_ref()) {
+            (Some(target_id), Some(prev_doc))
+                if only_paragraph_changed(prev_doc.root(), &root, target_id) =>
+            {
+                Some(target_id)
+            }
+            _ => None,
+        };
+
         let (pages, diag) = if is_single_section_multi_flow(&root) {
             let prev_owned = self.last_pages_owned();
             let (p, d) = self.engine.typeset_document_multi_flow_incremental(
                 &root,
                 &prev_owned,
-                modified_node_id,
+                verified_modified_id,
             );
             (p.into_iter().map(Arc::new).collect(), d)
         } else {
             self.engine
-                .typeset_document_incremental_arcs(&root, &self.last_pages, modified_node_id)
+                .typeset_document_incremental_arcs(&root, &self.last_pages, verified_modified_id)
         };
 
         let root_id = root.id;

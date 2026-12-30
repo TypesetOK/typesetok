@@ -1582,7 +1582,9 @@ impl TypesettingEngine {
                                 }
                             }
                         };
-                        let y = (frame.rect.y + line.baseline_y - line.height).max(frame.rect.y);
+                        let x = x + img.offset_x_pt;
+                        let y = (frame.rect.y + line.baseline_y - line.height).max(frame.rect.y)
+                            + img.offset_y_pt;
                         page.images.push(PlacedImageBox {
                             asset_path: img.asset_path.clone(),
                             rect: PhysicalRect::new(x, y, w, h),
@@ -1604,6 +1606,7 @@ impl TypesettingEngine {
                             rotation_deg: img.rotation_deg,
                             crop: img.crop,
                             border: img.border.clone(),
+                            opacity: img.opacity.clamp(0.0, 1.0),
                         });
                     }
                 }

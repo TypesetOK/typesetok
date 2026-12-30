@@ -863,7 +863,12 @@ impl ColumnBalanceSolver {
                     );
                     placed_images.push(PlacedImageBox {
                         asset_path: img.asset_path.clone(),
-                        rect: PhysicalRect::new(x, line_top, w, h),
+                        rect: PhysicalRect::new(
+                            x + img.offset_x_pt,
+                            line_top + img.offset_y_pt,
+                            w,
+                            h,
+                        ),
                         intrinsic_width_px: img.intrinsic_width_px,
                         intrinsic_height_px: img.intrinsic_height_px,
                         effective_dpi_x: if w > 0.0 {
@@ -882,6 +887,7 @@ impl ColumnBalanceSolver {
                         rotation_deg: img.rotation_deg,
                         crop: img.crop,
                         border: img.border.clone(),
+                        opacity: img.opacity.clamp(0.0, 1.0),
                     });
                 }
                 if let Some(orn) = &item.ornament {

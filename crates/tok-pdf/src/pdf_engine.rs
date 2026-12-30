@@ -927,6 +927,27 @@ impl PdfPrePressEngine {
             gs.overprint_mode(pdf_writer::types::OverprintMode::OverrideAllColorants);
             gs.finish();
         }
+        let mut opacity_gs_map: BTreeMap<u8, (String, Ref)> = BTreeMap::new();
+        if !matches!(options.standard, PdfXStandard::PdfX1a2001) {
+            for p_box in iter_pages {
+                for placed_img in &p_box.images {
+                    let op = placed_img.opacity.clamp(0.0, 1.0);
+                    if op < 0.999 {
+                        let pct = (op * 100.0).round() as u8;
+                        opacity_gs_map.entry(pct).or_insert_with(|| {
+                            let r = alloc();
+                            let name = format!("GS_A{pct}");
+                            let alpha = (pct as f32 / 100.0).clamp(0.0, 1.0);
+                            let mut gs = pdf.ext_graphics(r);
+                            gs.pair(Name(b"ca"), alpha);
+                            gs.pair(Name(b"CA"), alpha);
+                            gs.finish();
+                            (name, r)
+                        });
+                    }
+                }
+            }
+        }
         let register_spot = |color: &Color,
                              map: &mut BTreeMap<String, (String, Ref, CmykColor)>,
                              alloc: &mut dyn FnMut() -> Ref| {
@@ -1122,6 +1143,7 @@ impl PdfPrePressEngine {
                     &color_transform,
                     &spot_colors,
                     &image_xobjects,
+                    &opacity_gs_map,
                     &options.ornament_assets,
                     &embedded,
                     &registry,
@@ -1164,7 +1186,8 @@ impl PdfPrePressEngine {
                     if !matches!(options.standard, PdfXStandard::PdfX1a2001)
                         && (uri.starts_with("https://")
                             || uri.starts_with("http://")
-                            || uri.starts_with("mailto:"))
+                            || uri.starts_with("mailto:")
+                            || uri.starts_with("otzaria:"))
                     {
                         let annot_id = alloc();
                         let mut annot = pdf.annotation(annot_id);
@@ -1238,6 +1261,9 @@ impl PdfPrePressEngine {
                 let mut gs_dict = resources.ext_g_states();
                 gs_dict.pair(Name(b"GS_OP"), gs_op_ref);
                 gs_dict.pair(Name(b"GS_Normal"), gs_normal_ref);
+                for (name, gs_ref) in opacity_gs_map.values() {
+                    gs_dict.pair(Name(name.as_bytes()), *gs_ref);
+                }
                 gs_dict.finish();
             }
             if !image_xobjects.is_empty() {
@@ -1601,6 +1627,7 @@ impl PdfPrePressEngine {
         color_transform: &IccColorTransform,
         spot_colors: &BTreeMap<String, (String, Ref, CmykColor)>,
         image_xobjects: &BTreeMap<String, (String, Ref)>,
+        opacity_gs_map: &BTreeMap<u8, (String, Ref)>,
         ornament_assets: &BTreeMap<String, String>,
         embedded: &[EmbeddedFont],
         registry: &FontRegistry<'_>,
@@ -1691,6 +1718,12 @@ impl PdfPrePressEngine {
                 let cx = pdf_x + w * 0.5;
                 let cy = pdf_y + h * 0.5;
                 content.save_state();
+                if placed_img.opacity < 0.999 {
+                    let pct = (placed_img.opacity.clamp(0.0, 1.0) * 100.0).round() as u8;
+                    if let Some((gs_name, _)) = opacity_gs_map.get(&pct) {
+                        content.set_parameters(Name(gs_name.as_bytes()));
+                    }
+                }
                 if let Some(sx) = spine_clip_x {
                     let center_x = placed_img.rect.x + placed_img.rect.width * 0.5;
                     let (clip_x, clip_w) = if center_x < sx {
@@ -3239,6 +3272,7 @@ mod tests {
             rotation_deg: 0.0,
             crop: None,
             border: None,
+            opacity: 1.0,
         });
         page.ornaments.push(PlacedOrnamentBox {
             ornament_id: "crown_torah".to_string(),
@@ -3333,6 +3367,7 @@ mod tests {
                 color: "#336699".to_string(),
                 radius_pt: 0.0,
             }),
+            opacity: 1.0,
         });
         let mut assets = BTreeMap::new();
         assets.insert("images/rot.png".to_string(), png);

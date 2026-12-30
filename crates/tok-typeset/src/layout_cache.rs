@@ -279,6 +279,9 @@ impl ParagraphLayoutCache {
                 border.color.hash(&mut hasher);
                 border.radius_pt.to_bits().hash(&mut hasher);
             }
+            img.opacity.to_bits().hash(&mut hasher);
+            img.offset_x_pt.to_bits().hash(&mut hasher);
+            img.offset_y_pt.to_bits().hash(&mut hasher);
         }
         for note in &p.inline_notes {
             note.id.hash(&mut hasher);

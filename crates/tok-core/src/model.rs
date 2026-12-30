@@ -109,6 +109,16 @@ pub struct ImageAttachment {
     pub crop: Option<ImageCropRect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub border: Option<ImageBorderStyle>,
+    #[serde(default = "default_image_opacity")]
+    pub opacity: f32,
+    #[serde(default)]
+    pub offset_x_pt: f32,
+    #[serde(default)]
+    pub offset_y_pt: f32,
+}
+
+fn default_image_opacity() -> f32 {
+    1.0
 }
 
 fn is_default_page_fill(v: &ImagePageFill) -> bool {

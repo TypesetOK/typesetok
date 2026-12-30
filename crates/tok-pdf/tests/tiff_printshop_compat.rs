@@ -571,6 +571,7 @@ fn printshop_multipage_tiff_tiled_planar_16bit_and_pdf_export() {
         rotation_deg: 0.0,
         crop: None,
         border: None,
+        opacity: 1.0,
     });
     page_box.images.push(PlacedImageBox {
         asset_path: "images/plates.tif#page=3".to_string(),
@@ -585,6 +586,7 @@ fn printshop_multipage_tiff_tiled_planar_16bit_and_pdf_export() {
         rotation_deg: 0.0,
         crop: None,
         border: None,
+        opacity: 1.0,
     });
 
     let mut image_assets = BTreeMap::new();

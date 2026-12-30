@@ -713,6 +713,7 @@ mod tests {
                     color: "#222222".to_string(),
                     radius_pt: 3.0,
                 }),
+                opacity: 1.0,
             }],
             ..Default::default()
         };

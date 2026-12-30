@@ -239,6 +239,12 @@ pub struct PlacedImageBox {
     pub crop: Option<tok_core::model::ImageCropRect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub border: Option<tok_core::model::ImageBorderStyle>,
+    #[serde(default = "default_placed_image_opacity")]
+    pub opacity: f32,
+}
+
+fn default_placed_image_opacity() -> f32 {
+    1.0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
