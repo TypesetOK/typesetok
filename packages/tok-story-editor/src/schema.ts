@@ -606,12 +606,24 @@ export const marks: Record<string, MarkSpec> = {
       const attrs: Record<string, string> = {};
       const rawUrl = mark.attrs.linkUrl ? String(mark.attrs.linkUrl).trim() : '';
       const safeUrl = rawUrl && /^(https?:|mailto:|otzaria:|#|\/)/i.test(rawUrl) ? rawUrl : '';
+      const classes: string[] = [];
       if (safeUrl) {
         attrs.href = safeUrl;
+        attrs['data-link-url'] = safeUrl;
+        attrs.title = safeUrl;
+        classes.push('tok-smart-link');
+        if (/^otzaria:/i.test(safeUrl)) {
+          classes.push('tok-otzaria-link');
+        } else if (safeUrl.startsWith('#note-')) {
+          classes.push('tok-footnote-link');
+        }
       }
       if (mark.attrs.linkMeta) {
         attrs['data-link-meta'] = JSON.stringify(mark.attrs.linkMeta);
-        attrs.class = 'tok-ref-link';
+        classes.push('tok-ref-link');
+      }
+      if (classes.length > 0) {
+        attrs.class = classes.join(' ');
       }
       return [safeUrl ? 'a' : 'span', attrs, 0];
     }

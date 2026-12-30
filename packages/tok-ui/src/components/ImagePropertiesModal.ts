@@ -13,6 +13,11 @@ export interface ImageWrapSettings {
   borderWidthPt: number;
   borderColor: string;
   borderRadiusPt: number;
+  opacity: number;
+  widthPt?: number;
+  heightPt?: number;
+  offsetXPt?: number;
+  offsetYPt?: number;
 }
 
 export interface ImagePropertiesModalCallbacks {
@@ -159,6 +164,35 @@ export class ImagePropertiesModal {
       grid1.appendChild(mkNum(t('imagePropsStandoff'), s.standoffPt, 0, 72, 1, (n) => (s.standoffPt = n)));
       grid1.appendChild(mkNum(t('imagePropsRotation'), s.rotationDeg, -180, 180, 1, (n) => (s.rotationDeg = n)));
       body.appendChild(grid1);
+
+      const isHe = i18n.getLanguage() === 'he';
+      const opWrap = el('div', 'tok-field');
+      const opLabel = el('label', 'tok-field-label', undefined, `${isHe ? 'שקיפות' : 'Opacity'}: ${Math.round(s.opacity)}%`);
+      const opRange = el('input', undefined, {
+        type: 'range',
+        min: '5',
+        max: '100',
+        step: '1',
+        value: String(Math.round(s.opacity)),
+        style: 'width:100%;'
+      }) as HTMLInputElement;
+      opRange.oninput = () => {
+        const n = Math.max(5, Math.min(100, parseFloat(opRange.value) || 100));
+        s.opacity = n;
+        opLabel.textContent = `${isHe ? 'שקיפות' : 'Opacity'}: ${Math.round(n)}%`;
+      };
+      opWrap.appendChild(opLabel);
+      opWrap.appendChild(opRange);
+      body.appendChild(opWrap);
+
+      const posGrid = el('div', undefined, {
+        style: 'display:grid;grid-template-columns:repeat(4,1fr);gap:8px;',
+      });
+      posGrid.appendChild(mkNum(isHe ? 'רוחב (pt)' : 'Width (pt)', Math.round(s.widthPt ?? 160), 12, 800, 1, (n) => (s.widthPt = n)));
+      posGrid.appendChild(mkNum(isHe ? 'גובה (pt)' : 'Height (pt)', Math.round(s.heightPt ?? 120), 12, 800, 1, (n) => (s.heightPt = n)));
+      posGrid.appendChild(mkNum(isHe ? 'הזזה X (pt)' : 'Offset X (pt)', Math.round(s.offsetXPt ?? 0), -500, 500, 1, (n) => (s.offsetXPt = n)));
+      posGrid.appendChild(mkNum(isHe ? 'הזזה Y (pt)' : 'Offset Y (pt)', Math.round(s.offsetYPt ?? 0), -500, 500, 1, (n) => (s.offsetYPt = n)));
+      body.appendChild(posGrid);
 
       body.appendChild(el('strong', undefined, { style: 'font-size:13px;' }, t('imagePropsCropTitle')));
       const cropGrid = el('div', undefined, {
