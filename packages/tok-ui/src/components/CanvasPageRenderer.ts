@@ -218,6 +218,26 @@ export class CanvasPageRenderer {
       }
     }
 
+    // Draw closed vector polygon frame boundaries
+    if (page.polygon_frames && page.polygon_frames.length > 0) {
+      for (const pf of page.polygon_frames) {
+        if (!Array.isArray(pf.vertices) || pf.vertices.length < 3) continue;
+        const sw = pf.stroke_width_pt ?? 0.5;
+        if (sw <= 0) continue;
+        ctx.save();
+        ctx.lineWidth = sw;
+        ctx.strokeStyle = safeCssColor(colorJsonToCss(pf.stroke_color ?? undefined)) || '#1C1B18';
+        ctx.beginPath();
+        ctx.moveTo(pf.vertices[0][0], pf.vertices[0][1]);
+        for (let i = 1; i < pf.vertices.length; i++) {
+          ctx.lineTo(pf.vertices[i][0], pf.vertices[i][1]);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     // Draw footnote apparatus separator rules and text frames
     const footnoteFrameIds = (page.frames || [])
       .filter((f) => {
@@ -308,6 +328,16 @@ export class CanvasPageRenderer {
   }
 
   private drawOrnamentBox(ctx: CanvasRenderingContext2D, orn: PlacedOrnamentBox): void {
+    const assetPath = typeof orn.asset_path === 'string' ? orn.asset_path.trim() : '';
+    if (assetPath) {
+      const readyAsset = loadCachedImage(assetPath, () => this.scheduleRepaint());
+      if (readyAsset) {
+        ctx.drawImage(readyAsset, orn.rect.x, orn.rect.y, orn.rect.width, orn.rect.height);
+        return;
+      }
+      // Avoid flashing the wrong catalog ornament while a custom asset is loading.
+      return;
+    }
     const cssColor = safeCssColor(colorJsonToCss(orn.color)) || '#1C1B18';
     const ready = loadCachedOrnamentImage(orn.ornament_id, cssColor, () => this.scheduleRepaint());
     if (ready) {

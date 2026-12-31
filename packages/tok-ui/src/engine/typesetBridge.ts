@@ -154,6 +154,14 @@ export interface PlacedOrnamentBox {
   color: ColorJson;
 }
 
+export interface PlacedPolygonFrame {
+  frame_id: string;
+  flow_id: string;
+  vertices: [number, number][];
+  stroke_width_pt?: number | null;
+  stroke_color?: ColorJson | null;
+}
+
 export type DiagnosticSeverity = 'Info' | 'Warning' | 'Error';
 
 export interface WaiverRecord {
@@ -228,6 +236,7 @@ export interface PageLayoutBox {
   column_rules?: [number, number, number, number][];
   images?: PlacedImageBox[];
   ornaments?: PlacedOrnamentBox[];
+  polygon_frames?: PlacedPolygonFrame[];
   diagnostics?: LayoutDiagnostic[];
   running_header?: RunningHeaderBox | null;
 }
@@ -770,10 +779,14 @@ export function layoutToPageDescriptors(
       .filter((orn) => !orn.ornament_id.startsWith('folio_'))
       .map((orn) => {
         const cssColor = safeCssColor(colorJsonToCss(orn.color)) || '#1C1B18';
-        const svgInner = renderInlineOrnamentSvg(orn.ornament_id, {
-          className: 'tok-placed-ornament-svg'
-        });
-        return `<div class="tok-placed-ornament" data-ornament-id="${escapeHtml(orn.ornament_id)}" style="position: absolute; left: ${orn.rect.x.toFixed(2)}pt; top: ${orn.rect.y.toFixed(2)}pt; width: ${orn.rect.width.toFixed(2)}pt; height: ${orn.rect.height.toFixed(2)}pt; color: ${cssColor}; display: flex; align-items: center; justify-content: center; pointer-events: none;">${svgInner}</div>`;
+        const assetPath = typeof orn.asset_path === 'string' ? orn.asset_path.trim() : '';
+        const isSafeAsset = assetPath.length > 0 && !/^\s*(javascript|vbscript):/i.test(assetPath);
+        const innerHtml = isSafeAsset
+          ? `<img src="${escapeHtml(assetPath)}" alt="${escapeHtml(orn.ornament_id)}" style="width:100%;height:100%;object-fit:contain;display:block;" />`
+          : renderInlineOrnamentSvg(orn.ornament_id, {
+              className: 'tok-placed-ornament-svg'
+            });
+        return `<div class="tok-placed-ornament" data-ornament-id="${escapeHtml(orn.ornament_id)}"${isSafeAsset ? ` data-asset-path="${escapeHtml(assetPath)}"` : ''} style="position: absolute; left: ${orn.rect.x.toFixed(2)}pt; top: ${orn.rect.y.toFixed(2)}pt; width: ${orn.rect.width.toFixed(2)}pt; height: ${orn.rect.height.toFixed(2)}pt; color: ${cssColor}; display: flex; align-items: center; justify-content: center; pointer-events: none;">${innerHtml}</div>`;
       })
       .join('\n');
 
@@ -802,10 +815,24 @@ export function layoutToPageDescriptors(
       }
     }
 
+    const polygonFramesHtml = (pageBox.polygon_frames || [])
+      .filter((pf) => Array.isArray(pf.vertices) && pf.vertices.length >= 3)
+      .map((pf) => {
+        const pts = pf.vertices.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
+        const sw = pf.stroke_width_pt ?? 0.5;
+        const stroke = safeCssColor(colorJsonToCss(pf.stroke_color ?? undefined)) || '#1C1B18';
+        return `<polygon points="${pts}" fill="none" stroke="${stroke}" stroke-width="${sw.toFixed(2)}" />`;
+      })
+      .join('');
+    const polygonsOverlayHtml = polygonFramesHtml
+      ? `<svg class="tok-polygon-frames-layer" viewBox="0 0 ${pageBox.dimensions.width.toFixed(2)} ${pageBox.dimensions.height.toFixed(2)}" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;">${polygonFramesHtml}</svg>`
+      : '';
+
     const htmlContent = `
       <div class="tok-page-layout-rust" data-page-index="${pageIndex}" style="position: relative; width: 100%; height: 100%; overflow: hidden;">
         ${runningHeaderHtml}
         ${columnRulesHtml}
+        ${polygonsOverlayHtml}
         ${imagesHtml}
         ${ornamentsHtml}
         ${framesHtml}
