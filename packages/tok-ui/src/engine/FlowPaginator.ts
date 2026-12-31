@@ -1073,7 +1073,8 @@ export class FlowPaginator {
       rightTitle,
       rightClass,
       rightParas,
-      notesParas
+      notesParas,
+      lShapeCommentary
     } = params;
 
     const renderParas = (paras: StoryParagraph[]) =>
@@ -1123,7 +1124,7 @@ export class FlowPaginator {
       `;
     }
 
-    // Authentic Vilna Shas 4-line opening commentary bridge above the 3-column core.
+    // Authentic traditional 4-line opening commentary bridge above the 3-column core.
     const showBridge = gemaraParas.length > 0 && rightParas.length > 0 && leftParas.length > 0;
     const bridgeRightHead = showBridge ? rightParas.slice(0, 1) : [];
     const bridgeLeftHead = showBridge ? leftParas.slice(0, 1) : [];
@@ -1170,6 +1171,13 @@ export class FlowPaginator {
             </div>
           </div>
         </div>
+
+        ${lShapeCommentary ? `
+          <div class="tok-talmud-expansion tok-lshape-box" data-expansion-mode="half" style="flex: none; display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; border-top: 0.5px dashed var(--tok-ink-rule); padding-top: 4px; font-size: 9.5px; color: var(--tok-ink-soft);">
+            <div style="text-align: center; font-weight: 700;">${rightTitle} (המשך)</div>
+            <div style="text-align: center; font-weight: 700;">${leftTitle} — צורת הדף</div>
+          </div>
+        ` : ''}
 
         ${notesParas.length > 0 ? `
           <div class="tok-interactive-frame tok-col-notes" data-frame-id="frame-notes-${pageIndex}" data-flow-id="notes" style="flex: none; max-height: 90px; border-top: 0.75px solid var(--tok-ink-rule); padding-top: 4px; overflow: hidden;">
