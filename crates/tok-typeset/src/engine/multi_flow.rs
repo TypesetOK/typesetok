@@ -101,11 +101,12 @@ impl TypesettingEngine {
 
         // Dispatch classic Talmud / Tzurat HaDaf documents to the authentic 4-band solver
         // (top 4-line commentary bridge, RTL spine-relative sides, 50/50 -> 100% expansion).
-        let has_anchored_fn_flow = flow_specs.iter().any(|s| {
-            crate::multi_flow::is_bottom_band_spec(s)
-                && !first_sec.anchors.anchor_to_commentaries.is_empty()
-        });
-        if !has_anchored_fn_flow
+        let has_multi_flow_anchors = !first_sec.anchors.anchor_to_commentaries.is_empty()
+            || doc
+                .multi_flow_anchors
+                .as_ref()
+                .is_some_and(|m| !m.anchor_to_commentaries.is_empty());
+        if !has_multi_flow_anchors
             && Self::should_use_tzurat_hadaf_solver(
                 doc,
                 first_sec,
