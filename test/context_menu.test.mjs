@@ -12,6 +12,7 @@ const root = process.cwd();
 const dom = new JSDOM('<!DOCTYPE html><html dir="rtl" lang="he"><head></head><body></body></html>', {
   url: 'http://localhost:3000/',
 });
+dom.window.localStorage.setItem('tok_lang', 'he');
 
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;

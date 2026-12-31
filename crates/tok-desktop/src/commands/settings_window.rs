@@ -32,7 +32,10 @@ pub fn tok_read_settings(state: State<'_, AppState>) -> Result<BTreeMap<String, 
 }
 
 fn should_refresh_jumplist_key(key: &str) -> bool {
-    matches!(key, "tok_recent_projects" | "tok_lang" | "tok_language" | "language")
+    matches!(
+        key,
+        "tok_recent_projects" | "tok_lang" | "tok_language" | "language"
+    )
 }
 
 fn trigger_jumplist_refresh(snapshot: BTreeMap<String, String>, install_lang: Option<String>) {

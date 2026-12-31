@@ -126,10 +126,7 @@ pub fn read_install_registry() -> InstallRegistryInfo {
 /// Maps a locale tag or POSIX locale value to `"he"` (Hebrew) or `"en"` (all other languages).
 #[allow(dead_code)]
 pub fn parse_language_tag(tag: &str) -> &'static str {
-    let norm = tag
-        .trim()
-        .to_ascii_lowercase()
-        .replace('_', "-");
+    let norm = tag.trim().to_ascii_lowercase().replace('_', "-");
     let base = norm.split(['.', '@', ';']).next().unwrap_or("");
     if base == "he" || base.starts_with("he-") || base == "iw" || base.starts_with("iw-") {
         "he"
@@ -1057,7 +1054,18 @@ mod tests {
         for tag in ["he", "HE", "he-IL", "he_IL.UTF-8", "iw", "iw-IL"] {
             assert_eq!(parse_language_tag(tag), "he", "expected he for {tag}");
         }
-        for tag in ["", "en", "en-US", "fr-FR", "ru_RU.UTF-8", "ar-SA", "de", "es-ES", "C", "POSIX"] {
+        for tag in [
+            "",
+            "en",
+            "en-US",
+            "fr-FR",
+            "ru_RU.UTF-8",
+            "ar-SA",
+            "de",
+            "es-ES",
+            "C",
+            "POSIX",
+        ] {
             assert_eq!(parse_language_tag(tag), "en", "expected en for {tag}");
         }
     }
