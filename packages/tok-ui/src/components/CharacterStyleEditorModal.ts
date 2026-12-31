@@ -1,7 +1,8 @@
 import { i18n } from '../i18n';
 import { el, iconButton, button, switchRow } from '../ui';
 import { ModalController } from './ModalController';
-import { FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR, getAvailableFonts, getSafeFontStack } from '../fonts';
+import { createFontPicker } from './FontPicker';
+import { FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR, getSafeFontStack } from '../fonts';
 
 export interface CharacterStyleToken {
   id: string;
@@ -151,18 +152,16 @@ export class CharacterStyleEditorModal {
 
       const fontWrap = el('div', 'tok-field');
       fontWrap.appendChild(el('label', 'tok-field-label', undefined, isHe ? 'גופן (אופציונלי — ריק יורש מהפסקה)' : 'Font (empty inherits)'));
-      const fontSel = el('select', 'tok-select') as HTMLSelectElement;
-      fontSel.appendChild(el('option', undefined, { value: '' }, isHe ? 'ירושה מהפסקה' : 'Inherit from paragraph'));
-      for (const f of getAvailableFonts()) {
-        const opt = el('option', undefined, { value: f.family }, f.label) as HTMLOptionElement;
-        if (cur.fontFamily === f.family) opt.selected = true;
-        fontSel.appendChild(opt);
-      }
-      fontSel.onchange = () => {
-        cur.fontFamily = fontSel.value || undefined;
-        updatePreview();
-      };
-      fontWrap.appendChild(fontSel);
+      const fontPicker = createFontPicker({
+        value: cur.fontFamily || '',
+        ariaLabel: isHe ? 'גופן' : 'Font',
+        emptyOption: { value: '', label: isHe ? 'ירושה מהפסקה' : 'Inherit from paragraph' },
+        onChange: (family) => {
+          cur.fontFamily = family || undefined;
+          updatePreview();
+        }
+      });
+      fontWrap.appendChild(fontPicker.element);
       editCol.appendChild(fontWrap);
 
       const grid = el('div', 'tok-two-col-grid');

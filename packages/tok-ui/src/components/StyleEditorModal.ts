@@ -1,8 +1,9 @@
 import { i18n, t } from '../i18n';
 import { el, iconButton, button } from '../ui';
 import { ModalController } from './ModalController';
+import { createFontPicker } from './FontPicker';
 import { MultiFlowItem, StyleToken } from '../types';
-import { FONT_WEIGHT_REGULAR, getAvailableFonts, getSafeFontStack } from '../fonts';
+import { FONT_WEIGHT_REGULAR, getSafeFontStack } from '../fonts';
 
 export interface StyleEditorModalCallbacks {
   onSave: (style: StyleToken, isNew: boolean) => void;
@@ -172,20 +173,15 @@ export class StyleEditorModal {
     body.appendChild(twoCol(fieldRow(isHe ? 'שם הסגנון' : 'Style Name', nameInput), fieldRow(isHe ? 'שיוך לתזרים' : 'Target Flow', flowSel)));
 
     // Row 2: Font Family + Font Weight
-    const fontSel = el('select', 'tok-select') as HTMLSelectElement;
-    const fonts = getAvailableFonts();
-    if (!fonts.some((f) => f.family.toLowerCase() === d.fontFamily.toLowerCase())) {
-      fontSel.appendChild(el('option', undefined, { value: d.fontFamily }, d.fontFamily));
-    }
-    for (const f of fonts) {
-      const opt = el('option', undefined, { value: f.family }, f.label);
-      if (f.family.toLowerCase() === d.fontFamily.toLowerCase()) opt.selected = true;
-      fontSel.appendChild(opt);
-    }
-    fontSel.addEventListener('change', () => {
-      d.fontFamily = fontSel.value;
-      syncPreview();
+    const fontPicker = createFontPicker({
+      value: d.fontFamily,
+      ariaLabel: isHe ? 'גופן' : 'Font Family',
+      onChange: (family) => {
+        d.fontFamily = family;
+        syncPreview();
+      }
     });
+    const fontSel = fontPicker.element;
 
     const weightSel = el('select', 'tok-select') as HTMLSelectElement;
     const weights = [
