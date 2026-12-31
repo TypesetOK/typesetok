@@ -71,6 +71,7 @@ pub use torah_index::{
 };
 pub use transaction::{AtomicOperation, CompoundTransaction, TransactionStack};
 pub use translate::{
-    count_words, detect_language, GlossaryEntry, TranslateOptions, TranslateStats,
-    TranslationLanguage,
+    count_words, detect_language, GlossaryEntry, OfflineModelInfo, OfflineModelStatus,
+    OfflineTranslationRunner, TranslateOptions, TranslateStats, TranslationError,
+    TranslationLanguage, TranslationProgress, TranslationProviderTrait, TranslationSegment,
 };

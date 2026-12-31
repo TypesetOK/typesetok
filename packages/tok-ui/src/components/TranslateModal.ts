@@ -16,7 +16,8 @@ export type TranslateProviderId =
   | 'openai_compatible'
   | 'anthropic'
   | 'gemini'
-  | 'use_ai_config';
+  | 'use_ai_config'
+  | 'offline_local';
 
 export interface TranslateContext {
   activeFlowId: string;
@@ -219,6 +220,24 @@ const PROVIDER_GUIDES: Record<TranslateProviderId, ProviderGuide> = {
     ],
     stepsEn: [
       'This option automatically reuses the provider, model, and API key already configured in TypesetOK AI Assistant.',
+    ],
+  },
+  offline_local: {
+    label: 'אופליין מקומי (תשתית מוכנה — ללא מודל מותקן) / Local Offline (Infrastructure Ready)',
+    url: '',
+    defaultBaseUrl: '',
+    defaultModel: '',
+    needsKey: false,
+    showBaseUrl: false,
+    showModel: false,
+    showRegion: false,
+    stepsHe: [
+      'תשתית התרגום האופליין מוכנה (ניהול מודלים מקומיים, שמירת עיצוב/spans, מטמון וביטול).',
+      'כרגע לא הוטמעו משקלי מודל אופליין בתוכנה — לפעולה מלאה יש לבחור בספק API מקוון או שרת מקומי (LibreTranslate / Ollama).',
+    ],
+    stepsEn: [
+      'Offline translation infrastructure is ready (model registry, span preservation, caching, cancellation).',
+      'No local model weights are bundled yet — select an online API provider or a self-hosted endpoint (LibreTranslate / Ollama) for active translation.',
     ],
   },
 };

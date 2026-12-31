@@ -57,6 +57,7 @@ pub enum TranslateProvider {
     Anthropic,
     Gemini,
     UseAiConfig,
+    OfflineLocal,
 }
 
 impl TranslateProvider {
@@ -69,6 +70,7 @@ impl TranslateProvider {
             Some("anthropic") | Some("claude") => Self::Anthropic,
             Some("gemini") => Self::Gemini,
             Some("use_ai_config") | Some("ai") => Self::UseAiConfig,
+            Some("offline_local") | Some("offline") => Self::OfflineLocal,
             _ => Self::GoogleTranslate,
         }
     }
@@ -88,7 +90,7 @@ impl TranslateProvider {
             Self::OpenaiCompatible => DEFAULT_OPENAI_BASE_URL,
             Self::Anthropic => DEFAULT_ANTHROPIC_BASE_URL,
             Self::Gemini => DEFAULT_GEMINI_BASE_URL,
-            Self::UseAiConfig => "",
+            Self::UseAiConfig | Self::OfflineLocal => "",
         }
     }
 
@@ -109,9 +111,43 @@ impl TranslateProvider {
     }
 
     pub fn requires_api_key(self) -> bool {
-        !matches!(self, Self::Libretranslate | Self::UseAiConfig)
+        !matches!(
+            self,
+            Self::Libretranslate | Self::UseAiConfig | Self::OfflineLocal
+        )
     }
 }
+
+/// Returns the canonical local directory where offline translation model packs are stored.
+#[allow(dead_code)]
+pub fn offline_models_dir(app_data_dir: &std::path::Path) -> std::path::PathBuf {
+    app_data_dir.join("translation_models")
+}
+
+/// Enumerates installed offline translation model manifests under `dir`.
+/// Does not download or bundle model weights automatically.
+#[allow(dead_code)]
+pub fn list_offline_models(dir: &std::path::Path) -> Vec<tok_core::OfflineModelInfo> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut models = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        if let Ok(raw) = std::fs::read_to_string(&path) {
+            if let Ok(info) = serde_json::from_str::<tok_core::OfflineModelInfo>(&raw) {
+                models.push(info);
+            }
+        }
+    }
+    models
+}
+
+pub const OFFLINE_NOT_INSTALLED_MESSAGE: &str =
+    "תשתית אופליין מוכנה — כרגע פעיל תרגום מקוון באמצעות API בלבד (לא מותקן מודל אופליין מקומי).";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -767,6 +803,17 @@ pub async fn translate_batch(
     opts: &TranslateOptions,
 ) -> Result<BatchTranslateOutcome, String> {
     let start = Instant::now();
+    if TranslateProvider::parse(
+        settings_map
+            .get(SETTING_TRANSLATE_PROVIDER)
+            .map(String::as_str),
+    ) == TranslateProvider::OfflineLocal
+    {
+        return Err(tok_core::TranslationError::OfflineModelNotInstalled {
+            message: OFFLINE_NOT_INSTALLED_MESSAGE.to_string(),
+        }
+        .to_string());
+    }
     let cfg = resolve_config(settings_map)?;
     let safer_mode = is_safer_environment();
     let client = get_cached_http_client(TRANSLATE_TIMEOUT_SECS, safer_mode)?;
@@ -962,5 +1009,23 @@ mod tests {
             TranslateProvider::Deepl.default_base_url(Some("abc")),
             DEFAULT_DEEPL_PRO_URL
         );
+    }
+
+    #[test]
+    fn offline_local_provider_returns_clear_not_installed_error() {
+        let mut settings = BTreeMap::new();
+        settings.insert(
+            SETTING_TRANSLATE_PROVIDER.to_string(),
+            "offline_local".to_string(),
+        );
+        let dir = offline_models_dir(std::path::Path::new("nonexistent_tok_test_dir"));
+        assert!(list_offline_models(&dir).is_empty());
+        let err = tauri::async_runtime::block_on(translate_batch(
+            &settings,
+            &["שלום".to_string()],
+            &TranslateOptions::default(),
+        ))
+        .expect_err("offline without installed model must return clear status");
+        assert!(err.contains("תשתית אופליין מוכנה"));
     }
 }
