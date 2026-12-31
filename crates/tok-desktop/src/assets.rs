@@ -242,16 +242,14 @@ pub fn handle_tok_asset_protocol<R: tauri::Runtime>(
             let local_path = state.user_data_dir.join(subdir).join(&rel_name);
             let bytes_opt = if local_path.is_file() {
                 fs::read(&local_path).ok()
-            } else if !is_cover {
-                // Also allow reading embedded assets directly from the active .tok package.
+            } else {
+                // Also allow reading embedded assets (images, ornaments, covers) directly from the active .tok package.
                 let pkg_key = format!("{subdir}/{rel_name}");
                 state
                     .session
                     .lock()
                     .ok()
                     .and_then(|sess| sess.get_asset_bytes(&pkg_key))
-            } else {
-                None
             };
             match bytes_opt {
                 Some(bytes) => {

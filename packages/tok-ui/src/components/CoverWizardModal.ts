@@ -8,6 +8,8 @@ import { parseIsbn13 } from '../utils/isbnBarcode.js';
 import { TORAH_BINDINGS, TORAH_BINDING_ORDER, resolveTorahBinding, type TorahBindingChoice, type TorahBindingId } from '../utils/torahCover.js';
 import type { MockupArtwork } from './BookMockupModal';
 import { coverFontCss, createTextMeasurer, downloadBlob, rasterizeCover } from '../services/coverExport.js';
+import { getHostBridge } from '../platform/hostBridge.js';
+import { OrnamentsPickerModal } from './OrnamentsPickerModal';
 
 export interface CoverWizardDocument {
   documentId: string;
@@ -256,7 +258,50 @@ export class CoverWizardModal {
       reader.readAsDataURL(file);
     });
     const imageRow = el('div', 'tok-cover-row');
-    imageRow.append(button(t('coverImagePick'), { icon: 'image', onClick: () => picker.click() }), clearImage, picker);
+    const pickOrnamentBtn = button(i18n.getLanguage() === 'he' ? 'ספריית עיטורים' : 'Ornaments library', {
+      icon: 'sparkle',
+      onClick: () => {
+        const pickerModal = new OrnamentsPickerModal((_ornId, assetPath) => {
+          if (assetPath) {
+            f.frontImage = assetPath;
+            clearImage.hidden = false;
+            this.sync();
+          }
+          pickerModal.element.remove();
+        });
+        document.body.appendChild(pickerModal.element);
+        void pickerModal.show();
+      }
+    });
+    const pickCoverBtn = button(t('coverImagePick'), {
+      icon: 'image',
+      onClick: async () => {
+        const host = getHostBridge();
+        if (host.has('showOpenDialog') && host.has('importImageAsset')) {
+          try {
+            const picked = await host.showOpenDialog({
+              filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }]
+            });
+            if (picked) {
+              const imported = await host.importImageAsset(picked);
+              if (imported?.previewUrl || imported?.assetPath) {
+                // Store binary asset URL instead of large base64 strings in localStorage.
+                f.frontImage = imported.previewUrl || imported.assetPath;
+                clearImage.hidden = false;
+                this.sync();
+                return;
+              }
+            }
+            return;
+          } catch (err) {
+            this.callbacks.onNotify(friendlyErrorText(err), true);
+            return;
+          }
+        }
+        picker.click();
+      }
+    });
+    imageRow.append(pickCoverBtn, pickOrnamentBtn, clearImage, picker);
 
     const caliper = this.numberField('caliperMm', t('coverCaliper'), 1, 0.001);
     this.caliperInput = caliper.input;

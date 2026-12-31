@@ -17,6 +17,7 @@ import {
 import { BatchQueuedFile, isSupportedImportFileName } from '../engine/batchFileOrder';
 import { createQueuedFileFromPath, createQueuedFileFromWebFile } from './BatchImportModal';
 import { readQueuedImportFile } from '../services/importFileReader';
+import { OrnamentsPickerModal } from './OrnamentsPickerModal';
 
 export type BookKindId = 'iyun' | 'shut' | 'perush' | 'kuntres' | 'gemara' | 'mikraot' | 'prose' | 'notes' | 'bulletin';
 
@@ -85,6 +86,9 @@ export interface NewBookRequest {
   result: ImportResult;
   /** The source file when the book comes from a single file on disk. */
   sourcePath?: string;
+  /** Optional ornament selected from the library during book setup. */
+  ornamentId?: string;
+  ornamentAssetPath?: string;
 }
 
 export interface NewBookWizardCallbacks {
@@ -207,6 +211,9 @@ export class NewBookWizardModal {
   private hInput!: HTMLInputElement;
   private srcBox!: HTMLElement;
   private srcBody!: HTMLElement;
+  private selectedOrnamentId = '';
+  private selectedOrnamentAssetPath = '';
+  private ornamentLabelEl!: HTMLElement;
   private preview!: HTMLElement;
   private caption!: HTMLElement;
   private createBtn!: HTMLButtonElement;
@@ -382,6 +389,31 @@ export class NewBookWizardModal {
     kindLabel.appendChild(tipButton(t('wizKindTip')));
     form.appendChild(section(kindLabel, this.kindBox));
     form.appendChild(section(el('div', 'tok-wiz-lbl', undefined, t('wizPageSize')), this.sizeBox, this.customRow));
+    const ornamentRow = el('div', undefined, { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' });
+    this.ornamentLabelEl = el('span', 'tok-wiz-muted', { style: 'font-size:12px;' }, i18n.getLanguage() === 'he' ? 'ללא עיטור' : 'None');
+    const ornBtn = button(i18n.getLanguage() === 'he' ? 'בחר עיטור מספריית העיטורים' : 'Choose from ornament library', {
+      className: 'tok-btn tok-btn-secondary tok-btn-sm',
+      onClick: () => {
+        const pickerModal = new OrnamentsPickerModal((ornId, assetPath) => {
+          this.selectedOrnamentId = ornId;
+          this.selectedOrnamentAssetPath = assetPath || '';
+          this.ornamentLabelEl.textContent = ornId || (i18n.getLanguage() === 'he' ? 'ללא עיטור' : 'None');
+          pickerModal.element.remove();
+        });
+        document.body.appendChild(pickerModal.element);
+        void pickerModal.show();
+      }
+    });
+    const clearOrnBtn = button(i18n.getLanguage() === 'he' ? 'נקה' : 'Clear', {
+      className: 'tok-btn tok-btn-ghost tok-btn-sm',
+      onClick: () => {
+        this.selectedOrnamentId = '';
+        this.selectedOrnamentAssetPath = '';
+        this.ornamentLabelEl.textContent = i18n.getLanguage() === 'he' ? 'ללא עיטור' : 'None';
+      }
+    });
+    ornamentRow.append(ornBtn, clearOrnBtn, this.ornamentLabelEl);
+    form.appendChild(section(el('div', 'tok-wiz-lbl', undefined, i18n.getLanguage() === 'he' ? 'עיטור לספר קודש' : 'Sacred Book Ornament'), ornamentRow));
     form.appendChild(section(el('div', 'tok-wiz-lbl', undefined, t('wizSource')), this.srcBox, this.srcBody));
 
     const side = el('aside', 'tok-wiz-side', { 'aria-label': t('wizPreview') });
@@ -822,6 +854,8 @@ export class NewBookWizardModal {
       heightMm: size.h,
       result,
       sourcePath,
+      ...(this.selectedOrnamentId ? { ornamentId: this.selectedOrnamentId } : {}),
+      ...(this.selectedOrnamentAssetPath ? { ornamentAssetPath: this.selectedOrnamentAssetPath } : {}),
     };
     this.hide();
     this.callbacks.onCreate(request);
