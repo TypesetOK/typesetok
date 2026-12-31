@@ -855,6 +855,7 @@ pub struct AppState {
     pub agent_api: crate::agent_api::AgentApiServer,
     pub ai_cancels: Mutex<std::collections::HashMap<String, futures_util::future::AbortHandle>>,
     pub is_dirty: AtomicBool,
+    pub latest_typeset_seq: Arc<std::sync::atomic::AtomicU64>,
     pub startup_file: Option<String>,
     pub startup_action: Option<String>,
     pub install_language: Option<String>,

@@ -117,7 +117,10 @@ export class TopSystemBar {
   private isDirty = false;
   private pageLabel = '';
   private pageLabelEl: HTMLElement | null = null;
+  private pageSepEl: HTMLElement | null = null;
+  private titleNameEl: HTMLElement | null = null;
   private saveBadgeEl: HTMLElement | null = null;
+  private renderedHasDoc: boolean | null = null;
   private undoBtn?: HTMLButtonElement;
   private redoBtn?: HTMLButtonElement;
   private toolbarEl?: HTMLElement;
@@ -157,25 +160,44 @@ export class TopSystemBar {
   }
 
   public setDocumentTitle(title: string, isDirty: boolean = false): void {
+    const prevHasDoc = this.renderedHasDoc;
     this.documentTitle = title;
     this.isDirty = isDirty;
     if (title) this.hasOpenDocument = true;
+    const nextHasDoc = this.hasOpenDocument || Boolean(this.documentTitle);
+    if (prevHasDoc !== null && prevHasDoc === nextHasDoc) {
+      this.syncTitleAndDirtyDom();
+      return;
+    }
     this.render();
+  }
+
+  private syncTitleAndDirtyDom(): void {
+    const hasDoc = this.hasOpenDocument || Boolean(this.documentTitle);
+    if (!hasDoc) return;
+    if (this.titleNameEl && !this.titleNameEl.querySelector('input')) {
+      const cleanTitle = (this.documentTitle || 'ללא שם').replace(/\.tok$/i, '');
+      this.titleNameEl.textContent = cleanTitle;
+    }
+    if (this.saveBadgeEl) {
+      const label = this.isDirty ? t('topBarUnsaved') : t('topBarSaved');
+      this.saveBadgeEl.textContent = label;
+      this.saveBadgeEl.title = label;
+      this.saveBadgeEl.classList.toggle('is-dirty', this.isDirty);
+    }
+    if (this.pageLabelEl) {
+      this.pageLabelEl.textContent = this.pageLabel;
+      this.pageLabelEl.hidden = !this.pageLabel;
+    }
+    if (this.pageSepEl) {
+      this.pageSepEl.hidden = !this.pageLabel;
+    }
   }
 
   public setDirty(isDirty: boolean): void {
     if (this.isDirty === isDirty) return;
     this.isDirty = isDirty;
-    const nameEl = this.element.querySelector('.tok-doc-title-name');
-    if (nameEl && this.documentTitle) {
-      const cleanTitle = this.documentTitle.replace(/\.tok$/i, '');
-      nameEl.textContent = cleanTitle;
-    }
-    if (this.saveBadgeEl) {
-      this.saveBadgeEl.textContent = isDirty ? t('topBarUnsaved') : t('topBarSaved');
-      this.saveBadgeEl.title = isDirty ? t('topBarUnsaved') : t('topBarSaved');
-      this.saveBadgeEl.classList.toggle('is-dirty', isDirty);
-    }
+    this.syncTitleAndDirtyDom();
   }
 
   public setWorkspaceMode(mode: WorkspaceMode): void {
@@ -402,6 +424,7 @@ export class TopSystemBar {
     const center = el('div', 'tok-top-center');
 
     const hasDoc = this.hasOpenDocument || Boolean(this.documentTitle);
+    this.renderedHasDoc = hasDoc;
     const cleanTitle = hasDoc ? (this.documentTitle || 'ללא שם').replace(/\.tok$/i, '') : t('topBarNoDocument');
 
     const titleSpan = el('span', 'tok-doc-title-name', hasDoc ? {
@@ -412,6 +435,7 @@ export class TopSystemBar {
     } : {
       style: 'opacity: 0.65; padding: 1px 4px;'
     }, cleanTitle);
+    this.titleNameEl = titleSpan;
     if (hasDoc) {
       titleSpan.addEventListener('dblclick', (e) => {
         e.stopPropagation();
@@ -437,6 +461,7 @@ export class TopSystemBar {
 
     const pageSep = el('span', 'tok-doc-title-sep', { 'aria-hidden': 'true' }, ' / ');
     pageSep.hidden = !(hasDoc && this.pageLabel);
+    this.pageSepEl = pageSep;
     center.appendChild(pageSep);
     this.pageLabelEl = el('span', 'tok-doc-title-page', undefined, hasDoc ? this.pageLabel : '');
     this.pageLabelEl.hidden = !(hasDoc && this.pageLabel);
@@ -531,8 +556,12 @@ export class TopSystemBar {
         row.appendChild(el('span', undefined, undefined, isHe ? item.labelHe : item.labelEn));
         row.appendChild(el('span', undefined, { style: 'font-size:11px;opacity:0.7;' }, isRtl ? '‹' : '›'));
 
-        const openSub = () => {
+        let subOpenedByHover = false;
+        let subOpenedAt = 0;
+        const openSub = (byHover: boolean) => {
           closeSubmenu();
+          subOpenedByHover = byHover;
+          subOpenedAt = Date.now();
           const sub = el('div', 'tok-quick-menu tok-quick-submenu', {
             role: 'menu',
             style: 'position:fixed;top:0;left:0;min-width:210px;z-index:1000;'
@@ -568,14 +597,20 @@ export class TopSystemBar {
 
         row.addEventListener('mouseenter', () => {
           row.focus();
-          openSub();
+          if (activeSubOwner !== row || !this.activeSubmenu) {
+            openSub(true);
+          }
         });
         row.addEventListener('click', (ev) => {
           ev.stopPropagation();
           if (activeSubOwner === row && this.activeSubmenu) {
+            if (subOpenedByHover && Date.now() - subOpenedAt < 750) {
+              subOpenedByHover = false;
+              return;
+            }
             closeSubmenu();
           } else {
-            openSub();
+            openSub(false);
           }
         });
         subWrap.appendChild(row);

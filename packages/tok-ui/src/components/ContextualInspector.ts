@@ -132,7 +132,9 @@ export class ContextualInspector {
   private railButtons: Map<InspectorTab, { btn: HTMLElement; labelEl: HTMLElement }> = new Map();
   private hoverPreviewTimer: ReturnType<typeof setTimeout> | null = null;
   private activeScrubbers = 0;
+  private isPointerDown = false;
   private pendingExternalRender = false;
+  private pendingFlushTimer: ReturnType<typeof setTimeout> | null = null;
   private lastMultiFlowSig = '';
   private grepRules: GrepRuleData[] = getBuiltinGrepRules();
   private footnoteApparatuses: FootnoteApparatusConfigData[] = [];
@@ -219,15 +221,28 @@ export class ContextualInspector {
       this.render();
     });
 
-    this.element.addEventListener('focusout', () => {
-      if (this.pendingExternalRender && this.activeScrubbers === 0) {
-        queueMicrotask(() => {
-          if (this.pendingExternalRender && this.activeScrubbers === 0 && !this.element.contains(document.activeElement)) {
-            this.pendingExternalRender = false;
-            this.render();
-          }
-        });
-      }
+    const onPointerRelease = () => {
+      if (!this.isPointerDown) return;
+      this.isPointerDown = false;
+      this.scheduleDeferredExternalRender();
+    };
+    this.element.addEventListener('pointerdown', () => {
+      this.isPointerDown = true;
+    }, true);
+    this.element.addEventListener('mousedown', () => {
+      this.isPointerDown = true;
+    }, true);
+    window.addEventListener('pointerup', onPointerRelease, true);
+    window.addEventListener('mouseup', onPointerRelease, true);
+    window.addEventListener('pointercancel', onPointerRelease, true);
+    window.addEventListener('blur', onPointerRelease);
+
+    this.element.addEventListener('focusout', (e: FocusEvent) => {
+      if (!this.pendingExternalRender || this.activeScrubbers > 0) return;
+      const related = e.relatedTarget as Node | null;
+      if (related && this.element.contains(related)) return;
+      if (this.isPointerDown) return;
+      this.scheduleDeferredExternalRender();
     });
 
     onFontsChanged(() => {
@@ -238,9 +253,26 @@ export class ContextualInspector {
     this.render();
   }
 
+  private scheduleDeferredExternalRender(): void {
+    if (!this.pendingExternalRender || this.activeScrubbers > 0 || this.isPointerDown) return;
+    if (this.pendingFlushTimer) clearTimeout(this.pendingFlushTimer);
+    this.pendingFlushTimer = setTimeout(() => {
+      this.pendingFlushTimer = null;
+      if (
+        this.pendingExternalRender &&
+        this.activeScrubbers === 0 &&
+        !this.isPointerDown &&
+        !this.element.contains(document.activeElement)
+      ) {
+        this.pendingExternalRender = false;
+        this.render();
+      }
+    }, 0);
+  }
+
   private renderFromExternalUpdate(): void {
     const hasActiveFocus = typeof document !== 'undefined' && this.element.contains(document.activeElement);
-    if (this.activeScrubbers > 0 || hasActiveFocus) {
+    if (this.activeScrubbers > 0 || this.isPointerDown || hasActiveFocus) {
       this.pendingExternalRender = true;
       return;
     }
@@ -253,7 +285,12 @@ export class ContextualInspector {
       clearTimeout(this.hoverPreviewTimer);
       this.hoverPreviewTimer = null;
     }
+    if (this.pendingFlushTimer) {
+      clearTimeout(this.pendingFlushTimer);
+      this.pendingFlushTimer = null;
+    }
     this.activeScrubbers = 0;
+    this.isPointerDown = false;
     this.pendingExternalRender = false;
     this.mode = 'zero';
     this.activeTemplateId = 'prose';
@@ -337,6 +374,12 @@ export class ContextualInspector {
   }
 
   public setDocumentSettings(settings: Partial<DocumentSettings>): void {
+    const entries = Object.entries(settings) as Array<[keyof DocumentSettings, unknown]>;
+    const hasMeaningfulChange = entries.some(([k, v]) => {
+      if (k === 'justification') return true;
+      return this.documentSettings[k] !== v;
+    });
+    if (!hasMeaningfulChange) return;
     Object.assign(this.documentSettings, settings);
     if (settings.justification) {
       this.typographySettings.justification = {

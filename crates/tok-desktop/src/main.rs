@@ -278,6 +278,7 @@ fn main() {
                 agent_api,
                 ai_cancels: Mutex::new(std::collections::HashMap::new()),
                 is_dirty: AtomicBool::new(false),
+                latest_typeset_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                 startup_file,
                 startup_action,
                 install_language: default_language,

@@ -172,36 +172,65 @@ pub async fn tok_typeset_document(
         payload.preflight_bleed,
     );
     let session = Arc::clone(&state.session);
+    let latest_typeset_seq = Arc::clone(&state.latest_typeset_seq);
+    let my_seq = latest_typeset_seq.fetch_add(1, Ordering::AcqRel) + 1;
     let fonts_dir = optional_fonts_dir(&state.fonts_dir);
 
     tauri::async_runtime::spawn_blocking(move || {
+        // Skip queued typesetting runs that have already been superseded by a newer request.
+        if latest_typeset_seq.load(Ordering::Acquire) != my_seq {
+            return Ok(TypesetResponse {
+                success: true,
+                pages: Value::Array(Vec::new()),
+                preflight: None,
+                superseded: Some(true),
+            });
+        }
         let t0 = std::time::Instant::now();
-        let mut guard = session
-            .lock()
-            .map_err(|_| "WorkspaceSession lock poisoned".to_string())?;
-        guard.set_preflight_request(pf_req);
-        let mut out = if use_active_session && guard.document().is_some() {
-            guard
-                .retypeset_active(with_preflight)
-                .map_err(|e| e.to_string())?
-        } else {
-            guard
-                .typeset_json_or_path_with_mode(
-                    doc_json.as_deref(),
-                    input_path.as_deref(),
-                    fonts_dir.as_deref(),
-                    assets_from.as_deref(),
-                    with_preflight,
-                    incremental,
-                    modified_node_id,
-                )
-                .map_err(|e| e.to_string())?
+        let mut out = {
+            let mut guard = session
+                .lock()
+                .map_err(|_| "WorkspaceSession lock poisoned".to_string())?;
+            if latest_typeset_seq.load(Ordering::Acquire) != my_seq {
+                return Ok(TypesetResponse {
+                    success: true,
+                    pages: Value::Array(Vec::new()),
+                    preflight: None,
+                    superseded: Some(true),
+                });
+            }
+            guard.set_preflight_request(pf_req);
+            if use_active_session && guard.document().is_some() {
+                guard
+                    .retypeset_active(with_preflight)
+                    .map_err(|e| e.to_string())?
+            } else {
+                guard
+                    .typeset_json_or_path_with_mode(
+                        doc_json.as_deref(),
+                        input_path.as_deref(),
+                        fonts_dir.as_deref(),
+                        assets_from.as_deref(),
+                        with_preflight,
+                        incremental,
+                        modified_node_id,
+                    )
+                    .map_err(|e| e.to_string())?
+            }
         };
         let page_count = out.pages.len();
         log::info!(
             "tok_typeset_document: pages={page_count} active_session={use_active_session} incremental={incremental} preflight={with_preflight} ms={}",
             t0.elapsed().as_millis()
         );
+        if latest_typeset_seq.load(Ordering::Acquire) != my_seq {
+            return Ok(TypesetResponse {
+                success: true,
+                pages: Value::Array(Vec::new()),
+                preflight: None,
+                superseded: Some(true),
+            });
+        }
         if let Some(center) = viewport_page {
             let min_p = center.saturating_sub(viewport_radius);
             let max_p = center.saturating_add(viewport_radius);
@@ -225,6 +254,7 @@ pub async fn tok_typeset_document(
             success: true,
             pages,
             preflight,
+            superseded: None,
         })
     })
     .await

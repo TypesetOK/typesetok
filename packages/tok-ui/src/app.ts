@@ -323,6 +323,9 @@ export class TypesetOkApp {
   private activeTypesetAbortController: AbortController | null = null;
   private pendingModifiedNodeId: string | null | undefined = undefined;
   private pendingForceReset = false;
+  private typesetInFlight = false;
+  private queuedRepaginate = false;
+  private queuedForceReset = false;
   private storyEditorDirty = false;
   private latestPreflightReport: PreflightReport | null = null;
   private cleanupContextMenuGuard: (() => void) | null = null;
@@ -6434,6 +6437,8 @@ export class TypesetOkApp {
       this.activeTypesetAbortController.abort();
       this.activeTypesetAbortController = null;
     }
+    this.queuedRepaginate = false;
+    this.queuedForceReset = false;
     this.statusBar?.setBusy(false);
     this.latestTypesetRequestId++;
   }
@@ -6496,6 +6501,16 @@ export class TypesetOkApp {
       this.documentState.flows[this.activeFlowId] = this.storyEditor.getStory(true);
       this.storyEditorDirty = false;
     }
+    // Coalesce concurrent requests so Rust does not queue stale typesetting runs behind session.lock().
+    if (this.typesetInFlight) {
+      this.queuedRepaginate = true;
+      this.queuedForceReset = this.queuedForceReset || forceReset;
+      if (forceReset) {
+        this.pendingModifiedNodeId = null;
+      }
+      return;
+    }
+    this.typesetInFlight = true;
     if (this.activeTypesetAbortController) {
       this.activeTypesetAbortController.abort();
     }
@@ -6527,8 +6542,8 @@ export class TypesetOkApp {
             preflightStandard: this.exportPreflight.standard,
             preflightBleed: this.exportPreflight.bleed
           });
-          // Discard stale response if a newer typeset request was dispatched while this was in flight
-          if (requestId !== this.latestTypesetRequestId || abortCtrl.signal.aborted) {
+          // Discard stale or superseded response without disturbing the current view
+          if (requestId !== this.latestTypesetRequestId || abortCtrl.signal.aborted || res?.superseded) {
             return;
           }
           const layout = res && res.success ? readTypesetResponse(res) : null;
@@ -6623,9 +6638,16 @@ export class TypesetOkApp {
       this.trackWriting(totalWords);
       this.updateStoryToolbar();
     } finally {
+      this.typesetInFlight = false;
       if (this.activeTypesetAbortController === abortCtrl) {
         this.activeTypesetAbortController = null;
         this.statusBar?.setBusy(false);
+      }
+      if (this.queuedRepaginate) {
+        const nextForce = this.queuedForceReset;
+        this.queuedRepaginate = false;
+        this.queuedForceReset = false;
+        void this.repaginateAndSync(nextForce);
       }
     }
   }

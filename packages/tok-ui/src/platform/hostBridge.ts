@@ -356,7 +356,7 @@ export interface TokHostMethods {
           preflightBleed?: boolean;
         }
       | unknown
-  ) => Promise<{ success: boolean; layoutJson?: string; pages?: any[]; preflight?: any }>;
+  ) => Promise<{ success: boolean; layoutJson?: string; pages?: any[]; preflight?: any; superseded?: boolean }>;
   runPreflight: (payload: {
     document?: unknown;
     inputPath?: string;
