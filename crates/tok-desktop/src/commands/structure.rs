@@ -40,6 +40,7 @@ pub async fn tok_configure_heading_numbering(
     state: State<'_, AppState>,
     config: Value,
 ) -> Result<Value, String> {
+    log::info!("structure: configuring heading numbering");
     let session = Arc::clone(&state.session);
     tauri::async_runtime::spawn_blocking(move || {
         let cfg = parse_outline_config(Some(&config));
@@ -443,6 +444,7 @@ pub async fn tok_import_image_asset(
     state: State<'_, AppState>,
     file_path: String,
 ) -> Result<Value, String> {
+    log::info!("structure: importing image asset from {}", file_path);
     let resolved = authorize_read_path(&state, &file_path)?;
     let session = Arc::clone(&state.session);
     let images_dir = state.user_data_dir.join("images");
@@ -507,6 +509,7 @@ pub async fn tok_import_docx_file(
     file_path: String,
     options: Option<tok_engine_service::DocxImportOptions>,
 ) -> Result<Value, String> {
+    log::info!("structure: importing DOCX file from {}", file_path);
     let resolved = authorize_read_path(&state, &file_path)?;
     let session = Arc::clone(&state.session);
     let images_dir = state.user_data_dir.join("images");

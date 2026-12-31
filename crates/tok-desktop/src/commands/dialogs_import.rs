@@ -28,6 +28,7 @@ pub async fn tok_show_open_dialog(
     state: State<'_, AppState>,
     options: Option<DialogOptions>,
 ) -> Result<Option<String>, String> {
+    log::info!("dialog: opening file picker dialog");
     let projects_dir = {
         let guard = state
             .paths
@@ -52,7 +53,11 @@ pub async fn tok_show_open_dialog(
     .map_err(|e| e.to_string())?;
 
     if let Some(fp) = picked {
-        let path = fp.into_path().map_err(|e| e.to_string())?;
+        let path = fp.into_path().map_err(|e| {
+            log::error!("dialog: failed to resolve picked path: {e}");
+            e.to_string()
+        })?;
+        log::info!("dialog: user selected file {}", path.display());
         let mut guard = state
             .paths
             .lock()
@@ -182,7 +187,11 @@ pub async fn tok_show_import_folder_dialog(
     .map_err(|e| e.to_string())?;
 
     if let Some(fp) = picked {
-        let path = fp.into_path().map_err(|e| e.to_string())?;
+        let path = fp.into_path().map_err(|e| {
+            log::error!("dialog: failed to resolve picked path: {e}");
+            e.to_string()
+        })?;
+        log::info!("dialog: user selected file {}", path.display());
         let mut guard = state
             .paths
             .lock()
@@ -349,7 +358,11 @@ pub async fn tok_show_save_dialog(
     .map_err(|e| e.to_string())?;
 
     if let Some(fp) = picked {
-        let path = fp.into_path().map_err(|e| e.to_string())?;
+        let path = fp.into_path().map_err(|e| {
+            log::error!("dialog: failed to resolve picked path: {e}");
+            e.to_string()
+        })?;
+        log::info!("dialog: user selected file {}", path.display());
         let mut guard = state
             .paths
             .lock()
