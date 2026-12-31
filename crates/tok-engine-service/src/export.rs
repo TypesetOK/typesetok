@@ -37,6 +37,8 @@ pub struct PdfRenderRequest {
     pub rendering_intent: RenderingIntent,
     /// Optional external ICC profile bytes overriding `color_profile`.
     pub external_icc_profile: Option<Vec<u8>>,
+    /// Reorder output PDF for Fast Web View (ISO 32000-1 Annex F linearization).
+    pub linearize: bool,
 }
 
 impl Default for PdfRenderRequest {
@@ -51,6 +53,7 @@ impl Default for PdfRenderRequest {
             imposition: None,
             rendering_intent: RenderingIntent::default(),
             external_icc_profile: None,
+            linearize: false,
         }
     }
 }
@@ -132,6 +135,12 @@ impl PdfRenderRequest {
             req.draw_registration_marks = true;
         }
         req
+    }
+
+    /// Enables or disables ISO 32000-1 Annex F Fast Web View linearization.
+    pub fn with_linearize(mut self, linearize: bool) -> Self {
+        self.linearize = linearize;
+        self
     }
 }
 
@@ -283,6 +292,7 @@ pub fn render_pdf_bytes(
         bookmarks,
         links,
         output_condition_identifier: None,
+        linearize: req.linearize,
     };
 
     Ok(PdfPrePressEngine::export_pdf_with_fonts(

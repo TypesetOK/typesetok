@@ -96,6 +96,8 @@ pub struct PdfExportOptions {
     pub bookmarks: Vec<PdfBookmark>,
     /// Internal `/Link` annotations (e.g. TOC entries and cross-references).
     pub links: Vec<PdfLinkAnnotation>,
+    /// Reorder output PDF for Fast Web View (ISO 32000-1 Annex F linearization).
+    pub linearize: bool,
 }
 
 impl Default for PdfExportOptions {
@@ -122,6 +124,7 @@ impl Default for PdfExportOptions {
             output_condition_identifier: None,
             bookmarks: Vec::new(),
             links: Vec::new(),
+            linearize: false,
         }
     }
 }
@@ -1464,7 +1467,12 @@ impl PdfPrePressEngine {
         // 9. File identifier (computed earlier, it is also the XMP DocumentID).
         pdf.set_file_id((file_id.clone(), file_id));
 
-        Ok(pdf.finish())
+        let raw = pdf.finish();
+        if options.linearize {
+            Ok(crate::linearize::linearize_pdf(&raw))
+        } else {
+            Ok(raw)
+        }
     }
 
     fn write_font(pdf: &mut Pdf, subset: &SubsetFontResult, ids: [Ref; 5], compress: bool) {
@@ -1835,6 +1843,38 @@ impl PdfPrePressEngine {
                     &mut content,
                 );
             }
+        }
+
+        // Render closed vector polygon frame boundaries placed on the page.
+        for poly in &p_box.polygon_frames {
+            if poly.vertices.len() < 3 {
+                continue;
+            }
+            let sw = poly.stroke_width_pt.unwrap_or(0.5);
+            if sw <= 0.0 {
+                continue;
+            }
+            content.save_state();
+            content.set_line_width(sw);
+            if let Some(ref c) = poly.stroke_color {
+                Self::apply_stroke_color(
+                    &mut content,
+                    c,
+                    color_profile,
+                    color_transform,
+                    spot_colors,
+                );
+            } else {
+                content.set_stroke_cmyk(0.0, 0.0, 0.0, 1.0);
+            }
+            let first = poly.vertices[0];
+            content.move_to(origin_x + first[0], origin_y + (page_h - first[1]));
+            for pt in &poly.vertices[1..] {
+                content.line_to(origin_x + pt[0], origin_y + (page_h - pt[1]));
+            }
+            content.close_path();
+            content.stroke();
+            content.restore_state();
         }
 
         for frame in &p_box.frames {

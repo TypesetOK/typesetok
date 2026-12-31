@@ -274,7 +274,8 @@ pub async fn tok_render_pdf(
         opts.imposition_creep_pt,
         opts.rendering_intent.as_deref(),
         external_icc_bytes,
-    );
+    )
+    .with_linearize(opts.fast_web_view.unwrap_or(false));
     let session = Arc::clone(&state.session);
     let fonts_dir = optional_fonts_dir(&state.fonts_dir);
 
@@ -337,7 +338,8 @@ pub async fn tok_render_pdf_preview(
         opts.imposition_creep_pt,
         opts.rendering_intent.as_deref(),
         external_icc_bytes,
-    );
+    )
+    .with_linearize(opts.fast_web_view.unwrap_or(false));
     let session = Arc::clone(&state.session);
     let fonts_dir = optional_fonts_dir(&state.fonts_dir);
 

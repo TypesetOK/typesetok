@@ -5,6 +5,7 @@ pub mod font_subsetter;
 pub mod icc;
 pub mod image_xobject;
 pub mod imposition;
+pub mod linearize;
 pub mod ornament;
 pub mod pdf_engine;
 pub mod preflight;
@@ -29,6 +30,7 @@ pub use imposition::{
     compute_creep_offset, compute_imposition_plan, impose_layout_pages, ImposedSheetSide,
     ImpositionConfig, ImpositionPlan,
 };
+pub use linearize::{is_linearized_pdf, linearize_pdf};
 pub use ornament::{BuiltinOrnamentSpec, BuiltinOrnaments, SvgVectorCompiler};
 pub use pdf_engine::{PdfError, PdfExportOptions, PdfPrePressEngine, PdfXStandard};
 pub use preflight::{

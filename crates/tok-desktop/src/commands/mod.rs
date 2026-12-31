@@ -136,6 +136,8 @@ pub struct RenderPdfOptions {
     pub imposition_creep_pt: Option<f32>,
     pub rendering_intent: Option<String>,
     pub external_icc_base64: Option<String>,
+    #[serde(alias = "linearize")]
+    pub fast_web_view: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]

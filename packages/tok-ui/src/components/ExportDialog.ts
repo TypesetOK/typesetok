@@ -21,6 +21,8 @@ export interface ExportOptions {
   impositionRtl?: boolean;
   renderingIntent?: 'perceptual' | 'relative-colorimetric' | 'saturation' | 'absolute-colorimetric';
   softProofEnabled?: boolean;
+  /** Reorder PDF streams for Fast Web View (Annex F linearization). */
+  fastWebView?: boolean;
   fileName: string;
 }
 
@@ -300,7 +302,16 @@ export class ExportDialog {
       o.impositionBooklet = v;
       if (v && o.impositionRtl === undefined) o.impositionRtl = true;
     }, { focusKey: 'imposition-booklet' });
+    const fastWebRow = switchRow(
+      i18n.getLanguage() === 'en'
+        ? 'Fast Web View (linearized PDF)'
+        : 'PDF לתצוגה מהירה באינטרנט (Fast Web View)',
+      Boolean(o.fastWebView),
+      (v) => { o.fastWebView = v; },
+      { focusKey: 'fast-web-view' }
+    );
     impBox.appendChild(impositionRow);
+    impBox.appendChild(fastWebRow);
     prepressAdv.appendChild(group(t('exportImpositionSection'), impBox));
     const intentSelect = selectField(t('exportRenderingIntent'), [
       { value: 'relative-colorimetric', label: t('exportIntentRelative') },
