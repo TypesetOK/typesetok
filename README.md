@@ -64,7 +64,7 @@
 
 ### Windows (Recommended)
 1. Download the latest installer from the [GitHub Releases](https://github.com/TypesetOK/typesetok/releases) page.
-2. Run the installer and choose your preferred interface language (English or Hebrew).
+2. Run the installer. The interface language defaults to Hebrew if Windows is set to Hebrew, and English for all other languages. You can switch between English and Hebrew anytime in **Settings**.
 3. Launch **TypesetOK** from the Start Menu or Desktop shortcut.
 
 **System Requirements:** Windows 10 or Windows 11 (64-bit).

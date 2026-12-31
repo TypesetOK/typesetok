@@ -225,7 +225,7 @@ export class SettingsModal {
     const scroll = el('div', 'tok-settings-scroll', { id: 'tok-settings-panel', role: 'tabpanel' });
     this.scrollPanel = scroll;
 
-    // Category navigation (without language tab)
+    // Category navigation
     const nav = el('nav', 'tok-settings-nav', { role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': t('settingsCategories') });
     const isEn = i18n.getLanguage() === 'en';
     const tabs: { id: SettingsTab; label: string; icon: IconName }[] = [
@@ -472,13 +472,32 @@ export class SettingsModal {
     }
   }
 
-  // --- General & Integrations (Autosave, Otzaria / Zayit, Guided Tour) ---
+  // --- General & Integrations (Language, Autosave, Otzaria / Zayit, Guided Tour) ---
   private renderGeneralTab(container: HTMLElement): void {
     const isEn = i18n.getLanguage() === 'en';
     container.appendChild(this.tabHeader(
       isEn ? 'General & Integrations' : 'כללי וחיבורים',
-      isEn ? 'Autosave, external Torah library links (Otzaria & Zayit), and guided tour.' : 'שמירה אוטומטית, חיבורים לספריות תורניות (אוצריא וזית) וסיור מודרך.'
+      isEn ? 'Interface language, autosave, external Torah library links (Otzaria & Zayit), and guided tour.' : 'שפת הממשק, שמירה אוטומטית, חיבורים לספריות תורניות (אוצריא וזית) וסיור מודרך.'
     ));
+
+    // Language card
+    const langOptions: { id: Language; label: string }[] = [
+      { id: 'he', label: 'עברית' },
+      { id: 'en', label: 'English' },
+    ];
+    const langControl = segmented(
+      t('settingsLanguage'),
+      langOptions,
+      i18n.getLanguage(),
+      (id) => {
+        if (id === i18n.getLanguage()) return;
+        i18n.setLanguage(id);
+        this.callbacks.showToast(t('settingsLanguageChanged'));
+      },
+      { fill: true, focusPrefix: 'lang' }
+    );
+    langControl.style.maxWidth = '280px';
+    container.appendChild(this.sectionCard(t('settingsLanguage'), langControl, t('settingsLanguageDesc')));
 
     // Autosave card
     const isAutosave = hostSettings.get('tok_autosave_enabled') !== 'false';

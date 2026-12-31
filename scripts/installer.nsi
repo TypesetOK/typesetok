@@ -1,5 +1,5 @@
 ; NSIS Modern User Interface
-; Multilingual TypesetOK Installer (Hebrew & English)
+; Multilingual TypesetOK Installer (auto-detects Hebrew OS, English otherwise)
 
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
@@ -26,11 +26,6 @@ RequestExecutionLevel admin
 !define MUI_HEADERIMAGE_BITMAP "..\assets\installer-header.bmp"
 !define MUI_HEADERIMAGE_RIGHT
 
-; Language Selection Dialog
-!define MUI_LANGDLL_REGISTRY_ROOT "HKLM"
-!define MUI_LANGDLL_REGISTRY_KEY "Software\TypesetOK"
-!define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language"
-
 ; Pages
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "LICENSE.rtf"
@@ -42,13 +37,19 @@ RequestExecutionLevel admin
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 
-; Languages (Hebrew and English)
-!insertmacro MUI_LANGUAGE "Hebrew"
+; Languages (English listed first so non-Hebrew OS languages default to English)
 !insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "Hebrew"
 
-; Setup functions
+; Setup functions (auto-select Hebrew only when Windows UI language is Hebrew; no dialog)
 Function .onInit
-  !insertmacro MUI_LANGDLL_DISPLAY
+  System::Call 'kernel32::GetUserDefaultUILanguage() i .r0'
+  IntOp $0 $0 & 0x03FF
+  ${If} $0 == 0x0D
+    StrCpy $LANGUAGE ${LANG_HEBREW}
+  ${Else}
+    StrCpy $LANGUAGE ${LANG_ENGLISH}
+  ${EndIf}
 FunctionEnd
 
 Section "TypesetOK Application (Required)" SecApp
@@ -59,15 +60,6 @@ Section "TypesetOK Application (Required)" SecApp
   ; Create shortcuts
   CreateShortcut "$SMPROGRAMS\TypesetOK.lnk" "$INSTDIR\TypesetOK.exe" "" "$INSTDIR\resources\icon.ico" 0
   CreateShortcut "$DESKTOP\TypesetOK.lnk" "$INSTDIR\TypesetOK.exe" "" "$INSTDIR\resources\icon.ico" 0
-
-  ; Persist installer language for TypesetOK runtime (state.rs reads Software\TypesetOK\Language)
-  ${If} $LANGUAGE == ${LANG_HEBREW}
-    WriteRegStr HKLM "Software\TypesetOK" "Language" "he"
-    WriteRegStr HKCU "Software\TypesetOK" "Language" "he"
-  ${Else}
-    WriteRegStr HKLM "Software\TypesetOK" "Language" "en"
-    WriteRegStr HKCU "Software\TypesetOK" "Language" "en"
-  ${EndIf}
 
   ; File Association (.tok)
   WriteRegStr HKCR ".tok" "" "TypesetOK.Document"

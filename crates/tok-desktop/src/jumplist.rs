@@ -34,7 +34,7 @@ pub fn resolve_jump_list_language(
     settings: &BTreeMap<String, String>,
     install_lang: Option<&str>,
 ) -> &'static str {
-    for key in ["tok_language", "language"] {
+    for key in ["tok_lang", "tok_language", "language"] {
         if let Some(val) = settings.get(key) {
             let norm = val.trim().to_ascii_lowercase();
             if norm == "en" {
@@ -45,13 +45,16 @@ pub fn resolve_jump_list_language(
             }
         }
     }
-    if install_lang
-        .map(|s| s.trim().eq_ignore_ascii_case("en"))
-        .unwrap_or(false)
-    {
-        return "en";
+    if let Some(lang) = install_lang {
+        let norm = lang.trim().to_ascii_lowercase();
+        if norm == "he" {
+            return "he";
+        }
+        if norm == "en" {
+            return "en";
+        }
     }
-    "he"
+    "en"
 }
 
 fn is_demo_or_phantom(name: &str, path: &str) -> bool {
@@ -414,5 +417,19 @@ mod tests {
         );
         assert_eq!(parse_jump_action_arg("--action=evil"), None);
         assert_eq!(parse_jump_action_arg("C:\\Books\\book.tok"), None);
+    }
+
+    #[test]
+    fn resolves_jump_list_language_from_tok_lang_then_default_en() {
+        let mut settings = BTreeMap::new();
+        assert_eq!(resolve_jump_list_language(&settings, None), "en");
+        assert_eq!(resolve_jump_list_language(&settings, Some("he")), "he");
+        assert_eq!(resolve_jump_list_language(&settings, Some("fr")), "en");
+
+        settings.insert("tok_lang".to_string(), "en".to_string());
+        assert_eq!(resolve_jump_list_language(&settings, Some("he")), "en");
+
+        settings.insert("tok_lang".to_string(), "he".to_string());
+        assert_eq!(resolve_jump_list_language(&settings, Some("en")), "he");
     }
 }

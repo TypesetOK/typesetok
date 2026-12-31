@@ -1151,7 +1151,10 @@ export const strings: Translations = {
   discardDraftBtn: { he: 'מחק טיוטה', en: 'Discard Draft' },
   settingsDocAutosave: { he: 'שמירה אוטומטית של המסמך', en: 'Continuous document autosave' },
   settingsDocAutosaveEnable: { he: 'הפעלת שמירה רציפה ברקע', en: 'Enable continuous background autosave' },
-    settingsDocAutosaveHelp: { he: 'שומר אוטומטית שינויים במסמך 2.5 שניות לאחר סיום ההקלדה ומגבה טיוטות', en: 'Automatically saves document changes 2.5 seconds after typing stops and backs up drafts' },
+  settingsDocAutosaveHelp: { he: 'שומר אוטומטית שינויים במסמך 2.5 שניות לאחר סיום ההקלדה ומגבה טיוטות', en: 'Automatically saves document changes 2.5 seconds after typing stops and backs up drafts' },
+  settingsLanguage: { he: 'שפה', en: 'Language' },
+  settingsLanguageDesc: { he: 'בחירת שפת הממשק. כברירת מחדל נבחרת עברית אם המחשב מוגדר לעברית, ואנגלית בכל שפה אחרת.', en: 'Choose the interface language. Defaults to Hebrew if the computer is set to Hebrew, and English for all other languages.' },
+  settingsLanguageChanged: { he: 'שפת הממשק שונתה לעברית', en: 'Interface language changed to English' },
   settingsDone: { he: 'סיום', en: 'Done' },
   settingsCategories: { he: 'קטגוריות הגדרות', en: 'Settings categories' },
   paletteNavigateShort: { he: 'ניווט', en: 'Navigate' },
@@ -1802,8 +1805,36 @@ export function directionOf(lang: Language): 'rtl' | 'ltr' {
   return lang === 'he' ? 'rtl' : 'ltr';
 }
 
+/**
+ * Detects default UI language from system locale tags.
+ * Returns 'he' only for Hebrew ('he', 'he-*', legacy 'iw', 'iw-*');
+ * English and all other languages default to 'en'.
+ */
+export function detectSystemLanguage(locales?: readonly string[] | string | null): Language {
+  const candidates: string[] = [];
+  if (typeof locales === 'string') {
+    candidates.push(locales);
+  } else if (Array.isArray(locales)) {
+    for (const item of locales) {
+      if (typeof item === 'string') candidates.push(item);
+    }
+  } else if (locales === undefined && typeof navigator !== 'undefined') {
+    if (typeof navigator.language === 'string' && navigator.language.trim()) {
+      candidates.push(navigator.language);
+    } else if (Array.isArray(navigator.languages) && navigator.languages.length > 0) {
+      candidates.push(navigator.languages[0]);
+    }
+  }
+  const primary = candidates.find((s) => typeof s === 'string' && s.trim().length > 0);
+  if (!primary) return 'en';
+  const normalized = primary.trim().toLowerCase().replace(/_/g, '-');
+  return normalized === 'he' || normalized.startsWith('he-') || normalized === 'iw' || normalized.startsWith('iw-')
+    ? 'he'
+    : 'en';
+}
+
 class I18nManager {
-  private currentLang: Language = 'he';
+  private currentLang: Language = 'en';
   private listeners: ((lang: Language) => void)[] = [];
 
   constructor() {
@@ -1815,13 +1846,15 @@ class I18nManager {
         const installLang = getHostBridge().getBootstrap().installLanguage;
         if (installLang === 'en' || installLang === 'he') {
           this.currentLang = installLang;
-          hostSettings.set('tok_lang', installLang);
+        } else {
+          this.currentLang = detectSystemLanguage();
         }
       }
     } catch (err) {
       console.warn('[I18N] Failed to read saved language:', err);
+      this.currentLang = detectSystemLanguage();
     }
-    // index.html ships as <html dir="rtl" lang="he">. Sync it with the saved language
+    // index.html ships as <html dir="rtl" lang="he">. Sync it with the resolved language
     // at startup too, not only on change; otherwise an English session keeps an RTL
     // document (toasts, scrollbars and anything outside #app laid out right-to-left).
     this.applyToDocument();

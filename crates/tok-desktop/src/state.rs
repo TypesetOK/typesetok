@@ -123,6 +123,45 @@ pub fn read_install_registry() -> InstallRegistryInfo {
     InstallRegistryInfo::default()
 }
 
+/// Maps a locale tag or POSIX locale value to `"he"` (Hebrew) or `"en"` (all other languages).
+#[allow(dead_code)]
+pub fn parse_language_tag(tag: &str) -> &'static str {
+    let norm = tag
+        .trim()
+        .to_ascii_lowercase()
+        .replace('_', "-");
+    let base = norm.split(['.', '@', ';']).next().unwrap_or("");
+    if base == "he" || base.starts_with("he-") || base == "iw" || base.starts_with("iw-") {
+        "he"
+    } else {
+        "en"
+    }
+}
+
+/// Detects the OS UI language: returns `"he"` only for Hebrew, `"en"` for English and all other languages.
+#[cfg(windows)]
+pub fn detect_system_language() -> &'static str {
+    use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
+    let lang_id = unsafe { GetUserDefaultUILanguage() };
+    if (lang_id & 0x03FF) == 0x0D {
+        "he"
+    } else {
+        "en"
+    }
+}
+
+#[cfg(not(windows))]
+pub fn detect_system_language() -> &'static str {
+    for var in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(val) = env::var(var) {
+            if !val.trim().is_empty() {
+                return parse_language_tag(&val);
+            }
+        }
+    }
+    "en"
+}
+
 pub fn resolve_user_data_dir(app_data_fallback: Option<PathBuf>) -> PathBuf {
     if let Ok(override_dir) = env::var("TOK_USER_DATA_DIR") {
         let trimmed = override_dir.trim();
@@ -1010,5 +1049,15 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_language_tag_maps_only_hebrew_to_he_and_others_to_en() {
+        for tag in ["he", "HE", "he-IL", "he_IL.UTF-8", "iw", "iw-IL"] {
+            assert_eq!(parse_language_tag(tag), "he", "expected he for {tag}");
+        }
+        for tag in ["", "en", "en-US", "fr-FR", "ru_RU.UTF-8", "ar-SA", "de", "es-ES", "C", "POSIX"] {
+            assert_eq!(parse_language_tag(tag), "en", "expected en for {tag}");
+        }
     }
 }

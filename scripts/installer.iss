@@ -1,6 +1,7 @@
 ; =========================================================================
 ; Inno Setup Script for TypesetOK (TOK) Desktop Publishing System
-; Bilingual Support: Hebrew (עברית) and English
+; Bilingual Support: automatic OS language detection (Hebrew if OS is Hebrew, English otherwise)
+; No language selection dialog in installer; language can be changed in app Settings
 ; Warm Book Paper / Canvas Theme (#F4F3EF) - Windows 11 Fluent, No Retro Bevels
 ; =========================================================================
 
@@ -50,6 +51,8 @@ AppUpdatesURL={#MyAppURL}
 PrivilegesRequired=admin
 UsePreviousTasks=yes
 UsePreviousLanguage=no
+ShowLanguageDialog=no
+LanguageDetectionMethod=uilanguage
 
 ; Destination Directory selection enabled
 DefaultDirName={autopf}\{#MyAppName}
@@ -82,8 +85,9 @@ CloseApplications=yes
 RestartApplications=no
 
 [Languages]
-Name: "hebrew"; MessagesFile: "compiler:Languages\Hebrew.isl,HebrewNoNiqqud.isl"
+; English is listed first so any non-Hebrew OS language falls back to English.
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "hebrew"; MessagesFile: "compiler:Languages\Hebrew.isl,HebrewNoNiqqud.isl"
 
 [CustomMessages]
 ; Hebrew translations
@@ -251,8 +255,6 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   SelectedProjectsDir: string;
-  ExistingLang: string;
-  LangCode: string;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -262,21 +264,5 @@ begin
       ForceDirectories(SelectedProjectsDir);
       RegWriteStringValue(HKEY_CURRENT_USER, 'Software\TypesetOK', 'ProjectsDir', SelectedProjectsDir);
     end;
-
-    if ActiveLanguage = 'hebrew' then
-      LangCode := 'he'
-    else
-      LangCode := 'en';
-
-    // On silent upgrades, keep the previously configured language instead of resetting to default
-    if WizardSilent and (
-      (RegQueryStringValue(HKEY_CURRENT_USER, 'Software\TypesetOK', 'Language', ExistingLang) and (Trim(ExistingLang) <> '')) or
-      (RegQueryStringValue(HKEY_LOCAL_MACHINE, 'Software\TypesetOK', 'Language', ExistingLang) and (Trim(ExistingLang) <> ''))
-    ) then
-      Exit;
-
-    RegWriteStringValue(HKEY_CURRENT_USER, 'Software\TypesetOK', 'Language', LangCode);
-    if IsAdminInstallMode then
-      RegWriteStringValue(HKEY_LOCAL_MACHINE, 'Software\TypesetOK', 'Language', LangCode);
   end;
 end;

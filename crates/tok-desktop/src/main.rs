@@ -18,8 +18,9 @@ mod updater;
 use logger::TokLogger;
 use plugins::PluginSystem;
 use state::{
-    read_install_registry, resolve_projects_dir, resolve_user_data_dir, trace_memory,
-    trace_milestone, AppState, BootstrapPayload, PathPolicy, SettingsStore, SUPPORTED_CAPABILITIES,
+    detect_system_language, read_install_registry, resolve_projects_dir, resolve_user_data_dir,
+    trace_memory, trace_milestone, AppState, BootstrapPayload, PathPolicy, SettingsStore,
+    SUPPORTED_CAPABILITIES,
 };
 use std::env;
 use std::path::PathBuf;
@@ -173,6 +174,12 @@ fn main() {
             let _ = std::fs::create_dir_all(&user_data_dir);
 
             let reg_info = read_install_registry();
+            let default_language = Some(
+                reg_info
+                    .language
+                    .clone()
+                    .unwrap_or_else(|| detect_system_language().to_string()),
+            );
             let projects_dir =
                 resolve_projects_dir(reg_info.projects_dir.as_deref(), docs_fallback);
 
@@ -215,11 +222,11 @@ fn main() {
                 }
             }
 
-            jumplist::refresh_jump_list_async(settings_snapshot.clone(), reg_info.language.clone());
+            jumplist::refresh_jump_list_async(settings_snapshot.clone(), default_language.clone());
 
             let bootstrap = BootstrapPayload {
                 platform: "tauri",
-                install_language: reg_info.language.clone(),
+                install_language: default_language.clone(),
                 startup_file: startup_file.clone(),
                 startup_action: startup_action.clone(),
                 settings: settings_snapshot,
@@ -273,7 +280,7 @@ fn main() {
                 is_dirty: AtomicBool::new(false),
                 startup_file,
                 startup_action,
-                install_language: reg_info.language.clone(),
+                install_language: default_language,
                 user_data_dir: user_data_dir.clone(),
                 fonts_dir: user_data_dir.join("fonts"),
                 draft_recovery_path: user_data_dir.join("draft_recovery.json"),

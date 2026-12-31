@@ -572,6 +572,35 @@ describe('Regression: i18n coverage (every key used in the UI exists in Hebrew a
     assert.equal(fakeDom.documentElement.dir, 'rtl');
     assert.equal(fakeDom.documentElement.lang, 'he');
   });
+
+  test('detectSystemLanguage selects Hebrew only for Hebrew locale and English for all others', async () => {
+    const { detectSystemLanguage } = await loadTs('packages/tok-ui/src/i18n.ts');
+    assert.equal(detectSystemLanguage('he'), 'he');
+    assert.equal(detectSystemLanguage('he-IL'), 'he');
+    assert.equal(detectSystemLanguage('HE_IL'), 'he');
+    assert.equal(detectSystemLanguage('iw'), 'he');
+    assert.equal(detectSystemLanguage('iw-IL'), 'he');
+    assert.equal(detectSystemLanguage('en'), 'en');
+    assert.equal(detectSystemLanguage('en-US'), 'en');
+    assert.equal(detectSystemLanguage('fr-FR'), 'en');
+    assert.equal(detectSystemLanguage('ru-RU'), 'en');
+    assert.equal(detectSystemLanguage('ar-SA'), 'en');
+    assert.equal(detectSystemLanguage('de-DE'), 'en');
+    assert.equal(detectSystemLanguage(['fr-FR', 'he-IL']), 'en');
+    assert.equal(detectSystemLanguage(['he-IL', 'en-US']), 'he');
+    assert.equal(detectSystemLanguage(''), 'en');
+    assert.equal(detectSystemLanguage([]), 'en');
+    assert.equal(detectSystemLanguage(null), 'en');
+  });
+
+  test('SettingsModal exposes Hebrew/English language selector in General tab', () => {
+    const src = fs.readFileSync(path.join(rootDir, 'packages/tok-ui/src/components/SettingsModal.ts'), 'utf-8');
+    assert.ok(src.includes("t('settingsLanguage')"));
+    assert.ok(src.includes("label: 'עברית'"));
+    assert.ok(src.includes("label: 'English'"));
+    assert.ok(src.includes('i18n.setLanguage(id)'));
+    assert.ok(src.includes("focusPrefix: 'lang'"));
+  });
 });
 
 describe('Regression: Command Palette shortcuts & search', () => {
