@@ -261,12 +261,9 @@ impl MultiFlowSolver {
     ) -> (Vec<&FlowGeometrySpec>, ColumnWidthDistribution) {
         let num_cols = flows.len();
 
-        let is_talmud_or_rabbinic = flows.iter().any(|f| {
-            matches!(
-                f.role,
-                FlowPlacementRole::InnerSpine | FlowPlacementRole::OuterMargin
-            ) || is_talmud_or_rabbinic_id(&f.flow_id.0)
-        });
+        let is_talmud_or_rabbinic = flows
+            .iter()
+            .any(|f| is_talmud_or_rabbinic_id(&f.flow_id.0));
 
         // 2-stream: (Primary 60%, Secondary 40%)
         if num_cols == 2

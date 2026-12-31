@@ -274,6 +274,7 @@ impl TemplateSynthesizer {
                 .flows
                 .iter()
                 .find(|f| f.id == flow_id)
+                .filter(|f| count >= 4 || f.placement_role.is_some())
                 .map(|f| infer_column_role(f, i))
                 .unwrap_or(FlowPlacementRole::Column(i));
             let spec = FlowGeometrySpec::new(flow_id, (i + 1) as u8)
