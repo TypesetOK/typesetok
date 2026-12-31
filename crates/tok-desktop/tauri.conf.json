@@ -13,7 +13,7 @@
       "dangerousDisableAssetCspModification": ["style-src"],
       "csp": {
         "default-src": "'self'",
-        "script-src": "'self'",
+        "script-src": "'self' 'wasm-unsafe-eval'",
         "worker-src": "'self' blob:",
         "style-src": "'self' 'unsafe-inline'",
         "img-src": "'self' data: blob: tok-asset: http://tok-asset.localhost https://tok-asset.localhost",

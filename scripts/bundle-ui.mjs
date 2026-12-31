@@ -218,6 +218,11 @@ export async function runBundleUi({
     legalComments: 'none',
     logLevel: 'info',
   });
+  const distModelDest = path.join(uiDir, 'dist/assets/nakdimon');
+  fs.cpSync(path.join(rootDir, 'assets/nakdimon'), distModelDest, { recursive: true });
+  for (const file of ORT_FILES) {
+    fs.copyFileSync(path.join(rootDir, 'node_modules/onnxruntime-web/dist', file), path.join(distModelDest, file));
+  }
   fs.copyFileSync(path.join(uiDir, 'src/updater.html'), path.join(uiDir, 'dist/updater.html'));
   if (tauri) {
     const res = buildTauriFrontendDist(rootDir, uiDir);
