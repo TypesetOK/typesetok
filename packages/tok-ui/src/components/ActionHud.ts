@@ -1,5 +1,6 @@
 import { t, i18n } from '../i18n';
 import { el, icon, iconButton, selectField } from '../ui';
+import { createFontPicker } from './FontPicker';
 import { DOCUMENT_FONTS, DEFAULT_DOCUMENT_FONT, getAvailableFonts } from '../fonts';
 import { clampFloatingRect } from '../utils/responsiveLayout';
 
@@ -212,13 +213,18 @@ export class ActionHud {
     this.element.appendChild(this.createDivider());
 
     // 1. Font family
-    const fontSelect = selectField(t('hudFont'), getAvailableFonts().map((f) => ({ value: f.family, label: f.label })), this.currentFont || DEFAULT_DOCUMENT_FONT, (value) => {
-      this.currentFont = value;
-      this.callbacks.onFontChange(value);
-    }, { title: t('hudFont') });
-    fontSelect.style.minWidth = '92px';
-    fontSelect.style.flexShrink = '1';
-    this.element.appendChild(fontSelect);
+    const fontPicker = createFontPicker({
+      value: this.currentFont || DEFAULT_DOCUMENT_FONT,
+      ariaLabel: t('hudFont'),
+      onChange: (value) => {
+        this.currentFont = value;
+        this.callbacks.onFontChange(value);
+      }
+    });
+    fontPicker.element.style.minWidth = '112px';
+    fontPicker.element.style.maxWidth = '160px';
+    fontPicker.element.style.flexShrink = '1';
+    this.element.appendChild(fontPicker.element);
 
     this.element.appendChild(this.createDivider());
 
