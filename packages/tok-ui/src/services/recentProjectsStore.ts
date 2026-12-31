@@ -263,6 +263,8 @@ export function addRecentProject(entry: {
   coverImage?: string;
   coverSubtitle?: string;
   coverBinding?: TorahBindingChoice;
+  volumeSerial?: string;
+  relativePath?: string;
   lastSavedAt?: string;
   lastClosedAt?: string;
 }): void {
@@ -285,6 +287,8 @@ export function addRecentProject(entry: {
     const coverBinding = entry.coverBinding !== undefined
       ? entry.coverBinding
       : prev?.coverBinding;
+    const volumeSerial = entry.volumeSerial !== undefined ? (entry.volumeSerial || undefined) : prev?.volumeSerial;
+    const relativePath = entry.relativePath !== undefined ? (entry.relativePath || undefined) : prev?.relativePath;
 
     list.unshift({
       name: entry.name,
@@ -299,7 +303,9 @@ export function addRecentProject(entry: {
       ...(entry.author ? { author: entry.author } : {}),
       ...(coverImage ? { coverImage } : {}),
       ...(coverSubtitle ? { coverSubtitle } : {}),
-      ...(coverBinding && coverBinding !== 'auto' ? { coverBinding } : {})
+      ...(coverBinding && coverBinding !== 'auto' ? { coverBinding } : {}),
+      ...(volumeSerial ? { volumeSerial } : {}),
+      ...(relativePath ? { relativePath } : {})
     });
     saveRecentProjectsSafe(list);
   } catch (err) {
@@ -380,18 +386,50 @@ export function removeRecentProject(nameOrPath: string): void {
   }
 }
 
-export function renameRecentProject(oldName: string, newName: string): void {
+export function renameRecentProject(oldName: string, newName: string, newPath?: string, oldPath?: string): void {
   try {
     const cleanNew = newName.trim();
     if (!cleanNew) return;
     const list = getRecentProjects().map((p) => {
-      if (p.name === oldName) {
-        return { ...p, name: cleanNew };
+      const matched = (oldPath && p.path === oldPath) || p.name === oldName;
+      if (matched) {
+        return {
+          ...p,
+          name: cleanNew,
+          ...(newPath ? { path: newPath } : {})
+        };
       }
       return p;
     });
     saveRecentProjectsSafe(list);
   } catch (err) {
     console.warn('[WELCOME] Failed to update recent projects:', err);
+  }
+}
+
+export function updateRecentProjectLocation(
+  oldPath: string,
+  newPath: string,
+  volumeSerial?: string | null,
+  relativePath?: string | null
+): void {
+  if (!oldPath) return;
+  try {
+    let changed = false;
+    const list = getRecentProjects().map((p) => {
+      if (p.path === oldPath) {
+        changed = true;
+        return {
+          ...p,
+          path: newPath || p.path,
+          ...(volumeSerial !== undefined ? (volumeSerial ? { volumeSerial } : { volumeSerial: undefined }) : {}),
+          ...(relativePath !== undefined ? (relativePath ? { relativePath } : { relativePath: undefined }) : {})
+        };
+      }
+      return p;
+    });
+    if (changed) saveRecentProjectsSafe(list);
+  } catch (err) {
+    console.warn('[WELCOME] Failed to update recent project location:', err);
   }
 }
