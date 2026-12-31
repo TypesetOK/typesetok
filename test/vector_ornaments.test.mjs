@@ -26,8 +26,8 @@ function extractRustOrnaments(rsContent) {
 }
 
 describe('Vector divider ornaments', () => {
-  it('defines 12 unique vector divider ornaments with zero Unicode dingbats or emojis', () => {
-    assert.equal(VECTOR_ORNAMENTS.length, 12);
+  it('defines 14 unique vector divider ornaments with zero Unicode dingbats or emojis', () => {
+    assert.equal(VECTOR_ORNAMENTS.length, 14);
     const ids = new Set();
     const emojiRe = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2500}-\u{257F}]/u;
     for (const orn of VECTOR_ORNAMENTS) {

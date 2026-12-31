@@ -160,6 +160,24 @@ export const VECTOR_ORNAMENTS: readonly VectorOrnamentSpec[] = [
     defaultHeightPt: 34,
     footnoteSeparator: true,
     svg: `<svg viewBox="0 0 160 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="80,6 96,33 64,33" fill="none" stroke="currentColor" stroke-width="1.8"/><polygon points="80,42 64,15 96,15" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="80" cy="24" r="2.8" fill="currentColor"/><path d="M56 24 C44 24 35 16.5 22 17.5 C14 18 9 23 12 26.8 C14 29.4 17.8 28.4 17.4 25.8 C15.2 27 13.8 24.8 15.6 22.6 C18.2 19.5 25.2 20.4 33 24.2 C40 27.6 48 26.6 56 25.4 Z" fill="currentColor"/><path d="M104 24 C116 24 125 16.5 138 17.5 C146 18 151 23 148 26.8 C146 29.4 142.2 28.4 142.6 25.8 C144.8 27 146.2 24.8 144.4 22.6 C141.8 19.5 134.8 20.4 127 24.2 C120 27.6 112 26.6 104 25.4 Z" fill="currentColor"/><circle cx="8" cy="24" r="1.5" fill="currentColor"/><circle cx="152" cy="24" r="1.5" fill="currentColor"/></svg>`
+  },
+  {
+    id: 'memorial_candle_single',
+    labelHe: 'נר נשמה קלאסי',
+    labelEn: 'Memorial Candle',
+    category: 'sacred',
+    defaultWidthPt: 48,
+    defaultHeightPt: 64,
+    svg: `<svg viewBox="0 0 64 88" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M32 6 C38 16 40 24 32 30 C24 24 26 16 32 6 Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M32 13 C35 18 35.5 22 32 26 C28.5 22 29 18 32 13 Z" fill="currentColor"/><line x1="32" y1="30" x2="32" y2="35" stroke="currentColor" stroke-width="1.6"/><rect x="23" y="35" width="18" height="39" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M23 41 Q27.5 45 32 41 Q36.5 38 41 42" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M16 74 L48 74 L51 80 L13 80 Z" fill="currentColor"/><line x1="10" y1="83" x2="54" y2="83" stroke="currentColor" stroke-width="1.3"/></svg>`
+  },
+  {
+    id: 'memorial_candle_stand',
+    labelHe: 'נר נשמה עם פמוט ומעמד',
+    labelEn: 'Memorial Candle Stand',
+    category: 'sacred',
+    defaultWidthPt: 112,
+    defaultHeightPt: 72,
+    svg: `<svg viewBox="0 0 140 88" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M70 5 C76 15 78 23 70 29 C62 23 64 15 70 5 Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M70 12 C73 17 73.5 21 70 25 C66.5 21 67 17 70 12 Z" fill="currentColor"/><line x1="70" y1="29" x2="70" y2="34" stroke="currentColor" stroke-width="1.6"/><rect x="61" y="34" width="18" height="28" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M54 62 Q70 66 86 62 L84 68 Q70 71 56 68 Z" fill="currentColor"/><path d="M62 68 L78 68 L82 78 L58 78 Z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 78 L128 78" stroke="currentColor" stroke-width="1.4"/><path d="M52 50 C38 50 28 40 16 42 C24 44 34 52 52 52 Z" fill="currentColor"/><path d="M88 50 C102 50 112 40 124 42 C116 44 106 52 88 52 Z" fill="currentColor"/><circle cx="12" cy="42" r="1.8" fill="currentColor"/><circle cx="128" cy="42" r="1.8" fill="currentColor"/></svg>`
   }
 ];
 
