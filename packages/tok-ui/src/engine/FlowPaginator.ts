@@ -776,36 +776,39 @@ export class FlowPaginator {
       const pTosafot = tosafotChunks[pageIdx] || [];
       const pNotes = notesChunks[pageIdx] || [];
 
-      // Determine Spine placement and commentary sides:
-      // On Recto (ע״א - right page in Hebrew book): Spine is on the LEFT.
-      //   Inner commentary (Rashi) -> LEFT column.
-      //   Outer commentary (Tosafot) -> RIGHT column.
-      // On Verso (ע״ב - left page in Hebrew book): Spine is on the RIGHT.
+      // Determine spine placement and commentary sides using RTL book convention:
+      // On Amud Aleph (isRecto, odd page 1, left page of open Hebrew book): spine is on RIGHT.
       //   Inner commentary (Rashi) -> RIGHT column.
-      //   Outer commentary (Tosafot) -> LEFT column.
+      //   Outer commentary (Tosafot / Ramban) -> LEFT column.
+      // On Amud Bet (!isRecto, even page 2, right page of open Hebrew book): spine is on LEFT.
+      //   Inner commentary (Rashi) -> LEFT column.
+      //   Outer commentary (Tosafot / Ramban) -> RIGHT column.
       const isMikraot = doc.templateType === 'mikraot';
-      const leftFlowId = isRecto ? 'rashi' : 'tosafot';
-      const rightFlowId = isRecto ? 'tosafot' : 'rashi';
-      const leftParas = isRecto ? pRashi : pTosafot;
-      const rightParas = isRecto ? pTosafot : pRashi;
-      const leftTitle = isRecto
+      const spineRight = isRecto;
+      const rightFlowId = spineRight ? 'rashi' : 'tosafot';
+      const leftFlowId = spineRight ? 'tosafot' : 'rashi';
+      const rightParas = spineRight ? pRashi : pTosafot;
+      const leftParas = spineRight ? pTosafot : pRashi;
+      const rightTitle = spineRight
         ? 'רש"י (פנימי)'
-        : (isMikraot ? 'תרגום אונקלוס (חיצוני)' : 'תוספות (חיצוני)');
-      const rightTitle = isRecto
-        ? (isMikraot ? 'תרגום אונקלוס (חיצוני)' : 'תוספות (חיצוני)')
+        : (isMikraot ? 'תרגום אונקלוס' : 'תוספות (חיצוני)');
+      const leftTitle = spineRight
+        ? (isMikraot ? 'תרגום אונקלוס' : 'תוספות (חיצוני)')
         : 'רש"י (פנימי)';
       const mainTitle = isMikraot ? 'מקרא (חומש)' : 'גמרא (טקסט ראשי)';
-      const leftClass = isRecto ? 'tok-frame-comm' : 'tok-frame-comm';
-      const rightClass = isRecto ? 'tok-frame-comm' : 'tok-frame-comm';
+      const leftClass = 'tok-frame-comm';
+      const rightClass = 'tok-frame-comm';
 
-      // Check for dynamic L-Shape commentary expansion:
-      // If Gemara text ends early (few words/lines on this page), commentary expands below it!
       const gemaraWords = pGemara.reduce((sum, p) => sum + countWords(p.text), 0);
-      const isGemaraShort = pGemara.length > 0 && gemaraWords < 45 && (leftParas.length > 2 || rightParas.length > 2);
-      const lShapeCommentary = isGemaraShort ? (isRecto ? 'הרחבת רש"י תחת הגמרא (צורת הדף)' : 'הרחבת תוספות תחת הגמרא (צורת הדף)') : null;
+      const isGemaraShort = pGemara.length > 0 && gemaraWords < 45 && (leftParas.length > 0 || rightParas.length > 0);
+      const lShapeCommentary = isGemaraShort
+        ? (spineRight ? 'הרחבת רש"י ותוספות תחת הגמרא' : 'הרחבת תוספות ורש"י תחת הגמרא')
+        : null;
 
       const html = this.buildTalmudPageHtml({
         pageIndex: pageIdx,
+        isMikraot,
+        spineRight,
         mainTitle,
         gemaraParas: pGemara,
         leftFlowId,
@@ -1041,6 +1044,8 @@ export class FlowPaginator {
    */
   private static buildTalmudPageHtml(params: {
     pageIndex: number;
+    isMikraot?: boolean;
+    spineRight?: boolean;
     mainTitle?: string;
     gemaraParas: StoryParagraph[];
     leftFlowId: string;
@@ -1056,6 +1061,8 @@ export class FlowPaginator {
   }): string {
     const {
       pageIndex,
+      isMikraot = false,
+      spineRight = true,
       mainTitle,
       gemaraParas,
       leftFlowId,
@@ -1066,64 +1073,104 @@ export class FlowPaginator {
       rightTitle,
       rightClass,
       rightParas,
-      notesParas,
-      lShapeCommentary
+      notesParas
     } = params;
 
     const renderParas = (paras: StoryParagraph[]) =>
       paras.length > 0
         ? paras
-            .map(
-              (p) =>
-                renderParagraphHtml(p, { textAlign: 'justify' })
-            )
+            .map((p) => renderParagraphHtml(p, { textAlign: 'justify' }))
             .join('')
         : `<div style="font-size: 10px; color: var(--tok-text-muted); font-style: italic; text-align: center; padding-top: 20px;">[אין טקסט בעמוד זה]</div>`;
 
+    if (isMikraot) {
+      const rashiParas = spineRight ? rightParas : leftParas;
+      const targumParas = spineRight ? leftParas : rightParas;
+      const innerCol = `
+        <div class="tok-interactive-frame tok-col-rashi" data-frame-id="frame-rashi-${pageIndex}" data-flow-id="rashi" style="display: flex; flex-direction: column; overflow: hidden;">
+          <div class="tok-frame-label" style="font-size: 9.5px; font-weight: 700; text-align: center; border-bottom: 0.5px solid var(--tok-ink-rule); margin-bottom: 4px; padding-bottom: 2px;">רש"י (פנימי)</div>
+          <div class="tok-frame-text tok-frame-comm" style="flex: 1; min-height: 0; overflow: hidden; font-size: 9.5px; line-height: 1.44;">${renderParas(rashiParas)}</div>
+        </div>`;
+      const primaryCol = `
+        <div class="tok-interactive-frame tok-col-center" data-frame-id="frame-gemara-${pageIndex}" data-flow-id="gemara" style="display: flex; flex-direction: column; overflow: hidden; background: rgba(0,0,0,0.012); padding: 0 4px; border-radius: 2px;">
+          <div class="tok-frame-label" style="font-size: 10.5px; font-weight: 800; text-align: center; border-bottom: 0.5px solid var(--tok-ink-rule); margin-bottom: 4px; padding-bottom: 2px;">${mainTitle || 'מקרא (חומש)'}</div>
+          <div class="tok-frame-text tok-frame-gemara" style="flex: 1; min-height: 0; overflow: hidden; font-size: 13px; line-height: 1.55; font-weight: 600;">${renderParas(gemaraParas)}</div>
+        </div>`;
+      const targumCol = `
+        <div class="tok-interactive-frame tok-col-targum" data-frame-id="frame-tosafot-${pageIndex}" data-flow-id="tosafot" style="display: flex; flex-direction: column; overflow: hidden;">
+          <div class="tok-frame-label" style="font-size: 9.5px; font-weight: 700; text-align: center; border-bottom: 0.5px solid var(--tok-ink-rule); margin-bottom: 4px; padding-bottom: 2px;">תרגום אונקלוס</div>
+          <div class="tok-frame-text tok-frame-comm" style="flex: 1; min-height: 0; overflow: hidden; font-size: 9.5px; line-height: 1.44;">${renderParas(targumParas)}</div>
+        </div>`;
+      const rambanCol = `
+        <div class="tok-interactive-frame tok-col-outer" data-frame-id="frame-notes-${pageIndex}" data-flow-id="notes" style="display: flex; flex-direction: column; overflow: hidden;">
+          <div class="tok-frame-label" style="font-size: 9.5px; font-weight: 700; text-align: center; border-bottom: 0.5px solid var(--tok-ink-rule); margin-bottom: 4px; padding-bottom: 2px;">רמב"ן (חיצוני)</div>
+          <div class="tok-frame-text tok-frame-comm" style="flex: 1; min-height: 0; overflow: hidden; font-size: 9.5px; line-height: 1.44;">${renderParas(notesParas)}</div>
+        </div>`;
+
+      const colsHtml = spineRight
+        ? `${innerCol}${primaryCol}${targumCol}${rambanCol}`
+        : `${rambanCol}${targumCol}${primaryCol}${innerCol}`;
+      const colTemplate = spineRight
+        ? '1.05fr 1.55fr 0.95fr 0.85fr'
+        : '0.85fr 0.95fr 1.55fr 1.05fr';
+
+      return `
+        <div class="tok-page-content" style="flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 22px 24px; overflow: hidden; gap: 8px;">
+          <div class="tok-mikraot-grid" style="flex: 1; min-height: 0; display: grid; grid-template-columns: ${colTemplate}; column-gap: 10px; overflow: hidden;">
+            ${colsHtml}
+          </div>
+        </div>
+      `;
+    }
+
+    // Authentic Vilna Shas 4-line opening commentary bridge above the 3-column core.
+    const showBridge = gemaraParas.length > 0 && rightParas.length > 0 && leftParas.length > 0;
+    const bridgeRightHead = showBridge ? rightParas.slice(0, 1) : [];
+    const bridgeLeftHead = showBridge ? leftParas.slice(0, 1) : [];
+    const coreRightParas = showBridge && rightParas.length > 1 ? rightParas.slice(1) : rightParas;
+    const coreLeftParas = showBridge && leftParas.length > 1 ? leftParas.slice(1) : leftParas;
+
+    const bridgeHtml = showBridge ? `
+      <div class="tok-talmud-bridge" data-bridge-lines="4" style="flex: none; display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; max-height: 58px; overflow: hidden; padding-bottom: 4px;">
+        <div class="tok-interactive-frame tok-frame-bridge tok-col-right" data-frame-id="frame-right-bridge-${pageIndex}" data-flow-id="${rightFlowId}" style="overflow: hidden;">
+          <div class="tok-frame-label" style="font-size: 9.5px; font-weight: 700; text-align: center; border-bottom: 0.5px solid var(--tok-ink-rule); margin-bottom: 2px;">${rightTitle}</div>
+          <div class="tok-frame-text ${rightClass}" style="font-size: 9.5px; line-height: 1.38; overflow: hidden;">${renderParas(bridgeRightHead)}</div>
+        </div>
+        <div class="tok-interactive-frame tok-frame-bridge tok-col-left" data-frame-id="frame-left-bridge-${pageIndex}" data-flow-id="${leftFlowId}" style="overflow: hidden;">
+          <div class="tok-frame-label" style="font-size: 9.5px; font-weight: 700; text-align: center; border-bottom: 0.5px solid var(--tok-ink-rule); margin-bottom: 2px;">${leftTitle}</div>
+          <div class="tok-frame-text ${leftClass}" style="font-size: 9.5px; line-height: 1.38; overflow: hidden;">${renderParas(bridgeLeftHead)}</div>
+        </div>
+      </div>
+    ` : '';
+
     return `
-      <div class="tok-page-content" style="flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 22px 24px; overflow: hidden; gap: 8px;">
-        <!-- 3-Column Talmud Spread Grid -->
-        <div class="tok-talmud-grid" style="flex: 1; min-height: 0; display: grid; grid-template-columns: 1.05fr 1.35fr 1.05fr; column-gap: 12px; row-gap: 8px; overflow: hidden;">
-          
-          <!-- Column 1: Right (Outer on Recto / Inner on Verso) -->
+      <div class="tok-page-content" style="flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 22px 24px; overflow: hidden; gap: 6px;">
+        ${bridgeHtml}
+        <div class="tok-talmud-grid" style="flex: 1; min-height: 0; display: grid; grid-template-columns: 1.05fr 1.35fr 1.05fr; column-gap: 12px; row-gap: 6px; overflow: hidden;">
           <div class="tok-interactive-frame tok-col-right" data-frame-id="frame-right-${pageIndex}" data-flow-id="${rightFlowId}" style="display: flex; flex-direction: column; overflow: hidden;">
-            <div class="tok-frame-label" style="font-size: 10px; font-weight: 700; text-align: center; border-bottom: 0.5px solid var(--tok-ink-rule); margin-bottom: 4px; padding-bottom: 2px;">
-              ${rightTitle}
-            </div>
+            ${showBridge ? '' : `<div class="tok-frame-label" style="font-size: 10px; font-weight: 700; text-align: center; border-bottom: 0.5px solid var(--tok-ink-rule); margin-bottom: 4px; padding-bottom: 2px;">${rightTitle}</div>`}
             <div class="tok-frame-text ${rightClass}" style="flex: 1; min-height: 0; overflow: hidden; font-size: 10px; line-height: 1.48;">
-              ${renderParas(rightParas)}
+              ${renderParas(coreRightParas)}
             </div>
           </div>
 
-          <!-- Column 2: Center (Gemara) -->
           <div class="tok-interactive-frame tok-col-center" data-frame-id="frame-gemara-${pageIndex}" data-flow-id="gemara" style="display: flex; flex-direction: column; overflow: hidden; background: rgba(0,0,0,0.012); padding: 0 4px; border-radius: 2px;">
             <div class="tok-frame-label" style="font-size: 11px; font-weight: 800; text-align: center; border-bottom: 0.5px solid var(--tok-ink-rule); margin-bottom: 4px; padding-bottom: 2px;">
               ${mainTitle || 'גמרא (טקסט ראשי)'}
             </div>
             <div class="tok-frame-text tok-frame-gemara" style="flex: 1; min-height: 0; overflow: hidden; font-size: 13.5px; line-height: 1.55; font-weight: 600;">
               ${renderParas(gemaraParas)}
-              ${lShapeCommentary ? `
-                <div class="tok-lshape-box" style="margin-top: 10px; padding: 6px; border-top: 1px dashed var(--tok-ink-rule); font-size: 9.5px; font-family: var(--tok-font-hebrew-rashi); color: var(--tok-ink-soft);">
-                  <div style="font-weight: 700; margin-bottom: 2px;">◄ ${lShapeCommentary}</div>
-                  המשך לשון רש״י זורם ומתרחב ברוחב שני טורים מתחת לסיום הגמרא כמסורת דפוס וילנא.
-                </div>
-              ` : ''}
             </div>
           </div>
 
-          <!-- Column 3: Left (Inner on Recto / Outer on Verso) -->
           <div class="tok-interactive-frame tok-col-left" data-frame-id="frame-left-${pageIndex}" data-flow-id="${leftFlowId}" style="display: flex; flex-direction: column; overflow: hidden;">
-            <div class="tok-frame-label" style="font-size: 10px; font-weight: 700; text-align: center; border-bottom: 0.5px solid var(--tok-ink-rule); margin-bottom: 4px; padding-bottom: 2px;">
-              ${leftTitle}
-            </div>
+            ${showBridge ? '' : `<div class="tok-frame-label" style="font-size: 10px; font-weight: 700; text-align: center; border-bottom: 0.5px solid var(--tok-ink-rule); margin-bottom: 4px; padding-bottom: 2px;">${leftTitle}</div>`}
             <div class="tok-frame-text ${leftClass}" style="flex: 1; min-height: 0; overflow: hidden; font-size: 10px; line-height: 1.48;">
-              ${renderParas(leftParas)}
+              ${renderParas(coreLeftParas)}
             </div>
           </div>
-
         </div>
 
-        <!-- Optional Bottom Footnotes / Traditional References Frame -->
         ${notesParas.length > 0 ? `
           <div class="tok-interactive-frame tok-col-notes" data-frame-id="frame-notes-${pageIndex}" data-flow-id="notes" style="flex: none; max-height: 90px; border-top: 0.75px solid var(--tok-ink-rule); padding-top: 4px; overflow: hidden;">
             <div class="tok-frame-text tok-frame-notes" style="font-size: 9px; line-height: 1.4; color: var(--tok-ink-rule);">

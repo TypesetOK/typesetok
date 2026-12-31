@@ -510,19 +510,22 @@ export function layoutToPageDescriptors(
       };
     }
 
-    // Identify footnote/apparatus frames to draw separator rules (33% rule above primary apparatus, 18% rule between apparatuses)
+    // Identify footnote/apparatus frames to draw separator rules (33% rule above primary apparatus, 18% rule between apparatuses).
+    // Vertical commentary columns named `notes` (e.g. Ramban in Mikraot Gedolot) are narrower than 60% of the page.
     const footnoteFrameIdsOrdered = (pageBox.frames || [])
       .filter((f) => {
         const fid = (f.flow_id || '').toLowerCase();
         const frid = (f.frame_id || '').toLowerCase();
+        if (frid.includes('_footnote_')) return true;
+        if (fid === 'notes') {
+          return (f.rect?.width || 0) >= pageWidth * 0.6;
+        }
         return (
-          fid === 'notes' ||
           fid === 'footnote' ||
           fid === 'footnotes' ||
           fid === 'heorot' ||
           fid === 'biurim' ||
-          fid === 'mekorot' ||
-          frid.includes('_footnote_')
+          fid === 'mekorot'
         );
       })
       .sort((a, b) => a.rect.y - b.rect.y)
@@ -539,13 +542,15 @@ export function layoutToPageDescriptors(
       const frameId = frame.frame_id || `frame_${pageIndex}_${flowId}`;
 
       const isExpansion = flowId.endsWith('_expansion');
+      const isBridge = frameId.endsWith('_bridge');
       const rawBaseFlowId = isExpansion ? flowId.replace(/_expansion$/, '') : flowId;
       const baseFlowId = (rawBaseFlowId === 'main' || rawBaseFlowId === 'primary') ? 'gemara' : rawBaseFlowId;
 
       const fnOrderIdx = footnoteFrameIdsOrdered.indexOf(frame.frame_id);
+      const isWideNotesBand = baseFlowId === 'notes' && widthPt >= pageWidth * 0.6;
       const isFootnoteFrame =
         fnOrderIdx >= 0 ||
-        baseFlowId === 'notes' ||
+        isWideNotesBand ||
         baseFlowId === 'footnote' ||
         baseFlowId === 'heorot' ||
         baseFlowId === 'biurim' ||
@@ -558,6 +563,8 @@ export function layoutToPageDescriptors(
         flowClass = 'tok-frame-notes';
       } else if (isExpansion) {
         flowClass = 'tok-frame-comm tok-frame-expansion tok-frame-l-shape';
+      } else if (isBridge) {
+        flowClass = 'tok-frame-comm tok-frame-bridge';
       }
 
       const separatorRuleHtml = isFootnoteFrame && frame.lines && frame.lines.length > 0
