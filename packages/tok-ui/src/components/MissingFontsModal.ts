@@ -1,6 +1,7 @@
 import { t, tf, i18n } from '../i18n';
 import { el, iconButton, button } from '../ui';
 import { ModalController } from './ModalController';
+import { createFontPicker } from './FontPicker';
 import { getAvailableFonts, registerFontFamily } from '../fonts';
 import { getHostBridge } from '../platform/hostBridge.js';
 
@@ -175,21 +176,17 @@ export class MissingFontsModal {
 
       const selRow = el('div', undefined, { style: 'display:flex;align-items:center;gap:8px;' });
       selRow.appendChild(el('label', undefined, { style: 'font-size:12px;color:var(--tok-text-secondary);white-space:nowrap;' }, t('missingFontsReplaceWith')));
-      const select = document.createElement('select');
-      select.className = 'tok-select';
-      select.setAttribute('data-replace-font-for', fam);
       const selectedTarget = this.substitutions.get(fam) || avail[0]?.family || 'Frank Ruhl Libre';
-      for (const f of avail) {
-        const opt = document.createElement('option');
-        opt.value = f.family;
-        opt.textContent = f.label || f.family;
-        if (f.family === selectedTarget) opt.selected = true;
-        select.appendChild(opt);
-      }
-      select.addEventListener('change', () => {
-        this.substitutions.set(fam, select.value);
+      const picker = createFontPicker({
+        value: selectedTarget,
+        ariaLabel: t('missingFontsReplaceWith'),
+        attrs: { 'data-replace-font-for': fam },
+        onChange: (family) => {
+          this.substitutions.set(fam, family);
+        }
       });
-      selRow.appendChild(select);
+      picker.element.style.flex = '1';
+      selRow.appendChild(picker.element);
       card.appendChild(selRow);
 
       const status = this.statusByFamily.get(fam);

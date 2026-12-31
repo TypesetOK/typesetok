@@ -1,9 +1,9 @@
 import { t, tf, i18n } from '../i18n';
 import { el, icon, iconButton, button } from '../ui';
 import { ModalController } from './ModalController';
+import { createFontPicker } from './FontPicker';
 import { TemplateType } from '../engine/FlowPaginator';
 import { ImportResult } from '../engine/textImporter';
-import { getAvailableFonts } from '../fonts';
 import {
   LayoutRecommendation,
   SuggestedSectionConfig,
@@ -387,13 +387,15 @@ export class ImportTemplateModal {
     colWrap.appendChild(colInput);
     row2.appendChild(colWrap);
 
-    const fontWrap = el('label', undefined, { style: fieldStyle });
+    const fontWrap = el('div', undefined, { style: fieldStyle });
     fontWrap.appendChild(el('span', undefined, { style: 'font-weight:600;' }, isEn ? 'Font' : 'גופן ראשי'));
-    const fontSelect = el('select', 'tok-select') as HTMLSelectElement;
-    for (const f of getAvailableFonts()) {
-      fontSelect.appendChild(el('option', undefined, { value: f.family }, f.label));
-    }
-    fontWrap.appendChild(fontSelect);
+    let selectedFont = 'Frank Ruhl Libre';
+    const fontPicker = createFontPicker({
+      value: selectedFont,
+      ariaLabel: isEn ? 'Font' : 'גופן ראשי',
+      onChange: (family) => { selectedFont = family; }
+    });
+    fontWrap.appendChild(fontPicker.element);
     row2.appendChild(fontWrap);
 
     const sizeWrap = el('label', undefined, { style: fieldStyle });
@@ -425,7 +427,7 @@ export class ImportTemplateModal {
           baseTemplate: (baseSelect.value as BaseTemplateType) || 'prose',
           pageSize: (pageSelect.value as CustomTemplate['pageSize']) || '17x24',
           columns,
-          fontFamily: fontSelect.value || 'Frank Ruhl Libre',
+          fontFamily: selectedFont || 'Frank Ruhl Libre',
           fontSizePt,
           lineHeightPt: Math.round(fontSizePt * 1.4),
         });
