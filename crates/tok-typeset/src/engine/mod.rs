@@ -399,6 +399,7 @@ mod incremental;
 mod multi_flow;
 mod pagination;
 mod paragraph;
+mod tzurat_hadaf;
 
 #[cfg(test)]
 mod tests;

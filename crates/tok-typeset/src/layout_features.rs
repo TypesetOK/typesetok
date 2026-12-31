@@ -35,31 +35,52 @@ impl FlowFeature {
                 .as_ref()
                 .map(|r| match r.trim().to_lowercase().as_str() {
                     "primary" | "main" => FlowPlacementRole::Primary,
-                    "inner_spine" | "innerspine" | "inner" => FlowPlacementRole::InnerSpine,
+                    "inner_spine" | "innerspine" | "inner" | "inner_margin" => {
+                        FlowPlacementRole::InnerSpine
+                    }
                     "outer_margin" | "outermargin" | "outer" => FlowPlacementRole::OuterMargin,
                     "bottom_band" | "bottomband" | "footnote" => FlowPlacementRole::BottomBand,
                     _ => FlowPlacementRole::Column(index),
                 });
 
+        let id_low = flow.id.0.to_ascii_lowercase();
+        let is_explicit_column_or_commentary = matches!(
+            placement_role,
+            Some(
+                FlowPlacementRole::Primary
+                    | FlowPlacementRole::InnerSpine
+                    | FlowPlacementRole::OuterMargin
+                    | FlowPlacementRole::Column(_)
+            )
+        ) || matches!(
+            flow.flow_type,
+            FlowType::CommentA | FlowType::CommentB | FlowType::Main
+        );
+
         let is_footnote = matches!(placement_role, Some(FlowPlacementRole::BottomBand))
             || flow.flow_type == FlowType::Footnote
-            || flow.id.0.eq_ignore_ascii_case("notes")
-            || flow.id.0.eq_ignore_ascii_case("heorot")
-            || flow.id.0.contains("footnote");
+            || (!is_explicit_column_or_commentary
+                && (id_low == "notes"
+                    || id_low == "heorot"
+                    || id_low.contains("footnote")));
 
         let is_spine_inner = matches!(placement_role, Some(FlowPlacementRole::InnerSpine))
             || flow.flow_type == FlowType::CommentA
-            || flow.id.0.eq_ignore_ascii_case("rashi");
+            || id_low == "rashi"
+            || flow.id.0.contains("רש\"י")
+            || flow.id.0.contains("רש״י");
 
         let is_spine_outer = matches!(placement_role, Some(FlowPlacementRole::OuterMargin))
             || flow.flow_type == FlowType::CommentB
-            || flow.id.0.eq_ignore_ascii_case("tosafot");
+            || id_low == "tosafot"
+            || flow.id.0.contains("תוספ");
 
         let is_primary_candidate = matches!(placement_role, Some(FlowPlacementRole::Primary))
             || flow.flow_type == FlowType::Main
-            || flow.id.0 == "main"
-            || flow.id.0 == "gemara"
-            || flow.id.0 == "torah"
+            || matches!(id_low.as_str(), "main" | "gemara" | "torah" | "mikra" | "chumash")
+            || flow.id.0.contains("גמרא")
+            || flow.id.0.contains("מקרא")
+            || flow.id.0.contains("חומש")
             || (!is_footnote && !is_spine_inner && !is_spine_outer && index == 0);
 
         Self {

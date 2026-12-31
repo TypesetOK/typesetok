@@ -97,8 +97,31 @@ impl TypesettingEngine {
         });
 
         let flow_specs: Vec<FlowGeometrySpec> = template.flow_specs.clone();
+        let is_doc_rtl = doc.metadata.progression != tok_core::styles::Progression::Ltr;
+
+        // Dispatch classic Talmud / Tzurat HaDaf documents to the authentic 4-band solver
+        // (top 4-line commentary bridge, RTL spine-relative sides, 50/50 -> 100% expansion).
+        let has_anchored_fn_flow = flow_specs.iter().any(|s| {
+            crate::multi_flow::is_bottom_band_spec(s)
+                && !first_sec.anchors.anchor_to_commentaries.is_empty()
+        });
+        if !has_anchored_fn_flow
+            && Self::should_use_tzurat_hadaf_solver(
+                doc,
+                first_sec,
+                &classification.family,
+                &flow_specs,
+            )
+        {
+            return self.typeset_document_tzurat_hadaf(doc, first_sec, &flow_specs);
+        }
 
         // Solve nominal column allocations to determine column width for each flow
+        let nominal_side = if is_doc_rtl {
+            SpreadSide::Verso
+        } else {
+            SpreadSide::Recto
+        };
         let nominal_allocations = MultiFlowSolver::solve_generic_spread(
             self.config.page_width_pt,
             self.config.page_height_pt,
@@ -106,7 +129,7 @@ impl TypesettingEngine {
             self.config.margin_outer_pt,
             self.config.margin_top_pt,
             &flow_specs,
-            SpreadSide::Recto,
+            nominal_side,
         );
 
         // Layout lines for each flow and retain paragraph metadata for dynamic width re-breaking
@@ -156,7 +179,13 @@ impl TypesettingEngine {
                 .iter()
                 .find(|s| s.flow_id == flow.id)
                 .map(|s| s.role == FlowPlacementRole::Primary)
-                .unwrap_or(false);
+                .unwrap_or_else(|| {
+                    flow.flow_type == FlowType::Main
+                        || matches!(
+                            flow.id.0.to_ascii_lowercase().as_str(),
+                            "main" | "gemara" | "torah" | "mikra" | "chumash"
+                        )
+                });
 
             let mut lines = Vec::new();
             for p in &flow.paragraphs {
@@ -182,7 +211,11 @@ impl TypesettingEngine {
                             || !p.style_patches.is_empty();
                     let is_commentary_flow_name = {
                         let low = flow.id.0.to_ascii_lowercase();
-                        low.contains("rashi") || low.contains("tosaf") || low.contains("comment")
+                        low.contains("rashi")
+                            || low.contains("tosaf")
+                            || low.contains("ramban")
+                            || low.contains("comment")
+                            || matches!(flow.flow_type, FlowType::CommentA | FlowType::CommentB)
                     };
                     let style_is_generic_default = p.style_patches.is_empty()
                         && (style.font_family.is_empty()
@@ -374,10 +407,15 @@ impl TypesettingEngine {
             std::collections::BTreeSet::new();
 
         for fn_s in flow_specs.iter().filter(|s| {
-            s.role == FlowPlacementRole::BottomBand
-                || s.flow_id.0 == "footnote"
-                || s.flow_id.0.contains("note")
-                || doc.find_apparatus(&s.flow_id.0).is_some()
+            crate::multi_flow::is_bottom_band_spec(s)
+                || (doc.find_apparatus(&s.flow_id.0).is_some()
+                    && !matches!(
+                        s.role,
+                        FlowPlacementRole::Primary
+                            | FlowPlacementRole::InnerSpine
+                            | FlowPlacementRole::OuterMargin
+                            | FlowPlacementRole::Column(_)
+                    ))
         }) {
             let f_id = &fn_s.flow_id.0;
             if let Some(lines) = flow_lines_map.get(f_id) {
@@ -408,7 +446,15 @@ impl TypesettingEngine {
         let _ = &mut fn_unanchored_consumed;
 
         loop {
-            let side = if current_page_num % 2 == 1 {
+            // RTL book convention: odd page 1 (Amud Aleph) has spine on RIGHT (Verso);
+            // even page 2 (Amud Bet) has spine on LEFT (Recto).
+            let side = if is_doc_rtl {
+                if current_page_num % 2 == 1 {
+                    SpreadSide::Verso
+                } else {
+                    SpreadSide::Recto
+                }
+            } else if current_page_num % 2 == 1 {
                 SpreadSide::Recto
             } else {
                 SpreadSide::Verso
@@ -417,10 +463,15 @@ impl TypesettingEngine {
             let fn_flow_specs: Vec<&FlowGeometrySpec> = flow_specs
                 .iter()
                 .filter(|s| {
-                    s.role == FlowPlacementRole::BottomBand
-                        || s.flow_id.0 == "footnote"
-                        || s.flow_id.0.contains("note")
-                        || doc.find_apparatus(&s.flow_id.0).is_some()
+                    crate::multi_flow::is_bottom_band_spec(s)
+                        || (doc.find_apparatus(&s.flow_id.0).is_some()
+                            && !matches!(
+                                s.role,
+                                FlowPlacementRole::Primary
+                                    | FlowPlacementRole::InnerSpine
+                                    | FlowPlacementRole::OuterMargin
+                                    | FlowPlacementRole::Column(_)
+                            ))
                 })
                 .collect();
 
@@ -1439,37 +1490,60 @@ impl TypesettingEngine {
                 target_mode: crate::co_pagination::BalanceTargetMode::TallestColumn,
             };
             let mut bal_frames: Vec<TextFrameBox> = std::mem::take(&mut page_frames);
-            let col_indices: Vec<usize> = bal_frames
-                .iter()
-                .enumerate()
-                .filter(|(_, f)| {
-                    !f.flow_id.contains("note")
-                        && f.lines.len() >= height_balance_config.min_lines_for_balance
-                })
-                .map(|(i, _)| i)
-                .collect();
-
-            if col_indices.len() >= 2 {
-                let mut cols_subset: Vec<TextFrameBox> = col_indices
+            let is_bottom_fn_frame = |fid: &str| -> bool {
+                let base = fid.strip_suffix("_expansion").unwrap_or(fid);
+                flow_specs
                     .iter()
-                    .map(|&i| {
-                        std::mem::replace(
-                            &mut bal_frames[i],
-                            TextFrameBox {
-                                frame_id: String::new(),
-                                flow_id: String::new(),
-                                rect: crate::geometry::PhysicalRect::new(0.0, 0.0, 0.0, 0.0),
-                                lines: Vec::new(),
-                            },
-                        )
-                    })
-                    .collect();
-                crate::co_pagination::SharedColumnHeightBalancer::balance_page_frames(
-                    &mut cols_subset,
-                    &height_balance_config,
-                );
-                for (orig_idx, balanced) in col_indices.into_iter().zip(cols_subset) {
-                    bal_frames[orig_idx] = balanced;
+                    .find(|s| s.flow_id.0 == base)
+                    .map_or_else(
+                        || {
+                            let low = base.to_ascii_lowercase();
+                            low == "footnote" || low == "footnotes" || low.contains("footnote")
+                        },
+                        crate::multi_flow::is_bottom_band_spec,
+                    )
+            };
+            // Balance heights strictly within groups of frames sharing the same horizontal band
+            // (matching top Y within 1.0pt) so stacked bands never distort each other's baselines.
+            let mut band_groups: Vec<Vec<usize>> = Vec::new();
+            for (idx, frame) in bal_frames.iter().enumerate() {
+                if is_bottom_fn_frame(&frame.flow_id)
+                    || frame.lines.len() < height_balance_config.min_lines_for_balance
+                {
+                    continue;
+                }
+                if let Some(group) = band_groups
+                    .iter_mut()
+                    .find(|g| (bal_frames[g[0]].rect.y - frame.rect.y).abs() <= 1.0)
+                {
+                    group.push(idx);
+                } else {
+                    band_groups.push(vec![idx]);
+                }
+            }
+            for col_indices in band_groups {
+                if col_indices.len() >= 2 {
+                    let mut cols_subset: Vec<TextFrameBox> = col_indices
+                        .iter()
+                        .map(|&i| {
+                            std::mem::replace(
+                                &mut bal_frames[i],
+                                TextFrameBox {
+                                    frame_id: String::new(),
+                                    flow_id: String::new(),
+                                    rect: crate::geometry::PhysicalRect::new(0.0, 0.0, 0.0, 0.0),
+                                    lines: Vec::new(),
+                                },
+                            )
+                        })
+                        .collect();
+                    crate::co_pagination::SharedColumnHeightBalancer::balance_page_frames(
+                        &mut cols_subset,
+                        &height_balance_config,
+                    );
+                    for (orig_idx, balanced) in col_indices.into_iter().zip(cols_subset) {
+                        bal_frames[orig_idx] = balanced;
+                    }
                 }
             }
             page_frames = bal_frames;
