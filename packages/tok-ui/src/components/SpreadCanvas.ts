@@ -114,7 +114,17 @@ export interface SpreadCanvasCallbacks {
   /** User clicked on an interactive text frame on the canvas. */
   onSelectFrameFlow?: (flowId: string, paraId?: string) => void;
   /** User clicked on a placed image or table on the canvas. */
-  onSelectImage?: (info: { assetPath: string; dpi: number }) => void;
+  onSelectImage?: (info: { assetPath: string; dpi: number; paragraphId?: string }) => void;
+  /** User dragged or resized a placed image directly on the canvas. */
+  onImageGeometryChange?: (
+    info: { assetPath: string; paragraphId?: string },
+    delta: { dxPt?: number; dyPt?: number; widthPt?: number; heightPt?: number },
+    commit: boolean
+  ) => void;
+  /** Returns links attached to a paragraph so canvas preview links are directly clickable. */
+  getParagraphLinks?: (paraId: string) => string[];
+  /** User clicked a hyperlink or footnote link on the canvas preview. */
+  onOpenLink?: (url: string) => void;
   onSelectTable?: (paraId?: string) => void;
   /** User double clicked on an interactive text frame on the canvas. */
   onFrameDoubleClick?: (flowId: string, paraId?: string, frameEl?: HTMLElement) => void;
@@ -1721,18 +1731,115 @@ export class SpreadCanvas {
         }, t('canvasBlankPageNotice'));
         hitLayer.appendChild(notice);
       }
+      const bindInteractiveImage = (
+        imgHit: HTMLElement,
+        assetPath: string,
+        paraId: string | undefined,
+        dpi: number,
+        origX: number,
+        origY: number,
+        origW: number,
+        origH: number
+      ) => {
+        imgHit.addEventListener('click', (e) => {
+          e.stopPropagation();
+          sheet.querySelectorAll('.tok-canvas-img-selected').forEach((n) => n.classList.remove('tok-canvas-img-selected'));
+          imgHit.classList.add('tok-canvas-img-selected');
+          this.callbacks.onSelectionModeChange('image-frame');
+          this.callbacks.onSelectImage?.({ assetPath, dpi, paragraphId: paraId });
+        });
+
+        // Free drag to move image
+        imgHit.addEventListener('mousedown', (e) => {
+          if ((e.target as HTMLElement)?.classList.contains('tok-canvas-img-handle')) return;
+          if (e.button !== 0 || !this.callbacks.onImageGeometryChange) return;
+          e.stopPropagation();
+          e.preventDefault();
+          const startX = e.clientX;
+          const startY = e.clientY;
+          const pxPerPt = (sheet.getBoundingClientRect().width / Math.max(1, box.dimensions.width)) || 1;
+          let moved = false;
+          const onMove = (ev: MouseEvent) => {
+            const dxPt = (ev.clientX - startX) / pxPerPt;
+            const dyPt = (ev.clientY - startY) / pxPerPt;
+            if (Math.abs(dxPt) > 1.5 || Math.abs(dyPt) > 1.5) {
+              moved = true;
+              imgHit.classList.add('tok-canvas-img-selected');
+              imgHit.style.left = `${(origX + dxPt).toFixed(2)}pt`;
+              imgHit.style.top = `${(origY + dyPt).toFixed(2)}pt`;
+            }
+          };
+          const onUp = (ev: MouseEvent) => {
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', onUp);
+            if (!moved) return;
+            const dxPt = (ev.clientX - startX) / pxPerPt;
+            const dyPt = (ev.clientY - startY) / pxPerPt;
+            this.callbacks.onImageGeometryChange?.(
+              { assetPath, paragraphId: paraId },
+              { dxPt, dyPt },
+              true
+            );
+          };
+          document.addEventListener('mousemove', onMove);
+          document.addEventListener('mouseup', onUp);
+        });
+
+        // Corner resize handles (SE & SW)
+        if (this.callbacks.onImageGeometryChange) {
+          const seHandle = el('div', 'tok-canvas-img-handle', {
+            style: 'right:-4px;bottom:-4px;cursor:nwse-resize;',
+            title: 'שנה גודל תמונה'
+          });
+          seHandle.addEventListener('mousedown', (e) => {
+            if (e.button !== 0) return;
+            e.stopPropagation();
+            e.preventDefault();
+            const startX = e.clientX;
+            const startY = e.clientY;
+            const pxPerPt = (sheet.getBoundingClientRect().width / Math.max(1, box.dimensions.width)) || 1;
+            const aspect = origH > 0 ? origW / origH : 1;
+            const onMove = (ev: MouseEvent) => {
+              const nw = Math.max(18, origW + (ev.clientX - startX) / pxPerPt);
+              const nh = ev.shiftKey ? Math.max(18, origH + (ev.clientY - startY) / pxPerPt) : Math.max(18, nw / Math.max(0.1, aspect));
+              imgHit.style.width = `${nw.toFixed(2)}pt`;
+              imgHit.style.height = `${nh.toFixed(2)}pt`;
+            };
+            const onUp = (ev: MouseEvent) => {
+              document.removeEventListener('mousemove', onMove);
+              document.removeEventListener('mouseup', onUp);
+              const nw = Math.max(18, origW + (ev.clientX - startX) / pxPerPt);
+              const nh = ev.shiftKey ? Math.max(18, origH + (ev.clientY - startY) / pxPerPt) : Math.max(18, nw / Math.max(0.1, aspect));
+              this.callbacks.onImageGeometryChange?.(
+                { assetPath, paragraphId: paraId },
+                { widthPt: nw, heightPt: nh },
+                true
+              );
+            };
+            document.addEventListener('mousemove', onMove);
+            document.addEventListener('mouseup', onUp);
+          });
+          imgHit.appendChild(seHandle);
+        }
+      };
+
       for (const img of box.images || []) {
         const dpi = Math.round(Math.min(img.effective_dpi_x, img.effective_dpi_y));
         const imgHit = el('div', `tok-placed-image${dpi > 0 && dpi < 300 ? ' tok-low-dpi' : ''}`, {
           'data-asset-path': img.asset_path,
           'data-dpi': String(dpi),
-          style: `position: absolute; left: ${img.rect.x.toFixed(2)}pt; top: ${img.rect.y.toFixed(2)}pt; width: ${img.rect.width.toFixed(2)}pt; height: ${img.rect.height.toFixed(2)}pt; pointer-events: auto; cursor: pointer; background: transparent;`
+          style: `position: absolute; left: ${img.rect.x.toFixed(2)}pt; top: ${img.rect.y.toFixed(2)}pt; width: ${img.rect.width.toFixed(2)}pt; height: ${img.rect.height.toFixed(2)}pt; pointer-events: auto; cursor: move; background: transparent;`
         });
-        imgHit.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.callbacks.onSelectionModeChange('image-frame');
-          this.callbacks.onSelectImage?.({ assetPath: img.asset_path, dpi });
-        });
+        bindInteractiveImage(
+          imgHit,
+          img.asset_path,
+          img.paragraph_id ? String(img.paragraph_id) : undefined,
+          dpi,
+          img.rect.x,
+          img.rect.y,
+          img.rect.width,
+          img.rect.height
+        );
         hitLayer.appendChild(imgHit);
       }
       for (const frame of box.frames || []) {
@@ -1777,14 +1884,37 @@ export class SpreadCanvas {
             const imgHit = el('div', `tok-placed-image tok-inline-image${dpi > 0 && dpi < 300 ? ' tok-low-dpi' : ''}`, {
               'data-asset-path': img.asset_path,
               'data-dpi': String(dpi),
-              style: `position: absolute; top: ${imgTop.toFixed(2)}pt; left: ${img.rect.x.toFixed(2)}pt; width: ${img.rect.width.toFixed(2)}pt; height: ${img.rect.height.toFixed(2)}pt; cursor: pointer; background: transparent;`
+              style: `position: absolute; top: ${imgTop.toFixed(2)}pt; left: ${img.rect.x.toFixed(2)}pt; width: ${img.rect.width.toFixed(2)}pt; height: ${img.rect.height.toFixed(2)}pt; cursor: move; background: transparent;`
             });
-            imgHit.addEventListener('click', (e) => {
-              e.stopPropagation();
-              this.callbacks.onSelectionModeChange('image-frame');
-              this.callbacks.onSelectImage?.({ assetPath: img.asset_path, dpi });
-            });
+            bindInteractiveImage(
+              imgHit,
+              img.asset_path,
+              img.paragraph_id ? String(img.paragraph_id) : (line.paragraph_id ? String(line.paragraph_id) : undefined),
+              dpi,
+              img.rect.x,
+              imgTop,
+              img.rect.width,
+              img.rect.height
+            );
             fr.appendChild(imgHit);
+          }
+          if (line.paragraph_id && this.callbacks.getParagraphLinks && this.callbacks.onOpenLink) {
+            const pLinks = this.callbacks.getParagraphLinks(String(line.paragraph_id));
+            if (pLinks.length > 0) {
+              const targetUrl = pLinks[0];
+              const lTop = Math.max(0, line.baseline_y - line.height);
+              const linkHit = el('button', 'tok-canvas-link-hit', {
+                type: 'button',
+                title: targetUrl,
+                'data-link-url': targetUrl,
+                style: `position: absolute; top: ${lTop.toFixed(2)}pt; left: ${(line.x_offset || 0).toFixed(2)}pt; width: ${Math.max(18, line.width || frame.rect.width).toFixed(2)}pt; height: ${Math.max(10, line.height || 12).toFixed(2)}pt; border: 0; padding: 0; background: transparent; cursor: pointer; pointer-events: auto;`
+              });
+              linkHit.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                this.callbacks.onOpenLink?.(targetUrl);
+              });
+              fr.appendChild(linkHit);
+            }
           }
           if (line.baseline_y > frame.rect.height + 1) {
             oversetLines += 1;

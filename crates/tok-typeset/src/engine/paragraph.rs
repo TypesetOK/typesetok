@@ -688,6 +688,7 @@ impl TypesettingEngine {
                     rotation_deg: img.rotation_deg,
                     crop: img.crop,
                     border: img.border.clone(),
+                    opacity: img.opacity.clamp(0.0, 1.0),
                 }),
                 ..Default::default()
             });
@@ -1523,47 +1524,147 @@ impl TypesettingEngine {
             LINE_BREAK_TOLERANCE,
         );
 
-        // Inverted goblet (גביע הפוך): taper lines progressively inward down to a single-letter/short-word tip.
+        // Inverted goblet (גביע הפוך): justify all lines up to the last 3 at full width,
+        // and narrow each of the last 3 lines by 10% relative to the line above it (centered).
         if align == tok_core::styles::TextAlignment::InvertedGoblet && spans.len() >= 2 {
-            let n = spans.len();
             let min_tip_w = (font_size * 1.15).max(8.0);
-            let mut goblet_profile = effective_profile.clone();
-            goblet_profile.widths.clear();
-            goblet_profile.offsets.clear();
-            goblet_profile.repeat_last = true;
-            // Distribute width smoothly from full measure at line 0 down toward min_tip_w at the final line.
-            // Use up to 12 tapered lines (or all lines if the paragraph is shorter).
-            let taper_count = n.min(12);
-            let taper_start = n - taper_count;
-            let denom = (taper_count.saturating_sub(1)).max(1) as f32;
-            for i in 0..=n {
-                let base_w = effective_profile.width_for_line(i);
-                let base_off = effective_profile.offset_for_line(i);
-                let w = if i < taper_start {
-                    base_w
-                } else {
-                    let progress = ((i - taper_start) as f32 / denom).clamp(0.0, 1.0);
-                    let target_tip = min_tip_w.min(base_w * 0.25);
-                    (base_w - (base_w - target_tip) * progress)
-                        .max(min_tip_w)
-                        .min(base_w)
-                };
-                let off = base_off + (base_w - w) * 0.5;
-                goblet_profile.widths.push(w);
-                goblet_profile.offsets.push(off);
+            let mut n = spans.len();
+            let mut best_spans = spans;
+            for _ in 0..3 {
+                let taper_count = (n - 1).min(3);
+                let taper_start = n - taper_count;
+                let mut goblet_profile = effective_profile.clone();
+                goblet_profile.widths.clear();
+                goblet_profile.offsets.clear();
+                goblet_profile.repeat_last = true;
+                let mut prev_w: Option<f32> = None;
+                for i in 0..=n {
+                    let base_w = effective_profile.width_for_line(i);
+                    let base_off = effective_profile.offset_for_line(i);
+                    let w = if i < taper_start {
+                        base_w
+                    } else {
+                        let ref_w = prev_w.unwrap_or(base_w);
+                        (ref_w * 0.9).max(min_tip_w).min(base_w)
+                    };
+                    prev_w = Some(w);
+                    let off = base_off + (base_w - w) * 0.5;
+                    goblet_profile.widths.push(w);
+                    goblet_profile.offsets.push(off);
+                }
+                let tapered = KnuthPlassBreaker::break_paragraph_spans_with_profile(
+                    &items,
+                    &goblet_profile,
+                    LINE_BREAK_TOLERANCE * 1.5,
+                );
+                if tapered.is_empty() {
+                    break;
+                }
+                let next_n = tapered.len();
+                best_spans = tapered;
+                if next_n == n {
+                    break;
+                }
+                n = next_n;
+                if n < 2 {
+                    break;
+                }
             }
-            let tapered = KnuthPlassBreaker::break_paragraph_spans_with_profile(
-                &items,
-                &goblet_profile,
-                LINE_BREAK_TOLERANCE * 1.5,
-            );
-            if !tapered.is_empty() {
-                spans = tapered;
+            spans = best_spans;
+        }
+
+        // Full justification (יישור מלא): when the final line would require excessive inter-word
+        // stretching, rebalance the entire paragraph uniformly (+/-6%) so all lines share the adjustment.
+        let mut justified_all_rebalanced = false;
+        if align == tok_core::styles::TextAlignment::JustifiedAll && spans.len() >= 2 {
+            let line_stretch_metrics = |cand: &[crate::knuth_plass::LineSpan]| -> (f32, f32) {
+                let mut max_per_space = 0.0_f32;
+                let mut last_fill = 1.0_f32;
+                for (li, sp) in cand.iter().enumerate() {
+                    let target_w = effective_profile.width_for_line(li);
+                    let mut spaces = 0usize;
+                    let mut nat_w = 0.0_f32;
+                    for item in &items[sp.start..sp.end] {
+                        match item {
+                            LayoutItem::Box { width, .. } => nat_w += *width,
+                            LayoutItem::Glue { width, .. } => {
+                                nat_w += *width;
+                                spaces += 1;
+                            }
+                            LayoutItem::Penalty { width, .. } => nat_w += *width,
+                        }
+                    }
+                    let gap = (target_w - nat_w).max(0.0);
+                    let per_space = if spaces > 0 {
+                        gap / (spaces as f32)
+                    } else {
+                        0.0
+                    };
+                    if per_space > max_per_space {
+                        max_per_space = per_space;
+                    }
+                    if li + 1 == cand.len() && target_w > 0.0 {
+                        last_fill = (nat_w / target_w).clamp(0.0, 1.5);
+                    }
+                }
+                (max_per_space, last_fill)
+            };
+
+            let (base_max_stretch, base_last_fill) = line_stretch_metrics(&spans);
+            if base_last_fill < 0.65 || base_max_stretch > font_size * 0.32 {
+                let base_score = base_max_stretch + (1.0 - base_last_fill.min(1.0)) * font_size;
+                let mut best_score = base_score;
+                let mut best_cand: Option<Vec<crate::knuth_plass::LineSpan>> = None;
+
+                // Try gentle paragraph-wide compression (wider break measure) and expansion (narrower break measure).
+                for factor in [1.015_f32, 1.03, 1.045, 1.06, 0.985, 0.97, 0.955, 0.94] {
+                    let mut trial_profile = effective_profile.clone();
+                    for w in &mut trial_profile.widths {
+                        *w *= factor;
+                    }
+                    trial_profile.hz_glyph_scaling = Some((0.94, 1.06));
+                    let mut trial_spans = KnuthPlassBreaker::break_paragraph_spans_with_profile(
+                        &items,
+                        &trial_profile,
+                        LINE_BREAK_TOLERANCE * 1.4,
+                    );
+                    if trial_spans.is_empty() {
+                        continue;
+                    }
+                    // Restore exact frame margins so every line aligns flush to both frame edges.
+                    for (li, sp) in trial_spans.iter_mut().enumerate() {
+                        sp.target_width = effective_profile.width_for_line(li);
+                        sp.x_offset = effective_profile.offset_for_line(li);
+                    }
+                    let (cand_max_stretch, cand_last_fill) = line_stretch_metrics(&trial_spans);
+                    let score = cand_max_stretch + (1.0 - cand_last_fill.min(1.0)) * font_size;
+                    // Favor solutions that eliminate a very short trailing line without exploding earlier lines.
+                    let line_penalty = if trial_spans.len() > spans.len() + 1 {
+                        font_size * 2.0
+                    } else {
+                        0.0
+                    };
+                    if score + line_penalty + 0.25 < best_score {
+                        best_score = score + line_penalty;
+                        best_cand = Some(trial_spans);
+                    }
+                }
+                if let Some(rebalanced) = best_cand {
+                    spans = rebalanced;
+                    effective_profile.hz_glyph_scaling = Some((0.94, 1.06));
+                    justified_all_rebalanced = true;
+                }
             }
         }
 
         // 4. Reorder, justify and position each line.
         let total_lines = spans.len();
+        let goblet_taper_start =
+            if align == tok_core::styles::TextAlignment::InvertedGoblet && total_lines >= 2 {
+                total_lines - (total_lines - 1).min(3)
+            } else {
+                total_lines
+            };
         let mut result_lines = Vec::with_capacity(total_lines);
 
         // Where the second word of the first line starts, after justification. Lines beside
@@ -1721,13 +1822,12 @@ impl TypesettingEngine {
             let target_w = span.target_width;
             let is_justified_line = (align == tok_core::styles::TextAlignment::JustifiedAll
                 && (total_lines > 1 || line_glyphs.iter().any(|g| g.character == Some(' '))))
+                || (align == tok_core::styles::TextAlignment::InvertedGoblet
+                    && idx < goblet_taper_start
+                    && !ends_at_line_break)
                 || (!is_last
                     && !ends_at_line_break
-                    && matches!(
-                        align,
-                        tok_core::styles::TextAlignment::Justified
-                            | tok_core::styles::TextAlignment::InvertedGoblet
-                    ));
+                    && align == tok_core::styles::TextAlignment::Justified);
 
             // Compute optical margin protrusion for the line's visual edge glyphs when enabled
             let protrusion = om_opt
@@ -1797,7 +1897,12 @@ impl TypesettingEngine {
                     let raw_extra = remaining / (space_count as f32);
                     let extra_space =
                         if is_last && align == tok_core::styles::TextAlignment::JustifiedAll {
-                            raw_extra.min(font_size * 1.6)
+                            let cap = if justified_all_rebalanced {
+                                font_size * 1.0
+                            } else {
+                                font_size * 1.25
+                            };
+                            raw_extra.min(cap)
                         } else {
                             raw_extra
                         };

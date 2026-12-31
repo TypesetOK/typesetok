@@ -1622,6 +1622,9 @@ export function documentStateToDocumentRoot(
             ...(imgAny?.rotation_deg !== undefined ? { rotation_deg: Number(imgAny.rotation_deg) } : {}),
             ...(imgAny?.crop !== undefined ? { crop: imgAny.crop as ImageAttachmentJson['crop'] } : {}),
             ...(imgAny?.border !== undefined ? { border: imgAny.border as ImageAttachmentJson['border'] } : {}),
+            ...(imgAny?.opacity !== undefined ? { opacity: Number(imgAny.opacity) } : {}),
+            ...(imgAny?.offset_x_pt !== undefined ? { offset_x_pt: Number(imgAny.offset_x_pt) } : {}),
+            ...(imgAny?.offset_y_pt !== undefined ? { offset_y_pt: Number(imgAny.offset_y_pt) } : {}),
           }
         : undefined;
       const normalizedPlacement: OrnamentPlacementJson | undefined = p.ornament?.placement

@@ -3577,7 +3577,7 @@
     .tok-nakdan-word-active { outline: 2px solid var(--tok-accent-primary); outline-offset: 1px; background: var(--tok-accent-soft); }
     .tok-nakdan-foot { padding: 12px 22px; border-top: 1px solid var(--tok-border-subtle); display: flex; justify-content: flex-end; gap: 10px; }
     .tok-nakdan-popover {
-      position: fixed; z-index: 10050; width: 296px; max-width: calc(100vw - 24px);
+      position: fixed; z-index: 10050; width: min(352px, calc(100vw - 24px)); max-width: calc(100vw - 24px);
       background: var(--tok-bg-surface-1); color: var(--tok-text-primary);
       border: 1px solid var(--tok-border-strong); border-top: 3px solid var(--tok-accent-primary);
       border-radius: 10px; box-shadow: var(--tok-shadow-modal);
@@ -3619,8 +3619,10 @@
       font-size: 11px; color: var(--tok-status-warning); background: var(--tok-warning-soft);
       border-radius: 5px; padding: 4px 8px; line-height: 1.35;
     }
-    .tok-nakdan-popover-foot { display: flex; align-items: center; gap: 6px; justify-content: space-between; padding-top: 6px; border-top: 1px solid var(--tok-border-subtle); }
-    .tok-nakdan-popover-actions { display: flex; align-items: center; gap: 6px; }
+    .tok-nakdan-popover-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-content: space-between; padding-top: 6px; border-top: 1px solid var(--tok-border-subtle); }
+    .tok-nakdan-popover-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
+    .tok-nakdan-popover-foot .tok-btn-primary { flex-shrink: 0; white-space: nowrap; }
+    .tok-nakdan-popover-foot .tok-btn { white-space: nowrap; }
 
     /* Resizable Sidebars & Responsive Layout (1024px - 1280px) */
     .tok-sidebar-resizer {
@@ -3821,6 +3823,84 @@
       height: 1px;
       background: var(--tok-border-subtle);
       margin: 3px 6px;
+    }
+    .tok-context-quickbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 2px;
+      padding: 2px 3px 3px;
+    }
+    .tok-context-quickbtn {
+      flex: 1;
+      height: 28px;
+      min-width: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid transparent;
+      border-radius: var(--tok-radius-sm);
+      background: transparent;
+      color: var(--tok-text-primary);
+      cursor: pointer;
+      transition: background 0.1s ease, color 0.1s ease;
+    }
+    .tok-context-quickbtn:hover:not(:disabled) {
+      background: var(--tok-bg-surface-hover);
+      border-color: var(--tok-border-subtle);
+    }
+    .tok-context-quickbtn.tok-active {
+      background: var(--tok-accent-soft);
+      color: var(--tok-accent-primary);
+    }
+    .tok-context-quickbtn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+    .tok-context-menu-subarrow {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--tok-text-muted);
+      flex: none;
+    }
+    .tok-context-menu-item.tok-submenu-open {
+      background: var(--tok-bg-surface-hover);
+    }
+    .tok-context-submenu {
+      z-index: 10000;
+      min-width: 192px;
+    }
+    .tok-story-editor-content .tok-smart-link {
+      color: var(--tok-accent-primary);
+      text-decoration: underline;
+      text-decoration-thickness: 1px;
+      text-underline-offset: 2px;
+      cursor: pointer;
+    }
+    .tok-story-editor-content .tok-footnote-link {
+      font-size: 0.78em;
+      vertical-align: super;
+      text-decoration: none;
+      font-weight: 600;
+      padding: 0 1px;
+    }
+    .tok-canvas-link-hit:hover {
+      background: rgba(37, 99, 235, 0.12) !important;
+      border-radius: 2px;
+    }
+    .tok-canvas-img-selected {
+      outline: 1.5px solid var(--tok-accent-primary) !important;
+      outline-offset: 1px;
+    }
+    .tok-canvas-img-handle {
+      position: absolute;
+      width: 9px;
+      height: 9px;
+      background: #fff;
+      border: 1.5px solid var(--tok-accent-primary);
+      border-radius: 2px;
+      z-index: 5;
     }
     .tok-context-menu-hint {
       font-size: 11px;

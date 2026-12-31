@@ -1686,12 +1686,8 @@ impl TypesettingEngine {
                                     .filter(|l| l.paragraph_id == Some(target_id))
                                     .collect();
 
-                                let default_style = tok_core::styles::ParagraphStyle::default();
-                                let style = doc
-                                    .paragraph_styles
-                                    .iter()
-                                    .find(|s| s.id == p.style_id)
-                                    .unwrap_or(&default_style);
+                                let resolved_style = p.effective_style(&doc.paragraph_styles);
+                                let style = &resolved_style;
 
                                 let is_primary = flow.flow_type == FlowType::Main;
                                 let (font_family, font_size, line_height) = {
@@ -1701,7 +1697,9 @@ impl TypesettingEngine {
                                         style.font_size_pt,
                                         style.line_height_pt,
                                     );
-                                    if doc.paragraph_styles.iter().any(|s| s.id == p.style_id) {
+                                    if doc.paragraph_styles.iter().any(|s| s.id == p.style_id)
+                                        || !p.style_patches.is_empty()
+                                    {
                                         (font, sz, lh)
                                     } else {
                                         let font = if is_primary {

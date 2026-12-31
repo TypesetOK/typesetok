@@ -8,6 +8,15 @@ import { i18n, t } from '../i18n';
 import type { IconName } from '../icons';
 import { el, icon } from '../ui';
 
+export interface ContextMenuQuickAction {
+  id: string;
+  icon: IconName;
+  label: string;
+  active?: boolean;
+  disabled?: boolean;
+  onSelect: () => void;
+}
+
 export type ContextMenuEntry =
   | {
       type?: 'item';
@@ -18,7 +27,8 @@ export type ContextMenuEntry =
       disabled?: boolean;
       danger?: boolean;
       title?: string;
-      onSelect: () => void;
+      onSelect?: () => void;
+      submenu?: ContextMenuEntry[];
     }
   | {
       type: 'separator';
@@ -30,6 +40,7 @@ export interface ShowContextMenuOptions {
   y: number;
   ariaLabel: string;
   items: ContextMenuEntry[];
+  quickActions?: ContextMenuQuickAction[];
   hint?: string;
   onClose?: () => void;
 }
@@ -114,6 +125,112 @@ export function showContextMenu(opts: ShowContextMenuOptions): HTMLElement {
   menu.dir = i18n.getDirection();
 
   const enabledButtons: HTMLButtonElement[] = [];
+  const dir = i18n.getDirection();
+  let activeSubmenu: HTMLElement | null = null;
+  let activeSubTrigger: HTMLElement | null = null;
+  let subCloseTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const closeSubmenu = () => {
+    if (subCloseTimer) {
+      clearTimeout(subCloseTimer);
+      subCloseTimer = null;
+    }
+    activeSubmenu?.remove();
+    activeSubmenu = null;
+    activeSubTrigger?.classList.remove('tok-submenu-open');
+    activeSubTrigger = null;
+  };
+
+  if (opts.quickActions && opts.quickActions.length > 0) {
+    const bar = el('div', 'tok-context-quickbar', { role: 'toolbar' });
+    for (const qa of opts.quickActions) {
+      const qb = el('button', `tok-context-quickbtn${qa.active ? ' tok-active' : ''}`, {
+        type: 'button',
+        title: qa.label,
+        'aria-label': qa.label,
+        'data-ctx-quick': qa.id,
+        ...(qa.disabled ? { disabled: 'true', 'aria-disabled': 'true' } : {}),
+      });
+      qb.appendChild(icon(qa.icon, 15));
+      qb.addEventListener('mousedown', (e) => e.preventDefault());
+      qb.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (qa.disabled) return;
+        closeContextMenu();
+        qa.onSelect();
+      });
+      bar.appendChild(qb);
+    }
+    menu.appendChild(bar);
+    menu.appendChild(el('div', 'tok-context-menu-sep', { role: 'separator' }));
+  }
+
+  const openSubmenuFor = (trigger: HTMLButtonElement, subItems: ContextMenuEntry[]) => {
+    if (activeSubTrigger === trigger && activeSubmenu) return;
+    closeSubmenu();
+    const sub = el('div', 'tok-context-menu tok-context-submenu', { role: 'menu' });
+    sub.dir = dir;
+    for (const se of subItems) {
+      if (se.type === 'separator') {
+        sub.appendChild(el('div', 'tok-context-menu-sep', { role: 'separator' }));
+        continue;
+      }
+      const sbtn = el('button', `tok-context-menu-item${se.danger ? ' tok-context-menu-danger' : ''}`, {
+        type: 'button',
+        role: 'menuitem',
+        'data-ctx-id': se.id,
+        ...(se.disabled ? { disabled: 'true', 'aria-disabled': 'true' } : {}),
+        ...(se.title ? { title: se.title } : {}),
+      });
+      const lead = el('span', 'tok-context-menu-lead');
+      const iconSlot = el('span', 'tok-context-menu-icon', { 'aria-hidden': 'true' });
+      if (se.icon) iconSlot.appendChild(icon(se.icon, 14));
+      lead.appendChild(iconSlot);
+      lead.appendChild(el('span', 'tok-context-menu-label', undefined, se.label));
+      sbtn.appendChild(lead);
+      if (se.shortcut) {
+        sbtn.appendChild(el('span', 'tok-context-menu-shortcut', { dir: 'ltr' }, se.shortcut));
+      }
+      sbtn.addEventListener('mousedown', (e) => e.preventDefault());
+      sbtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (se.disabled) return;
+        closeContextMenu();
+        se.onSelect?.();
+      });
+      sub.appendChild(sbtn);
+    }
+    sub.addEventListener('mouseenter', () => {
+      if (subCloseTimer) {
+        clearTimeout(subCloseTimer);
+        subCloseTimer = null;
+      }
+    });
+    sub.addEventListener('mouseleave', () => {
+      subCloseTimer = setTimeout(closeSubmenu, 180);
+    });
+    sub.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    document.body.appendChild(sub);
+    const tRect = trigger.getBoundingClientRect();
+    const sRect = sub.getBoundingClientRect();
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const subW = sRect.width || 200;
+    const subH = sRect.height || 140;
+    let subLeft = dir === 'rtl' ? tRect.left - subW + 2 : tRect.right - 2;
+    if (subLeft < 8) subLeft = Math.min(vw - subW - 8, tRect.right - 2);
+    if (subLeft + subW > vw - 8) subLeft = Math.max(8, tRect.left - subW + 2);
+    const subTop = Math.min(Math.max(8, tRect.top - 4), Math.max(8, vh - subH - 8));
+    sub.style.left = `${subLeft}px`;
+    sub.style.top = `${subTop}px`;
+    activeSubmenu = sub;
+    activeSubTrigger = trigger;
+    trigger.classList.add('tok-submenu-open');
+  };
 
   for (const entry of opts.items) {
     if (entry.type === 'separator') {
@@ -121,13 +238,16 @@ export function showContextMenu(opts: ShowContextMenuOptions): HTMLElement {
       continue;
     }
 
+    const hasSubmenu = Array.isArray(entry.submenu) && entry.submenu.length > 0;
     const classes = ['tok-context-menu-item'];
     if (entry.danger) classes.push('tok-context-menu-danger');
+    if (hasSubmenu) classes.push('tok-context-menu-has-sub');
 
     const btn = el('button', classes.join(' '), {
       type: 'button',
       role: 'menuitem',
       'data-ctx-id': entry.id,
+      ...(hasSubmenu ? { 'aria-haspopup': 'menu' } : {}),
       ...(entry.disabled ? { disabled: 'true', 'aria-disabled': 'true' } : {}),
       ...(entry.title ? { title: entry.title } : {}),
     });
@@ -141,7 +261,11 @@ export function showContextMenu(opts: ShowContextMenuOptions): HTMLElement {
     lead.appendChild(el('span', 'tok-context-menu-label', undefined, entry.label));
     btn.appendChild(lead);
 
-    if (entry.shortcut) {
+    if (hasSubmenu) {
+      const arrow = el('span', 'tok-context-menu-subarrow', { 'aria-hidden': 'true' });
+      arrow.appendChild(icon(dir === 'rtl' ? 'chevronLeft' : 'chevronRight', 13));
+      btn.appendChild(arrow);
+    } else if (entry.shortcut) {
       btn.appendChild(el('span', 'tok-context-menu-shortcut', { dir: 'ltr' }, entry.shortcut));
     }
 
@@ -150,12 +274,32 @@ export function showContextMenu(opts: ShowContextMenuOptions): HTMLElement {
       e.preventDefault();
     });
 
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (entry.disabled) return;
-      closeContextMenu();
-      entry.onSelect();
-    });
+    if (hasSubmenu) {
+      btn.addEventListener('mouseenter', () => {
+        if (entry.disabled) return;
+        if (subCloseTimer) {
+          clearTimeout(subCloseTimer);
+          subCloseTimer = null;
+        }
+        openSubmenuFor(btn, entry.submenu!);
+      });
+      btn.addEventListener('mouseleave', () => {
+        subCloseTimer = setTimeout(closeSubmenu, 220);
+      });
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (entry.disabled) return;
+        openSubmenuFor(btn, entry.submenu!);
+      });
+    } else {
+      btn.addEventListener('mouseenter', () => closeSubmenu());
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (entry.disabled) return;
+        closeContextMenu();
+        entry.onSelect?.();
+      });
+    }
 
     menu.appendChild(btn);
     if (!entry.disabled) {
@@ -203,7 +347,8 @@ export function showContextMenu(opts: ShowContextMenuOptions): HTMLElement {
   };
 
   const onOutside = (e: MouseEvent) => {
-    if (!menu.contains(e.target as Node)) {
+    const tNode = e.target as Node;
+    if (!menu.contains(tNode) && !(activeSubmenu && activeSubmenu.contains(tNode))) {
       closeContextMenu();
     }
   };
@@ -251,6 +396,7 @@ export function showContextMenu(opts: ShowContextMenuOptions): HTMLElement {
   document.addEventListener('keydown', onKeyDown, true);
 
   cleanupActiveMenu = () => {
+    closeSubmenu();
     clearTimeout(bindTimer);
     document.removeEventListener('mousedown', onOutside, true);
     document.removeEventListener('keydown', onKeyDown, true);

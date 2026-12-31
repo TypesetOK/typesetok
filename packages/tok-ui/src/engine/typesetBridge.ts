@@ -144,6 +144,7 @@ export interface PlacedImageBox {
   rotation_deg?: number;
   crop?: ImageCropRect | null;
   border?: ImageBorderStyle | null;
+  opacity?: number;
 }
 
 export interface PlacedOrnamentBox {
