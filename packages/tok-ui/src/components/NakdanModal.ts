@@ -4,7 +4,7 @@ import { ModalController } from './ModalController';
 import { getHostBridge } from '../platform/hostBridge.js';
 import type { StoryParagraph } from 'tok-story-editor';
 
-import { vocalizeTextLocal } from '../engine/nakdanLocal';
+import { formatPersonalDictionaryText, parsePersonalDictionaryText, vocalizeTextLocal } from '../engine/nakdanLocal';
 import { NakdimonClient } from '../engine/nakdimon/client.js';
 import { applyPointing } from '../utils/nikudMarks.js';
 
@@ -50,6 +50,7 @@ export interface NakdanParagraphPreview {
 export interface NakdanContext {
   activeFlowId: string;
   activeFlowDisplayName: string;
+  fontFamily?: string;
   getParagraphs: (scope: 'activeFlow' | 'allFlows') => Array<{ flowId: string; paragraph: StoryParagraph; index: number }>;
 }
 
@@ -59,29 +60,43 @@ export interface NakdanModalCallbacks {
   onClose?: () => void;
 }
 
-const EXCEPTIONS_STORAGE_KEY = 'tok_nakdan_exceptions_v1';
+const PERSONAL_DICT_STORAGE_KEY = 'tok_nakdan_personal_dict_v1';
+const LEGACY_EXCEPTIONS_STORAGE_KEY = 'tok_nakdan_exceptions_v1';
+const EDIT_COUNTS_STORAGE_KEY = 'tok_nakdan_edit_counts_v1';
+const AUTO_LEARN_THRESHOLD = 3;
 const HEBREW_MARKS_RE = /[\u0591-\u05BD\u05BF\u05C1-\u05C2\u05C4-\u05C5\u05C7-\u05C9]/g;
 
-const NIKUD_BUTTONS: Array<{ label: string; mark: string; title: string }> = [
-  { label: 'אָ', mark: '\u05B8', title: 'קמץ' },
-  { label: 'אׇ', mark: '\u05C7', title: 'קמץ קטן' },
-  { label: 'אַ', mark: '\u05B7', title: 'פתח' },
-  { label: 'אֶ', mark: '\u05B6', title: 'סגול' },
-  { label: 'אֵ', mark: '\u05B5', title: 'צירי' },
-  { label: 'אִ', mark: '\u05B4', title: 'חיריק' },
-  { label: 'אֹ', mark: '\u05B9', title: 'חולם' },
-  { label: 'אֻ', mark: '\u05BB', title: 'קובוץ' },
-  { label: 'אְ', mark: '\u05B0', title: 'שווא' },
-  { label: 'נע', mark: '\u05C8', title: 'שווא נע (U+05C8 — מוסכמת IvriType לא תקנית)' },
-  { label: 'אֲ', mark: '\u05B2', title: 'חטף פתח' },
-  { label: 'אֱ', mark: '\u05B1', title: 'חטף סגול' },
-  { label: 'אֳ', mark: '\u05B3', title: 'חטף קמץ' },
-  { label: 'אּ', mark: '\u05BC', title: 'דגש / שורוק' },
-  { label: 'חז', mark: '\u05C9', title: 'דגש חזק (U+05C9 — מוסכמת IvriType לא תקנית)' },
-  { label: 'שׁ', mark: '\u{05C1}', title: 'שי״ן ימנית' },
-  { label: 'שׂ', mark: '\u{05C2}', title: 'שי״ן שמאלית' },
-  { label: 'אֽ', mark: '\u05BD', title: 'מתג' },
-  { label: '׆', mark: '\u05C6', title: 'נו״ן הפוכה (U+05C6)' },
+interface NikudButtonDef {
+  label: string;
+  mark: string;
+  title: string;
+  special?: boolean;
+  wide?: boolean;
+}
+
+const NIKUD_BUTTONS: NikudButtonDef[] = [
+  // Standard niqqud — bare marks without a base letter except where clarity requires one (hiriq, dagesh, shin/sin).
+  { label: '\u05B8', mark: '\u05B8', title: 'קמץ' },
+  { label: '\u05B7', mark: '\u05B7', title: 'פתח' },
+  { label: '\u05B6', mark: '\u05B6', title: 'סגול' },
+  { label: '\u05B5', mark: '\u05B5', title: 'צירי' },
+  { label: 'א\u05B4', mark: '\u05B4', title: 'חיריק' },
+  { label: '\u05B9', mark: '\u05B9', title: 'חולם' },
+  { label: '\u05BB', mark: '\u05BB', title: 'קובוץ' },
+  { label: '\u05B0', mark: '\u05B0', title: 'שווא' },
+  { label: '\u05B2', mark: '\u05B2', title: 'חטף פתח' },
+  { label: '\u05B1', mark: '\u05B1', title: 'חטף סגול' },
+  { label: '\u05B3', mark: '\u05B3', title: 'חטף קמץ' },
+  { label: 'ב\u05BC', mark: '\u05BC', title: 'דגש / שורוק' },
+  { label: 'ש\u05C1', mark: '\u05C1', title: 'שי״ן ימנית' },
+  { label: 'ש\u05C2', mark: '\u05C2', title: 'שי״ן שמאלית' },
+  // Special niqqud — shown only when the special niqqud toggle is turned on.
+  { label: '\u05C7', mark: '\u05C7', title: 'קמץ קטן', special: true },
+  { label: 'נע', mark: '\u05C8', title: 'שווא נע (U+05C8 — מוסכמת IvriType לא תקנית)', special: true, wide: true },
+  { label: 'חז', mark: '\u05C9', title: 'דגש חזק (U+05C9 — מוסכמת IvriType לא תקנית)', special: true, wide: true },
+  { label: '\u05BF', mark: '\u05BF', title: 'רפה', special: true },
+  { label: '\u05BD', mark: '\u05BD', title: 'מתג', special: true },
+  { label: '\u05C6', mark: '\u05C6', title: 'נו״ן הפוכה (U+05C6)', special: true },
 ];
 
 const POPOVER_FOCUSABLE =
@@ -116,6 +131,8 @@ export class NakdanModal {
   private exceptionsMap: Record<string, string> = {};
   private exceptionsText = '';
   private showExceptions = false;
+  private showSpecialNiqqud = false;
+  private editCounts: Record<string, Record<string, number>> = {};
   private readonly model = new NakdimonClient();
   /** The latest vocalization run; an earlier one that is still going gives way to it. */
   private runId = 0;
@@ -131,6 +148,7 @@ export class NakdanModal {
   constructor(callbacks: NakdanModalCallbacks) {
     this.callbacks = callbacks;
     this.loadExceptions();
+    this.loadEditCounts();
     this.element = el('div', 'tok-overlay tok-nakdan-overlay');
 
     // Capture-phase guard:
@@ -234,8 +252,20 @@ export class NakdanModal {
     });
   }
 
+  public setFontFamily(fontFamily?: string): void {
+    const clean = (fontFamily || '').trim().replace(/["']/g, '');
+    if (clean) {
+      this.element.style.setProperty('--tok-nakdan-font', `"${clean}", var(--tok-font-hebrew-body)`);
+    } else {
+      this.element.style.removeProperty('--tok-nakdan-font');
+    }
+  }
+
   public show(context: NakdanContext): void {
     this.context = context;
+    if (context.fontFamily) {
+      this.setFontFamily(context.fontFamily);
+    }
     this.previews = [];
     this.totalWords = 0;
     this.totalAmbiguous = 0;
@@ -272,12 +302,14 @@ export class NakdanModal {
 
   private loadExceptions(): void {
     try {
-      const raw = localStorage.getItem(EXCEPTIONS_STORAGE_KEY);
+      const raw = localStorage.getItem(PERSONAL_DICT_STORAGE_KEY)
+        || localStorage.getItem(LEGACY_EXCEPTIONS_STORAGE_KEY);
       if (raw) {
-        this.exceptionsMap = JSON.parse(raw) as Record<string, string>;
-        this.exceptionsText = Object.entries(this.exceptionsMap)
-          .map(([k, v]) => (v ? `${k} = ${v}` : k))
-          .join('\n');
+        const parsed = JSON.parse(raw) as Record<string, string>;
+        if (parsed && typeof parsed === 'object') {
+          this.exceptionsMap = parsed;
+          this.exceptionsText = formatPersonalDictionaryText(parsed);
+        }
       }
     } catch {
       this.exceptionsMap = {};
@@ -285,42 +317,151 @@ export class NakdanModal {
     }
   }
 
-  private saveExceptionsFromText(text: string): void {
-    this.exceptionsText = text;
-    const next: Record<string, string> = {};
-    for (const line of text.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      const eq = trimmed.indexOf('=');
-      if (eq === -1) {
-        next[trimmed] = '';
-      } else {
-        const key = trimmed.slice(0, eq).trim();
-        const val = trimmed.slice(eq + 1).trim();
-        if (key) next[key] = val;
-      }
-    }
-    this.exceptionsMap = next;
+  private persistPersonalDict(): void {
+    this.exceptionsText = formatPersonalDictionaryText(this.exceptionsMap);
     try {
-      localStorage.setItem(EXCEPTIONS_STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(PERSONAL_DICT_STORAGE_KEY, JSON.stringify(this.exceptionsMap));
+      localStorage.setItem(LEGACY_EXCEPTIONS_STORAGE_KEY, JSON.stringify(this.exceptionsMap));
     } catch {
       // Ignore storage quota errors
     }
   }
 
-  private addWordException(bareWord: string, vocalized: string): void {
-    const cleanKey = stripNikudForCompare(bareWord).trim();
-    if (!cleanKey) return;
-    this.exceptionsMap[cleanKey] = vocalized;
-    this.exceptionsText = Object.entries(this.exceptionsMap)
-      .map(([k, v]) => (v ? `${k} = ${v}` : k))
-      .join('\n');
+  private loadEditCounts(): void {
     try {
-      localStorage.setItem(EXCEPTIONS_STORAGE_KEY, JSON.stringify(this.exceptionsMap));
+      const raw = localStorage.getItem(EDIT_COUNTS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          this.editCounts = parsed as Record<string, Record<string, number>>;
+        }
+      }
+    } catch {
+      this.editCounts = {};
+    }
+  }
+
+  private persistEditCounts(): void {
+    try {
+      localStorage.setItem(EDIT_COUNTS_STORAGE_KEY, JSON.stringify(this.editCounts));
     } catch {
       // Ignore storage quota errors
     }
-    this.callbacks.onToast?.(tf('nakdanExceptionSavedToast', { word: cleanKey }));
+  }
+
+  private saveExceptionsFromText(text: string): void {
+    this.exceptionsText = text;
+    this.exceptionsMap = parsePersonalDictionaryText(text);
+    this.persistPersonalDict();
+    this.applyPersonalDictToActivePreview();
+  }
+
+  private applyPersonalDictToActivePreview(onlyKey?: string): void {
+    let ambigCount = 0;
+    let changedAny = false;
+    this.previews.forEach((p, pIdx) => {
+      p.tokens.forEach((tok, tIdx) => {
+        if (!tok.isHebrewWord) return;
+        const baseKey = stripNikudForCompare(tok.original).trim();
+        if (!onlyKey || baseKey === onlyKey) {
+          const override = this.exceptionsMap[baseKey] ?? this.exceptionsMap[tok.original];
+          if (override !== undefined) {
+            const nextVal = override === '' ? tok.original : override;
+            tok.vocalized = nextVal;
+            tok.candidates = [nextVal, ...tok.candidates.filter((c) => c !== nextVal)];
+            tok.isAmbiguous = false;
+            tok.reason = 'מילון אישי';
+            tok.manuallyEdited = true;
+            const span = this.wordSpans.get(`${pIdx}:${tIdx}`);
+            if (span) {
+              span.textContent = nextVal;
+              this.applyWordStateClasses(span, tok);
+            }
+            changedAny = true;
+          }
+        }
+        if (tok.isAmbiguous && !tok.manuallyEdited) ambigCount += 1;
+      });
+    });
+    if (changedAny) {
+      this.totalAmbiguous = ambigCount;
+      this.updateStatsLabel();
+    }
+  }
+
+  private addWordException(bareWord: string, vocalized: string, silent = false): void {
+    const cleanKey = stripNikudForCompare(bareWord).trim();
+    if (!cleanKey) return;
+    this.exceptionsMap[cleanKey] = vocalized;
+    this.persistPersonalDict();
+    this.applyPersonalDictToActivePreview(cleanKey);
+    if (!silent) {
+      this.callbacks.onToast?.(tf('nakdanExceptionSavedToast', { word: cleanKey }));
+    }
+  }
+
+  private recordManualWordChoice(bareWord: string, chosenVocalized: string, initialVocalized?: string): void {
+    const cleanKey = stripNikudForCompare(bareWord).trim();
+    const chosen = chosenVocalized.trim();
+    if (!cleanKey || !chosen || chosen === (initialVocalized ?? bareWord)) return;
+    if (this.exceptionsMap[cleanKey] === chosen) return;
+    const perWord = (this.editCounts[cleanKey] ||= {});
+    perWord[chosen] = (perWord[chosen] || 0) + 1;
+    this.persistEditCounts();
+    if (perWord[chosen] >= AUTO_LEARN_THRESHOLD) {
+      this.addWordException(cleanKey, chosen, true);
+      this.callbacks.onToast?.(tf('nakdanAutoLearnedToast', { word: cleanKey }));
+    }
+  }
+
+  private exportPersonalDict(): void {
+    const count = Object.keys(this.exceptionsMap).length;
+    const content = formatPersonalDictionaryText(this.exceptionsMap);
+    try {
+      const blob = new Blob(['\uFEFF' + content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'typesetok-personal-dictionary.txt';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(url);
+      }, 500);
+      this.callbacks.onToast?.(tf('nakdanDictExportedToast', { count }));
+    } catch {
+      this.callbacks.onToast?.(t('nakdanDictImportErrorToast'));
+    }
+  }
+
+  private importPersonalDict(): void {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.txt,.tsv,.json';
+    input.style.display = 'none';
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = parsePersonalDictionaryText(String(reader.result || ''));
+          const importedCount = Object.keys(parsed).length;
+          this.exceptionsMap = { ...this.exceptionsMap, ...parsed };
+          this.persistPersonalDict();
+          this.applyPersonalDictToActivePreview();
+          this.render();
+          this.callbacks.onToast?.(tf('nakdanDictImportedToast', { count: importedCount }));
+        } catch {
+          this.callbacks.onToast?.(t('nakdanDictImportErrorToast'));
+        }
+      };
+      reader.readAsText(file, 'utf-8');
+    });
+    document.body.appendChild(input);
+    input.click();
+    setTimeout(() => input.remove(), 1000);
   }
 
   private getManualEditCount(): number {
@@ -476,8 +617,10 @@ export class NakdanModal {
       controlsBox.appendChild(snRow);
     }
 
+    const dictBar = el('div', 'tok-nakdan-dict-bar');
+    const dictCount = Object.keys(this.exceptionsMap).length;
     const excToggle = button(
-      `${this.showExceptions ? 'הסתר' : 'הצג'} מילון חריגים אישי (${Object.keys(this.exceptionsMap).length})`,
+      tf(this.showExceptions ? 'nakdanDictToggleHide' : 'nakdanDictToggleShow', { count: dictCount }),
       {
         className: 'tok-btn tok-btn-ghost tok-btn-sm',
         onClick: () => {
@@ -486,7 +629,18 @@ export class NakdanModal {
         },
       }
     );
-    controlsBox.appendChild(excToggle);
+    dictBar.appendChild(excToggle);
+    const dictActions = el('div', 'tok-nakdan-dict-actions');
+    dictActions.appendChild(button(t('nakdanDictImportBtn'), {
+      className: 'tok-btn tok-btn-ghost tok-btn-sm',
+      onClick: () => this.importPersonalDict(),
+    }));
+    dictActions.appendChild(button(t('nakdanDictExportBtn'), {
+      className: 'tok-btn tok-btn-ghost tok-btn-sm',
+      onClick: () => this.exportPersonalDict(),
+    }));
+    dictBar.appendChild(dictActions);
+    controlsBox.appendChild(dictBar);
     if (this.showExceptions) {
       const excWrap = el('div', 'tok-nakdan-exceptions');
       excWrap.appendChild(el('div', 'tok-nakdan-hint', undefined, t('nakdanExceptionsLabel')));
@@ -967,6 +1121,7 @@ export class NakdanModal {
         btn.textContent = cand;
         btn.addEventListener('click', () => {
           updateTokenValue(cand);
+          this.recordManualWordChoice(tok.original, cand, tok.initialVocalized);
           this.closePopover();
           anchor.focus();
         });
@@ -988,6 +1143,7 @@ export class NakdanModal {
       } else if (e.key === 'Enter') {
         e.preventDefault();
         e.stopPropagation();
+        this.recordManualWordChoice(tok.original, input.value, tok.initialVocalized);
         this.closePopover();
         anchor.focus();
       }
@@ -995,27 +1151,50 @@ export class NakdanModal {
     pop.appendChild(input);
     pop.appendChild(baseWarnEl);
 
+    // Nikud palette header with "Special niqqud" toggle
+    const palHead = el('div', 'tok-nakdan-palette-head');
+    palHead.appendChild(el('span', undefined, undefined, t('nakdanPaletteLabel')));
+    const specialLbl = el('label', 'tok-nakdan-special-toggle');
+    const specialChk = document.createElement('input');
+    specialChk.type = 'checkbox';
+    specialChk.checked = this.showSpecialNiqqud;
+    specialLbl.append(specialChk, document.createTextNode(t('nakdanSpecialNiqqudToggle')));
+    palHead.appendChild(specialLbl);
+    pop.appendChild(palHead);
+
     // Nikud palette (prevent mousedown default so input keeps focus & selection)
     const palette = el('div', 'tok-nakdan-palette');
-    for (const nb of NIKUD_BUTTONS) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'tok-nakdan-mark-btn';
-      b.textContent = nb.label;
-      b.title = nb.title;
-      b.setAttribute('aria-label', nb.title);
-      b.addEventListener('mousedown', (e) => e.preventDefault());
-      b.addEventListener('click', () => {
-        const start = input.selectionStart ?? input.value.length;
-        const end = input.selectionEnd ?? start;
-        const nextVal = input.value.slice(0, start) + nb.mark + input.value.slice(end);
-        const caret = start + nb.mark.length;
-        updateTokenValue(nextVal);
-        input.focus();
-        input.setSelectionRange(caret, caret);
-      });
-      palette.appendChild(b);
-    }
+    const renderPaletteButtons = () => {
+      palette.innerHTML = '';
+      for (const nb of NIKUD_BUTTONS) {
+        if (nb.special && !this.showSpecialNiqqud) continue;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'tok-nakdan-mark-btn'
+          + (nb.special ? ' is-special' : '')
+          + (nb.wide ? ' is-wide' : '');
+        b.textContent = nb.label;
+        b.title = nb.title;
+        b.setAttribute('aria-label', nb.title);
+        b.addEventListener('mousedown', (e) => e.preventDefault());
+        b.addEventListener('click', () => {
+          const start = input.selectionStart ?? input.value.length;
+          const end = input.selectionEnd ?? start;
+          const nextVal = input.value.slice(0, start) + nb.mark + input.value.slice(end);
+          const caret = start + nb.mark.length;
+          updateTokenValue(nextVal);
+          input.focus();
+          input.setSelectionRange(caret, caret);
+        });
+        palette.appendChild(b);
+      }
+    };
+    specialChk.addEventListener('change', () => {
+      this.showSpecialNiqqud = specialChk.checked;
+      renderPaletteButtons();
+      this.repositionPopover();
+    });
+    renderPaletteButtons();
     pop.appendChild(palette);
 
     // Word navigation row (Prev / Next Ambiguous / Next)
@@ -1068,6 +1247,7 @@ export class NakdanModal {
     const confirmBtn = button(t('nakdanConfirmWord'), {
       className: 'tok-btn tok-btn-primary tok-btn-sm',
       onClick: () => {
+        this.recordManualWordChoice(tok.original, input.value, tok.initialVocalized);
         this.closePopover();
         anchor.focus();
       },

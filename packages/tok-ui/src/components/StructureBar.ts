@@ -138,10 +138,10 @@ export class StructureBar {
 
   /** `lockable: false` hides the lock: that layer holds nothing the user could move yet. */
   private layers: { id: string; name: string; hint: string; visible: boolean; locked: boolean; lockable?: boolean }[] = [
-    { id: 'text-main', name: 'שכבת טקסט ראשי', hint: 'מסגרת הטקסט הראשי בעמוד', visible: true, locked: false },
-    { id: 'text-commentary', name: 'שכבת פירושים', hint: 'מסגרות הפירושים וההערות', visible: true, locked: false },
-    { id: 'decorations', name: 'עיטורים ומסגרות', hint: 'עיטורי העמוד, כותרות ומספור', visible: true, locked: false, lockable: false },
-    { id: 'guides', name: 'קווי עזר ושוליים', hint: 'מלבן השוליים ורשת השורות (מוצגים רק כשהם מופעלים בתפריט התצוגה)', visible: true, locked: false, lockable: false }
+    { id: 'text-main', name: 'טקסט ראשי', hint: '', visible: true, locked: false },
+    { id: 'text-commentary', name: 'פירושים והערות', hint: '', visible: true, locked: false },
+    { id: 'decorations', name: 'עיטורים ומספור', hint: '', visible: true, locked: false, lockable: false },
+    { id: 'guides', name: 'קווי עזר ושוליים', hint: 'מתפריט תצוגה', visible: true, locked: false, lockable: false }
   ];
 
   constructor(callbacks: StructureBarCallbacks) {
@@ -774,7 +774,7 @@ export class StructureBar {
 
   private renderLayersView(container: HTMLElement): void {
     const desc = el('div', 'tok-layers-desc', {
-      style: 'padding: 8px 10px; margin: 4px 6px 10px; font-size: 11.5px; line-height: 1.5; color: var(--tok-text-secondary); background: var(--tok-bg-surface-2); border-radius: 6px; border: 1px solid var(--tok-border-subtle);'
+      style: 'padding: 4px 8px 8px; font-size: 11px; color: var(--tok-text-muted);'
     }, t('structureLayersDesc'));
     container.appendChild(desc);
 
@@ -808,7 +808,9 @@ export class StructureBar {
       };
       const subSpan = el('span', 'tok-list-sub', undefined, statusText());
       main.appendChild(subSpan);
-      main.appendChild(el('span', 'tok-list-sub', { style: 'opacity:0.75;white-space:normal;' }, l.hint));
+      if (l.hint) {
+        main.appendChild(el('span', 'tok-list-sub', { style: 'opacity:0.7;white-space:normal;' }, l.hint));
+      }
       row.appendChild(main);
 
       const lock = iconButton(l.locked ? 'lock' : 'unlock', '', undefined, { size: 16, attrs: { style: 'width:28px;height:28px' } });

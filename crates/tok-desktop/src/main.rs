@@ -534,6 +534,9 @@ fn main() {
                     if let Ok(mut s) = state.settings.lock() {
                         let _ = s.flush_if_dirty();
                     }
+                    if let Ok(mut lock_guard) = state.active_file_lock.lock() {
+                        *lock_guard = None;
+                    }
                     state.logger.mark_clean_exit(&state.user_data_dir);
                 }
             }

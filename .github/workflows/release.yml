@@ -84,6 +84,8 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Install dependencies & build UI
         run: npm ci && npm run build
+      - name: Build tok-cli (debug) for frontend integration tests
+        run: cargo build -p tok-cli
       - name: Run frontend unit tests
         run: npm test
       - name: Run Rust workspace tests
@@ -266,7 +268,12 @@ jobs:
 
       - name: Audit Release Scope Since Previous Tag
         run: |
-          node scripts/audit-release-changes.mjs "${{ needs.check-release.outputs.tag_name }}" --strict
+          if [ "${{ github.repository }}" = "TypesetOK/typesetok" ]; then
+            node scripts/audit-release-changes.mjs "${{ needs.check-release.outputs.tag_name }}" --strict
+          else
+            # Forks may lack intermediate upstream tags (e.g., v0.72.1); log audit warnings without blocking fork releases.
+            node scripts/audit-release-changes.mjs "${{ needs.check-release.outputs.tag_name }}"
+          fi
 
       - name: Generate Release Notes from CHANGELOG.md
         id: release-notes
