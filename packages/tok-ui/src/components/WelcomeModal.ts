@@ -473,11 +473,39 @@ export class WelcomeModal {
     const startInlineRename = () => {
       const input = el('input', 'tok-rename-input', { type: 'text', value: title, 'aria-label': t('shelfRename') }) as HTMLInputElement;
       let done = false;
-      const finish = (save: boolean) => {
+      const finish = async (save: boolean) => {
         if (done) return;
         done = true;
-        const trimmed = input.value.trim();
-        if (save && trimmed && trimmed !== title) renameRecentProject(rec.name, `${trimmed}.tok`);
+        const trimmed = input.value.trim().replace(/\.tok$/i, '').trim();
+        if (save && trimmed && trimmed !== title) {
+          const oldPath = rec.path || '';
+          const host = getHostBridge();
+          if (oldPath && /\.tok$/i.test(oldPath) && host.has('renameDocumentFile')) {
+            const dir = oldPath.replace(/[^/\\]+$/, '');
+            const safeNewName = trimmed.replace(/[<>:"/\\|?*]/g, '_').trim() || 'document';
+            const newPath = `${dir}${safeNewName}.tok`;
+            if (newPath !== oldPath) {
+              try {
+                const res = await host.renameDocumentFile({ oldPath, newPath });
+                if (!res?.success) {
+                  this.showShelfError(res?.error === 'TARGET_EXISTS' ? t('toastRenameTargetExists') : t('toastRenameFailed'));
+                  this.drawShelf();
+                  return;
+                }
+                renameRecentProject(rec.name, `${trimmed}.tok`, res.filePath || newPath, oldPath);
+              } catch (err) {
+                console.warn('[WELCOME] Failed to rename project file on disk:', err);
+                this.showShelfError(t('toastRenameFailed'));
+                this.drawShelf();
+                return;
+              }
+            } else {
+              renameRecentProject(rec.name, `${trimmed}.tok`, oldPath, oldPath);
+            }
+          } else {
+            renameRecentProject(rec.name, `${trimmed}.tok`);
+          }
+        }
         this.drawShelf();
       };
       for (const evt of ['click', 'mousedown', 'pointerdown', 'dblclick'] as const) {
@@ -580,5 +608,39 @@ export class WelcomeModal {
     document.body.appendChild(overlay);
     document.addEventListener('keydown', onKey, true);
     locate.focus();
+  }
+
+  private showShelfError(message: string): void {
+    const overlay = el('div', 'tok-overlay tok-open tok-confirm-overlay', { role: 'alertdialog', 'aria-modal': 'true' });
+    overlay.dir = i18n.getDirection();
+    const dialog = el('div', 'tok-dialog', { style: 'width:400px;max-width:calc(100vw - 48px);' });
+    const head = el('div', 'tok-dialog-head');
+    const headText = el('div', 'tok-dialog-head-text');
+    headText.appendChild(el('h2', undefined, undefined, t('shelfRename')));
+    head.appendChild(headText);
+    dialog.appendChild(head);
+    const bodyEl = el('div', 'tok-dialog-body', { style: 'padding:20px 24px;' });
+    bodyEl.appendChild(el('p', undefined, { style: 'font-size:14px;line-height:1.5;' }, message));
+    dialog.appendChild(bodyEl);
+    const finish = () => {
+      document.removeEventListener('keydown', onKey, true);
+      overlay.remove();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        finish();
+      }
+    };
+    const foot = el('div', 'tok-dialog-foot');
+    foot.appendChild(el('span', 'tok-grow'));
+    const okBtn = button(i18n.getLanguage() === 'en' ? 'OK' : 'אישור', { className: 'tok-btn tok-btn-primary', onClick: finish });
+    foot.appendChild(okBtn);
+    dialog.appendChild(foot);
+    overlay.appendChild(dialog);
+    document.body.appendChild(overlay);
+    document.addEventListener('keydown', onKey, true);
+    okBtn.focus();
   }
 }
