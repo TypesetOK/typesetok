@@ -60,6 +60,10 @@ import type { BookFlipView } from './components/BookFlipView';
 import type { PrintSheetsModal } from './components/PrintSheetsModal';
 import type { VersionTimelineModal } from './components/VersionTimelineModal';
 import type { CoverWizardModal } from './components/CoverWizardModal';
+import type { BookMockupModal } from './components/BookMockupModal';
+import type { BookOptimizerModal } from './components/BookOptimizerModal';
+import type { ProofReviewModal } from './components/ProofReviewModal';
+import { nikudOffsetMapper } from './utils/nikudMarks.js';
 import { WritingGoalTracker } from './services/writingGoal';
 import { VersionTimelineStore, type NewVersionPoint } from './services/versionTimelineStore';
 import type { OcrImportModal } from './components/OcrImportModal';
@@ -92,7 +96,6 @@ import {
   swapAdjacentPageRanges,
 } from './utils/pageOps.js';
 import { PageDescriptor } from 'tok-viewer';
-import type { PageLayoutBox } from './engine/typesetBridge.js';
 import { ViewMode, MultiFlowItem, StyleToken, DocumentSettings, TypographySettings } from './types';
 import { StoryToolbar, type StoryAlignmentValue, type StoryDirectionValue } from './components/StoryToolbar';
 import { createFindReplaceBar } from './app/findReplaceBar';
@@ -3431,6 +3434,10 @@ export class TypesetOkApp {
 
   private coverWizardModal?: Promise<CoverWizardModal>;
   private openCoverWizard(): void {
+    void this.ensureCoverWizard().then((m) => m.show());
+  }
+
+  private ensureCoverWizard(): Promise<CoverWizardModal> {
     this.coverWizardModal ??= import('./components/CoverWizardModal').then(({ CoverWizardModal: Ctor }) => {
       const modal = new Ctor({
         getDocument: () => {
@@ -3447,12 +3454,120 @@ export class TypesetOkApp {
             pageHeightMm: s?.pageHeightMm || (page?.heightPt ?? 680) * 25.4 / 72
           };
         },
+        onOpenMockup: () => this.openBookMockup(),
         onNotify: (message, isError) => this.showToast(message, isError)
       });
       this.root.appendChild(modal.element);
       return modal;
     });
-    void this.coverWizardModal.then((m) => m.show());
+    return this.coverWizardModal;
+  }
+
+  private bookMockupModal?: Promise<BookMockupModal>;
+  private openBookMockup(): void {
+    this.bookMockupModal ??= import('./components/BookMockupModal').then(({ BookMockupModal: Ctor }) => {
+      const modal = new Ctor({
+        getArtwork: async () => (await this.ensureCoverWizard()).artwork(),
+        onNotify: (message, isError) => this.showToast(message, isError)
+      });
+      this.root.appendChild(modal.element);
+      return modal;
+    });
+    void this.bookMockupModal.then((m) => m.show());
+  }
+
+  /** Typesets a document in full, outside the live view. */
+  private async typesetPages(document: ReturnType<typeof documentStateToDocumentRoot>, withGlyphs: boolean): Promise<PageLayoutBox[]> {
+    const res = await getHostBridge().typesetDocument({
+      document,
+      assetsFrom: this.currentFilePath || undefined,
+      withPreflight: false,
+      incremental: false,
+      ...(withGlyphs ? {} : { viewportPage: 0, viewportRadius: 0 })
+    });
+    const { error, message } = res as { error?: string; message?: string };
+    if (!res.success) throw new Error(error || message || 'Typesetting failed');
+    return readTypesetResponse(res).pages;
+  }
+
+  private bookOptimizerModal?: Promise<BookOptimizerModal>;
+  private openBookOptimizer(): void {
+    this.bookOptimizerModal ??= Promise.all([import('./components/BookOptimizerModal'), import('./utils/layoutOptimizer.js')]).then(
+      ([{ BookOptimizerModal: Ctor }, { applyLayoutVariant }]) => {
+        const modal = new Ctor({
+          canTypeset: () => getHostBridge().has('typesetDocument'),
+          getDocument: () => documentStateToDocumentRoot(this.getDocumentState()),
+          typeset: (doc) => this.typesetPages(doc, false),
+          onTrialsFinished: () => void this.repaginateAndSync(true),
+          apply: async (root, variant) => {
+            const next = applyLayoutVariant(root, variant);
+            if (!next) throw new Error('The layout change could not be applied');
+            await this.versionStore.add({ ...this.captureVersion(), name: t('optimizerVersionName'), automatic: false });
+            await this.loadDocumentRoot(next, this.currentFilePath || '', this.documentTitle);
+            this.setDirty(true);
+          },
+          onNotify: (message, isError) => this.showToast(message, isError)
+        });
+        this.root.appendChild(modal.element);
+        return modal;
+      }
+    );
+    void this.bookOptimizerModal.then((m) => m.show());
+  }
+
+  private proofReviewModal?: Promise<ProofReviewModal>;
+  private openProofReview(): void {
+    this.proofReviewModal ??= import('./components/ProofReviewModal').then(({ ProofReviewModal: Ctor }) => {
+      const modal = new Ctor({
+        canExport: () => getHostBridge().has('typesetDocument'),
+        exportProof: () => this.exportProofFile(),
+        getDocumentId: () => documentStateToDocumentRoot(this.documentState).id,
+        getComments: () => this.documentState.editorComments ?? {},
+        setComments: (comments) => {
+          this.documentState.editorComments = comments;
+          this.setDirty(true);
+        },
+        getParagraphs: () => {
+          const state = this.getDocumentState();
+          return new Map(Object.values(state.flows).flat().map((p) => [resolveParagraphUlid(state, p.id), p.text]));
+        },
+        goTo: (paragraphId) => this.goToParagraph(paragraphId),
+        onNotify: (message, isError) => this.showToast(message, isError)
+      });
+      this.root.appendChild(modal.element);
+      return modal;
+    });
+    void this.proofReviewModal.then((m) => m.show());
+  }
+
+  private async exportProofFile(): Promise<void> {
+    const [{ PROOF_LABELS, buildProofFile, proofFontFamilies }, { downloadBlob, embeddedFontCss }] = await Promise.all([
+      import('./services/proofFile.js'),
+      import('./services/coverExport.js')
+    ]);
+    const root = documentStateToDocumentRoot(this.getDocumentState());
+    const pages = await this.typesetPages(root, true);
+    const html = buildProofFile({
+      documentId: root.id,
+      title: this.documentTitle,
+      pages,
+      fontCss: await embeddedFontCss(proofFontFamilies(pages)),
+      lang: i18n.getLanguage(),
+      dir: i18n.getDirection(),
+      labels: Object.fromEntries(PROOF_LABELS.map((key) => [key, t(key)])) as Parameters<typeof buildProofFile>[0]['labels']
+    });
+    downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), `${(this.documentTitle || 'book').replace(/[\\/:*?"<>|]+/g, '_')}-proof.html`);
+  }
+
+  private goToParagraph(paragraphUlid: string): void {
+    for (const [flowId, paras] of Object.entries(this.documentState.flows)) {
+      const para = paras.find((p) => resolveParagraphUlid(this.documentState, p.id) === paragraphUlid);
+      if (!para) continue;
+      this.switchActiveFlow(flowId, para.id);
+      const position = this.pages.findIndex((p) => p.htmlContent.includes(`data-para-id="${paragraphUlid}"`));
+      if (position >= 0 && this.currentViewMode !== 'story') this.canvas.scrollToPage(position);
+      return;
+    }
   }
 
   private get visualDiffModal(): { show: () => void } {
@@ -3778,6 +3893,18 @@ export class TypesetOkApp {
     });
   }
 
+  /** Formatting and reviewer notes are stored as text offsets, which move when vowel points are added. */
+  private withNewNikud(p: StoryParagraph, text: string): StoryParagraph {
+    const move = nikudOffsetMapper(p.text, text);
+    if (!move) return { ...p, text };
+    const notes = this.documentState.editorComments?.[resolveParagraphUlid(this.documentState, p.id)];
+    for (const note of notes ?? []) {
+      note.anchor_start = move(note.anchor_start);
+      note.anchor_end = move(note.anchor_end);
+    }
+    return { ...p, text, ...(p.spans ? { spans: p.spans.map((s) => ({ ...s, start: move(s.start), end: move(s.end) })) } : {}) };
+  }
+
   private applyNakdanUpdates(updates: Array<{ flowId: string; paragraphIndex: number; newText: string }>): void {
     if (updates.length === 0) return;
     const byFlow = new Map<string, Map<number, string>>();
@@ -3796,11 +3923,7 @@ export class TypesetOkApp {
         : (this.documentState.flows[flowId] || []);
       const updated = cur.map((p, idx) => {
         const nextText = paraMap.get(idx);
-        if (nextText === undefined) return p;
-        const nextSpans = p.spans && p.spans.length > 0
-          ? remapSpansForVocalizedText(p.text || '', nextText, p.spans)
-          : p.spans;
-        return { ...p, text: nextText, spans: nextSpans };
+        return nextText !== undefined ? this.withNewNikud(p, nextText) : p;
       });
       if (flowId === this.activeFlowId && this.storyEditor) {
         this.storyEditor.executeTransaction(t('nakdanTitle'), () => {
@@ -5912,6 +6035,30 @@ export class TypesetOkApp {
         action: () => this.handleSystemAction('open-cover-wizard')
       },
       {
+        id: 'cmd-book-mockup',
+        icon: 'image',
+        category: t('cmdCatPrint'),
+        title: t('mockupTitle'),
+        subtitle: t('mockupSubtitle'),
+        action: () => this.handleSystemAction('open-book-mockup')
+      },
+      {
+        id: 'cmd-book-optimizer',
+        icon: 'sparkle',
+        category: t('cmdCatPrint'),
+        title: t('optimizerTitle'),
+        subtitle: t('optimizerSubtitle'),
+        action: () => this.handleSystemAction('open-book-optimizer')
+      },
+      {
+        id: 'cmd-proof-review',
+        icon: 'pages',
+        category: t('cmdCatPrint'),
+        title: t('proofTitle'),
+        subtitle: t('proofSubtitle'),
+        action: () => this.handleSystemAction('open-proof-review')
+      },
+      {
         id: 'cmd-toggle-baseline',
         icon: 'ruler',
         category: t('cmdCatView'),
@@ -7854,6 +8001,15 @@ export class TypesetOkApp {
         break;
       case 'open-version-timeline':
         if (this.hasOpenDocument) this.openVersionTimeline();
+        break;
+      case 'open-book-mockup':
+        if (this.hasOpenDocument) this.openBookMockup();
+        break;
+      case 'open-book-optimizer':
+        if (this.hasOpenDocument) this.openBookOptimizer();
+        break;
+      case 'open-proof-review':
+        if (this.hasOpenDocument) this.openProofReview();
         break;
       case 'open-cover-wizard':
         if (this.hasOpenDocument) this.openCoverWizard();

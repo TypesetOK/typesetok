@@ -14,6 +14,7 @@
  * 4. High-performance synchronous and debounced pagination (<2ms per spread).
  */
 
+import type { EditorCommentMap } from '../utils/proofNotes.js';
 import {
   StoryParagraph,
   getVectorOrnamentAspectRatio,
@@ -77,6 +78,8 @@ export interface MultiFlowDocumentState {
     frame_graph?: unknown[];
     paragraphIds: string[];
   }>;
+  /** Reviewer notes by engine paragraph id. Kept apart from the flows: the story editor does not carry them. */
+  editorComments?: EditorCommentMap;
   outline?: unknown;
   trackChangesEnabled?: boolean;
   trackChangesView?: 'Final' | 'Markup' | 'Original';

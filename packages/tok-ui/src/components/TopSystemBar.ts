@@ -63,7 +63,9 @@ const MENU_ITEMS: MenuItem[] = [
       { labelKey: 'menuImageProperties', action: 'open-image-properties' },
       { labelKey: 'menuTableEditor', action: 'open-table-editor' },
       { labelKey: 'menuCoverWizard', action: 'open-cover-wizard' },
-      { labelKey: 'menuPrintSheets', action: 'open-print-sheets' }
+      { labelKey: 'menuBookMockup', action: 'open-book-mockup' },
+      { labelKey: 'menuPrintSheets', action: 'open-print-sheets' },
+      { labelKey: 'menuBookOptimizer', action: 'open-book-optimizer' }
     ]
   },
   {
@@ -73,7 +75,8 @@ const MENU_ITEMS: MenuItem[] = [
       { labelKey: 'menuFocusMode', shortcut: 'F9', action: 'toggle-focus-mode' },
       { labelKey: 'menuBookFlip', action: 'open-book-flip' },
       { labelKey: 'menuLineQuality', action: 'toggle-line-quality' },
-      { labelKey: 'menuVersionTimeline', action: 'open-version-timeline' }
+      { labelKey: 'menuVersionTimeline', action: 'open-version-timeline' },
+      { labelKey: 'menuProofReview', action: 'open-proof-review' }
     ]
   },
   {

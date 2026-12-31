@@ -6,6 +6,7 @@ import { MIN_SPINE_TEXT_MM, PAPER_STOCKS, computeCoverGeometry, type CoverGeomet
 import { blurbOverflows, buildCoverSvg, estimateTextWidth, type CoverContent, type MeasureText } from '../utils/coverArtwork.js';
 import { parseIsbn13 } from '../utils/isbnBarcode.js';
 import { TORAH_BINDINGS, TORAH_BINDING_ORDER, resolveTorahBinding, type TorahBindingChoice, type TorahBindingId } from '../utils/torahCover.js';
+import type { MockupArtwork } from './BookMockupModal';
 import { coverFontCss, createTextMeasurer, downloadBlob, rasterizeCover } from '../services/coverExport.js';
 
 export interface CoverWizardDocument {
@@ -21,6 +22,7 @@ export interface CoverWizardDocument {
 
 export interface CoverWizardCallbacks {
   getDocument: () => CoverWizardDocument;
+  onOpenMockup: () => void;
   onNotify: (message: string, isError?: boolean) => void;
 }
 
@@ -65,7 +67,20 @@ export class CoverWizardModal {
     });
   }
 
-  public show(): void {
+  /** The current cover for the 3D view, whether or not this dialog was ever opened. */
+  public async artwork(): Promise<MockupArtwork> {
+    if (!this.visible) this.prepare();
+    await this.loadFonts();
+    const geometry = this.geometry();
+    const binding = TORAH_BINDINGS[this.form.binding];
+    return { title: this.form.title.trim(), geometry, boardColor: binding.spineBg, svg: buildCoverSvg(geometry, this.content(), binding, {}, this.measure) };
+  }
+
+  private loadFonts(): Promise<unknown> {
+    return Promise.all(['400', '700'].map((w) => document.fonts?.load(`${w} 20px 'Frank Ruhl Libre'`, 'אב')));
+  }
+
+  private prepare(): void {
     const doc = this.callbacks.getDocument();
     // Text typed here survives closing the dialog, for as long as the same document is open.
     const sameDocument = this.form && this.doc.documentId === doc.documentId;
@@ -91,12 +106,16 @@ export class CoverWizardModal {
       };
     }
     this.measure = createTextMeasurer() ?? estimateTextWidth;
+  }
+
+  public show(): void {
+    this.prepare();
     this.visible = true;
     this.mount();
     this.element.classList.add('tok-open');
     this.modal.opened();
     // Measure again once both weights are loaded, so line breaks match the final font.
-    void Promise.all(['400', '700'].map((w) => document.fonts?.load(`${w} 20px 'Frank Ruhl Libre'`, 'אב'))).then(() => {
+    void this.loadFonts().then(() => {
       if (this.visible) this.sync();
     });
   }
@@ -294,7 +313,7 @@ export class CoverWizardModal {
     const svg = button(t('coverExportSvg'), { className: 'tok-btn tok-btn-primary', attrs: { 'data-focus-key': 'svg' }, onClick: () => void this.export('svg') });
     this.exportBtns = [png, svg];
     const foot = el('div', 'tok-dialog-foot');
-    foot.append(el('span', 'tok-grow'), png, svg);
+    foot.append(button(t('mockupOpen'), { attrs: { 'data-focus-key': 'mockup' }, onClick: () => this.callbacks.onOpenMockup() }), el('span', 'tok-grow'), png, svg);
 
     dialog.append(head, body, foot);
     this.element.replaceChildren(dialog);

@@ -10,6 +10,7 @@
  * and tok-core model specifications.
  */
 
+import type { EditorComment, EditorCommentMap } from '../utils/proofNotes.js';
 import type { MultiFlowDocumentState, TemplateType } from './FlowPaginator.js';
 import {
   CharacterFormat,
@@ -1690,7 +1691,8 @@ export function documentStateToDocumentRoot(
       const allowRowSplit = Boolean(tblAny?.allowRowSplit ?? tblAny?.allow_row_split);
       const sidenotesOut = Array.isArray(pAny.sidenotes) && pAny.sidenotes.length > 0 ? pAny.sidenotes : undefined;
       const revisionsOut = Array.isArray(pAny.revisions) && pAny.revisions.length > 0 ? pAny.revisions : undefined;
-      const commentsOut = Array.isArray(pAny.comments) && pAny.comments.length > 0 ? pAny.comments : undefined;
+      const comments = state.editorComments ? state.editorComments[pid] : pAny.comments;
+      const commentsOut = Array.isArray(comments) && comments.length > 0 ? comments : undefined;
 
       return {
         id: pid,
@@ -2274,10 +2276,23 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
       ? { characterStyles: root.character_styles }
       : {}),
     ...(preservedSections ? { preservedSections } : {}),
+    editorComments: collectEditorComments(root),
     ...(root.outline ? { outline: root.outline } : {}),
     ...(root.track_changes_enabled !== undefined ? { trackChangesEnabled: root.track_changes_enabled } : {}),
     ...(root.track_changes_view !== undefined ? { trackChangesView: root.track_changes_view } : {}),
   };
+}
+
+function collectEditorComments(root: DocumentRootJson): EditorCommentMap {
+  const out: EditorCommentMap = {};
+  for (const section of root.sections ?? []) {
+    for (const flow of section.flows ?? []) {
+      for (const p of flow.paragraphs ?? []) {
+        if (p.comments?.length) out[p.id] = p.comments as EditorComment[];
+      }
+    }
+  }
+  return out;
 }
 
 /**
