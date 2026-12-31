@@ -326,14 +326,12 @@ impl OpticalMarginAligner {
                     protrusion.right_pt,
                 ),
                 TextAlignment::Left => (target_width, x_offset - protrusion.left_pt, 0.0),
-                TextAlignment::Center => (
+                TextAlignment::Center | TextAlignment::InvertedGoblet => (
                     target_width,
                     x_offset + (protrusion.right_pt - protrusion.left_pt) * 0.5,
                     0.0,
                 ),
-                TextAlignment::Justified
-                | TextAlignment::JustifiedAll
-                | TextAlignment::InvertedGoblet => {
+                TextAlignment::Justified | TextAlignment::JustifiedAll => {
                     // Last line of a justified paragraph aligns to the start edge
                     if is_rtl {
                         (

@@ -1524,15 +1524,15 @@ impl TypesettingEngine {
             LINE_BREAK_TOLERANCE,
         );
 
-        // Inverted goblet (גביע הפוך): justify all lines up to the last 3 at full width,
-        // and narrow each of the last 3 lines by 10% relative to the line above it (centered).
+        // Inverted goblet (גביע הפוך): progressively taper trailing lines down to a narrow
+        // tip width (no hard 3-line ceiling) while keeping every tapered line centered.
         if align == tok_core::styles::TextAlignment::InvertedGoblet && spans.len() >= 2 {
             let min_tip_w = (font_size * 1.15).max(8.0);
             let mut n = spans.len();
             let mut best_spans = spans;
-            for _ in 0..3 {
-                let taper_count = (n - 1).min(3);
-                let taper_start = n - taper_count;
+            for _ in 0..8 {
+                let taper_count = n.saturating_sub(1);
+                let taper_start = n.saturating_sub(taper_count);
                 let mut goblet_profile = effective_profile.clone();
                 goblet_profile.widths.clear();
                 goblet_profile.offsets.clear();
@@ -1852,6 +1852,22 @@ impl TypesettingEngine {
                     protrusion,
                 );
 
+            let mut jalt_levels: Vec<u8> = Vec::new();
+            if is_justified_line && session.primary_has_jalt() {
+                let natural_w: f32 = line_glyphs.iter().map(|g| g.x_advance).sum();
+                let slack = justified_target - natural_w;
+                if slack > 0.1 {
+                    let deltas = [font_size * 0.08, font_size * 0.16, font_size * 0.25];
+                    let (planned, _remaining) =
+                        HebrewJustifier::plan_jalt_levels(&line_glyphs, slack, &deltas, None);
+                    for (gi, &lvl) in planned.iter().enumerate() {
+                        if lvl > 0 {
+                            line_glyphs[gi].x_advance += deltas[(lvl - 1) as usize];
+                        }
+                    }
+                    jalt_levels = planned;
+                }
+            }
             let mut just_params = justification_params.cloned().unwrap_or_default();
             just_params.allow_ahalterm_stretch =
                 allow_ahalterm_stretch && just_params.allow_ahalterm_stretch;
@@ -2016,11 +2032,24 @@ impl TypesettingEngine {
                         underline,
                         italic,
                         fake_bold,
-                        stretch: HebrewJustifier::glyph_stretch(
-                            justify_tier,
-                            justify_stretch_pt,
-                            &g,
-                        ),
+                        stretch: {
+                            let base_s = HebrewJustifier::glyph_stretch(
+                                justify_tier,
+                                justify_stretch_pt,
+                                &g,
+                            );
+                            let jalt_s = jalt_levels
+                                .get(gi)
+                                .copied()
+                                .map(|lvl| match lvl {
+                                    1 => 0.08,
+                                    2 => 0.16,
+                                    3 => 0.25,
+                                    _ => 0.0,
+                                })
+                                .unwrap_or(0.0);
+                            base_s.max(jalt_s)
+                        },
                     };
                     current_x += g.x_advance;
                     b

@@ -799,6 +799,21 @@ impl<'a> ShapingSession<'a> {
             .and_then(|(_, face)| face.glyph_index(' '))
             .map(|g| u32::from(g.0))
     }
+
+    /// Returns true when the primary font declares the OpenType `jalt` justification alternates table.
+    pub fn primary_has_jalt(&self) -> bool {
+        self.primary
+            .as_ref()
+            .and_then(|(font, _)| {
+                let ttf =
+                    rustybuzz::ttf_parser::Face::parse(&font.raw_bytes, font.face_index).ok()?;
+                let gsub = ttf
+                    .raw_face()
+                    .table(rustybuzz::ttf_parser::Tag::from_bytes(b"GSUB"))?;
+                Some(table_has_feature_tag(Some(gsub), *b"jalt"))
+            })
+            .unwrap_or(false)
+    }
 }
 
 /// Metadata record for a system font indexed on disk; font bytes are loaded
