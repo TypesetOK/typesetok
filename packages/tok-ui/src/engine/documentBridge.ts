@@ -2254,6 +2254,7 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
     : undefined;
 
   return {
+    documentId: root.id,
     title,
     templateType,
     flows: flowMap,

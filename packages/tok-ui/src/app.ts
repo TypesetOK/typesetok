@@ -53,6 +53,15 @@ import type { MasterPagesModal } from './components/MasterPagesModal';
 import type { ImagePropertiesModal } from './components/ImagePropertiesModal';
 import type { TableEditorModal } from './components/TableEditorModal';
 import type { VisualDiffModal } from './components/VisualDiffModal';
+import type { PageLayoutBox } from './engine/typesetBridge';
+import { LineQualityBar } from './components/LineQualityBar';
+import { FocusModeBar } from './components/FocusModeBar';
+import type { BookFlipView } from './components/BookFlipView';
+import type { PrintSheetsModal } from './components/PrintSheetsModal';
+import type { VersionTimelineModal } from './components/VersionTimelineModal';
+import type { CoverWizardModal } from './components/CoverWizardModal';
+import { WritingGoalTracker } from './services/writingGoal';
+import { VersionTimelineStore, type NewVersionPoint } from './services/versionTimelineStore';
 import type { OcrImportModal } from './components/OcrImportModal';
 import type { CommunityStoreModal } from './components/CommunityStoreModal';
 import { CleanupOptions, cleanupParagraphs } from './engine/textCleanup';
@@ -279,6 +288,12 @@ export class TypesetOkApp {
   private imagePropertiesModalInstance?: ImagePropertiesModal;
   private tableEditorModalInstance?: TableEditorModal;
   private visualDiffModalInstance?: VisualDiffModal;
+  private readonly writingGoal = new WritingGoalTracker();
+  private readonly versionStore = new VersionTimelineStore();
+  private lineQualityBar!: LineQualityBar;
+  private focusBar!: FocusModeBar;
+  private focusModeActive = false;
+  private viewBeforeFocus: ViewMode = 'canvas';
   private ocrImportModalInstance?: OcrImportModal;
   private communityStoreModalInstance?: CommunityStoreModal;
   private missingFontsModalInstance?: MissingFontsModal;
@@ -893,6 +908,12 @@ export class TypesetOkApp {
     this.workbench.appendChild(this.storyContainer);
     this.workbench.appendChild(this.splitDivider);
     this.workbench.appendChild(this.canvas.element);
+    this.lineQualityBar = new LineQualityBar({
+      getPages: () => this.pages.map((p) => p.layoutBox as PageLayoutBox | undefined),
+      onToggle: (active) => this.canvas.setShowJustificationHeatmap(active),
+      onFocusIssue: (issue) => this.canvas.markLine(issue)
+    });
+    this.canvas.element.appendChild(this.lineQualityBar.element);
   }
 
   private initInspector(): void {
@@ -1405,6 +1426,8 @@ export class TypesetOkApp {
       onOpenWhatsNew: () => this.openWhatsNew()
     });
     this.root.appendChild(this.statusBar.element);
+    this.focusBar = new FocusModeBar(this.writingGoal, () => this.setFocusMode(false));
+    this.root.appendChild(this.focusBar.element);
     // The structure bar starts on the Gemara flow; show its localized name.
     this.activeFlowId = 'gemara';
     this.statusBar.updateStats({ activeFlow: this.flowDisplayName(this.activeFlowId) });
@@ -1781,6 +1804,19 @@ export class TypesetOkApp {
           this.storyEditor?.getElement().focus();
           return;
         }
+      }
+
+      if (e.key === 'Escape' && this.focusModeActive && !e.defaultPrevented && !document.querySelector('.tok-overlay.tok-open')) {
+        e.preventDefault();
+        this.setFocusMode(false);
+        return;
+      }
+
+      // F9: Focus mode
+      if (e.key === 'F9') {
+        e.preventDefault();
+        this.handleSystemAction('toggle-focus-mode');
+        return;
       }
 
       // F1: Start Guided Tour
@@ -3345,6 +3381,78 @@ export class TypesetOkApp {
       });
     }
     return this.visualDiffModalPromise;
+  }
+
+  private bookFlipView?: Promise<BookFlipView>;
+  private openBookFlip(): void {
+    this.bookFlipView ??= import('./components/BookFlipView').then(({ BookFlipView: Ctor }) => {
+      const view = new Ctor({
+        getPageCount: () => this.pages.length,
+        getPageSize: () => ({ widthPt: this.pages[0]?.widthPt ?? 482, heightPt: this.pages[0]?.heightPt ?? 680 }),
+        renderPage: (position, host) => this.canvas.renderStaticPage(position, host),
+        onClose: (position) => {
+          if (this.currentViewMode !== 'story') this.canvas.scrollToPage(position);
+        }
+      });
+      this.root.appendChild(view.element);
+      return view;
+    });
+    void this.bookFlipView.then((v) => v.show(this.activePageIndex));
+  }
+
+  private printSheetsModal?: Promise<PrintSheetsModal>;
+  private openPrintSheets(): void {
+    this.printSheetsModal ??= import('./components/PrintSheetsModal').then(({ PrintSheetsModal: Ctor }) => {
+      const modal = new Ctor({ getPageCount: () => this.pages.length });
+      this.root.appendChild(modal.element);
+      return modal;
+    });
+    void this.printSheetsModal.then((m) => m.show());
+  }
+
+  private versionTimelineModal?: Promise<VersionTimelineModal>;
+  private openVersionTimeline(): void {
+    this.versionTimelineModal ??= import('./components/VersionTimelineModal').then(({ VersionTimelineModal: Ctor }) => {
+      const modal = new Ctor({
+        store: this.versionStore,
+        getDocumentId: () => documentStateToDocumentRoot(this.documentState).id,
+        capture: () => this.captureVersion(),
+        restore: async (point) => {
+          await this.loadDocumentRoot(JSON.parse(point.documentJson), this.currentFilePath || '', this.documentTitle);
+          this.setDirty(true);
+        },
+        onNotify: (message, isError) => this.showToast(message, isError)
+      });
+      this.root.appendChild(modal.element);
+      return modal;
+    });
+    void this.versionTimelineModal.then((m) => m.show());
+  }
+
+  private coverWizardModal?: Promise<CoverWizardModal>;
+  private openCoverWizard(): void {
+    this.coverWizardModal ??= import('./components/CoverWizardModal').then(({ CoverWizardModal: Ctor }) => {
+      const modal = new Ctor({
+        getDocument: () => {
+          const s = this.documentState.settings;
+          const page = this.pages[0];
+          return {
+            documentId: documentStateToDocumentRoot(this.documentState).id,
+            title: this.documentTitle,
+            subtitle: s?.coverSubtitle ?? '',
+            author: s?.author ?? '',
+            binding: s?.coverBinding,
+            pageCount: this.pages.length,
+            pageWidthMm: s?.pageWidthMm || (page?.widthPt ?? 482) * 25.4 / 72,
+            pageHeightMm: s?.pageHeightMm || (page?.heightPt ?? 680) * 25.4 / 72
+          };
+        },
+        onNotify: (message, isError) => this.showToast(message, isError)
+      });
+      this.root.appendChild(modal.element);
+      return modal;
+    });
+    void this.coverWizardModal.then((m) => m.show());
   }
 
   private get visualDiffModal(): { show: () => void } {
@@ -5755,6 +5863,55 @@ export class TypesetOkApp {
         }
       },
       {
+        id: 'cmd-focus-mode',
+        icon: 'edit',
+        category: t('cmdCatView'),
+        title: t('focusTitle'),
+        subtitle: t('focusSubtitle'),
+        shortcut: 'F9',
+        action: () => this.handleSystemAction('toggle-focus-mode')
+      },
+      {
+        id: 'cmd-book-flip',
+        icon: 'templateBook',
+        category: t('cmdCatView'),
+        title: t('flipTitle'),
+        subtitle: t('flipSubtitle'),
+        action: () => this.handleSystemAction('open-book-flip')
+      },
+      {
+        id: 'cmd-line-quality',
+        icon: 'alignJustify',
+        category: t('cmdCatTypography'),
+        title: t('lineQualityTitle'),
+        subtitle: t('lineQualitySubtitle'),
+        action: () => this.handleSystemAction('toggle-line-quality')
+      },
+      {
+        id: 'cmd-version-timeline',
+        icon: 'history',
+        category: t('cmdCatProjects'),
+        title: t('timelineTitle'),
+        subtitle: t('timelineSubtitle'),
+        action: () => this.handleSystemAction('open-version-timeline')
+      },
+      {
+        id: 'cmd-print-sheets',
+        icon: 'pages',
+        category: t('cmdCatPrint'),
+        title: t('sheetsTitle'),
+        subtitle: t('sheetsSubtitle'),
+        action: () => this.handleSystemAction('open-print-sheets')
+      },
+      {
+        id: 'cmd-cover-wizard',
+        icon: 'image',
+        category: t('cmdCatPrint'),
+        title: t('coverTitle'),
+        subtitle: t('coverSubtitle'),
+        action: () => this.handleSystemAction('open-cover-wizard')
+      },
+      {
         id: 'cmd-toggle-baseline',
         icon: 'ruler',
         category: t('cmdCatView'),
@@ -6281,6 +6438,7 @@ export class TypesetOkApp {
       this.canvas.setPageNumbering(this.documentState?.settings?.pageNumbering);
       this.inspector?.setMultiFlowContext(this.documentState.flows, this.documentState.multiFlowAnchors || []);
       this.canvas.setPages(newPages, this.activePageIndex);
+      this.lineQualityBar.refresh();
       this.syncAgentApiSnapshot();
       this.canvas.setFrameOverrides((this.documentState as any).frameOverrides);
       if (this.splitBookActive && this.splitBookCanvas) {
@@ -6303,6 +6461,7 @@ export class TypesetOkApp {
       }
       this.structureBar.updateFlowWordCounts(counts);
       this.statusBar.updateStats({ wordCount: totalWords });
+      this.trackWriting(totalWords);
       this.updateStoryToolbar();
     } finally {
       if (this.activeTypesetAbortController === abortCtrl) {
@@ -6322,8 +6481,50 @@ export class TypesetOkApp {
         totalWords += paras.reduce((sum, p) => sum + getParagraphWordCount(p.id, p.text), 0);
       }
       this.statusBar.updateStats({ wordCount: totalWords });
+      this.trackWriting(totalWords);
       this.updateStoryToolbar();
     }, 250);
+  }
+
+  private trackWriting(totalWords: number): void {
+    this.writingGoal.observe(totalWords);
+    this.focusBar.update();
+  }
+
+  /** Writing with everything but the text out of the way. Leaving restores the previous view. */
+  public setFocusMode(active: boolean): void {
+    if (active === this.focusModeActive || (active && !this.hasOpenDocument)) return;
+    if (active) {
+      this.viewBeforeFocus = this.currentViewMode;
+      this.setViewMode('story');
+    }
+    this.focusModeActive = active;
+    this.root.classList.toggle('tok-focus-mode', active);
+    if (active) {
+      this.focusBar.show();
+      this.storyEditor?.getElement().focus();
+    } else {
+      this.focusBar.hide();
+      this.setViewMode(this.viewBeforeFocus);
+    }
+  }
+
+  private captureVersion(): Omit<NewVersionPoint, 'name' | 'automatic'> {
+    const state = this.getDocumentState();
+    const root = documentStateToDocumentRoot(state);
+    let wordCount = 0;
+    for (const paras of Object.values(state.flows)) {
+      wordCount += paras.reduce((sum, p) => sum + getParagraphWordCount(p.id, p.text), 0);
+    }
+    return { documentId: root.id, documentJson: JSON.stringify(root), pageCount: this.pages.length, wordCount };
+  }
+
+  private async recordSavedVersion(): Promise<void> {
+    try {
+      await this.versionStore.add({ ...this.captureVersion(), name: t('timelineAutoSave'), automatic: true });
+    } catch (err) {
+      console.warn('[TIMELINE] Could not record a version on save:', err);
+    }
   }
 
   /**
@@ -6331,6 +6532,8 @@ export class TypesetOkApp {
    */
   public resetDocumentSession(): void {
     this.importedSourcePath = '';
+    this.writingGoal.rebase();
+    this.lineQualityBar?.close();
     this.cancelPendingRepaginate();
     if (this.autosaveTimer) {
       clearTimeout(this.autosaveTimer);
@@ -6359,6 +6562,7 @@ export class TypesetOkApp {
       updateProjectClosedTime(this.documentTitle);
     }
     this.resetDocumentSession();
+    this.setFocusMode(false);
     this.hasOpenDocument = false;
     this.documentTitle = '';
     this.currentFilePath = null;
@@ -6485,6 +6689,7 @@ export class TypesetOkApp {
           this.clearDraftRecovery();
           if (!options.silent) {
             this.showToast(t('toastSaved'));
+            void this.recordSavedVersion();
           } else {
             this.statusBar?.setTemporaryStatus(t('autosavedStatus'), 2000);
           }
@@ -6529,6 +6734,7 @@ export class TypesetOkApp {
           this.clearDraftRecovery();
           if (!options.silent) {
             this.showToast(t('toastSaved'));
+            void this.recordSavedVersion();
           } else {
             this.statusBar?.setTemporaryStatus(t('autosavedStatus'), 2000);
           }
@@ -7216,6 +7422,11 @@ export class TypesetOkApp {
   }
 
   public setViewMode(mode: ViewMode): void {
+    if (this.focusModeActive && mode !== 'story') {
+      this.viewBeforeFocus = mode;
+      this.setFocusMode(false);
+      return;
+    }
     const wasSplit = this.currentViewMode === 'split';
     this.currentViewMode = mode;
     const syncedWorkspace: WorkspaceMode =
@@ -7626,6 +7837,26 @@ export class TypesetOkApp {
       case 'open-character-styles':
       case 'character-styles':
         this.characterStyleEditorModal.show();
+        break;
+      case 'toggle-focus-mode':
+        this.setFocusMode(!this.focusModeActive);
+        break;
+      case 'toggle-line-quality':
+        if (!this.hasOpenDocument) break;
+        if (this.currentViewMode === 'story') this.setViewMode('canvas');
+        this.lineQualityBar.toggle();
+        break;
+      case 'open-book-flip':
+        if (this.hasOpenDocument) this.openBookFlip();
+        break;
+      case 'open-print-sheets':
+        if (this.hasOpenDocument) this.openPrintSheets();
+        break;
+      case 'open-version-timeline':
+        if (this.hasOpenDocument) this.openVersionTimeline();
+        break;
+      case 'open-cover-wizard':
+        if (this.hasOpenDocument) this.openCoverWizard();
         break;
       case 'open-visual-diff':
       case 'visual-diff':
