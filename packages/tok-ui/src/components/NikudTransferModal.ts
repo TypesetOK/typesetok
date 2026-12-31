@@ -345,7 +345,7 @@ export class NikudTransferModal {
     optsBox.appendChild(switchRow('כלול שווא נע (ss06 / U+05C8)', this.options.includeShevaNa, (v) => {
       this.options.includeShevaNa = v;
     }));
-    optsBox.appendChild(switchRow('כלול דגש חזק (U+05C9)', this.options.includeDageshHazaq, (v) => {
+    optsBox.appendChild(switchRow('כלול דגש חזק (U+05C9 — מוסכמת IvriType לא תקנית, לא מוצגת בגופני מערכת)', this.options.includeDageshHazaq, (v) => {
       this.options.includeDageshHazaq = v;
     }));
     optsBox.appendChild(switchRow('השלם נו״ן הפוכה (U+05C6)', this.options.includeInvertedNun, (v) => {
