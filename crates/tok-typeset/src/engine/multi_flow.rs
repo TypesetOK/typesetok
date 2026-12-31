@@ -1492,16 +1492,13 @@ impl TypesettingEngine {
             let mut bal_frames: Vec<TextFrameBox> = std::mem::take(&mut page_frames);
             let is_bottom_fn_frame = |fid: &str| -> bool {
                 let base = fid.strip_suffix("_expansion").unwrap_or(fid);
-                flow_specs
-                    .iter()
-                    .find(|s| s.flow_id.0 == base)
-                    .map_or_else(
-                        || {
-                            let low = base.to_ascii_lowercase();
-                            low == "footnote" || low == "footnotes" || low.contains("footnote")
-                        },
-                        crate::multi_flow::is_bottom_band_spec,
-                    )
+                flow_specs.iter().find(|s| s.flow_id.0 == base).map_or_else(
+                    || {
+                        let low = base.to_ascii_lowercase();
+                        low == "footnote" || low == "footnotes" || low.contains("footnote")
+                    },
+                    crate::multi_flow::is_bottom_band_spec,
+                )
             };
             // Balance heights strictly within groups of frames sharing the same horizontal band
             // (matching top Y within 1.0pt) so stacked bands never distort each other's baselines.

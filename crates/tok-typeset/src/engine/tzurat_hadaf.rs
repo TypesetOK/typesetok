@@ -311,9 +311,10 @@ impl TypesettingEngine {
         }
     }
 
-    fn shape_para_slice(
-        &self,
-        sessions: &mut BTreeMap<String, ShapingSession<'_>>,
+    #[allow(clippy::too_many_arguments)]
+    fn shape_para_slice<'a>(
+        &'a self,
+        sessions: &mut BTreeMap<String, ShapingSession<'a>>,
         p_node: &ParagraphNode,
         style: &tok_core::styles::ParagraphStyle,
         font_family: &str,
@@ -362,9 +363,9 @@ impl TypesettingEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn fill_flow_into_height(
-        &self,
-        sessions: &mut BTreeMap<String, ShapingSession<'_>>,
+    fn fill_flow_into_height<'a>(
+        &'a self,
+        sessions: &mut BTreeMap<String, ShapingSession<'a>>,
         flow: &PreparedFlow<'_>,
         start_cursor: FlowCursor,
         width_pt: f32,
@@ -1283,8 +1284,7 @@ impl TypesettingEngine {
                         in_cur.byte_offset,
                         in_f.paragraphs.get(in_cur.para_idx).map(|x| x.0.id),
                     )
-                } else if let Some(out_f) =
-                    outer_ref.filter(|f| has_remaining_content(f, out_cur))
+                } else if let Some(out_f) = outer_ref.filter(|f| has_remaining_content(f, out_cur))
                 {
                     (
                         out_cur.para_idx,
@@ -1337,15 +1337,17 @@ impl TypesettingEngine {
                 if !all_exhausted && current_page_num > 5000 {
                     if let Some(last_page) = pages.last_mut() {
                         let page_index = last_page.page_index;
-                        last_page.diagnostics.push(crate::diagnostics::LayoutDiagnostic {
-                            code: "MULTI_FLOW_PAGE_CAP_REACHED".to_string(),
-                            severity: crate::diagnostics::DiagnosticSeverity::Warning,
-                            message: "Multi-flow pagination reached the 5000-page safety cap."
-                                .to_string(),
-                            page_index,
-                            bottom_delta_pt: None,
-                            waiver: None,
-                        });
+                        last_page
+                            .diagnostics
+                            .push(crate::diagnostics::LayoutDiagnostic {
+                                code: "MULTI_FLOW_PAGE_CAP_REACHED".to_string(),
+                                severity: crate::diagnostics::DiagnosticSeverity::Warning,
+                                message: "Multi-flow pagination reached the 5000-page safety cap."
+                                    .to_string(),
+                                page_index,
+                                bottom_delta_pt: None,
+                                waiver: None,
+                            });
                     }
                 }
                 break;
@@ -1353,11 +1355,7 @@ impl TypesettingEngine {
         }
 
         // Emit any explicitly added trailing blank pages.
-        if let Some(pf) = first_sec
-            .flows
-            .iter()
-            .find(|f| f.id.0 == primary_flow.id)
-        {
+        if let Some(pf) = first_sec.flows.iter().find(|f| f.id.0 == primary_flow.id) {
             for p in pf.paragraphs.iter().rev().take_while(|p| {
                 p.text.trim().is_empty()
                     && (p.has_forced_page_break_before() || p.has_forced_odd_page_break_before())

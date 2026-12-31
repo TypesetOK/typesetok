@@ -14,22 +14,22 @@ fn test_tzurat_hadaf_pdf_emits_frame_clip_operators() {
     sec.layout_kind = Some("tzurat_hadaf".to_string());
     sec.flows.clear();
 
-    let mut gemara = Flow::new(FlowId::new("gemara"), FlowType::Main)
-        .with_placement_role("primary");
+    let mut gemara =
+        Flow::new(FlowId::new("gemara"), FlowType::Main).with_placement_role("primary");
     gemara.add_paragraph(ParagraphNode::new(
         FractionalIndex::new("g1"),
         "default",
         "יציאות השבת שתים שהן ארבע בפנים ושתים שהן ארבע בחוץ כיצד העני עומד בחוץ.",
     ));
-    let mut rashi = Flow::new(FlowId::new("rashi"), FlowType::CommentA)
-        .with_placement_role("inner_spine");
+    let mut rashi =
+        Flow::new(FlowId::new("rashi"), FlowType::CommentA).with_placement_role("inner_spine");
     rashi.add_paragraph(ParagraphNode::new(
         FractionalIndex::new("r1"),
         "default",
         "יציאות השבת הוצאות מרשות לרשות האמורות לשבת ובגמרא מפרש להו.",
     ));
-    let mut tosafot = Flow::new(FlowId::new("tosafot"), FlowType::CommentB)
-        .with_placement_role("outer_margin");
+    let mut tosafot =
+        Flow::new(FlowId::new("tosafot"), FlowType::CommentB).with_placement_role("outer_margin");
     tosafot.add_paragraph(ParagraphNode::new(
         FractionalIndex::new("t1"),
         "default",

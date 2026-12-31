@@ -60,9 +60,7 @@ impl FlowFeature {
         let is_footnote = matches!(placement_role, Some(FlowPlacementRole::BottomBand))
             || flow.flow_type == FlowType::Footnote
             || (!is_explicit_column_or_commentary
-                && (id_low == "notes"
-                    || id_low == "heorot"
-                    || id_low.contains("footnote")));
+                && (id_low == "notes" || id_low == "heorot" || id_low.contains("footnote")));
 
         let is_spine_inner = matches!(placement_role, Some(FlowPlacementRole::InnerSpine))
             || flow.flow_type == FlowType::CommentA
@@ -77,7 +75,10 @@ impl FlowFeature {
 
         let is_primary_candidate = matches!(placement_role, Some(FlowPlacementRole::Primary))
             || flow.flow_type == FlowType::Main
-            || matches!(id_low.as_str(), "main" | "gemara" | "torah" | "mikra" | "chumash")
+            || matches!(
+                id_low.as_str(),
+                "main" | "gemara" | "torah" | "mikra" | "chumash"
+            )
             || flow.id.0.contains("גמרא")
             || flow.id.0.contains("מקרא")
             || flow.id.0.contains("חומש")

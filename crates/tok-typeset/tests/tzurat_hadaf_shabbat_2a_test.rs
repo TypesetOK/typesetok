@@ -67,8 +67,8 @@ fn test_shabbat_2a_amud_aleph_bridge_rtl_sides_and_expansion() {
     sec.flows.clear();
 
     // Gemara finishes cleanly in the upper half of the page (Mishnah + brief opening).
-    let mut gemara = Flow::new(FlowId::new("gemara"), FlowType::Main)
-        .with_placement_role("primary");
+    let mut gemara =
+        Flow::new(FlowId::new("gemara"), FlowType::Main).with_placement_role("primary");
     gemara.add_paragraph(ParagraphNode::new(
         FractionalIndex::new("g01"),
         "default",
@@ -95,8 +95,8 @@ fn test_shabbat_2a_amud_aleph_bridge_rtl_sides_and_expansion() {
     ));
 
     // Rashi extends past Gemara into the 50/50 side-by-side expansion, then terminates.
-    let mut rashi = Flow::new(FlowId::new("rashi"), FlowType::CommentA)
-        .with_placement_role("inner_spine");
+    let mut rashi =
+        Flow::new(FlowId::new("rashi"), FlowType::CommentA).with_placement_role("inner_spine");
     rashi.add_paragraph(ParagraphNode::new(
         FractionalIndex::new("r01"),
         "default",
@@ -122,8 +122,8 @@ fn test_shabbat_2a_amud_aleph_bridge_rtl_sides_and_expansion() {
     ));
 
     // Tosafot is the longest commentary: continues past Rashi into the full-width bottom band.
-    let mut tosafot = Flow::new(FlowId::new("tosafot"), FlowType::CommentB)
-        .with_placement_role("outer_margin");
+    let mut tosafot =
+        Flow::new(FlowId::new("tosafot"), FlowType::CommentB).with_placement_role("outer_margin");
     tosafot.add_paragraph(ParagraphNode::new(
         FractionalIndex::new("t01"),
         "default",
@@ -267,9 +267,18 @@ fn test_shabbat_2a_amud_aleph_bridge_rtl_sides_and_expansion() {
     let g_text = combined_flow_text(&pages, "gemara");
     let r_text = combined_flow_text(&pages, "rashi");
     let t_text = combined_flow_text(&pages, "tosafot");
-    assert!(g_text.contains("סיום_גמרא_עמוד_א"), "Missing Gemara end marker");
-    assert!(r_text.contains("תחילת_רשי_בגשר"), "Missing Rashi start marker");
-    assert!(r_text.contains("סיום_רשי_עמוד_א"), "Missing Rashi end marker");
+    assert!(
+        g_text.contains("סיום_גמרא_עמוד_א"),
+        "Missing Gemara end marker"
+    );
+    assert!(
+        r_text.contains("תחילת_רשי_בגשר"),
+        "Missing Rashi start marker"
+    );
+    assert!(
+        r_text.contains("סיום_רשי_עמוד_א"),
+        "Missing Rashi end marker"
+    );
     assert!(
         t_text.contains("תחילת_תוספות_בגשר"),
         "Missing Tosafot start marker"
@@ -287,12 +296,12 @@ fn test_tzurat_hadaf_amud_bet_mirrors_sides() {
     sec.layout_kind = Some("tzurat_hadaf".to_string());
     sec.flows.clear();
 
-    let mut gemara = Flow::new(FlowId::new("gemara"), FlowType::Main)
-        .with_placement_role("primary");
-    let mut rashi = Flow::new(FlowId::new("rashi"), FlowType::CommentA)
-        .with_placement_role("inner_spine");
-    let mut tosafot = Flow::new(FlowId::new("tosafot"), FlowType::CommentB)
-        .with_placement_role("outer_margin");
+    let mut gemara =
+        Flow::new(FlowId::new("gemara"), FlowType::Main).with_placement_role("primary");
+    let mut rashi =
+        Flow::new(FlowId::new("rashi"), FlowType::CommentA).with_placement_role("inner_spine");
+    let mut tosafot =
+        Flow::new(FlowId::new("tosafot"), FlowType::CommentB).with_placement_role("outer_margin");
 
     for i in 0..80 {
         gemara.add_paragraph(ParagraphNode::new(
@@ -337,18 +346,34 @@ fn test_tzurat_hadaf_amud_bet_mirrors_sides() {
     }
 
     let p0 = &pages[0];
-    let p0_t = p0.frames.iter().find(|f| f.frame_id.ends_with("_tosafot_core")).unwrap();
+    let p0_t = p0
+        .frames
+        .iter()
+        .find(|f| f.frame_id.ends_with("_tosafot_core"))
+        .unwrap();
     let p0_g = p0.frames.iter().find(|f| f.flow_id == "gemara").unwrap();
-    let p0_r = p0.frames.iter().find(|f| f.frame_id.ends_with("_rashi_core")).unwrap();
+    let p0_r = p0
+        .frames
+        .iter()
+        .find(|f| f.frame_id.ends_with("_rashi_core"))
+        .unwrap();
     assert!(
         p0_t.rect.x < p0_g.rect.x && p0_g.rect.x < p0_r.rect.x,
         "Amud Aleph (page 1): expected Tosafot < Gemara < Rashi"
     );
 
     let p1 = &pages[1];
-    let p1_r = p1.frames.iter().find(|f| f.frame_id.ends_with("_rashi_core")).unwrap();
+    let p1_r = p1
+        .frames
+        .iter()
+        .find(|f| f.frame_id.ends_with("_rashi_core"))
+        .unwrap();
     let p1_g = p1.frames.iter().find(|f| f.flow_id == "gemara").unwrap();
-    let p1_t = p1.frames.iter().find(|f| f.frame_id.ends_with("_tosafot_core")).unwrap();
+    let p1_t = p1
+        .frames
+        .iter()
+        .find(|f| f.frame_id.ends_with("_tosafot_core"))
+        .unwrap();
     assert!(
         p1_r.rect.x < p1_g.rect.x && p1_g.rect.x < p1_t.rect.x,
         "Amud Bet (page 2): expected Rashi < Gemara < Tosafot"
@@ -362,14 +387,13 @@ fn test_mikraot_gedolot_notes_is_outer_column_not_footnote() {
     sec.layout_kind = Some("parallel_columns".to_string());
     sec.flows.clear();
 
-    let mut torah = Flow::new(FlowId::new("gemara"), FlowType::Main)
-        .with_placement_role("primary");
-    let mut rashi = Flow::new(FlowId::new("rashi"), FlowType::CommentA)
-        .with_placement_role("inner_spine");
-    let mut targum = Flow::new(FlowId::new("tosafot"), FlowType::CommentB)
-        .with_placement_role("column");
-    let mut ramban = Flow::new(FlowId::new("notes"), FlowType::CommentB)
-        .with_placement_role("outer_margin");
+    let mut torah = Flow::new(FlowId::new("gemara"), FlowType::Main).with_placement_role("primary");
+    let mut rashi =
+        Flow::new(FlowId::new("rashi"), FlowType::CommentA).with_placement_role("inner_spine");
+    let mut targum =
+        Flow::new(FlowId::new("tosafot"), FlowType::CommentB).with_placement_role("column");
+    let mut ramban =
+        Flow::new(FlowId::new("notes"), FlowType::CommentB).with_placement_role("outer_margin");
 
     for i in 0..45 {
         torah.add_paragraph(ParagraphNode::new(
@@ -417,12 +441,19 @@ fn test_mikraot_gedolot_notes_is_outer_column_not_footnote() {
 
     let engine = TypesettingEngine::new(shabbat_2a_config());
     let pages = engine.typeset_document(&doc);
-    assert!(pages.len() >= 2, "Expected at least 2 Mikraot Gedolot pages");
+    assert!(
+        pages.len() >= 2,
+        "Expected at least 2 Mikraot Gedolot pages"
+    );
 
     let content_w = 595.0 - 38.0 - 32.0;
     for page in &pages {
         assert_no_frame_overlaps(page);
-        let notes_frames: Vec<_> = page.frames.iter().filter(|f| f.flow_id == "notes").collect();
+        let notes_frames: Vec<_> = page
+            .frames
+            .iter()
+            .filter(|f| f.flow_id == "notes")
+            .collect();
         assert_eq!(
             notes_frames.len(),
             1,
