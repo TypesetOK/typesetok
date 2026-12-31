@@ -371,6 +371,44 @@ impl SpreadMathematics {
 
         MeasureProfile::uniform(self.inner_column_width_pt)
     }
+
+    /// Number of traditional opening lines in Rashi/Tosafot on a Gemara daf that expand inward
+    /// around the wide central Gemara opening before returning to the narrow side column.
+    pub const GEMARA_OPENING_EXPANSION_LINES: usize = 4;
+
+    /// Computes a [`MeasureProfile`] for a classic Gemara commentary opening where the first
+    /// `GEMARA_OPENING_EXPANSION_LINES` (4 lines) widen inward toward the center spine/margin
+    /// before continuing at the regular narrow commentary width.
+    pub fn measure_profile_for_gemara_opening(
+        &self,
+        stream_id: &str,
+        opening_extra_width_pt: f32,
+    ) -> MeasureProfile {
+        let base_w = if stream_id == "tosafot" {
+            self.outer_column_width_pt
+        } else {
+            self.inner_column_width_pt
+        };
+        let extra = opening_extra_width_pt
+            .max(0.0)
+            .min(self.main_column_width_pt * 0.5);
+        if extra <= 0.0 {
+            return MeasureProfile::uniform(base_w);
+        }
+        let mut widths = Vec::with_capacity(Self::GEMARA_OPENING_EXPANSION_LINES + 1);
+        for _ in 0..Self::GEMARA_OPENING_EXPANSION_LINES {
+            widths.push(base_w + extra);
+        }
+        widths.push(base_w);
+        MeasureProfile {
+            widths,
+            offsets: vec![0.0; Self::GEMARA_OPENING_EXPANSION_LINES + 1],
+            repeat_last: true,
+            hz_glyph_scaling: None,
+            optical_margin: None,
+            last_line_constraint: Default::default(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -422,6 +460,30 @@ mod tests {
         assert_eq!(verso.columns[1].stream_id, "main");
         assert_eq!(verso.columns[2].stream_id, "rashi");
         assert!(verso.columns[2].is_inner_spine);
+    }
+
+    #[test]
+    fn test_gemara_four_opening_lines_profile() {
+        let config = TemplateConfig::default();
+        let math = SpreadMathematics::for_page(&config, 1);
+        let rashi = math.measure_profile_for_gemara_opening("rashi", 28.0);
+        assert_eq!(
+            rashi.widths.len(),
+            SpreadMathematics::GEMARA_OPENING_EXPANSION_LINES + 1
+        );
+        for i in 0..4 {
+            assert!(
+                (rashi.width_for_line(i) - (math.inner_column_width_pt + 28.0)).abs() < 0.01,
+                "opening line {i} should widen inward"
+            );
+        }
+        assert!(
+            (rashi.width_for_line(4) - math.inner_column_width_pt).abs() < 0.01,
+            "line 5 onwards must return to narrow commentary width"
+        );
+        let tosafot = math.measure_profile_for_gemara_opening("tosafot", 24.0);
+        assert!((tosafot.width_for_line(0) - (math.outer_column_width_pt + 24.0)).abs() < 0.01);
+        assert!((tosafot.width_for_line(4) - math.outer_column_width_pt).abs() < 0.01);
     }
 
     #[test]

@@ -184,6 +184,74 @@ pub struct TextFrameBox {
     pub lines: Vec<LineBox>,
 }
 
+/// Vector polygon frame boundary placed on a page for clipping and optional border stroke.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlacedPolygonFrame {
+    pub frame_id: String,
+    pub flow_id: String,
+    /// Closed polygon vertices in page coordinates (pt, top-down).
+    pub vertices: Vec<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_width_pt: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_color: Option<tok_core::styles::Color>,
+}
+
+/// Unified shape abstraction across rectangular frames, multi-column regions,
+/// arbitrary polygons, and traditional Gemara/Mikraot L-shaped commentary boxes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum TextBoxShape {
+    Rect(PhysicalRect),
+    Columns {
+        bounds: PhysicalRect,
+        count: usize,
+        gutter_pt: f32,
+    },
+    Polygon {
+        bounds: PhysicalRect,
+        vertices: Vec<[f32; 2]>,
+    },
+    LShape {
+        narrow: PhysicalRect,
+        wide: PhysicalRect,
+    },
+}
+
+/// Unified "text box" / bubble model built above `TextFrameBox` and `PolygonFrame`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UnifiedTextBox {
+    pub id: String,
+    pub flow_id: String,
+    pub shape: TextBoxShape,
+    pub lines: Vec<LineBox>,
+}
+
+impl UnifiedTextBox {
+    pub fn from_frame(frame: &TextFrameBox) -> Self {
+        Self {
+            id: frame.frame_id.clone(),
+            flow_id: frame.flow_id.clone(),
+            shape: TextBoxShape::Rect(frame.rect),
+            lines: frame.lines.clone(),
+        }
+    }
+
+    pub fn bounds(&self) -> PhysicalRect {
+        match &self.shape {
+            TextBoxShape::Rect(r) => *r,
+            TextBoxShape::Columns { bounds, .. } => *bounds,
+            TextBoxShape::Polygon { bounds, .. } => *bounds,
+            TextBoxShape::LShape { narrow, wide } => {
+                let min_x = narrow.x.min(wide.x);
+                let min_y = narrow.y.min(wide.y);
+                let max_x = (narrow.x + narrow.width).max(wide.x + wide.width);
+                let max_y = (narrow.y + narrow.height).max(wide.y + wide.height);
+                PhysicalRect::new(min_x, min_y, max_x - min_x, max_y - min_y)
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BreakToken {
     pub section_index: usize,
@@ -294,6 +362,9 @@ pub struct PageLayoutBox {
     /// Vector ornaments placed on this page.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ornaments: Vec<PlacedOrnamentBox>,
+    /// Optional non-rectangular polygon frame boundaries (for clipping & vector borders).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub polygon_frames: Vec<PlacedPolygonFrame>,
     /// Optional styling and placement for page number rendering (and ornament embedding).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_number_style: Option<PageNumberRenderSpec>,
@@ -351,6 +422,7 @@ impl PageLayoutBox {
             diagnostics: Vec::new(),
             images: Vec::new(),
             ornaments: Vec::new(),
+            polygon_frames: Vec::new(),
             page_number_style: None,
             running_header: None,
             master_page_id: None,
@@ -374,6 +446,7 @@ impl PageLayoutBox {
             diagnostics: Vec::new(),
             images: Vec::new(),
             ornaments: Vec::new(),
+            polygon_frames: Vec::new(),
             page_number_style: None,
             running_header: None,
             master_page_id: None,
