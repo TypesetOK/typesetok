@@ -18,12 +18,11 @@ import { createIconElement, type IconName } from '../icons.js';
 import {
   DOCUMENT_FONTS,
   getAvailableFonts,
-  getRecentFonts,
   getSafeFontStack,
   onFontsChanged,
-  recordRecentFont,
   type FontEntry
 } from '../fonts.js';
+import { mountFontPickerBody } from './FontPicker.js';
 import {
   computeToolbarPopoverPosition,
   EDITOR_TEXT_COLOR_PRESETS,
@@ -844,85 +843,10 @@ export class StoryToolbar {
 
   private renderFontPopoverBody(): void {
     if (!this.popoverEl) return;
-    this.popoverEl.replaceChildren();
-
-    const searchWrap = mk('div', 'tok-st-font-search-wrap');
-    searchWrap.appendChild(createIconElement('search', 14, 'tok-st-font-search-icon'));
-    const searchInput = mk('input', 'tok-st-font-search', {
-      type: 'text',
-      placeholder: t('storyFontSearch'),
-      'aria-label': t('storyFontSearch'),
-      autocomplete: 'off'
+    mountFontPickerBody(this.popoverEl, this.formatState.fontFamily, (chosen) => {
+      this.callbacks.onSelectFontFamily(chosen);
+      this.closePopover();
     });
-    searchWrap.appendChild(searchInput);
-
-    const listEl = mk('div', 'tok-st-font-list');
-    this.popoverEl.append(searchWrap, listEl);
-
-    const drawList = (query: string) => {
-      listEl.replaceChildren();
-      const q = query.trim().toLowerCase();
-      const allFonts = getAvailableFonts();
-      const all = q
-        ? allFonts.filter((f) => f.family.toLowerCase().includes(q) || f.label.toLowerCase().includes(q))
-        : allFonts;
-      if (all.length === 0) {
-        listEl.appendChild(mk('div', 'tok-st-pop-empty', undefined, t('storyFontNoMatch')));
-        return;
-      }
-
-      const recentNames = q ? [] : getRecentFonts();
-      const recent: FontEntry[] = [];
-      for (const name of recentNames) {
-        const match = allFonts.find((f) => f.family.toLowerCase() === name.toLowerCase());
-        if (match) recent.push(match);
-      }
-
-      const embedded: FontEntry[] = [];
-      const system: FontEntry[] = [];
-      for (const f of all) {
-        if (isEmbeddedFont(f.family)) embedded.push(f);
-        else system.push(f);
-      }
-
-      const addGroup = (title: string, items: FontEntry[], markEmbedded: boolean) => {
-        if (items.length === 0) return;
-        listEl.appendChild(mk('div', 'tok-st-pop-section', undefined, title));
-        for (const font of items) {
-          const active = font.family.toLowerCase() === this.formatState.fontFamily.toLowerCase();
-          const row = mk('button', `tok-st-pop-item tok-st-font-item${active ? ' is-active' : ''}`, {
-            type: 'button',
-            'aria-pressed': String(active),
-            style: 'content-visibility:auto;contain-intrinsic-size:auto 32px;'
-          });
-          const labelSpan = mk('span', 'tok-st-font-sample', undefined, font.label || font.family);
-          labelSpan.style.fontFamily = getSafeFontStack(font.family);
-          row.appendChild(labelSpan);
-          if (markEmbedded) {
-            row.appendChild(mk('span', 'tok-st-pop-item-meta', undefined, t('storyFontEmbeddedBadge')));
-          }
-          const checkWrap = mk('span', 'tok-st-pop-check', { 'aria-hidden': 'true' });
-          if (active) checkWrap.appendChild(createIconElement('check', 14));
-          row.appendChild(checkWrap);
-          row.addEventListener('click', () => {
-            recordRecentFont(font.family);
-            this.callbacks.onSelectFontFamily(font.family);
-            this.closePopover();
-          });
-          listEl.appendChild(row);
-        }
-      };
-
-      if (recent.length > 0) {
-        addGroup(i18n.getLanguage() === 'en' ? 'Recent' : 'בשימוש לאחרונה', recent, false);
-      }
-      addGroup(t('storyFontsEmbedded'), embedded, true);
-      addGroup(t('storyFontsSystem'), system, false);
-    };
-
-    drawList('');
-    searchInput.addEventListener('input', () => drawList(searchInput.value));
-    requestAnimationFrame(() => searchInput.focus());
   }
 
   private renderSizePopoverBody(): void {
