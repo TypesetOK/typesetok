@@ -19,6 +19,7 @@ import { IconName } from '../icons';
 import { t, tf, i18n } from '../i18n';
 import { el, icon, button, iconButton, switchRow, segmented, selectField } from '../ui';
 import { DOCUMENT_FONTS, DEFAULT_DOCUMENT_FONT, FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR, getAvailableFonts, onFontsChanged } from '../fonts';
+import { createFontPicker } from './FontPicker';
 import {
   VECTOR_ORNAMENTS,
   ORNAMENT_COLOR_PRESETS,
@@ -1824,16 +1825,20 @@ export class ContextualInspector {
 
   private appendTypographyCard(c: HTMLElement): void {
     const fontCard = this.createCard(t('inspFontSpacing'));
-    const availFonts = getAvailableFonts();
-    const current = availFonts.some((f) => f.family === this.typographySettings.fontFamily)
-      ? this.typographySettings.fontFamily
-      : DEFAULT_DOCUMENT_FONT;
-    fontCard.appendChild(selectField(t('hudFont'), availFonts.map((f) => ({ value: f.family, label: f.label })), current, (value) => {
-      this.typographySettings.fontFamily = value;
-      this.typographySettings.isOverride = true;
-      this.callbacks.onTypographyChange({ fontFamily: value, isOverride: true });
-      this.render();
-    }));
+    const current = this.typographySettings.fontFamily || DEFAULT_DOCUMENT_FONT;
+    const fontPicker = createFontPicker({
+      value: current,
+      ariaLabel: t('hudFont'),
+      onChange: (value) => {
+        this.typographySettings.fontFamily = value;
+        this.typographySettings.isOverride = true;
+        this.callbacks.onTypographyChange({ fontFamily: value, isOverride: true });
+        this.render();
+      }
+    });
+    const fontFieldWrap = el('div', 'tok-field');
+    fontFieldWrap.append(el('span', 'tok-field-label', undefined, t('hudFont')), fontPicker.element);
+    fontCard.appendChild(fontFieldWrap);
     const weight = this.typographySettings.fontWeight >= 600 ? FONT_WEIGHT_BOLD : FONT_WEIGHT_REGULAR;
     fontCard.appendChild(segmented(t('inspWeight'), [
       { id: String(FONT_WEIGHT_REGULAR), label: t('inspWeightRegular') },
@@ -2317,13 +2322,17 @@ export class ContextualInspector {
         }));
       }
 
-      const fontOptions = [
-        { value: '', label: t('inspDropCapInheritFont') },
-        ...getAvailableFonts().map((f) => ({ value: f.family, label: f.label }))
-      ];
-      dcCard.appendChild(selectField(t('inspDropCapFont'), fontOptions, dc.fontFamily || '', (value) => {
-        commitDropCap({ fontFamily: value || undefined });
-      }));
+      const dcFontPicker = createFontPicker({
+        value: dc.fontFamily || '',
+        ariaLabel: t('inspDropCapFont'),
+        emptyOption: { value: '', label: t('inspDropCapInheritFont') },
+        onChange: (value) => {
+          commitDropCap({ fontFamily: value || undefined });
+        }
+      });
+      const dcFontWrap = el('div', 'tok-field');
+      dcFontWrap.append(el('span', 'tok-field-label', undefined, t('inspDropCapFont')), dcFontPicker.element);
+      dcCard.appendChild(dcFontWrap);
 
       const dcWeight = dc.fontWeight >= 600 ? FONT_WEIGHT_BOLD : FONT_WEIGHT_REGULAR;
       dcCard.appendChild(segmented(t('inspWeight'), [
@@ -2387,10 +2396,16 @@ export class ContextualInspector {
         commitPn({ placement: v as PageNumberingPlacement });
       }));
 
-      const fontOpts = getAvailableFonts().map((f) => ({ value: f.family, label: f.label }));
-      card.appendChild(selectField(isHe ? 'גופן מספור' : 'Number font', fontOpts, pn.fontFamily || DEFAULT_DOCUMENT_FONT, (v) => {
-        commitPn({ fontFamily: v });
-      }));
+      const pnFontPicker = createFontPicker({
+        value: pn.fontFamily || DEFAULT_DOCUMENT_FONT,
+        ariaLabel: isHe ? 'גופן מספור' : 'Number font',
+        onChange: (v) => {
+          commitPn({ fontFamily: v });
+        }
+      });
+      const pnFontWrap = el('div', 'tok-field');
+      pnFontWrap.append(el('span', 'tok-field-label', undefined, isHe ? 'גופן מספור' : 'Number font'), pnFontPicker.element);
+      card.appendChild(pnFontWrap);
 
       card.appendChild(this.row(
         this.createScrubber(isHe ? 'גודל' : 'Size', pn.fontSizePt || 10, 'pt', 6, 24, (v) => {
