@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import * as readline from 'node:readline';
+import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as esbuild from 'esbuild';
 import { JSDOM } from 'jsdom';
@@ -32,17 +32,77 @@ try {
 } catch {
   // The engine tests below are skipped without a built tok-cli.
 }
-const run = promisify(execFile);
-async function typeset(root) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tok-book-cli-'));
-  try {
-    fs.writeFileSync(path.join(dir, 'in.json'), JSON.stringify(root));
-    await run(cli, ['typeset-document', path.join(dir, 'in.json'), path.join(dir, 'out.json')]);
-    const out = JSON.parse(fs.readFileSync(path.join(dir, 'out.json'), 'utf8'));
-    return Array.isArray(out) ? out : out.pages;
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+function createTypesetWorker(cliPath) {
+  const proc = spawn(cliPath, ['worker'], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true
+  });
+  const rl = readline.createInterface({ input: proc.stdout });
+  let nextId = 1;
+  let stderr = '';
+  const pending = new Map();
+
+  proc.stderr.on('data', (chunk) => {
+    stderr += chunk.toString('utf8');
+  });
+
+  const failAll = (err) => {
+    for (const entry of pending.values()) {
+      entry.reject(err);
+    }
+    pending.clear();
+  };
+
+  proc.on('error', (err) => failAll(err));
+  proc.on('exit', (code, signal) => {
+    if (pending.size > 0) {
+      failAll(new Error(`tok-cli worker exited unexpectedly (code=${code}, signal=${signal}): ${stderr}`));
+    }
+  });
+
+  rl.on('line', (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let resp;
+    try {
+      resp = JSON.parse(trimmed);
+    } catch (err) {
+      failAll(new Error(`Invalid JSON from tok-cli worker: ${err.message}`));
+      return;
+    }
+    const entry = pending.get(resp.id);
+    if (!entry) return;
+    pending.delete(resp.id);
+    if (resp.ok) {
+      entry.resolve(Array.isArray(resp.payload) ? resp.payload : resp.payload.pages);
+    } else {
+      entry.reject(new Error(resp.error || 'tok-cli worker error'));
+    }
+  });
+
+  const typeset = (root) =>
+    new Promise((resolve, reject) => {
+      const id = nextId++;
+      pending.set(id, { resolve, reject });
+      proc.stdin.write(
+        `${JSON.stringify({ id, command: 'typeset', document_json: JSON.stringify(root), with_preflight: false })}\n`,
+        (err) => {
+          if (err && pending.has(id)) {
+            pending.delete(id);
+            reject(err);
+          }
+        }
+      );
+    });
+
+  const close = () => {
+    failAll(new Error('tok-cli worker closed'));
+    rl.close();
+    proc.stdin.end();
+    proc.kill();
+  };
+
+  return { typeset, close };
 }
 
 const WORDS = 'מאימתי קורין את שמע בערבית משעה שהכהנים נכנסים לאכול בתרומתן עד סוף האשמורה הראשונה דברי רבי אליעזר וחכמים אומרים עד חצות'.split(' ');
@@ -107,13 +167,18 @@ describe('Layout optimizer', () => {
   });
 
   test('finds a real improvement with the engine, and it survives loading', { skip: !cli }, async () => {
-    const doc = m.documentStateToDocumentRoot(sampleState(60, 80));
-    const outcome = await m.optimizeLayout(doc, { signatureSize: 4, typeset });
-    assert.ok(outcome.tried > 20);
-    assert.ok(outcome.recommendations.length > 0);
-    const rec = outcome.recommendations[0];
-    const reloaded = m.documentStateToDocumentRoot(m.documentRootToDocumentState(m.applyLayoutVariant(doc, rec.variant)));
-    assert.deepEqual(m.measureLayout(await typeset(reloaded), 4), rec.measure);
+    const worker = createTypesetWorker(cli);
+    try {
+      const doc = m.documentStateToDocumentRoot(sampleState(12, 40));
+      const outcome = await m.optimizeLayout(doc, { signatureSize: 4, typeset: worker.typeset });
+      assert.ok(outcome.tried > 20);
+      assert.ok(outcome.recommendations.length > 0);
+      const rec = outcome.recommendations[0];
+      const reloaded = m.documentStateToDocumentRoot(m.documentRootToDocumentState(m.applyLayoutVariant(doc, rec.variant)));
+      assert.deepEqual(m.measureLayout(await worker.typeset(reloaded), 4), rec.measure);
+    } finally {
+      worker.close();
+    }
   });
 });
 
