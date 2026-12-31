@@ -1,6 +1,7 @@
 import { t, i18n } from '../i18n';
 import { el, iconButton, button } from '../ui';
 import { ModalController } from './ModalController';
+import { showContextMenu } from './ContextMenu';
 
 export interface PdfPreviewModalCallbacks {
   /** Back to the export settings (also what Esc / the close button do). */
@@ -33,6 +34,35 @@ export class PdfPreviewModal {
   constructor(callbacks: PdfPreviewModalCallbacks) {
     this.callbacks = callbacks;
     this.element = el('div', 'tok-overlay tok-pdf-preview-overlay');
+    this.element.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const isHe = i18n.getLanguage() === 'he';
+      showContextMenu({
+        x: e.clientX,
+        y: e.clientY,
+        ariaLabel: t('pdfPreviewTitle'),
+        items: [
+          ...(this.state.kind === 'ready'
+            ? [{
+                id: 'pdf-export',
+                label: isHe ? 'ייצוא PDF...' : 'Export PDF...',
+                icon: 'export' as const,
+                onSelect: () => {
+                  this.hide();
+                  this.callbacks.onExport();
+                },
+              }]
+            : []),
+          {
+            id: 'pdf-back',
+            label: t('pdfPreviewBack'),
+            icon: 'close' as const,
+            onSelect: () => this.back(),
+          },
+        ],
+      });
+    });
     this.modal = new ModalController(this.element, () => this.back(), { closeOnBackdrop: false });
     i18n.onChange(() => {
       if (this.isVisible) this.render();
@@ -121,13 +151,16 @@ export class PdfPreviewModal {
       style: 'flex:1;min-height:0;padding:0;display:flex;align-items:stretch;justify-content:center;background:var(--tok-bg-surface-1);'
     });
     if (this.state.kind === 'ready') {
-      body.appendChild(
-        el('iframe', undefined, {
-          src: `${this.state.url}#toolbar=1&navpanes=0&view=FitH`,
-          title: t('pdfPreviewTitle'),
-          style: 'flex:1;border:0;width:100%;height:100%;background:#fff;'
-        })
-      );
+      const iframe = el('iframe', undefined, {
+        src: `${this.state.url}#toolbar=1&navpanes=0&view=FitH`,
+        title: t('pdfPreviewTitle'),
+        style: 'flex:1;border:0;width:100%;height:100%;background:#fff;'
+      }) as HTMLIFrameElement;
+      iframe.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      body.appendChild(iframe);
     } else {
       const msg = this.state.kind === 'loading' ? t('pdfPreviewRendering') : `${t('pdfPreviewError')} ${this.state.message}`;
       body.appendChild(

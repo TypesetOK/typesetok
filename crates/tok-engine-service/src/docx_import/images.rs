@@ -205,5 +205,8 @@ pub fn resolve_image_attachment(
         rotation_deg: 0.0,
         crop: None,
         border: None,
+        opacity: 1.0,
+        offset_x_pt: 0.0,
+        offset_y_pt: 0.0,
     })
 }

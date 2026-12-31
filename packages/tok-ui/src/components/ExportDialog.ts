@@ -349,6 +349,10 @@ export class ExportDialog {
 
     const side = el('aside', 'tok-export-side', { 'aria-label': t('exportCheckAria') });
     const preview = el('div', 'tok-export-preview', { role: 'img' });
+    preview.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
     side.appendChild(preview);
     const spreadLabel = el('span', undefined, { style: 'text-align:center;font-size:12px;color:var(--tok-text-secondary)' });
     side.appendChild(spreadLabel);

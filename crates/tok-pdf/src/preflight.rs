@@ -1972,6 +1972,7 @@ mod tests {
             rotation_deg: 0.0,
             crop: None,
             border: None,
+            opacity: 1.0,
         });
         let rep = PreflightEngine::evaluate(
             &doc,
@@ -2102,6 +2103,7 @@ mod tests {
             rotation_deg: 0.0,
             crop: None,
             border: None,
+            opacity: 1.0,
         });
         let opts = PdfExportOptions {
             bleed_pt: 0.0,

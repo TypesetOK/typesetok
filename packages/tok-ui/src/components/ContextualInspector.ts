@@ -83,9 +83,11 @@ export interface InspectorCallbacks {
   onOpenSacredPages?: () => void;
   onOpenTorahIndex?: () => void;
   onOpenOrnamentsPicker?: () => void;
+  onInsertImageFromFile?: () => void;
   onOpenImageProperties?: () => void;
   onOpenTableEditor?: () => void;
-  onImageInlineChange?: (patch: { wrapMode?: string; marginMm?: number; borderWidthPt?: number }) => void;
+  onImageInlineChange?: (patch: { wrapMode?: string; marginMm?: number; borderWidthPt?: number; opacity?: number }) => void;
+  onDeleteSelectedImage?: () => void;
   onTableInlineChange?: (patch: { borderStyle?: string; cellPaddingPt?: number }) => void;
   onInsertSectionDivider?: (dividerText: string, label: string) => void;
   onInsertVectorOrnament?: (ornamentId: string, label: string) => void;
@@ -135,7 +137,7 @@ export class ContextualInspector {
   private footnoteApparatuses: FootnoteApparatusConfigData[] = [];
   private multiFlowAnchors: MultiFlowAnchorLink[] = [];
   private flowParagraphSummaries: Record<string, Array<{ id: string; preview: string }>> = {};
-  private selectedImageInfo: { assetPath: string; dpi: number; wrapMode: string; marginMm: number; borderWidthPt: number } | null = null;
+  private selectedImageInfo: { assetPath: string; dpi: number; wrapMode: string; marginMm: number; borderWidthPt: number; opacity?: number } | null = null;
   private selectedTableInfo: { paraId?: string; borderStyle: string; cellPaddingPt: number } | null = null;
   private selectedOrnamentInfo: { paraId: string; ornament: OrnamentRefData; patch?: ParagraphStylePatch } | null = null;
 
@@ -436,8 +438,8 @@ export class ContextualInspector {
     return this.selectedFrame.id;
   }
 
-  public setSelectedImage(info: { assetPath: string; dpi: number } | null): void {
-    this.selectedImageInfo = info ? { ...info, wrapMode: 'block', marginMm: 3, borderWidthPt: 0 } : null;
+  public setSelectedImage(info: { assetPath: string; dpi: number; paragraphId?: string } | null): void {
+    this.selectedImageInfo = info ? { ...info, wrapMode: 'Inline', marginMm: 3, borderWidthPt: 0, opacity: 100 } : null;
     if (info) {
       this.selectedTableInfo = null;
       this.selectedOrnamentInfo = null;
@@ -659,7 +661,7 @@ export class ContextualInspector {
         'aria-controls': 'tok-inspector-main',
         title: tab.label
       });
-      btn.appendChild(icon(tab.icon, 18));
+      btn.appendChild(icon(tab.icon, 20));
       const labelEl = el('span', undefined, undefined, tab.label);
       btn.appendChild(labelEl);
       btn.addEventListener('click', () => {
@@ -1201,10 +1203,10 @@ export class ContextualInspector {
         className: 'tok-btn tok-btn-primary tok-btn-block tok-btn-sm',
         onClick: () => this.callbacks.onOpenSacredPages?.()
       }));
-      card.appendChild(button('ספריית עיטורים מקומית (PNG/JPEG/SVG)', {
+      card.appendChild(button(i18n.getLanguage() === 'he' ? 'הוסף תמונה מהמחשב...' : 'Insert Image from Computer...', {
         className: 'tok-btn tok-btn-secondary tok-btn-block tok-btn-sm',
         attrs: { style: 'margin-top:6px;' },
-        onClick: () => this.callbacks.onOpenOrnamentsPicker?.()
+        onClick: () => this.callbacks.onInsertImageFromFile?.()
       }));
     }
 
@@ -1508,9 +1510,11 @@ export class ContextualInspector {
       card.appendChild(el('div', 'tok-inspector-sub', { dir: 'ltr', style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' }, `${info.assetPath} (${info.dpi || 300} DPI)`));
     }
     card.appendChild(selectField(isHe ? 'גלישת טקסט סביב תמונה' : 'Text Wrap', [
-      { value: 'inline', label: isHe ? 'בתוך השורה' : 'Inline' },
-      { value: 'block', label: isHe ? 'בלוק נפרד' : 'Block' },
-      { value: 'wrap-around', label: isHe ? 'גלישת טקסט מסביב' : 'Wrap Around' }
+      { value: 'Inline', label: isHe ? 'בתוך השורה' : 'Inline' },
+      { value: 'WrapAround', label: isHe ? 'גלישת טקסט מסביב' : 'Wrap Around' },
+      { value: 'WrapLeft', label: isHe ? 'טקסט משמאל' : 'Wrap Left' },
+      { value: 'WrapRight', label: isHe ? 'טקסט מימין' : 'Wrap Right' },
+      { value: 'TopAndBottom', label: isHe ? 'מעל ומתחת' : 'Top & Bottom' }
     ], info.wrapMode, (val) => {
       info.wrapMode = val;
       this.callbacks.onImageInlineChange?.({ wrapMode: val });
@@ -1525,10 +1529,21 @@ export class ContextualInspector {
         this.callbacks.onImageInlineChange?.({ borderWidthPt: v });
       })
     ));
+    card.appendChild(this.createScrubber(isHe ? 'שקיפות' : 'Opacity', info.opacity ?? 100, '%', 5, 100, (v) => {
+      info.opacity = v;
+      this.callbacks.onImageInlineChange?.({ opacity: v / 100 });
+    }));
     if (this.callbacks.onOpenImageProperties) {
       card.appendChild(button(isHe ? 'עריכת תמונה וחיתוך מלאה...' : 'Full Image & Crop Editor...', {
         className: 'tok-btn tok-btn-secondary tok-btn-block tok-btn-sm',
         onClick: () => this.callbacks.onOpenImageProperties?.()
+      }));
+    }
+    if (this.callbacks.onDeleteSelectedImage) {
+      card.appendChild(button(isHe ? 'מחיקת תמונה' : 'Delete Image', {
+        className: 'tok-btn tok-btn-block tok-btn-sm',
+        attrs: { style: 'margin-top:6px;color:var(--tok-status-error);' },
+        onClick: () => this.callbacks.onDeleteSelectedImage?.()
       }));
     }
     c.appendChild(card);

@@ -72,8 +72,9 @@ import {
 import { otzariaService, buildLinkMetaFromMatch } from './services/otzariaService.js';
 import { detectPrimaryTorahReference } from './services/otzariaRefDetector.js';
 import { showOtzariaMatchModal } from './components/OtzariaMatchModal.js';
-import { showOtzariaContextMenu, closeOtzariaContextMenu, ensureOtzariaStyles } from './components/OtzariaContextMenu.js';
-import { installGlobalContextMenuGuard, closeAllContextMenus } from './components/ContextMenu.js';
+import { closeOtzariaContextMenu, ensureOtzariaStyles } from './components/OtzariaContextMenu.js';
+import { installGlobalContextMenuGuard, closeAllContextMenus, showContextMenu, type ContextMenuEntry } from './components/ContextMenu.js';
+import type { HyperlinkModal, InternalTargetOption } from './components/HyperlinkModal.js';
 import {
   resolvePageParagraphRange,
   insertBlankPageParagraphs,
@@ -82,6 +83,7 @@ import {
   swapAdjacentPageRanges,
 } from './utils/pageOps.js';
 import { PageDescriptor } from 'tok-viewer';
+import type { PageLayoutBox } from './engine/typesetBridge.js';
 import { ViewMode, MultiFlowItem, StyleToken, DocumentSettings, TypographySettings } from './types';
 import { StoryToolbar, type StoryAlignmentValue, type StoryDirectionValue } from './components/StoryToolbar';
 import { createFindReplaceBar } from './app/findReplaceBar';
@@ -270,6 +272,9 @@ export class TypesetOkApp {
   private torahIndexModalInstance?: TorahIndexModal;
   private sacredPagesModalInstance?: SacredPagesModal;
   private otzariaVerifyModalInstance?: OtzariaVerifyModal;
+  private hyperlinkModalInstance?: HyperlinkModal;
+  private hyperlinkModalPromise?: Promise<HyperlinkModal>;
+  private selectedImageInfo: { assetPath: string; dpi: number; paragraphId?: string } | null = null;
   private masterPagesModalInstance?: MasterPagesModal;
   private imagePropertiesModalInstance?: ImagePropertiesModal;
   private tableEditorModalInstance?: TableEditorModal;
@@ -298,6 +303,8 @@ export class TypesetOkApp {
   private latestTypesetRequestId = 0;
   private activeTypesetAbortController: AbortController | null = null;
   private pendingModifiedNodeId: string | null | undefined = undefined;
+  private pendingForceReset = false;
+  private storyEditorDirty = false;
   private latestPreflightReport: PreflightReport | null = null;
   private cleanupContextMenuGuard: (() => void) | null = null;
   private documentState: MultiFlowDocumentState = {
@@ -710,7 +717,60 @@ export class TypesetOkApp {
       onZoomChange: (z) => this.statusBar?.updateStats({ zoom: z }),
       onSelectFrameFlow: (flowId, paraId) => this.handleCanvasFrameSelect(flowId, paraId),
       onSelectImage: (info) => {
+        this.selectedImageInfo = info;
         this.inspector?.setSelectedImage(info);
+      },
+      onImageGeometryChange: (info, delta, commit) => {
+        if (!commit) return;
+        let updated = false;
+        for (const fid of Object.keys(this.documentState.flows || {})) {
+          for (const p of this.documentState.flows[fid] || []) {
+            const pAny = p as unknown as { image?: Record<string, unknown> };
+            if (!pAny.image) continue;
+            const matchById = info.paragraphId && p.id === info.paragraphId;
+            const matchByPath = !info.paragraphId && String(pAny.image.asset_path || '') === info.assetPath;
+            if (matchById || matchByPath) {
+              if (typeof delta.dxPt === 'number') {
+                pAny.image.offset_x_pt = Number(pAny.image.offset_x_pt ?? 0) + delta.dxPt;
+              }
+              if (typeof delta.dyPt === 'number') {
+                pAny.image.offset_y_pt = Number(pAny.image.offset_y_pt ?? 0) + delta.dyPt;
+              }
+              if (typeof delta.widthPt === 'number') {
+                pAny.image.width_pt = Math.max(18, Math.round(delta.widthPt * 10) / 10);
+              }
+              if (typeof delta.heightPt === 'number') {
+                pAny.image.height_pt = Math.max(18, Math.round(delta.heightPt * 10) / 10);
+              }
+              updated = true;
+              break;
+            }
+          }
+          if (updated) break;
+        }
+        if (updated) {
+          this.pendingModifiedNodeId = null;
+          this.setDirty(true);
+          this.scheduleRepaginate(30, false);
+        }
+      },
+      getParagraphLinks: (paraId) => {
+        const urls: string[] = [];
+        for (const fid of Object.keys(this.documentState.flows || {})) {
+          const p = (this.documentState.flows[fid] || []).find((x) => x.id === paraId);
+          if (p && Array.isArray(p.spans)) {
+            for (const sp of p.spans) {
+              if (sp.format?.linkUrl && !urls.includes(sp.format.linkUrl)) {
+                urls.push(sp.format.linkUrl);
+              }
+            }
+            break;
+          }
+        }
+        return urls;
+      },
+      onOpenLink: (url) => {
+        void this.openSmartLink(url);
       },
       onSelectTable: (paraId) => {
         this.inspector?.setSelectedTable({ paraId });
@@ -722,18 +782,7 @@ export class TypesetOkApp {
         }
       },
       onInsertFootnote: () => {
-        const notesFlow = this.documentState.flows['notes'];
-        if (notesFlow) {
-          this.switchActiveFlow('notes');
-          const updatedNotes = this.documentState.flows['notes'];
-          const idx = updatedNotes.length + 1;
-          updatedNotes.push(createStoryParagraph(`(${idx}) הערה חדשה`, 'footnote'));
-          this.storyEditor.loadStory(updatedNotes);
-          this.setDirty(true);
-          this.scheduleRepaginate();
-        } else {
-          this.showToast('הוספת הערה זמינה בתבנית עם הערות שוליים');
-        }
+        this.insertBidirectionalFootnote();
       },
       onInsertChar: (ch) => {
         const activeEl = document.activeElement as HTMLElement | null;
@@ -788,6 +837,7 @@ export class TypesetOkApp {
     this.storyScrollEl = storyScroll;
     this.storyEditor = new StoryEditor(storyScroll);
     const syncStoryToDocument = (paragraphs?: StoryParagraph[]) => {
+      this.storyEditorDirty = true;
       const selParaId = this.storyEditor.getStorySelection()?.paraId;
       if (selParaId) {
         this.markModifiedParagraph(selParaId);
@@ -801,6 +851,7 @@ export class TypesetOkApp {
       this.scheduleRepaginate();
     };
     this.storyEditor.onTextChange(() => {
+      this.storyEditorDirty = true;
       const selParaId = this.storyEditor.getStorySelection()?.paraId;
       if (selParaId) {
         this.markModifiedParagraph(selParaId);
@@ -848,6 +899,7 @@ export class TypesetOkApp {
     // 3d. Left Side (Trailing in RTL): Contextual Inspector
     this.inspector = new ContextualInspector({
       onDocumentChange: (settings) => {
+        this.pendingModifiedNodeId = null;
         const resolved = { ...settings };
         if (resolved.pageSize && (resolved.pageWidthMm === undefined || resolved.pageHeightMm === undefined)) {
           const presetDims: Record<string, { w: number; h: number }> = {
@@ -927,6 +979,7 @@ export class TypesetOkApp {
         this.scheduleRepaginate();
       },
       onTypographyChange: (typo) => {
+        this.pendingModifiedNodeId = null;
         const sel = this.storyEditor?.getStorySelection();
         const activeFlowParas = (this.activeFlowId ? this.documentState.flows[this.activeFlowId] : []) || [];
         if (sel && !sel.isCollapsed) {
@@ -1127,6 +1180,63 @@ export class TypesetOkApp {
       },
       onOpenSacredPages: () => {
         this.sacredPagesModal.show();
+      },
+      onInsertImageFromFile: () => {
+        this.insertImageFromComputer();
+      },
+      onImageInlineChange: (patch) => {
+        const target = this.selectedImageInfo;
+        if (!target) return;
+        for (const fid of Object.keys(this.documentState.flows || {})) {
+          for (const p of this.documentState.flows[fid] || []) {
+            const pAny = p as unknown as { image?: Record<string, unknown> };
+            if (!pAny.image) continue;
+            const matchById = target.paragraphId && p.id === target.paragraphId;
+            const matchByPath = !target.paragraphId && String(pAny.image.asset_path || '') === target.assetPath;
+            if (matchById || matchByPath) {
+              if (patch.wrapMode !== undefined) pAny.image.wrap_mode = patch.wrapMode;
+              if (patch.marginMm !== undefined) pAny.image.standoff_pt = Math.round(patch.marginMm * 2.83465 * 10) / 10;
+              if (patch.borderWidthPt !== undefined) {
+                const prevBorder = (pAny.image.border as Record<string, unknown> | undefined) || {};
+                pAny.image.border = patch.borderWidthPt > 0
+                  ? { width_pt: patch.borderWidthPt, color: String(prevBorder.color || '#1e293b'), radius_pt: Number(prevBorder.radius_pt ?? 0) }
+                  : undefined;
+              }
+              if (patch.opacity !== undefined) pAny.image.opacity = Math.max(0.05, Math.min(1, patch.opacity));
+              this.pendingModifiedNodeId = null;
+              this.setDirty(true);
+              this.scheduleRepaginate(30, false);
+              return;
+            }
+          }
+        }
+      },
+      onDeleteSelectedImage: () => {
+        const target = this.selectedImageInfo;
+        if (!target) return;
+        for (const fid of Object.keys(this.documentState.flows || {})) {
+          const list = this.documentState.flows[fid] || [];
+          const idx = list.findIndex((p) => {
+            const pAny = p as unknown as { image?: Record<string, unknown> };
+            if (!pAny.image) return false;
+            return (target.paragraphId && p.id === target.paragraphId)
+              || (!target.paragraphId && String(pAny.image.asset_path || '') === target.assetPath);
+          });
+          if (idx >= 0) {
+            list.splice(idx, 1);
+            if (fid === this.activeFlowId && this.storyEditor) {
+              this.storyEditor.loadStory(list, false);
+              this.storyEditorDirty = false;
+            }
+            this.selectedImageInfo = null;
+            this.inspector?.setSelectedImage(null);
+            this.pendingModifiedNodeId = null;
+            this.setDirty(true);
+            this.scheduleRepaginate(20, true);
+            this.showToast('התמונה הוסרה מהמסמך');
+            return;
+          }
+        }
       },
       onOpenImageProperties: () => {
         this.handleSystemAction('open-image-properties');
@@ -3087,6 +3197,11 @@ export class TypesetOkApp {
                     borderWidthPt: Number(border.width_pt ?? 0),
                     borderColor: String(border.color || '#1e293b'),
                     borderRadiusPt: Number(border.radius_pt ?? 0),
+                    opacity: Math.round(Number(img.opacity ?? 1) * 100),
+                    widthPt: Number(img.width_pt ?? 160),
+                    heightPt: Number(img.height_pt ?? 120),
+                    offsetXPt: Number(img.offset_x_pt ?? 0),
+                    offsetYPt: Number(img.offset_y_pt ?? 0),
                   },
                 });
               }
@@ -3117,10 +3232,24 @@ export class TypesetOkApp {
                           radius_pt: settings.borderRadiusPt,
                         }
                       : undefined;
+                  pAny.image.opacity = Math.max(0.05, Math.min(1, (settings.opacity ?? 100) / 100));
+                  if (typeof settings.widthPt === 'number' && settings.widthPt > 0) {
+                    pAny.image.width_pt = settings.widthPt;
+                  }
+                  if (typeof settings.heightPt === 'number' && settings.heightPt > 0) {
+                    pAny.image.height_pt = settings.heightPt;
+                  }
+                  if (typeof settings.offsetXPt === 'number') {
+                    pAny.image.offset_x_pt = settings.offsetXPt;
+                  }
+                  if (typeof settings.offsetYPt === 'number') {
+                    pAny.image.offset_y_pt = settings.offsetYPt;
+                  }
                 }
               }
             }
           }
+          this.pendingModifiedNodeId = null;
           this.setDirty(true);
           this.repaginateAndSync(true);
         },
@@ -4400,81 +4529,481 @@ export class TypesetOkApp {
     }
   }
 
+  private async openSmartLink(rawUrl: string): Promise<void> {
+    const url = (rawUrl || '').trim();
+    if (!url) return;
+    if (/^(https?:|mailto:)/i.test(url)) {
+      try {
+        await getHostBridge().openExternal(url);
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : String(err), true);
+      }
+      return;
+    }
+    if (/^otzaria:/i.test(url)) {
+      try {
+        await otzariaService.openDeepLink(url);
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : t('otzariaUnavailableHint'), true);
+      }
+      return;
+    }
+    if (url.startsWith('#page=')) {
+      const pageNum = Math.max(1, parseInt(url.slice(6), 10) || 1);
+      const targetIdx = Math.min(Math.max(0, this.pages.length - 1), pageNum - 1);
+      this.activePageIndex = targetIdx;
+      this.canvas?.scrollToPage(targetIdx);
+      this.updatePageStats(targetIdx);
+      return;
+    }
+    if (url.startsWith('#para=') || url.startsWith('#note-ref-') || url.startsWith('#note-')) {
+      const pid = url.replace(/^#para=/, '').replace(/^#note-ref-/, '').replace(/^#note-/, '');
+      for (let i = 0; i < this.pages.length; i++) {
+        const box = this.pages[i].layoutBox as PageLayoutBox | undefined;
+        const hit = (box?.frames || []).some((fr) =>
+          (fr.lines || []).some((ln) => String(ln.paragraph_id || '') === pid)
+        );
+        if (hit) {
+          this.activePageIndex = i;
+          this.canvas?.scrollToPage(i);
+          this.updatePageStats(i);
+          break;
+        }
+      }
+      for (const fid of Object.keys(this.documentState.flows || {})) {
+        const found = (this.documentState.flows[fid] || []).find((x) => x.id === pid);
+        if (found) {
+          if (fid !== this.activeFlowId) {
+            this.switchActiveFlow(fid);
+          }
+          const targetEl = this.storyEditor?.getElement().querySelector<HTMLElement>(`[data-para-id="${pid}"]`);
+          targetEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+      }
+    }
+  }
+
+  private async openHyperlinkModalForEditor(
+    editor: StoryEditor,
+    sel: StorySelection | null,
+    existingUrl?: string,
+    selectedText?: string
+  ): Promise<void> {
+    if (!this.hyperlinkModalInstance) {
+      if (!this.hyperlinkModalPromise) {
+        this.hyperlinkModalPromise = import('./components/HyperlinkModal.js').then(({ HyperlinkModal: Ctor }) => {
+          this.hyperlinkModalInstance = new Ctor({
+            getPageCount: () => Math.max(1, this.pages.length),
+            getInternalTargets: () => {
+              const items: InternalTargetOption[] = [];
+              for (const fid of Object.keys(this.documentState.flows || {})) {
+                for (const p of this.documentState.flows[fid] || []) {
+                  const text = (p.text || '').trim().replace(/\s+/g, ' ').slice(0, 64);
+                  if (!text) continue;
+                  const sid = (p.styleId || '').toLowerCase();
+                  const kind: InternalTargetOption['kind'] = fid === 'notes' || sid.includes('footnote')
+                    ? 'note'
+                    : (sid.includes('heading') || sid.includes('title') || sid === 'h1' || sid === 'h2')
+                      ? 'heading'
+                      : 'paragraph';
+                  items.push({ id: p.id, label: text, kind, flowId: fid });
+                }
+              }
+              return items;
+            },
+            onResolveOtzaria: async (query) => {
+              const res = await otzariaService.resolveReference(query);
+              return res?.matches?.[0]?.canonicalDeepLink || res?.fallbackDetectionUri || null;
+            },
+            onApply: (url, displayText) => {
+              if (!sel) {
+                this.showToast('בחר טקסט בעורך לפני הוספת קישור');
+                return;
+              }
+              const targetSel: StorySelection = {
+                paraId: sel.paraId,
+                start: sel.start,
+                end: sel.end,
+                isCollapsed: sel.isCollapsed
+              };
+              if (!targetSel.isCollapsed) {
+                editor.setStorySelection(targetSel);
+                editor.formatSelection({ linkUrl: url, underline: true });
+              } else {
+                const story = editor.getStory(true);
+                const para = story.find((p) => p.id === targetSel.paraId);
+                if (para) {
+                  const label = (displayText || url).trim();
+                  const pos = Math.max(0, Math.min(para.text.length, targetSel.start));
+                  const before = para.text.slice(0, pos);
+                  const after = para.text.slice(pos);
+                  para.text = before + label + after;
+                  para.spans = formatRangeInSpans(
+                    (para.spans || []).map((sp) =>
+                      sp.start >= pos
+                        ? { ...sp, start: sp.start + label.length, end: sp.end + label.length }
+                        : sp
+                    ),
+                    pos,
+                    pos + label.length,
+                    { linkUrl: url, underline: true },
+                    para.text.length
+                  );
+                  editor.loadStory(story, false);
+                }
+              }
+              this.storyEditorDirty = true;
+              this.syncAndScheduleRepaginate();
+              this.showToast('הקישור נוסף בהצלחה');
+            },
+            onRemove: sel
+              ? () => {
+                  this.handleOtzariaRemoveLink(editor, {
+                    paraId: sel.paraId,
+                    start: sel.start,
+                    end: sel.end,
+                    isCollapsed: false
+                  });
+                }
+              : undefined
+          });
+          this.root.appendChild(this.hyperlinkModalInstance.element);
+          return this.hyperlinkModalInstance;
+        });
+      }
+      await this.hyperlinkModalPromise;
+    }
+    this.hyperlinkModalInstance?.show({ existingUrl, selectedText });
+  }
+
+  private insertBidirectionalFootnote(): void {
+    const activeFlowId = this.activeFlowId || Object.keys(this.documentState.flows || {})[0] || 'gemara';
+    if (!this.documentState.flows['notes']) {
+      this.documentState.flows['notes'] = [];
+    }
+    const updatedNotes = this.documentState.flows['notes'];
+    const idx = updatedNotes.length + 1;
+    const notePara = createStoryParagraph(`(${idx}) הערה חדשה`, 'footnote');
+    const activeEditor = this.getActiveEditor() || this.storyEditor;
+    const sel = activeEditor?.getStorySelection();
+    const flowParas = this.documentState.flows[activeFlowId] || [];
+    const targetPara = (sel ? flowParas.find((p) => p.id === sel.paraId) : null) || flowParas[flowParas.length - 1];
+
+    if (targetPara) {
+      const marker = ` (${idx})`;
+      const insertPos = sel && sel.paraId === targetPara.id
+        ? Math.max(0, Math.min(targetPara.text.length, sel.end))
+        : targetPara.text.length;
+      const before = targetPara.text.slice(0, insertPos);
+      const after = targetPara.text.slice(insertPos);
+      targetPara.text = before + marker + after;
+      const shiftedSpans = (targetPara.spans || []).map((sp) => {
+        if (sp.start >= insertPos) {
+          return { ...sp, start: sp.start + marker.length, end: sp.end + marker.length };
+        }
+        return sp;
+      });
+      const markerStart = insertPos + 1; // skip leading space
+      targetPara.spans = formatRangeInSpans(
+        shiftedSpans,
+        markerStart,
+        insertPos + marker.length,
+        { linkUrl: `#note-${notePara.id}`, fontScale: 0.72, color: '#1d4ed8' },
+        targetPara.text.length
+      );
+      notePara.spans = formatRangeInSpans(
+        [],
+        0,
+        `(${idx})`.length,
+        { linkUrl: `#note-ref-${targetPara.id}`, fontScale: 0.9, fontWeight: FONT_WEIGHT_BOLD },
+        notePara.text.length
+      );
+    }
+
+    updatedNotes.push(notePara);
+    if (activeFlowId === this.activeFlowId && this.storyEditor) {
+      this.storyEditor.loadStory(flowParas, false);
+      this.storyEditorDirty = false;
+    }
+    this.pendingModifiedNodeId = null;
+    this.setDirty(true);
+    this.scheduleRepaginate(30, true);
+    this.showToast(`הערה (${idx}) נוספה וקושרה חזרה לטקסט`);
+  }
+
+  private insertImageFromComputer(): void {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml';
+    input.style.display = 'none';
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      input.remove();
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '');
+        if (!dataUrl) return;
+        const probe = new Image();
+        probe.onload = () => {
+          const nw = Math.max(1, probe.naturalWidth || 400);
+          const nh = Math.max(1, probe.naturalHeight || 300);
+          const maxW = 220;
+          const wPt = Math.min(maxW, Math.round(nw * 0.75));
+          const hPt = Math.max(24, Math.round(wPt * (nh / nw)));
+          const activeFlowId = this.activeFlowId || Object.keys(this.documentState.flows || {})[0] || 'gemara';
+          const flowParas = this.documentState.flows[activeFlowId] || [];
+          const imgPara = createStoryParagraph('', 'body');
+          (imgPara as unknown as Record<string, unknown>).image = {
+            asset_path: dataUrl,
+            width_pt: wPt,
+            height_pt: hPt,
+            intrinsic_width_px: nw,
+            intrinsic_height_px: nh,
+            alignment: 'Center',
+            wrap_mode: 'Inline',
+            standoff_pt: 6,
+            rotation_deg: 0,
+            opacity: 1.0,
+            offset_x_pt: 0,
+            offset_y_pt: 0
+          };
+          const sel = this.getActiveEditor()?.getStorySelection();
+          const insertIdx = sel ? flowParas.findIndex((p) => p.id === sel.paraId) : -1;
+          if (insertIdx >= 0) {
+            flowParas.splice(insertIdx + 1, 0, imgPara);
+          } else {
+            flowParas.push(imgPara);
+          }
+          if (activeFlowId === this.activeFlowId && this.storyEditor) {
+            this.storyEditor.loadStory(flowParas, false);
+            this.storyEditorDirty = false;
+          }
+          this.selectedImageInfo = { assetPath: dataUrl, dpi: 150, paragraphId: imgPara.id };
+          this.inspector?.setSelectedImage(this.selectedImageInfo);
+          this.pendingModifiedNodeId = null;
+          this.setDirty(true);
+          this.scheduleRepaginate(30, true);
+          this.showToast('התמונה נוספה למסמך — ניתן לגרור, לשנות גודל, לחתוך ולכוונן שקיפות');
+        };
+        probe.onerror = () => this.showToast('לא ניתן היה לקרוא את קובץ התמונה', true);
+        probe.src = dataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+    document.body.appendChild(input);
+    input.click();
+  }
+
   private attachOtzariaEditorHandlers(editor: StoryEditor): void {
     ensureOtzariaStyles();
     const editorEl = editor.getElement();
 
     editorEl.addEventListener('click', (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
-      const linkEl = target?.closest<HTMLElement>('.tok-otzaria-link');
+      const linkEl = target?.closest<HTMLElement>('.tok-smart-link, .tok-otzaria-link, a[href]');
       if (!linkEl) return;
-      const linkUrl = linkEl.dataset.linkUrl;
+      const linkUrl = linkEl.dataset.linkUrl || linkEl.getAttribute('href') || '';
       if (!linkUrl) return;
       const sel = editor.getStorySelection();
       if (sel && !sel.isCollapsed) return;
-      if (e.ctrlKey || e.metaKey || e.detail === 1) {
-        void otzariaService.openDeepLink(linkUrl).catch((err) => {
-          this.showToast(err instanceof Error ? err.message : t('otzariaUnavailableHint'), true);
-        });
-      }
+      e.preventDefault();
+      void this.openSmartLink(linkUrl);
     });
 
     editorEl.addEventListener('contextmenu', async (e: MouseEvent) => {
       const sel = editor.getStorySelection();
-      if (!sel) return;
-
       const story = editor.getStory(true);
-      const para = story.find((p) => p.id === sel.paraId);
-      if (!para) return;
-
-      const chars = Array.from(para.text || '');
-      let start = sel.start;
-      let end = sel.end;
-      let existingSpan = para.spans?.find(
-        (s) => s.format.linkUrl && (sel.isCollapsed ? s.start <= start && s.end >= start : s.end > start && s.start < end)
+      const para = sel ? story.find((p) => p.id === sel.paraId) : undefined;
+      const chars = Array.from(para?.text || '');
+      let start = sel?.start ?? 0;
+      let end = sel?.end ?? 0;
+      const existingSpan = para?.spans?.find(
+        (s) => s.format.linkUrl && sel && (sel.isCollapsed ? s.start <= start && s.end >= start : s.end > start && s.start < end)
       );
-
-      if (sel.isCollapsed && existingSpan) {
+      if (sel?.isCollapsed && existingSpan) {
         start = existingSpan.start;
         end = existingSpan.end;
       }
-
       const selectedText = chars.slice(start, end).join('').trim();
       const detected = selectedText ? detectPrimaryTorahReference(selectedText) : null;
       const existingLinkUrl = existingSpan?.format.linkUrl;
-
-      // Show Otzaria context menu when a reference is detected, an Otzaria link is clicked,
-      // or the user has selected a short phrase that could be a citation.
-      if (!detected && !existingLinkUrl && (!selectedText || selectedText.length > 100)) {
-        return;
-      }
+      const hasSelection = Boolean(sel && !sel.isCollapsed && selectedText.length > 0);
+      const actionSel: StorySelection | null = sel ? { paraId: sel.paraId, start, end, isCollapsed: !hasSelection && !existingLinkUrl } : null;
 
       e.preventDefault();
       e.stopPropagation();
 
-      const status = otzariaService.getCachedStatus() || (await otzariaService.refreshStatus(false));
-      const actionSel: StorySelection = { paraId: sel.paraId, start, end, isCollapsed: false };
+      const markAsSubmenu: ContextMenuEntry[] = [
+        { id: 'mark-dibur', label: 'דיבור המתחיל', icon: 'bold', onSelect: () => this.applyManualMark('dibur') },
+        { id: 'mark-citation', label: 'מראי מקומות', icon: 'link', onSelect: () => this.applyManualMark('citation') },
+        { id: 'mark-rashi', label: 'רש"י / מודגש', icon: 'typography', onSelect: () => this.applyManualMark('rashi') },
+        { id: 'mark-highlight', label: 'הדגשה', icon: 'edit', onSelect: () => this.applyManualMark('highlight') },
+        { type: 'separator' },
+        { id: 'mark-clear', label: 'ניקוי סימון', icon: 'clearFormat', onSelect: () => this.applyManualMark('clear') },
+      ];
 
-      showOtzariaContextMenu({
+      const items: ContextMenuEntry[] = [
+        {
+          id: 'editor-mark-as',
+          label: 'סמן כ-',
+          icon: 'edit',
+          disabled: !sel,
+          submenu: markAsSubmenu,
+        },
+        {
+          id: 'editor-hyperlink',
+          label: existingLinkUrl ? 'ערוך היפר-קישור...' : 'הוסף היפר-קישור...',
+          icon: 'link',
+          disabled: !sel,
+          onSelect: () => {
+            void this.openHyperlinkModalForEditor(editor, actionSel, existingLinkUrl, selectedText);
+          },
+        },
+        ...(existingLinkUrl
+          ? [
+              {
+                id: 'editor-open-link',
+                label: 'פתח קישור',
+                icon: 'arrowForward' as const,
+                onSelect: () => void this.openSmartLink(existingLinkUrl),
+              },
+              {
+                id: 'editor-remove-link',
+                label: 'הסר קישור',
+                icon: 'trash' as const,
+                danger: true,
+                onSelect: () => actionSel && this.handleOtzariaRemoveLink(editor, actionSel),
+              },
+            ]
+          : []),
+        {
+          id: 'editor-insert-footnote',
+          label: 'הוסף הערה',
+          icon: 'list',
+          onSelect: () => this.insertBidirectionalFootnote(),
+        },
+        {
+          id: 'editor-insert-image',
+          label: 'הוסף תמונה מהמחשב...',
+          icon: 'image',
+          onSelect: () => this.insertImageFromComputer(),
+        },
+      ];
+
+      if (detected || (selectedText && selectedText.length <= 100)) {
+        const status = otzariaService.getCachedStatus();
+        items.push(
+          { type: 'separator' },
+          {
+            id: 'editor-otzaria-search',
+            label: 'חפש באוצריא',
+            icon: 'search',
+            onSelect: () => void this.handleOtzariaSearch(selectedText),
+          },
+          ...(status?.canLaunchDeepLink && actionSel
+            ? [{
+                id: 'editor-otzaria-link',
+                label: 'קשר להפניה באוצריא',
+                icon: 'globe' as const,
+                onSelect: () => void this.handleOtzariaAddLink(editor, actionSel, selectedText),
+              }]
+            : [])
+        );
+      }
+
+      items.push(
+        { type: 'separator' },
+        {
+          id: 'editor-cut',
+          label: 'גזור',
+          shortcut: 'Ctrl+X',
+          disabled: !hasSelection,
+          onSelect: () => {
+            editorEl.focus();
+            document.execCommand('cut');
+          },
+        },
+        {
+          id: 'editor-copy',
+          label: 'העתק',
+          icon: 'copy',
+          shortcut: 'Ctrl+C',
+          disabled: !hasSelection,
+          onSelect: () => {
+            editorEl.focus();
+            document.execCommand('copy');
+          },
+        },
+        {
+          id: 'editor-paste',
+          label: 'הדבק',
+          shortcut: 'Ctrl+V',
+          onSelect: () => {
+            editorEl.focus();
+            document.execCommand('paste');
+          },
+        },
+        {
+          id: 'editor-select-all',
+          label: 'בחר הכל',
+          shortcut: 'Ctrl+A',
+          onSelect: () => {
+            editorEl.focus();
+            document.execCommand('selectAll');
+          },
+        }
+      );
+
+      showContextMenu({
         x: e.clientX,
         y: e.clientY,
-        selectedText,
-        existingLinkUrl,
-        status,
-        editTarget: editorEl,
-        onClipboardUnavailable: () => this.showToast(t('toastClipboardUnavailable'), true),
-        onSearch: () => {
-          void this.handleOtzariaSearch(selectedText);
-        },
-        onAddLink: () => {
-          void this.handleOtzariaAddLink(editor, actionSel, selectedText);
-        },
-        onOpen: () => {
-          void this.handleOtzariaOpen(editor, actionSel, selectedText, existingLinkUrl);
-        },
-        onRemoveLink: existingLinkUrl
-          ? () => this.handleOtzariaRemoveLink(editor, actionSel)
-          : undefined,
+        ariaLabel: 'תפריט עריכה',
+        quickActions: [
+          {
+            id: 'qa-bold',
+            icon: 'bold',
+            label: 'מודגש',
+            disabled: !sel,
+            onSelect: () => this.applyQuickFormatting({ fontWeight: FONT_WEIGHT_BOLD }, null),
+          },
+          {
+            id: 'qa-italic',
+            icon: 'italic',
+            label: 'נטוי',
+            disabled: !sel,
+            onSelect: () => this.applyQuickFormatting({ italic: true }, null),
+          },
+          {
+            id: 'qa-underline',
+            icon: 'underline',
+            label: 'קו תחתון',
+            disabled: !sel,
+            onSelect: () => this.applyQuickFormatting({ underline: true }, null),
+          },
+          {
+            id: 'qa-clear',
+            icon: 'clearFormat',
+            label: 'נקה עיצוב',
+            disabled: !sel,
+            onSelect: () => this.applyManualMark('clear'),
+          },
+          {
+            id: 'qa-link',
+            icon: 'link',
+            label: 'היפר-קישור',
+            disabled: !sel,
+            onSelect: () => void this.openHyperlinkModalForEditor(editor, actionSel, existingLinkUrl, selectedText),
+          },
+          {
+            id: 'qa-note',
+            icon: 'list',
+            label: 'הערה',
+            onSelect: () => this.insertBidirectionalFootnote(),
+          },
+        ],
+        items,
       });
     });
   }
@@ -5594,18 +6123,21 @@ export class TypesetOkApp {
   }
 
   public syncAndScheduleRepaginate(forceReset = false, delayMs = 100): void {
+    this.pendingModifiedNodeId = null;
     if (this.inlineStoryEditor && this.inlineEditFlowId) {
       const story = this.inlineStoryEditor.getStory(true);
       this.documentState.flows[this.inlineEditFlowId] = story;
       if (this.inlineEditFlowId === this.activeFlowId && this.storyEditor) {
         this.storyEditor.loadStory(story, false);
+        this.storyEditorDirty = false;
       }
       this.setDirty(true);
       this.scheduleWordCountUpdate();
       if (!forceReset) return;
       this.endInlinePageEdit(false);
-    } else if (this.storyEditor && this.activeFlowId) {
+    } else if (this.storyEditor && this.activeFlowId && this.storyEditorDirty) {
       this.documentState.flows[this.activeFlowId] = this.storyEditor.getStory(true);
+      this.storyEditorDirty = false;
     }
     this.setDirty(true);
     this.scheduleWordCountUpdate();
@@ -5621,23 +6153,32 @@ export class TypesetOkApp {
   }
 
   public scheduleRepaginate(delayMs = 150, forceReset = false): void {
+    this.pendingForceReset = this.pendingForceReset || forceReset;
+    if (forceReset) {
+      this.pendingModifiedNodeId = null;
+    }
     if (this.repaginateTimer) {
       clearTimeout(this.repaginateTimer);
       this.repaginateTimer = null;
     }
     if (delayMs <= 0) {
-      this.repaginateAndSync(forceReset);
+      const reset = this.pendingForceReset;
+      this.pendingForceReset = false;
+      this.repaginateAndSync(reset);
       return;
     }
     this.repaginateTimer = setTimeout(() => {
       this.repaginateTimer = null;
-      this.repaginateAndSync(forceReset);
+      const reset = this.pendingForceReset;
+      this.pendingForceReset = false;
+      this.repaginateAndSync(reset);
     }, delayMs);
   }
 
   public async repaginateAndSync(forceReset = false): Promise<void> {
-    if (this.storyEditor && this.activeFlowId) {
+    if (this.storyEditor && this.activeFlowId && this.storyEditorDirty) {
       this.documentState.flows[this.activeFlowId] = this.storyEditor.getStory(true);
+      this.storyEditorDirty = false;
     }
     if (this.activeTypesetAbortController) {
       this.activeTypesetAbortController.abort();

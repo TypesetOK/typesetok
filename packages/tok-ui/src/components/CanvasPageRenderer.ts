@@ -251,21 +251,59 @@ export class CanvasPageRenderer {
   private drawImageBox(ctx: CanvasRenderingContext2D, img: PlacedImageBox, offsetX: number, offsetY: number): void {
     const x = offsetX + img.rect.x;
     const y = offsetY + img.rect.y;
-    const w = img.rect.width;
-    const h = img.rect.height;
+    const w = Math.max(1, img.rect.width);
+    const h = Math.max(1, img.rect.height);
     const ready = loadCachedImage(img.asset_path, () => this.scheduleRepaint());
-    if (ready) {
-      // Preserve aspect ratio (object-fit: contain).
-      const iw = ready.naturalWidth;
-      const ih = ready.naturalHeight;
-      const scale = Math.min(w / iw, h / ih);
-      const dw = iw * scale;
-      const dh = ih * scale;
-      ctx.drawImage(ready, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
-    } else {
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
-      ctx.fillRect(x, y, w, h);
+
+    ctx.save();
+    const opacity = typeof img.opacity === 'number' ? Math.max(0, Math.min(1, img.opacity)) : 1;
+    ctx.globalAlpha = opacity;
+
+    if (img.rotation_deg && Math.abs(img.rotation_deg) > 0.01) {
+      const cx = x + w / 2;
+      const cy = y + h / 2;
+      ctx.translate(cx, cy);
+      ctx.rotate((img.rotation_deg * Math.PI) / 180);
+      ctx.translate(-cx, -cy);
     }
+
+    const radius = img.border?.radius_pt ? Math.max(0, Math.min(img.border.radius_pt, Math.min(w, h) / 2)) : 0;
+    const defineRoundedRect = () => {
+      ctx.beginPath();
+      if (radius > 0 && typeof ctx.roundRect === 'function') {
+        ctx.roundRect(x, y, w, h, radius);
+      } else {
+        ctx.rect(x, y, w, h);
+      }
+    };
+
+    if (ready) {
+      ctx.save();
+      defineRoundedRect();
+      ctx.clip();
+      const ct = Math.max(0, Math.min(0.45, img.crop?.top ?? 0));
+      const cr = Math.max(0, Math.min(0.45, img.crop?.right ?? 0));
+      const cb = Math.max(0, Math.min(0.45, img.crop?.bottom ?? 0));
+      const cl = Math.max(0, Math.min(0.45, img.crop?.left ?? 0));
+      const sx = ready.naturalWidth * cl;
+      const sy = ready.naturalHeight * ct;
+      const sw = Math.max(1, ready.naturalWidth * (1 - cl - cr));
+      const sh = Math.max(1, ready.naturalHeight * (1 - ct - cb));
+      ctx.drawImage(ready, sx, sy, sw, sh, x, y, w, h);
+      ctx.restore();
+    } else {
+      defineRoundedRect();
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
+      ctx.fill();
+    }
+
+    if (img.border && img.border.width_pt > 0) {
+      defineRoundedRect();
+      ctx.strokeStyle = safeCssColor(img.border.color) || '#1e293b';
+      ctx.lineWidth = img.border.width_pt;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private drawOrnamentBox(ctx: CanvasRenderingContext2D, orn: PlacedOrnamentBox): void {
