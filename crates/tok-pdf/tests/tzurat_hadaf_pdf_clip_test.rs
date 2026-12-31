@@ -44,8 +44,10 @@ fn test_tzurat_hadaf_pdf_emits_frame_clip_operators() {
     let pages = engine.typeset_document(&doc);
     assert!(!pages.is_empty());
 
-    let mut opts = PdfExportOptions::default();
-    opts.compress = false;
+    let opts = PdfExportOptions {
+        compress_streams: false,
+        ..Default::default()
+    };
     let pdf_bytes = PdfPrePressEngine::export_pdf_with_fonts(&pages, &opts, &engine.font_manager)
         .expect("Tzurat HaDaf PDF export must succeed");
 
