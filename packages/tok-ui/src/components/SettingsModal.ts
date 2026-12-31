@@ -572,6 +572,36 @@ export class SettingsModal {
     otzariaBox.append(otzariaStatusLine, otzariaGrid, refreshRow);
     container.appendChild(this.sectionCard(t('otzariaIntegrationTitle'), otzariaBox));
 
+    // Zayit (zayit://) Integration card
+    const zayitBox = el('div', undefined, { style: 'display:flex;flex-direction:column;gap:8px' });
+    const zayitStatusLine = el('div', 'tok-muted', { style: 'font-size:12.5px;' }, isEn ? 'Checking zayit:// status...' : 'בודק חיבור zayit://...');
+    const refreshZayit = async () => {
+      const host = getHostBridge();
+      if (!host.has('zayitGetStatus')) {
+        zayitStatusLine.textContent = isEn
+          ? 'zayit:// protocol detection is available in the desktop app.'
+          : 'זיהוי פרוטוקול zayit:// זמין באפליקציית שולחן העבודה.';
+        return;
+      }
+      try {
+        const st = await host.zayitGetStatus();
+        zayitStatusLine.textContent = st?.protocolRegistered
+          ? (isEn ? 'zayit:// protocol is registered and ready.' : 'פרוטוקול zayit:// רשום ומוכן לשימוש.')
+          : (isEn ? 'zayit:// protocol handler was not detected on this system.' : 'לא זוהה רישום של פרוטוקול zayit:// במערכת זו.');
+      } catch {
+        zayitStatusLine.textContent = isEn ? 'Failed to check zayit:// status.' : 'שגיאה בבדיקת מצב החיבור של zayit://.';
+      }
+    };
+    void refreshZayit();
+    const zayitActions = el('div', 'tok-settings-actions-row');
+    zayitActions.appendChild(button(isEn ? 'Refresh Zayit status' : 'רענן מצב זית', {
+      className: 'tok-btn tok-btn-ghost tok-btn-sm',
+      icon: 'refresh',
+      onClick: () => { void refreshZayit(); }
+    }));
+    zayitBox.append(zayitStatusLine, zayitActions);
+    container.appendChild(this.sectionCard(isEn ? 'Zayit (zayit://)' : 'זית (zayit://)', zayitBox));
+
     // 6. Guided tour card
     if (this.callbacks.onStartTour) {
       const tourBox = el('div', undefined, { style: 'display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;' });
