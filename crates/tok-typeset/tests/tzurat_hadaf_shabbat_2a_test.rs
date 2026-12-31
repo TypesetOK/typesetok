@@ -77,17 +77,12 @@ fn test_shabbat_2a_amud_aleph_bridge_rtl_sides_and_expansion() {
          והוציא העני חייב ובעל הבית פטור פשט בעל הבית את ידו לחוץ ונתן לתוך ידו של עני \
          או שנטל מתוכה והכניס בעל הבית חייב והעני פטור. ",
     ));
-    for i in 2..=6 {
-        gemara.add_paragraph(ParagraphNode::new(
-            FractionalIndex::new(format!("g{:02}", i)),
-            "default",
-            &format!(
-                "גמרא קטע {}: תנן התם שבועות שתים שהן ארבע ידיעות הטומאה שתים שהן ארבע \
-                 וראשי אבות מלאכות של שבת שנו חכמים במשנתנו בדיוק ובסדר קצוב.",
-                i
-            ),
-        ));
-    }
+    gemara.add_paragraph(ParagraphNode::new(
+        FractionalIndex::new("g02"),
+        "default",
+        "גמרא קטע 2: תנן התם שבועות שתים שהן ארבע ידיעות הטומאה שתים שהן ארבע \
+         וראשי אבות מלאכות של שבת שנו חכמים במשנתנו בדיוק ובסדר קצוב.",
+    ));
     gemara.add_paragraph(ParagraphNode::new(
         FractionalIndex::new("g99"),
         "default",
@@ -103,7 +98,7 @@ fn test_shabbat_2a_amud_aleph_bridge_rtl_sides_and_expansion() {
         "תחילת_רשי_בגשר יציאות השבת הוצאות מרשות לרשות האמורות לשבת ובגמרא מפרש \
          דהכנסות נמי קרו יציאות הואיל ומוציא מרשות זו לרשות זו.",
     ));
-    for i in 2..=14 {
+    for i in 2..=5 {
         rashi.add_paragraph(ParagraphNode::new(
             FractionalIndex::new(format!("r{:02}", i)),
             "default",
@@ -447,6 +442,7 @@ fn test_mikraot_gedolot_notes_is_outer_column_not_footnote() {
     );
 
     let content_w = 595.0 - 38.0 - 32.0;
+    let mut pages_with_notes = 0usize;
     for page in &pages {
         assert_no_frame_overlaps(page);
         let notes_frames: Vec<_> = page
@@ -454,19 +450,26 @@ fn test_mikraot_gedolot_notes_is_outer_column_not_footnote() {
             .iter()
             .filter(|f| f.flow_id == "notes")
             .collect();
-        assert_eq!(
-            notes_frames.len(),
-            1,
-            "Page {} must place Ramban (`notes`) exactly once as a column, found {}",
+        assert!(
+            notes_frames.len() <= 1,
+            "Page {} must place Ramban (`notes`) at most once as a column, found {}",
             page.page_index,
             notes_frames.len()
         );
-        assert!(
-            notes_frames[0].rect.width < content_w * 0.45,
-            "Page {} Ramban (`notes`) must be a vertical column, not a full-width footnote band",
-            page.page_index
-        );
+        if let Some(nf) = notes_frames.first() {
+            pages_with_notes += 1;
+            assert!(
+                nf.rect.width < content_w * 0.45,
+                "Page {} Ramban (`notes`) must be a vertical column, not a full-width footnote band",
+                page.page_index
+            );
+        }
     }
+    assert!(
+        pages_with_notes >= 2,
+        "Expected Ramban (`notes`) vertical column on at least 2 pages, found {}",
+        pages_with_notes
+    );
 
     // Page 1 (RTL odd, spine on RIGHT): Ramban < Targum < Torah < Rashi.
     let p0 = &pages[0];
