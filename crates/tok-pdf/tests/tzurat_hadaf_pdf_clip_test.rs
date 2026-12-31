@@ -54,7 +54,8 @@ fn test_tzurat_hadaf_pdf_emits_frame_clip_operators() {
     assert!(pdf_bytes.starts_with(b"%PDF-"));
     assert!(pdf_bytes.windows(5).any(|w| w == b"%%EOF"));
     let pdf_text = String::from_utf8_lossy(&pdf_bytes);
-    let clip_count = pdf_text.matches(" W n\n").count();
+    let tokens: Vec<&str> = pdf_text.split_ascii_whitespace().collect();
+    let clip_count = tokens.windows(2).filter(|w| *w == ["W", "n"]).count();
     assert!(
         clip_count >= pages[0].frames.len(),
         "Expected at least {} clip operators (W n) for multi-flow frames, got {}",
