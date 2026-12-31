@@ -19,6 +19,7 @@ pub enum DedicationKind {
     RefuahShleima,
     Hatzlacha,
     GeneralDedication,
+    Approbation,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -34,6 +35,8 @@ pub struct DedicationSpec {
     pub body_lines: Vec<String>,
     #[serde(default)]
     pub ornament_id: Option<String>,
+    #[serde(default)]
+    pub ornament_asset_path: Option<String>,
     #[serde(default = "default_true")]
     pub start_on_odd_page: bool,
 }
@@ -93,12 +96,17 @@ pub fn insert_dedication_section(
         space_after_pt: Some(14.0),
         ..Default::default()
     });
-    if let Some(ref orn_id) = spec.ornament_id {
+    if spec.ornament_id.is_some() || spec.ornament_asset_path.is_some() {
+        let orn_id = spec
+            .ornament_id
+            .clone()
+            .unwrap_or_else(|| "custom_asset".to_string());
+        let is_candle = orn_id.starts_with("memorial_candle");
         heading_p.ornament = Some(OrnamentRef {
-            ornament_id: orn_id.clone(),
-            asset_path: None,
-            width_pt: 120.0,
-            height_pt: 18.0,
+            ornament_id: orn_id,
+            asset_path: spec.ornament_asset_path.clone(),
+            width_pt: if is_candle { 72.0 } else { 120.0 },
+            height_pt: if is_candle { 64.0 } else { 18.0 },
             color: None,
             placement: OrnamentPlacement::AfterParagraph,
         });
@@ -150,7 +158,12 @@ pub fn insert_dedication_section(
         flow.add_paragraph(date_p);
     }
 
-    let mut sec = SectionNode::new("Dedication", "default");
+    let section_type = if spec.kind == DedicationKind::Approbation {
+        "Approbation"
+    } else {
+        "Dedication"
+    };
+    let mut sec = SectionNode::new(section_type, "default");
     sec.flows = vec![flow];
     sec.page_break_mode = if spec.start_on_odd_page {
         PageBreakMode::OddPage

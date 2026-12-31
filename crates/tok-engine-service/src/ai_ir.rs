@@ -3464,6 +3464,7 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                         Some("refuah_shleima") => DedicationKind::RefuahShleima,
                         Some("hatzlacha") => DedicationKind::Hatzlacha,
                         Some("general_dedication") => DedicationKind::GeneralDedication,
+                        Some("approbation") => DedicationKind::Approbation,
                         _ => DedicationKind::IluiNishmat,
                     },
                     heading: heading.clone(),
@@ -3472,6 +3473,7 @@ pub fn apply_ir_to_document_root(root: &mut DocumentRoot, actions: &[AiIrOp]) ->
                     date_line: date_line.clone().unwrap_or_default(),
                     body_lines: body_lines.clone().unwrap_or_default(),
                     ornament_id: ornament_id.clone(),
+                    ornament_asset_path: None,
                     start_on_odd_page: start_on_odd_page.unwrap_or(true),
                 };
                 insert_dedication_section(root, &spec, Some(0));
