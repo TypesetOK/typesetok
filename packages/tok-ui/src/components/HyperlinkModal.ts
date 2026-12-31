@@ -208,7 +208,7 @@ export class HyperlinkModal {
       const mkRadio = (kind: 'page' | 'target', label: string) => {
         const b = el('button', `tok-btn tok-btn-sm${this.internalKind === kind ? ' tok-btn-secondary' : ''}`, {
           type: 'button',
-          style: `flex:1;${this.internalKind === kind ? 'border-color:var(--tok-accent);color:var(--tok-accent);font-weight:600;' : ''}`
+          style: `flex:1;${this.internalKind === kind ? 'border-color:var(--tok-accent-primary);color:var(--tok-accent-primary);font-weight:600;' : ''}`
         }, label);
         b.addEventListener('click', () => {
           this.internalKind = kind;
@@ -382,7 +382,7 @@ export class HyperlinkModal {
         url = `#para=${this.targetParaId}`;
       }
     } else {
-      const candidate = this.otzariaUrl.trim() || (this.otzariaQuery.trim() ? `otzaria://search?q=${encodeURIComponent(this.otzariaQuery.trim())}` : '');
+      const candidate = this.otzariaUrl.trim() || (this.otzariaQuery.trim() ? `otzaria://open/search?q=${encodeURIComponent(this.otzariaQuery.trim())}` : '');
       if (!candidate || !/^otzaria:/i.test(candidate)) {
         this.errorMsg = isHe ? 'נא להזין קישור otzaria:// תקין או מילת חיפוש' : 'Please enter a valid otzaria:// link or query';
         this.render();

@@ -83,6 +83,7 @@ import {
   swapAdjacentPageRanges,
 } from './utils/pageOps.js';
 import { PageDescriptor } from 'tok-viewer';
+import type { PageLayoutBox } from './engine/typesetBridge.js';
 import { ViewMode, MultiFlowItem, StyleToken, DocumentSettings, TypographySettings } from './types';
 import { StoryToolbar, type StoryAlignmentValue, type StoryDirectionValue } from './components/StoryToolbar';
 import { createFindReplaceBar } from './app/findReplaceBar';
@@ -4558,8 +4559,8 @@ export class TypesetOkApp {
     if (url.startsWith('#para=') || url.startsWith('#note-ref-') || url.startsWith('#note-')) {
       const pid = url.replace(/^#para=/, '').replace(/^#note-ref-/, '').replace(/^#note-/, '');
       for (let i = 0; i < this.pages.length; i++) {
-        const p = this.pages[i];
-        const hit = (p.frames || []).some((fr) =>
+        const box = this.pages[i].layoutBox as PageLayoutBox | undefined;
+        const hit = (box?.frames || []).some((fr) =>
           (fr.lines || []).some((ln) => String(ln.paragraph_id || '') === pid)
         );
         if (hit) {
@@ -4613,7 +4614,7 @@ export class TypesetOkApp {
             },
             onResolveOtzaria: async (query) => {
               const res = await otzariaService.resolveReference(query);
-              return res?.best?.deep_link || null;
+              return res?.matches?.[0]?.canonicalDeepLink || res?.fallbackDetectionUri || null;
             },
             onApply: (url, displayText) => {
               if (!sel) {
@@ -4728,7 +4729,7 @@ export class TypesetOkApp {
     this.pendingModifiedNodeId = null;
     this.setDirty(true);
     this.scheduleRepaginate(30, true);
-    this.showToast(`הערה (${idx}) נוספה וקושרו חזרה לטקסט`);
+    this.showToast(`הערה (${idx}) נוספה וקושרה חזרה לטקסט`);
   }
 
   private insertImageFromComputer(): void {
@@ -4901,7 +4902,7 @@ export class TypesetOkApp {
             icon: 'search',
             onSelect: () => void this.handleOtzariaSearch(selectedText),
           },
-          ...(status?.installed && actionSel
+          ...(status?.canLaunchDeepLink && actionSel
             ? [{
                 id: 'editor-otzaria-link',
                 label: 'קשר להפניה באוצריא',
@@ -4965,21 +4966,21 @@ export class TypesetOkApp {
             icon: 'bold',
             label: 'מודגש',
             disabled: !sel,
-            onSelect: () => this.applyQuickFormatting({ fontWeight: FONT_WEIGHT_BOLD }),
+            onSelect: () => this.applyQuickFormatting({ fontWeight: FONT_WEIGHT_BOLD }, null),
           },
           {
             id: 'qa-italic',
             icon: 'italic',
             label: 'נטוי',
             disabled: !sel,
-            onSelect: () => this.applyQuickFormatting({ italic: true }),
+            onSelect: () => this.applyQuickFormatting({ italic: true }, null),
           },
           {
             id: 'qa-underline',
             icon: 'underline',
             label: 'קו תחתון',
             disabled: !sel,
-            onSelect: () => this.applyQuickFormatting({ underline: true }),
+            onSelect: () => this.applyQuickFormatting({ underline: true }, null),
           },
           {
             id: 'qa-clear',

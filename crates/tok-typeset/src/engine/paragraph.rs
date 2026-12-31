@@ -1595,7 +1595,11 @@ impl TypesettingEngine {
                         }
                     }
                     let gap = (target_w - nat_w).max(0.0);
-                    let per_space = if spaces > 0 { gap / (spaces as f32) } else { 0.0 };
+                    let per_space = if spaces > 0 {
+                        gap / (spaces as f32)
+                    } else {
+                        0.0
+                    };
                     if per_space > max_per_space {
                         max_per_space = per_space;
                     }

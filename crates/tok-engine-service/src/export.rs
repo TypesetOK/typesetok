@@ -191,6 +191,43 @@ fn collect_package_media(
     (image_assets, ornament_assets)
 }
 
+fn populate_inline_data_uri_images(
+    doc: &DocumentRoot,
+    image_assets: &mut BTreeMap<String, Vec<u8>>,
+) {
+    use base64::Engine as _;
+    for sec in &doc.sections {
+        for flow in &sec.flows {
+            for para in &flow.paragraphs {
+                if let Some(img) = &para.image {
+                    let path = img.asset_path.trim();
+                    if image_assets.contains_key(path) {
+                        continue;
+                    }
+                    if let Some((header, b64)) = path
+                        .strip_prefix("data:")
+                        .and_then(|rest| rest.split_once(','))
+                    {
+                        let hdr = header.trim().to_ascii_lowercase();
+                        if hdr.starts_with("image/")
+                            && !hdr.starts_with("image/svg")
+                            && hdr.ends_with(";base64")
+                        {
+                            let cleaned: String =
+                                b64.chars().filter(|c| !c.is_whitespace()).collect();
+                            if let Ok(bytes) =
+                                base64::engine::general_purpose::STANDARD.decode(cleaned)
+                            {
+                                image_assets.insert(path.to_string(), bytes);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Exports typeset [`PageLayoutBox`] pages into ISO PDF/X bytes.
 pub fn render_pdf_bytes(
     doc: &DocumentRoot,
@@ -200,7 +237,8 @@ pub fn render_pdf_bytes(
     assets_pkg: Option<&TokPackage>,
     req: &PdfRenderRequest,
 ) -> Result<Vec<u8>, EngineServiceError> {
-    let (image_assets, ornament_assets) = collect_package_media(assets_pkg);
+    let (mut image_assets, ornament_assets) = collect_package_media(assets_pkg);
+    populate_inline_data_uri_images(doc, &mut image_assets);
     let selected: Vec<PageLayoutBox>;
     let pages = match req.page_range {
         Some((from, to)) => {
@@ -502,7 +540,8 @@ pub fn evaluate_preflight(
     assets_pkg: Option<&TokPackage>,
     req: &PreflightRequest,
 ) -> PreflightReport {
-    let (image_assets, _) = collect_package_media(assets_pkg);
+    let (mut image_assets, _) = collect_package_media(assets_pkg);
+    populate_inline_data_uri_images(doc, &mut image_assets);
     let opts = PdfExportOptions {
         standard: req.standard,
         color_profile: req.color_profile,

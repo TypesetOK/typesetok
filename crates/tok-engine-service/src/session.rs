@@ -81,14 +81,9 @@ fn compute_fonts_dir_fingerprint(dir: &Path) -> Option<FontsDirFingerprint> {
     })
 }
 
-
 /// Returns `true` only when `target_id` exists in both documents and no other field, style,
 /// section property, or sibling paragraph differs between `prev` and `next`.
-fn only_paragraph_changed(
-    prev: &DocumentRoot,
-    next: &DocumentRoot,
-    target_id: NodeId,
-) -> bool {
+fn only_paragraph_changed(prev: &DocumentRoot, next: &DocumentRoot, target_id: NodeId) -> bool {
     if prev.id != next.id
         || prev.metadata != next.metadata
         || prev.paragraph_styles != next.paragraph_styles
@@ -559,8 +554,11 @@ impl WorkspaceSession {
             );
             (p.into_iter().map(Arc::new).collect(), d)
         } else {
-            self.engine
-                .typeset_document_incremental_arcs(&root, &self.last_pages, verified_modified_id)
+            self.engine.typeset_document_incremental_arcs(
+                &root,
+                &self.last_pages,
+                verified_modified_id,
+            )
         };
 
         let root_id = root.id;
