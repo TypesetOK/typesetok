@@ -1877,18 +1877,39 @@ impl PdfPrePressEngine {
             content.restore_state();
         }
 
+        let is_multi_frame_page = p_box.frames.len() > 1;
         for frame in &p_box.frames {
-            let needs_spine_clip = spine_clip_x.is_some();
-            if let Some(sx) = spine_clip_x {
+            let needs_frame_clip = (spine_clip_x.is_some() || is_multi_frame_page)
+                && frame.rect.width > 0.0
+                && frame.rect.height > 0.0;
+            if needs_frame_clip {
                 content.save_state();
-                let center_x = frame.rect.x + frame.rect.width * 0.5;
-                let (clip_x, clip_w) = if center_x < sx {
-                    (origin_x, sx)
-                } else {
-                    (origin_x + sx, (p_box.dimensions.width - sx).max(0.0))
-                };
+                // Allow a slight diacritic/optical-margin bleed without crossing column gutters.
+                let pad_x = 1.0_f32;
+                let pad_y = 2.0_f32;
+                let mut clip_left = origin_x + frame.rect.x - pad_x;
+                let mut clip_right = origin_x + frame.rect.x + frame.rect.width + pad_x;
+                let mut clip_bottom =
+                    origin_y + (page_h - (frame.rect.y + frame.rect.height + pad_y));
+                let mut clip_top = origin_y + (page_h - (frame.rect.y - pad_y));
+
+                if let Some(sx) = spine_clip_x {
+                    let center_x = frame.rect.x + frame.rect.width * 0.5;
+                    let (spine_left, spine_right) = if center_x < sx {
+                        (origin_x, origin_x + sx)
+                    } else {
+                        (origin_x + sx, origin_x + p_box.dimensions.width)
+                    };
+                    clip_left = clip_left.max(spine_left);
+                    clip_right = clip_right.min(spine_right);
+                    clip_bottom = clip_bottom.max(origin_y);
+                    clip_top = clip_top.min(origin_y + page_h);
+                }
+
+                let clip_w = (clip_right - clip_left).max(0.0);
+                let clip_h = (clip_top - clip_bottom).max(0.0);
                 content
-                    .rect(clip_x, origin_y, clip_w, page_h)
+                    .rect(clip_left, clip_bottom, clip_w, clip_h)
                     .clip_nonzero()
                     .end_path();
             }
@@ -2295,7 +2316,7 @@ impl PdfPrePressEngine {
                     content.stroke();
                 }
             }
-            if needs_spine_clip {
+            if needs_frame_clip {
                 content.restore_state();
             }
         }

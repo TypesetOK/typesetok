@@ -243,14 +243,16 @@ export class CanvasPageRenderer {
       .filter((f) => {
         const fid = (f.flow_id || '').toLowerCase();
         const frid = (f.frame_id || '').toLowerCase();
+        if (frid.includes('_footnote_')) return true;
+        if (fid === 'notes') {
+          return (f.rect?.width || 0) >= pageWidth * 0.6;
+        }
         return (
-          fid === 'notes' ||
           fid === 'footnote' ||
           fid === 'footnotes' ||
           fid === 'heorot' ||
           fid === 'biurim' ||
-          fid === 'mekorot' ||
-          frid.includes('_footnote_')
+          fid === 'mekorot'
         );
       })
       .sort((a, b) => a.rect.y - b.rect.y)
@@ -436,8 +438,10 @@ export class CanvasPageRenderer {
     const fx = frame.rect.x;
     const fy = frame.rect.y;
     ctx.save();
+    const padX = 1;
+    const padY = 2;
     ctx.beginPath();
-    ctx.rect(fx, fy, frame.rect.width, frame.rect.height);
+    ctx.rect(fx - padX, fy - padY, frame.rect.width + padX * 2, frame.rect.height + padY * 2);
     ctx.clip();
     for (const line of frame.lines) {
       if (line.table_row) {

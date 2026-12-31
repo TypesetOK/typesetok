@@ -135,6 +135,55 @@ fn non_negative(v: f32) -> f32 {
     }
 }
 
+/// Returns true when a flow spec represents a bottom footnote/apparatus band
+/// rather than a vertical commentary column (e.g. Ramban `notes` in Mikraot Gedolot).
+pub fn is_bottom_band_spec(spec: &FlowGeometrySpec) -> bool {
+    if spec.role == FlowPlacementRole::BottomBand {
+        return true;
+    }
+    if matches!(
+        spec.role,
+        FlowPlacementRole::Primary
+            | FlowPlacementRole::InnerSpine
+            | FlowPlacementRole::OuterMargin
+            | FlowPlacementRole::Column(_)
+    ) {
+        return false;
+    }
+    let low = spec.flow_id.0.to_ascii_lowercase();
+    low == "footnote" || low == "footnotes" || low.contains("footnote") || low.contains("note")
+}
+
+fn is_talmud_or_rabbinic_id(id: &str) -> bool {
+    let low = id.to_ascii_lowercase();
+    matches!(
+        low.as_str(),
+        "gemara"
+            | "main"
+            | "primary"
+            | "rashi"
+            | "tosafot"
+            | "torah"
+            | "mikra"
+            | "chumash"
+            | "targum"
+            | "onkelos"
+            | "ramban"
+            | "ibn_ezra"
+            | "rashbam"
+            | "sforno"
+    ) || id.contains("גמרא")
+        || id.contains("רש\"י")
+        || id.contains("רש״י")
+        || id.contains("תוספ")
+        || id.contains("תרגום")
+        || id.contains("אונקלוס")
+        || id.contains("רמב\"ן")
+        || id.contains("רמב״ן")
+        || id.contains("מקרא")
+        || id.contains("חומש")
+}
+
 pub struct MultiFlowSolver;
 
 impl MultiFlowSolver {
@@ -212,16 +261,7 @@ impl MultiFlowSolver {
     ) -> (Vec<&FlowGeometrySpec>, ColumnWidthDistribution) {
         let num_cols = flows.len();
 
-        let is_talmud_or_rabbinic = flows.iter().any(|f| {
-            let id = f.flow_id.0.as_str();
-            id == "gemara"
-                || id == "main"
-                || id == "rashi"
-                || id == "tosafot"
-                || id == "torah"
-                || id == "targum"
-                || id == "ramban"
-        });
+        let is_talmud_or_rabbinic = flows.iter().any(|f| is_talmud_or_rabbinic_id(&f.flow_id.0));
 
         // 2-stream: (Primary 60%, Secondary 40%)
         if num_cols == 2
@@ -311,9 +351,12 @@ impl MultiFlowSolver {
                 .position(|f| {
                     f.role == FlowPlacementRole::Primary
                         || f.priority == 1
-                        || f.flow_id.0 == "gemara"
-                        || f.flow_id.0 == "main"
-                        || f.flow_id.0 == "torah"
+                        || matches!(
+                            f.flow_id.0.to_ascii_lowercase().as_str(),
+                            "gemara" | "main" | "torah" | "mikra" | "chumash"
+                        )
+                        || f.flow_id.0.contains("מקרא")
+                        || f.flow_id.0.contains("חומש")
                 })
                 .unwrap_or(0);
 
@@ -324,7 +367,9 @@ impl MultiFlowSolver {
                     i != primary_idx
                         && (f.role == FlowPlacementRole::InnerSpine
                             || f.priority == 2
-                            || f.flow_id.0 == "rashi")
+                            || f.flow_id.0.eq_ignore_ascii_case("rashi")
+                            || f.flow_id.0.contains("רש\"י")
+                            || f.flow_id.0.contains("רש״י"))
                 })
                 .unwrap_or_else(|| {
                     flows
@@ -341,9 +386,12 @@ impl MultiFlowSolver {
                     i != primary_idx
                         && i != inner_idx
                         && (f.priority == 3
-                            || f.flow_id.0 == "tosafot"
-                            || f.flow_id.0 == "targum"
-                            || f.flow_id.0 == "onkelos")
+                            || matches!(
+                                f.flow_id.0.to_ascii_lowercase().as_str(),
+                                "tosafot" | "targum" | "onkelos"
+                            )
+                            || f.flow_id.0.contains("תרגום")
+                            || f.flow_id.0.contains("אונקלוס"))
                 })
                 .unwrap_or_else(|| {
                     flows
@@ -362,8 +410,12 @@ impl MultiFlowSolver {
                         && i != targum_idx
                         && (f.role == FlowPlacementRole::OuterMargin
                             || f.priority == 4
-                            || f.flow_id.0 == "notes"
-                            || f.flow_id.0 == "ramban")
+                            || matches!(
+                                f.flow_id.0.to_ascii_lowercase().as_str(),
+                                "notes" | "ramban" | "ibn_ezra" | "rashbam" | "sforno"
+                            )
+                            || f.flow_id.0.contains("רמב\"ן")
+                            || f.flow_id.0.contains("רמב״ן"))
                 })
                 .unwrap_or_else(|| {
                     flows
@@ -464,12 +516,12 @@ impl MultiFlowSolver {
         // Bottom bands span full content width across the page and must not steal horizontal column measure.
         let col_flows: Vec<FlowGeometrySpec> = flows
             .iter()
-            .filter(|f| f.role != FlowPlacementRole::BottomBand)
+            .filter(|f| !is_bottom_band_spec(f))
             .cloned()
             .collect();
         let bottom_flows: Vec<FlowGeometrySpec> = flows
             .iter()
-            .filter(|f| f.role == FlowPlacementRole::BottomBand)
+            .filter(|f| is_bottom_band_spec(f))
             .cloned()
             .collect();
 
@@ -673,15 +725,10 @@ impl MultiFlowSolver {
         let mut available_height = non_negative(page_height_pt - 2.0 * margin_y_pt);
         let gutter = Self::gutter_for(content_width);
 
-        // 1. Allocate Floating Footnotes at bottom (supports multiple parallel apparatuses)
-        let footnote_flows: Vec<&FlowGeometrySpec> = flows
-            .iter()
-            .filter(|f| {
-                f.role == FlowPlacementRole::BottomBand
-                    || f.flow_id.0 == "footnote"
-                    || f.flow_id.0.contains("note")
-            })
-            .collect();
+        // 1. Allocate Floating Footnotes at bottom (supports multiple parallel apparatuses).
+        // Never treat explicit commentary columns (e.g. Mikraot Gedolot `notes` = Ramban) as footnotes.
+        let footnote_flows: Vec<&FlowGeometrySpec> =
+            flows.iter().filter(|f| is_bottom_band_spec(f)).collect();
 
         let mut footnote_allocations = Vec::new();
         let max_fn_total_h = available_height * 0.40;
@@ -734,10 +781,10 @@ impl MultiFlowSolver {
 
         let footnote_allocation = footnote_allocations.first().cloned();
 
-        // 2. Compute column allocation (excluding bottom band)
+        // 2. Compute column allocation (strictly disjoint from bottom footnote bands)
         let column_flows: Vec<FlowGeometrySpec> = flows
             .iter()
-            .filter(|f| f.role != FlowPlacementRole::BottomBand)
+            .filter(|f| !is_bottom_band_spec(f))
             .cloned()
             .collect();
 

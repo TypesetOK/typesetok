@@ -120,7 +120,13 @@ impl LayoutFamily {
                     spine_inner_flow: inner,
                     spine_outer_flow: outer.clone(),
                     expansion_flow: outer,
-                    has_bottom_band: flows.iter().any(|f| f.0.contains("note")),
+                    has_bottom_band: flows.iter().any(|f| {
+                        let low = f.0.to_ascii_lowercase();
+                        low == "footnote"
+                            || low == "footnotes"
+                            || low.contains("footnote")
+                            || low == "heorot"
+                    }),
                 })
             }
             "footnotes" | "footnote_band" => {

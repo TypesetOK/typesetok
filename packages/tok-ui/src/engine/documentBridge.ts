@@ -1538,6 +1538,9 @@ export function documentStateToDocumentRoot(
     if (flowKey === 'gemara') {
       flowId = isProse ? 'main' : 'gemara';
       flowType = 'Main';
+      if (!isProse && !isBulletin) {
+        placementRole = 'primary';
+      }
     } else if (flowKey === 'rashi') {
       flowId = 'rashi';
       if (isBulletin) {
@@ -1545,10 +1548,12 @@ export function documentStateToDocumentRoot(
         placementRole = 'column';
       } else {
         flowType = 'CommentA';
+        placementRole = 'inner_spine';
       }
     } else if (flowKey === 'tosafot') {
       flowId = 'tosafot';
       flowType = 'CommentB';
+      placementRole = isMikraot ? 'column' : 'outer_margin';
     } else if (flowKey === 'notes' && isMikraot) {
       flowId = 'notes';
       flowType = 'CommentB';
@@ -2145,8 +2150,16 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
   const savedTemplate = root.metadata?.document_settings?.templateType;
   const validTemplates: TemplateType[] = ['gemara', 'mikraot', 'prose', 'notes', 'bulletin', 'blank'];
   let templateType: TemplateType = 'prose';
+  const hasOuterNotesColumn = Array.isArray(root.sections) && root.sections.some((sec) =>
+    Array.isArray(sec.flows) && sec.flows.some((f) =>
+      f.id === 'notes' && (f.flow_type === 'CommentB' || f.placement_role === 'outer_margin')
+    )
+  );
+  const firstLayoutKind = root.sections?.[0]?.layout_kind;
   if (typeof savedTemplate === 'string' && validTemplates.includes(savedTemplate as TemplateType)) {
     templateType = savedTemplate as TemplateType;
+  } else if (hasOuterNotesColumn || (hasCommentary && firstLayoutKind === 'parallel_columns')) {
+    templateType = 'mikraot';
   } else if (hasCommentary) {
     templateType = 'gemara';
   } else if ((flowMap.notes && flowMap.notes.length > 0)) {

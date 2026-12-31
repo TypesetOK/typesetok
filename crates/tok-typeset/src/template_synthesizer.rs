@@ -11,6 +11,90 @@ use tok_core::FlowId;
 
 pub struct TemplateSynthesizer;
 
+fn is_footnote_flow(f: &tok_core::model::Flow) -> bool {
+    let role_low = f
+        .placement_role
+        .as_deref()
+        .map(|r| r.trim().to_ascii_lowercase());
+    if matches!(
+        role_low.as_deref(),
+        Some("bottom_band" | "bottomband" | "footnote")
+    ) || f.flow_type == FlowType::Footnote
+    {
+        return true;
+    }
+    if matches!(
+        role_low.as_deref(),
+        Some(
+            "primary"
+                | "main"
+                | "inner_spine"
+                | "innerspine"
+                | "inner"
+                | "inner_margin"
+                | "outer_margin"
+                | "outermargin"
+                | "outer"
+                | "column"
+        )
+    ) || matches!(
+        f.flow_type,
+        FlowType::CommentA | FlowType::CommentB | FlowType::Main
+    ) {
+        return false;
+    }
+    let id_low = f.id.0.to_ascii_lowercase();
+    id_low == "footnote"
+        || id_low == "footnotes"
+        || id_low.contains("footnote")
+        || id_low == "heorot"
+}
+
+fn infer_column_role(f: &tok_core::model::Flow, index: usize) -> FlowPlacementRole {
+    if let Some(role) = f.placement_role.as_deref() {
+        match role.trim().to_ascii_lowercase().as_str() {
+            "primary" | "main" => return FlowPlacementRole::Primary,
+            "inner_spine" | "innerspine" | "inner" | "inner_margin" => {
+                return FlowPlacementRole::InnerSpine;
+            }
+            "outer_margin" | "outermargin" | "outer" => return FlowPlacementRole::OuterMargin,
+            "bottom_band" | "bottomband" | "footnote" => return FlowPlacementRole::BottomBand,
+            _ => {}
+        }
+    }
+    let id_low = f.id.0.to_ascii_lowercase();
+    if f.flow_type == FlowType::Main
+        || matches!(
+            id_low.as_str(),
+            "main" | "gemara" | "torah" | "mikra" | "chumash"
+        )
+        || f.id.0.contains("גמרא")
+        || f.id.0.contains("מקרא")
+        || f.id.0.contains("חומש")
+    {
+        return FlowPlacementRole::Primary;
+    }
+    if f.flow_type == FlowType::CommentA
+        || id_low == "rashi"
+        || f.id.0.contains("רש\"י")
+        || f.id.0.contains("רש״י")
+    {
+        return FlowPlacementRole::InnerSpine;
+    }
+    if f.flow_type == FlowType::CommentB
+        || matches!(
+            id_low.as_str(),
+            "tosafot" | "ramban" | "ibn_ezra" | "rashbam" | "sforno"
+        )
+        || f.id.0.contains("תוספ")
+        || f.id.0.contains("רמב\"ן")
+        || f.id.0.contains("רמב״ן")
+    {
+        return FlowPlacementRole::OuterMargin;
+    }
+    FlowPlacementRole::Column(index)
+}
+
 impl TemplateSynthesizer {
     /// Synthesizes a valid, executable [`LayoutTemplate`] for the given section and layout family.
     pub fn synthesize(
@@ -102,11 +186,7 @@ impl TemplateSynthesizer {
         let mut specs = vec![spec];
         let mut has_bottom_band = false;
         for f in &section.flows {
-            if f.id != id
-                && !f.paragraphs.is_empty()
-                && (f.flow_type == FlowType::Footnote
-                    || f.placement_role.as_deref() == Some("bottom_band"))
-            {
+            if f.id != id && !f.paragraphs.is_empty() && is_footnote_flow(f) {
                 if template.footnote_flow_id.is_none() {
                     template.footnote_flow_id = Some(f.id.clone());
                 }
@@ -134,11 +214,10 @@ impl TemplateSynthesizer {
         let non_footnote_flow_ids: Vec<FlowId> = flow_ids
             .iter()
             .filter(|id| {
-                !section.flows.iter().any(|f| {
-                    f.id == **id
-                        && (f.flow_type == FlowType::Footnote
-                            || f.placement_role.as_deref() == Some("bottom_band"))
-                })
+                !section
+                    .flows
+                    .iter()
+                    .any(|f| f.id == **id && is_footnote_flow(f))
             })
             .cloned()
             .collect();
@@ -191,8 +270,15 @@ impl TemplateSynthesizer {
                 .or_else(|| section.flows.get(i).map(|f| f.id.clone()))
                 .unwrap_or_else(|| FlowId::new(format!("column_{}", i + 1)));
 
+            let role = section
+                .flows
+                .iter()
+                .find(|f| f.id == flow_id)
+                .filter(|f| count >= 4 || f.placement_role.is_some())
+                .map(|f| infer_column_role(f, i))
+                .unwrap_or(FlowPlacementRole::Column(i));
             let spec = FlowGeometrySpec::new(flow_id, (i + 1) as u8)
-                .with_role(FlowPlacementRole::Column(i))
+                .with_role(role)
                 .with_width_ratio(ratio);
             specs.push(spec);
         }
@@ -201,8 +287,7 @@ impl TemplateSynthesizer {
         for f in &section.flows {
             if !specs.iter().any(|s| s.flow_id == f.id)
                 && !f.paragraphs.is_empty()
-                && (f.flow_type == FlowType::Footnote
-                    || f.placement_role.as_deref() == Some("bottom_band"))
+                && is_footnote_flow(f)
             {
                 if template.footnote_flow_id.is_none() {
                     template.footnote_flow_id = Some(f.id.clone());
@@ -235,7 +320,15 @@ impl TemplateSynthesizer {
         let primary_id = section
             .flows
             .iter()
-            .find(|f| f.id == *primary_flow || f.flow_type == FlowType::Main || f.id.0 == "gemara")
+            .find(|f| {
+                f.id == *primary_flow
+                    || f.flow_type == FlowType::Main
+                    || matches!(
+                        f.id.0.to_ascii_lowercase().as_str(),
+                        "gemara" | "main" | "torah" | "mikra" | "chumash"
+                    )
+                    || f.id.0.contains("גמרא")
+            })
             .map(|f| f.id.clone())
             .unwrap_or_else(|| primary_flow.clone());
 
@@ -243,7 +336,12 @@ impl TemplateSynthesizer {
             section
                 .flows
                 .iter()
-                .find(|f| f.flow_type == FlowType::CommentA || f.id.0 == "rashi")
+                .find(|f| {
+                    f.flow_type == FlowType::CommentA
+                        || f.id.0.eq_ignore_ascii_case("rashi")
+                        || f.id.0.contains("רש\"י")
+                        || f.id.0.contains("רש״י")
+                })
                 .map(|f| f.id.clone())
         });
 
@@ -251,7 +349,11 @@ impl TemplateSynthesizer {
             section
                 .flows
                 .iter()
-                .find(|f| f.flow_type == FlowType::CommentB || f.id.0 == "tosafot")
+                .find(|f| {
+                    f.flow_type == FlowType::CommentB
+                        || f.id.0.eq_ignore_ascii_case("tosafot")
+                        || f.id.0.contains("תוספ")
+                })
                 .map(|f| f.id.clone())
         });
 
@@ -324,11 +426,7 @@ impl TemplateSynthesizer {
             let note_flows: Vec<FlowId> = section
                 .flows
                 .iter()
-                .filter(|f| {
-                    f.flow_type == FlowType::Footnote
-                        || f.placement_role.as_deref() == Some("bottom_band")
-                        || f.id.0.contains("note")
-                })
+                .filter(|f| is_footnote_flow(f))
                 .map(|f| f.id.clone())
                 .collect();
 
@@ -371,11 +469,10 @@ impl TemplateSynthesizer {
         let non_fn_column_flows: Vec<FlowId> = column_flows
             .iter()
             .filter(|f_id| {
-                !section.flows.iter().any(|f| {
-                    f.id == **f_id
-                        && (f.flow_type == FlowType::Footnote
-                            || f.placement_role.as_deref() == Some("bottom_band"))
-                })
+                !section
+                    .flows
+                    .iter()
+                    .any(|f| f.id == **f_id && is_footnote_flow(f))
             })
             .cloned()
             .collect();

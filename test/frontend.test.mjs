@@ -1113,26 +1113,20 @@ describe('Multi-Flow Real-Time Paginator & Live Canvas Sync (Talmud Engine)', ()
     assert.ok(p0Html.includes('data-flow-id="tosafot"'), 'Recto page must contain Tosafot frame');
     assert.ok(p0Html.includes('data-flow-id="notes"'), 'Recto page must contain Footnotes frame');
 
-    // Check Hebrew spine awareness:
-    // On Recto (page 0), Spine is on the LEFT.
-    // Inner commentary (Rashi) -> Left column.
-    // Outer commentary (Tosafot) -> Right column.
-    const p0RightIdx = p0Html.indexOf('data-flow-id="tosafot"');
-    const p0CenterIdx = p0Html.indexOf('data-flow-id="gemara"');
-    const p0LeftIdx = p0Html.indexOf('data-flow-id="rashi"');
-    assert.ok(p0RightIdx < p0CenterIdx, 'Tosafot on Recto should be on the right (outer) column');
-    assert.ok(p0CenterIdx < p0LeftIdx, 'Rashi on Recto should be on the left (inner spine) column');
+    // Authentic RTL Hebrew book spine awareness:
+    // On Amud Aleph (page 0, ע״א - LEFT page of open book), spine is on the RIGHT.
+    // Inner commentary (Rashi) -> RIGHT column; Outer commentary (Tosafot) -> LEFT column.
+    assert.match(p0Html, /tok-col-right"[^>]*data-flow-id="rashi"/, 'Rashi on Amud Aleph must be on the right (inner spine) column');
+    assert.match(p0Html, /tok-col-center"[^>]*data-flow-id="gemara"/, 'Gemara on Amud Aleph must be centered');
+    assert.match(p0Html, /tok-col-left"[^>]*data-flow-id="tosafot"/, 'Tosafot on Amud Aleph must be on the left (outer) column');
+    assert.ok(p0Html.includes('tok-talmud-bridge'), 'Amud Aleph should render 4-line commentary bridge above Gemara');
 
-    // Page 1 is Verso (ע״ב - left page in Hebrew spread)
+    // Page 1 is Amud Bet (ע״ב - RIGHT page of open book), spine is on the LEFT.
     const p1Html = pages[1].htmlContent;
-    // On Verso (page 1), Spine is on the RIGHT.
-    // Inner commentary (Rashi) -> Right column.
-    // Outer commentary (Tosafot) -> Left column.
-    const p1RightIdx = p1Html.indexOf('data-flow-id="rashi"');
-    const p1CenterIdx = p1Html.indexOf('data-flow-id="gemara"');
-    const p1LeftIdx = p1Html.indexOf('data-flow-id="tosafot"');
-    assert.ok(p1RightIdx < p1CenterIdx, 'Rashi on Verso should be on the right (inner spine) column');
-    assert.ok(p1CenterIdx < p1LeftIdx, 'Tosafot on Verso should be on the left (outer) column');
+    // Inner commentary (Rashi) -> LEFT column; Outer commentary (Tosafot) -> RIGHT column.
+    assert.match(p1Html, /tok-col-left"[^>]*data-flow-id="rashi"/, 'Rashi on Amud Bet must be on the left (inner spine) column');
+    assert.match(p1Html, /tok-col-center"[^>]*data-flow-id="gemara"/, 'Gemara on Amud Bet must be centered');
+    assert.match(p1Html, /tok-col-right"[^>]*data-flow-id="tosafot"/, 'Tosafot on Amud Bet must be on the right (outer) column');
   });
 
   test('Dynamic L-Shape expansion triggers when Gemara ends early', async () => {
