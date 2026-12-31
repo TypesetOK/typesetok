@@ -13,7 +13,7 @@ import { SpreadCanvas, isRightHandPage, isRectoPage, groupIntoSpreads } from './
 import { ExportDialog, ExportOptions } from './components/ExportDialog';
 import { WelcomeModal } from './components/WelcomeModal';
 import { NewBookWizardModal, NewBookRequest, NewBookWizardOpenOptions, applyBookKindToParagraphs, bookKindSettings } from './components/NewBookWizardModal';
-import { addRecentProject, getRecentProjects, updateProjectClosedTime, updateRecentProjectCover, removeRecentProject, isDemoProject, purgeAllDemoProjects, resolveTemplateIndex, buildCoverFieldsFromSettings } from './services/recentProjectsStore';
+import { addRecentProject, getRecentProjects, updateProjectClosedTime, updateRecentProjectCover, updateRecentProjectLocation, removeRecentProject, isDemoProject, purgeAllDemoProjects, resolveTemplateIndex, buildCoverFieldsFromSettings } from './services/recentProjectsStore';
 import { CustomTemplate } from './services/customTemplatesStore';
 import type { SettingsModal } from './components/SettingsModal';
 import type { AboutModal } from './components/AboutModal';
@@ -122,6 +122,7 @@ import {
 import {
   documentStateToDocumentRoot,
   documentRootToDocumentState,
+  documentRootToDocumentStateAsync,
   importResultToDocumentState,
   resolveParagraphUlid,
   stripHtmlTags
@@ -3073,12 +3074,23 @@ export class TypesetOkApp {
           if (!this.documentState.flows[flowId]) {
             this.documentState.flows[flowId] = [];
           }
-          const paras = lines.map((line, i) =>
-            createStoryParagraph(line, i === 0 ? 'heading-1' : 'default-body', undefined, {
+          const paras = lines.map((line, i) => {
+            const para = createStoryParagraph(line, i === 0 ? 'heading-1' : 'default-body', undefined, {
               alignment: 'Center',
-              ...(i === 0 && spec.ornament_id ? {} : {}),
-            })
-          );
+            });
+            if (i === 0 && (spec.ornament_id || spec.ornament_asset_path)) {
+              const ornId = spec.ornament_id || 'custom_asset';
+              const isCandle = ornId.startsWith('memorial_candle');
+              para.ornament = {
+                ornamentId: ornId,
+                ...(spec.ornament_asset_path ? { assetPath: spec.ornament_asset_path } : {}),
+                widthPt: isCandle ? 72 : 120,
+                heightPt: isCandle ? 64 : 18,
+                placement: 'AfterParagraph',
+              };
+            }
+            return para;
+          });
           if (paras.length > 0) {
             if (this.documentState.flows[flowId].length > 0) {
               this.documentState.flows[flowId][0].pageBreakBefore = true;
@@ -6833,6 +6845,7 @@ export class TypesetOkApp {
             ...buildCoverFieldsFromSettings(this.documentState.settings),
             lastSavedAt: new Date().toISOString()
           });
+          void this.captureVolumeInfoForRecent(targetPath);
           this.clearDraftRecovery();
           if (!options.silent) {
             this.showToast(t('toastSaved'));
@@ -6902,11 +6915,15 @@ export class TypesetOkApp {
     }
   }
 
-  private loadDocumentRoot(docRoot: Parameters<typeof documentRootToDocumentState>[0], filePath: string, title?: string): Promise<void> {
+  private async loadDocumentRoot(docRoot: Parameters<typeof documentRootToDocumentState>[0], filePath: string, title?: string): Promise<void> {
     this.resetDocumentSession();
     this.statusBar?.setBusy(true, 'טוען מסמך...');
     const baseName = filePath.split(/[\\/]/).pop() || filePath;
-    const newState = documentRootToDocumentState(docRoot);
+    const newState = await documentRootToDocumentStateAsync(docRoot, (done, total) => {
+      if (total > 180) {
+        this.statusBar?.setBusy(true, `טוען מסמך (${done}/${total})...`);
+      }
+    });
     this.documentState = newState;
     this.currentFilePath = filePath;
     const displayTitle = title || docRoot.metadata?.title || baseName;
@@ -6970,6 +6987,7 @@ export class TypesetOkApp {
         ...buildCoverFieldsFromSettings(this.documentState.settings),
         lastSavedAt: new Date().toISOString()
       });
+      void this.captureVolumeInfoForRecent(filePath);
       this.showToast(tf('toastOpenFile', { path: displayTitle }));
     }).finally(() => {
       this.statusBar?.setBusy(false);
@@ -7020,8 +7038,10 @@ export class TypesetOkApp {
                 recentEntry.relativePath
               );
               if (resolved?.resolved && resolved.filePath) {
+                updateRecentProjectLocation(filePath, resolved.filePath, recentEntry.volumeSerial, recentEntry.relativePath);
                 const docRoot = await host.openDocument(resolved.filePath);
                 await this.loadDocumentRoot(docRoot, resolved.filePath, docRoot.metadata?.title || baseName);
+                void this.captureVolumeInfoForRecent(resolved.filePath);
                 return;
               }
             } catch {
@@ -7079,6 +7099,20 @@ export class TypesetOkApp {
     this.welcomeModal.hide();
     this.guidedTour?.startIfFirstTime(600);
     this.showToast(tf('toastOpenFile', { path: baseName }));
+  }
+
+  private async captureVolumeInfoForRecent(filePath: string): Promise<void> {
+    if (!filePath) return;
+    const host = getHostBridge();
+    if (!host.has('getPathVolumeInfo')) return;
+    try {
+      const info = await host.getPathVolumeInfo(filePath);
+      if (info && (info.volumeSerial || info.relativePath)) {
+        updateRecentProjectLocation(filePath, filePath, info.volumeSerial, info.relativePath);
+      }
+    } catch {
+      // Non-fatal: volume metadata is best-effort for USB relocation recovery.
+    }
   }
 
   public async promptAndImportDocument(explicitPath?: string): Promise<void> {
@@ -7269,6 +7303,7 @@ export class TypesetOkApp {
         ...buildCoverFieldsFromSettings(this.documentState.settings),
         lastSavedAt: new Date().toISOString()
       });
+      if (filePath) void this.captureVolumeInfoForRecent(filePath);
     }
 
     if (!options.quiet) {

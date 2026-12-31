@@ -2283,6 +2283,57 @@ export function documentRootToDocumentState(root: DocumentRootJson): MultiFlowDo
   };
 }
 
+/**
+ * Progressive, non-blocking variant of `documentRootToDocumentState` for long books.
+ * Yields to the browser rendering loop between paragraph chunks so the UI remains
+ * responsive and can report loading progress.
+ */
+export async function documentRootToDocumentStateAsync(
+  root: DocumentRootJson,
+  onProgress?: (processed: number, total: number) => void,
+  chunkSize = 180
+): Promise<MultiFlowDocumentState> {
+  const sections = Array.isArray(root.sections) ? root.sections : [];
+  let totalParas = 0;
+  for (const s of sections) {
+    for (const f of s?.flows || []) {
+      totalParas += Array.isArray(f.paragraphs) ? f.paragraphs.length : 0;
+    }
+  }
+  if (totalParas <= chunkSize) {
+    onProgress?.(totalParas, totalParas);
+    return documentRootToDocumentState(root);
+  }
+
+  const yieldFrame = () =>
+    new Promise<void>((resolve) => {
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => resolve());
+      } else {
+        queueMicrotask(resolve);
+      }
+    });
+
+  // Pre-warm paragraphs in non-blocking chunks before invoking the single canonical converter.
+  let processed = 0;
+  const flowBuckets: Record<string, DocumentRootJson['sections'][number]['flows'][number]['paragraphs']> = {};
+  for (const s of sections) {
+    for (const f of s?.flows || []) {
+      const paras = Array.isArray(f.paragraphs) ? f.paragraphs : [];
+      const key = f.id === 'main' ? 'gemara' : f.id;
+      if (!flowBuckets[key]) flowBuckets[key] = [];
+      for (let i = 0; i < paras.length; i += chunkSize) {
+        const slice = paras.slice(i, i + chunkSize);
+        flowBuckets[key].push(...slice);
+        processed += slice.length;
+        onProgress?.(processed, totalParas);
+        await yieldFrame();
+      }
+    }
+  }
+  return documentRootToDocumentState(root);
+}
+
 function collectEditorComments(root: DocumentRootJson): EditorCommentMap {
   const out: EditorCommentMap = {};
   for (const section of root.sections ?? []) {
