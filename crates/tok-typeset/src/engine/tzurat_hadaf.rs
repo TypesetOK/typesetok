@@ -222,13 +222,13 @@ impl TypesettingEngine {
         let has_primary = flow_specs.iter().any(|s| {
             s.role == FlowPlacementRole::Primary && sec.flows.iter().any(|f| f.id == s.flow_id)
         });
-        let has_comm = flow_specs.iter().any(|s| {
-            matches!(
-                s.role,
-                FlowPlacementRole::InnerSpine | FlowPlacementRole::OuterMargin
-            ) && sec.flows.iter().any(|f| f.id == s.flow_id)
+        let has_inner = flow_specs.iter().any(|s| {
+            s.role == FlowPlacementRole::InnerSpine && sec.flows.iter().any(|f| f.id == s.flow_id)
         });
-        has_primary && has_comm
+        let has_outer = flow_specs.iter().any(|s| {
+            s.role == FlowPlacementRole::OuterMargin && sec.flows.iter().any(|f| f.id == s.flow_id)
+        });
+        has_primary && has_inner && has_outer
     }
 
     fn prepare_tzurat_flow<'a>(
@@ -1264,8 +1264,8 @@ impl TypesettingEngine {
             page_frames.extend(fn_frames);
 
             let all_exhausted = !has_remaining_content(primary_flow, p_cur)
-                && inner_ref.map_or(true, |f| !has_remaining_content(f, in_cur))
-                && outer_ref.map_or(true, |f| !has_remaining_content(f, out_cur))
+                && inner_ref.is_none_or(|f| !has_remaining_content(f, in_cur))
+                && outer_ref.is_none_or(|f| !has_remaining_content(f, out_cur))
                 && fn_flows
                     .iter()
                     .zip(fn_curs.iter())
