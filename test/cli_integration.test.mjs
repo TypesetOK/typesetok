@@ -589,7 +589,11 @@ describe('Phase 4: Real Rust Typesetting Engine Connection (typeset-document & t
 
     const descriptors = layoutToPageDescriptors(emptyRustBoxes);
     assert.equal(descriptors.length, 1);
-    assert.ok(descriptors[0].htmlContent.includes('[אין טקסט בעמוד זה]'), 'Must render empty text indicator');
+    const html = descriptors[0].htmlContent;
+    assert.ok(
+      html.includes('tok-frame-empty') && (html.includes('[אין טקסט בעמוד זה]') || html.includes('[No text on this page]')),
+      'Must render empty text indicator'
+    );
   });
 
   test('CLI: tok-cli typeset-document emits valid PageLayoutBox JSON array with Hebrew lines', async () => {
