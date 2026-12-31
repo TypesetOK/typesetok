@@ -35,7 +35,7 @@ Opt-in AI and agent integration supporting the **v0.70 – v0.80 (AI Integration
    - Tools (17): `tok_get_capabilities`, `tok_validate_ir`, `tok_inspect_document`, `tok_apply_ir`, `tok_typeset_document`, `tok_render_pdf`, `tok_preflight`, `tok_proofread_sacred`, `tok_vocalize_text`, `tok_translate_text`, `tok_generate_toc`, `tok_generate_indexes`, `tok_create_document`, `tok_export_html`, `tok_render_page_preview`, `tok_get_layout_diagnostics`, `tok_list_installed_fonts`.
    - Resources (2): `tok://capabilities/ir`, `tok://capabilities/compact`.
 6. **External Translation API (`crates/tok-desktop/src/translator.rs`)**:
-   - `tok_translate_text` and the in-app `TranslateModal` delegate Hebrew/English translation to user-configured external APIs (with Windows DPAPI-encrypted key storage), sharing common types from `tok-core::translate` and DOCX/PDF text extraction from `tok-engine-service::doc_translate`.
+   - `tok_translate_text` and the in-app `TranslateModal` delegate Hebrew/English translation to user-configured external APIs (with Windows DPAPI-encrypted key storage), sharing common types from `tok-core::translate` and DOCX/PDF text extraction from `tok-engine-service::doc_translate`. An `OfflineLocal` provider scaffold (`translation_models` manifest discovery) also exists without bundled offline model weights.
 
 ## All 55 IR Operations (v3.0.0)
 

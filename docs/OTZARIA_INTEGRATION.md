@@ -13,7 +13,7 @@
      - `installed_protocol_missing`: נמצא קובץ הפעלה (למשל גרסה ניידת), אך הפרוטוקול אינו רשום.
      - `protocol_broken`: הפרוטוקול רשום, אך קובץ היעד חסר.
      - `not_installed`: לא נמצאה התקנה.
-   - מאמת ומפעיל קישורים עמוקים (`otzaria://open/book/...`, `otzaria://open/pdf/...`, `otzaria://open/detection?q=...`, `otzaria://open/search?q=...`) דרך מטפל הפרוטוקול של המערכת או הפעלה ישירה של קובץ ההפעלה הנייד.
+   - מאמת ומפעיל קישורים עמוקים (`otzaria://open/book/...`, `otzaria://open/pdf/...`, `otzaria://open/detection?q=...`, `otzaria://open/search?q=...`) דרך מטפל הפרוטוקול של המערכת או הפעלה ישירה של קובץ ההפעלה הנייד, ובנוסף מאמת ובודק רישום של הפרוטוקול `zayit://` (`zayit://book/...`, `zayit://search...`) ב-Registry דרך `tok_zayit_get_status`.
 
 2. **מנוע זיהוי מראי מקומות (`packages/tok-ui/src/services/otzariaRefDetector.ts`)**:
    - מפריד בין זיהוי תחבירי (Syntactic Detection) לבין אימות מקור אמיתי (Source Resolution).

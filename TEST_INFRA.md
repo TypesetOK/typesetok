@@ -8,12 +8,12 @@
 ## Feature Inventory & Test Mapping
 | # | Feature | Source (Requirement) | Tier 1 (Coverage) | Tier 2 (Boundary) | Tier 3 (Pairwise) | Tier 4 (Workload) |
 |---|---------|---------------------|:-----------------:|:-----------------:|:-----------------:|:-----------------:|
-| 1 | Hebrew text normalization & Niqqud | ORIGINAL_REQUEST §R2 | 5 | 5 | ✓ | ✓ |
-| 2 | Knuth-Plass line breaking & Justification | ORIGINAL_REQUEST §R2, §R3 | 5 | 5 | ✓ | ✓ |
-| 3 | Multi-stream Talmud layout (Gemara/Rashi/Tosafot) | ORIGINAL_REQUEST §R2 | 5 | 5 | ✓ | ✓ |
-| 4 | ISO PDF/X-1a export & PageBoxes | ORIGINAL_REQUEST §R2, §R4 | 5 | 5 | ✓ | ✓ |
-| 5 | Atomic .tok package save/open & Zip defense | ORIGINAL_REQUEST §R2, §R3 | 5 | 5 | ✓ | ✓ |
-| 6 | Desktop Shell (Tauri v2) & Story Editor synchronization | ORIGINAL_REQUEST §R2, §R3 | 5 | 5 | ✓ | ✓ |
+| 1 | Hebrew text normalization & Niqqud | ORIGINAL_REQUEST §R2 | 5 | 5 | Yes | Yes |
+| 2 | Knuth-Plass line breaking & Justification | ORIGINAL_REQUEST §R2, §R3 | 5 | 5 | Yes | Yes |
+| 3 | Multi-stream Talmud layout (Gemara/Rashi/Tosafot) | ORIGINAL_REQUEST §R2 | 5 | 5 | Yes | Yes |
+| 4 | ISO PDF/X-1a export & PageBoxes | ORIGINAL_REQUEST §R2, §R4 | 5 | 5 | Yes | Yes |
+| 5 | Atomic .tok package save/open & Zip defense | ORIGINAL_REQUEST §R2, §R3 | 5 | 5 | Yes | Yes |
+| 6 | Desktop Shell (Tauri v2) & Story Editor synchronization | ORIGINAL_REQUEST §R2, §R3 | 5 | 5 | Yes | Yes |
 
 ## Test Architecture
 - Test runner: `cmd /c node test/run_e2e_suite.mjs`

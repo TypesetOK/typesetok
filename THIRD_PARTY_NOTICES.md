@@ -19,7 +19,7 @@ This document provides a license inventory and attribution registry for **Typese
    - `LICENSE.md` v1.4 defines the Commercial Output Clause together with the explicit exceptions for At-Cost Typesetting (3.2(a)), Self-Authored Books (3.2(b)), and individual Professional Typesetting Labor (3.2(c)). Refer to `LICENSE.md` directly for the governing legal text.
    - Bundled font files in `assets/fonts/` are independently licensed under `SIL OFL-1.1` (see Section 4 below).
 3. **Section 14 (Third-Party Dependency Audit from `Cargo.lock` & `package-lock.json`):**
-   - **Rust (`cargo metadata --locked`, 537 third-party crates):** Zero GPL/AGPL/LGPL-only crates. Permissive licenses (`MIT`, `Apache-2.0`, `BSD-3-Clause`, `BSD-2-Clause`, `ISC`, `Zlib`, `BSL-1.0`, `Unicode-3.0`, `Unlicense`) plus **7 crates under `MPL-2.0`** (listed in Section 2 below) and dual/triple-licensed `r-efi` (`MIT OR Apache-2.0 OR LGPL-2.1-or-later`, used under `MIT`/`Apache-2.0`).
+   - **Rust (`Cargo.lock`, 550 third-party crates; 559 total with 9 workspace crates):** Zero GPL/AGPL/LGPL-only crates in the previous `cargo metadata --locked` audit (537 crates); permissive licenses (`MIT`, `Apache-2.0`, `BSD-3-Clause`, `BSD-2-Clause`, `ISC`, `Zlib`, `BSL-1.0`, `Unicode-3.0`, `Unlicense`) plus **7 crates under `MPL-2.0`** (listed in Section 2 below) and dual/triple-licensed `r-efi` (`MIT OR Apache-2.0 OR LGPL-2.1-or-later`, used under `MIT`/`Apache-2.0`). Newly added font-building crates (`write-fonts`, `kurbo`, `read-fonts`, `font-types`) are `MIT OR Apache-2.0`.
    - **npm (`package-lock.json`):** Permissive licenses (`MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `BlueOak-1.0.0`).
    - **MPL-2.0 Compliance:** MPL-2.0 permits commercial distribution and linking alongside proprietary or non-commercial code provided that MPL-2.0 copyright notices remain intact and any modified MPL-2.0 source files remain available under MPL-2.0. TypesetOK uses these crates unmodified.
 
@@ -40,6 +40,8 @@ Representative direct and core transitive crates resolved in `Cargo.lock`:
 | `rustybuzz` | `0.18.0` | `MIT` | Pure-Rust OpenType text shaping engine (`mark`, `mkmk`, `kern`, `liga`) |
 | `ttf-parser` | `0.24.1` | `MIT OR Apache-2.0` | TrueType/OpenType font table parser |
 | `skrifa` | `0.42.1` | `MIT OR Apache-2.0` | Modern OpenType font inspection utilities |
+| `write-fonts` | `0.30.0` | `MIT OR Apache-2.0` | OpenType/TrueType table writing for derived nikud fonts (`nikud_build`) |
+| `kurbo` | `0.11.3` | `Apache-2.0 OR MIT` | 2D glyph contour geometry transforms during font mark transfer |
 | `unicode-bidi` | `0.3.18` | `MIT OR Apache-2.0` | Unicode Bidirectional Algorithm (`UAX #9`) |
 | `unicode-normalization` | `0.1.25` | `MIT OR Apache-2.0` | Unicode NFC/NFD normalization |
 | `unicode-ccc` | `0.3.0` | `MIT/Apache-2.0` | Canonical Combining Class lookup tables |
@@ -94,6 +96,7 @@ Check `audit.toml` before each commercial release (`cargo audit`) to review igno
 | `onnxruntime-web` | `MIT` | Runs the vocalization model in a worker; its WebAssembly file ships with the app (license: [`LICENSE-onnxruntime.txt`](./assets/nakdimon/LICENSE-onnxruntime.txt)) |
 | `typescript` | `Apache-2.0` | TypeScript compiler and typechecker (`tsc`) |
 | `esbuild` | `MIT` | Bundle builder for `packages/tok-ui/dist/renderer.js` |
+| `jsdom` | `MIT` | DOM environment for frontend unit tests (`31.2.0`) |
 | Transitive build utilities | `MIT`, `ISC`, `BSD-2-Clause`, `BSD-3-Clause`, `Apache-2.0`, `BlueOak-1.0.0` | Build and test dependencies |
 
 ---

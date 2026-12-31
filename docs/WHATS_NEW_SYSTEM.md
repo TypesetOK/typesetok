@@ -33,6 +33,7 @@ packages/tok-ui/src/
 │   ├── changelogData.ts      # מאגר נתוני הגרסאות ההיסטוריות והנוכחיות בעברית ובאנגלית
 │   ├── updatesManager.ts     # שירות סטייט מרכזי: semver comparison, localStorage, unread tracking
 │   ├── updatePills.ts        # רכיבי UI קטנים: תגיות קטגוריה ובאדג'י גרסה
+│   ├── updatePrompt.ts       # חלון התראה והפעלת הורדה כשזמינה גרסה חדשה
 │   ├── ChangelogEntryCard.ts # כרטיס גרסה מפורט עבור רשימת העדכונים
 │   └── UpdatesBellButton.ts  # כפתור פעמון עדכונים עם אינדיקטור unread חי
 ├── components/
