@@ -94,6 +94,13 @@ export class CanvasPageRenderer {
     this.overlayCtx = this.overlayCanvas.getContext('2d');
 
     this.resize(widthPt, heightPt);
+    if (typeof document !== 'undefined' && document.fonts && typeof document.fonts.addEventListener === 'function') {
+      document.fonts.addEventListener('loadingdone', () => {
+        if (this.lastPage && this.canvas.isConnected) {
+          this.scheduleRepaint();
+        }
+      });
+    }
   }
 
   public getElements(): [HTMLCanvasElement, HTMLCanvasElement] {
@@ -150,7 +157,7 @@ export class CanvasPageRenderer {
       const size = placed && rh.font_size_pt ? rh.font_size_pt : 9;
       const family = placed && rh.font_family ? `"${rh.font_family}", "Frank Ruhl Libre", serif` : '"Frank Ruhl Libre", serif';
       ctx.fillStyle = placed ? '#000' : '#334155';
-      ctx.font = `400 ${size}pt ${family}`;
+      ctx.font = `400 ${size}px ${family}`;
       ctx.textBaseline = 'alphabetic';
       const headerY = placed ? rh.baseline_y! : Math.max(18, (rh.height_pt || 24) * 0.75);
       if (rh.text) {
@@ -319,7 +326,7 @@ export class CanvasPageRenderer {
           const weight = cell.is_header || row.is_header ? 700 : 400;
           const size = (cl.glyphs?.[0]?.height ?? 0) > 0 ? cl.glyphs![0].height : Math.max(7, cl.height * 0.76);
           const family = cl.fonts?.[0] || 'Frank Ruhl Libre';
-          ctx.font = `${weight} ${size}pt "${family}", "Frank Ruhl Libre", serif`;
+          ctx.font = `${weight} ${size}px "${family}", "Frank Ruhl Libre", serif`;
           ctx.fillStyle = '#0f172a';
           ctx.textBaseline = 'alphabetic';
           ctx.textAlign = cl.is_rtl ? 'right' : 'left';
@@ -344,11 +351,11 @@ export class CanvasPageRenderer {
     for (const run of runs) {
       const style = run.italic ? 'italic ' : '';
       const weight = run.font_weight || 400;
-      ctx.font = `${style}${weight} ${run.font_size_pt}pt "${run.font_family}", "Frank Ruhl Libre", serif`;
+      ctx.font = `${style}${weight} ${run.font_size_pt}px "${run.font_family}", "Frank Ruhl Libre", serif`;
       const fill = safeCssColor(run.color_css) || '#0f172a';
       ctx.fillStyle = fill;
       ctx.fillText(run.text, curX, baseY);
-      const measuredPt = ctx.measureText(run.text).width / PT_TO_PX;
+      const measuredPt = ctx.measureText(run.text).width;
       if (run.underline) {
         const ux1 = isRtl ? curX - measuredPt : curX;
         ctx.fillRect(ux1, baseY + 1.2, measuredPt, Math.max(0.5, run.font_size_pt * 0.055));
@@ -390,21 +397,50 @@ export class CanvasPageRenderer {
       ctx.fillRect(frameX + (line.x_offset || 0), baseY - line.height, line.width || 0, line.height);
     }
 
-    // Prefer exact GlyphBox coordinates when available (within active viewport)
+    // Prefer exact GlyphBox coordinates when available (within active viewport).
+    // Cluster Hebrew base letters with following combining marks so Canvas2D shapes niqqud cleanly.
+    // Note: ctx.setTransform scales by PT_TO_PX * dpr, so font sizes MUST be specified in px (= pt here).
     if (line.glyphs && line.glyphs.length > 0) {
+      const isCombMark = (ch: string) => /[\u0591-\u05C7\u05C8\u05C9\u0300-\u036F]/.test(ch);
       const fallbackFont = line.fonts?.[0] || 'Frank Ruhl Libre';
-      const defaultSize = line.glyphs[0].height > 0 ? line.glyphs[0].height : (line.height > 0 ? line.height * 0.78 : 11);
-      const isBold = line.is_drop_cap || fallbackFont.includes('Bold');
+      const sizedGlyph = line.glyphs.find((g) => g.height > 0 && g.character && !isCombMark(g.character));
+      const defaultSize = sizedGlyph ? sizedGlyph.height : (line.height > 0 ? line.height * 0.78 : 11);
+      const colorCache = (line.colors || []).map((c) => safeCssColor(colorJsonToCss(c)) || '#0f172a');
       ctx.textBaseline = 'alphabetic';
       ctx.textAlign = 'left';
 
-      for (const g of line.glyphs) {
+      for (let i = 0; i < line.glyphs.length; i++) {
+        const g = line.glyphs[i];
         const ch = g.character;
         if (!ch || ch === ' ') continue;
+        if (isCombMark(ch)) continue;
+
+        let text = ch;
+        let clusterEndX = g.x + (g.width || 0);
+        let j = i + 1;
+        while (j < line.glyphs.length) {
+          const nxt = line.glyphs[j];
+          const nch = nxt.character;
+          if (nch && isCombMark(nch) && (nxt.cluster === g.cluster || Math.abs(nxt.x - g.x) < defaultSize * 1.1)) {
+            text += nch;
+            if (nxt.x + (nxt.width || 0) > clusterEndX) {
+              clusterEndX = nxt.x + (nxt.width || 0);
+            }
+            j++;
+          } else {
+            break;
+          }
+        }
+        i = j - 1;
+
         const fontFamily = (g.font_index !== undefined && line.fonts?.[g.font_index]) || fallbackFont;
         const cleanFam = fontFamily.replace(/\s+Bold$/i, '');
-        ctx.fillStyle = '#0f172a';
-        ctx.font = `${isBold || fontFamily.includes('Bold') ? 700 : 400} ${defaultSize}pt "${cleanFam}", "Frank Ruhl Libre", serif`;
+        const weight = (line.is_drop_cap || fontFamily.includes('Bold') || g.fake_bold) ? 700 : 400;
+        const italic = g.italic ? 'italic ' : '';
+        const size = g.height > 0 ? g.height : defaultSize;
+        const fill = (g.color_index !== undefined && colorCache[g.color_index]) ? colorCache[g.color_index] : '#0f172a';
+        ctx.fillStyle = fill;
+        ctx.font = `${italic}${weight} ${size}px "${cleanFam}", "Frank Ruhl Libre", serif`;
 
         const gx = frameX + g.x;
         const gy = baseY + (g.y || 0);
@@ -412,10 +448,13 @@ export class CanvasPageRenderer {
           ctx.save();
           ctx.translate(gx, gy);
           ctx.scale(1 + g.stretch, 1);
-          ctx.fillText(ch, 0, 0);
+          ctx.fillText(text, 0, 0);
           ctx.restore();
         } else {
-          ctx.fillText(ch, gx, gy);
+          ctx.fillText(text, gx, gy);
+        }
+        if (g.underline && clusterEndX > g.x) {
+          ctx.fillRect(gx, gy + 1.1, Math.max(1, clusterEndX - g.x), Math.max(0.45, size * 0.055));
         }
       }
       return;
@@ -429,7 +468,7 @@ export class CanvasPageRenderer {
 
     if (line.text) {
       ctx.fillStyle = '#0f172a';
-      ctx.font = `${line.is_drop_cap ? 700 : 400} ${Math.max(9, line.height * 0.78)}pt "Frank Ruhl Libre", serif`;
+      ctx.font = `${line.is_drop_cap ? 700 : 400} ${Math.max(9, line.height * 0.78)}px "Frank Ruhl Libre", serif`;
       ctx.textBaseline = 'alphabetic';
       ctx.textAlign = line.is_rtl ? 'right' : 'left';
       const tx = line.is_rtl ? frameX + (line.x_offset || 0) + line.width : frameX + (line.x_offset || 0);

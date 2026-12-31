@@ -1,4 +1,5 @@
 import { getAppVersion } from './appInfo';
+import { remapSpansForVocalizedText } from './engine/nakdanLocal';
 import { getHostBridge } from './platform/hostBridge.js';
 import { hostSettings } from './platform/hostSettings.js';
 import { TopSystemBar, WorkspaceMode } from './components/TopSystemBar';
@@ -305,6 +306,8 @@ export class TypesetOkApp {
   private pages: PageDescriptor[] = [];
   private activePageIndex = 0;
   private activeFlowId: string | null = null;
+  private importedSourcePath = '';
+  private activeFontFamily = 'Frank Ruhl Libre';
   private wordCountTimer: ReturnType<typeof setTimeout> | null = null;
   private repaginateTimer: ReturnType<typeof setTimeout> | null = null;
   private latestTypesetRequestId = 0;
@@ -958,7 +961,10 @@ export class TypesetOkApp {
         }
 
         const patch: any = {};
-        if (typo.fontFamily) patch.fontFamily = typo.fontFamily;
+        if (typo.fontFamily) {
+          patch.fontFamily = typo.fontFamily;
+          this.syncActiveFontAcrossViews(typo.fontFamily);
+        }
         if (typo.fontSizePt) patch.fontSizePt = typo.fontSizePt;
         if (typo.fontWeight) patch.fontWeight = typo.fontWeight;
         if (typo.lineHeightPt) patch.lineHeightPt = typo.lineHeightPt;
@@ -3598,11 +3604,32 @@ export class TypesetOkApp {
     this.showToast(tf('textCleanupToastSuccess', { count: totalChanges }));
   }
 
+  private resolveActiveDocumentFont(): string {
+    const activeKey = this.activeFlowId || 'gemara';
+    const paras = this.documentState?.flows?.[activeKey] || [];
+    const sel = this.storyEditor?.getStorySelection();
+    const selPara = sel ? paras.find((x) => x.id === sel.paraId) : undefined;
+    const styleId = selPara?.styleId || paras[0]?.styleId;
+    const styleFont = styleId ? this.documentState?.styles?.[styleId]?.fontFamily : undefined;
+    return selPara?.patch?.fontFamily || styleFont || this.activeFontFamily || 'Frank Ruhl Libre';
+  }
+
+  private syncActiveFontAcrossViews(fontFamily: string): void {
+    const clean = (fontFamily || '').trim();
+    if (!clean) return;
+    this.activeFontFamily = clean;
+    this.storyEditor?.setFontFamily?.(clean);
+    this.inlineStoryEditor?.setFontFamily?.(clean);
+    this.nakdanModalInstance?.setFontFamily?.(clean);
+  }
+
   public openNakdanModal(): void {
     const activeKey = this.activeFlowId || 'gemara';
+    const fontFamily = this.resolveActiveDocumentFont();
     this.nakdanModal.show({
       activeFlowId: activeKey,
       activeFlowDisplayName: this.flowDisplayName(activeKey),
+      fontFamily,
       getParagraphs: (scope) => {
         if (scope === 'activeFlow') {
           const paras = this.storyEditor
@@ -3640,7 +3667,11 @@ export class TypesetOkApp {
         : (this.documentState.flows[flowId] || []);
       const updated = cur.map((p, idx) => {
         const nextText = paraMap.get(idx);
-        return nextText !== undefined ? { ...p, text: nextText } : p;
+        if (nextText === undefined) return p;
+        const nextSpans = p.spans && p.spans.length > 0
+          ? remapSpansForVocalizedText(p.text || '', nextText, p.spans)
+          : p.spans;
+        return { ...p, text: nextText, spans: nextSpans };
       });
       if (flowId === this.activeFlowId && this.storyEditor) {
         this.storyEditor.executeTransaction(t('nakdanTitle'), () => {
@@ -5523,6 +5554,11 @@ export class TypesetOkApp {
       } else if (paraPatch) {
         activeEditor.setParagraphPatch(sel.paraId, paraPatch);
       }
+      if (paraPatch?.fontFamily) {
+        this.syncActiveFontAcrossViews(paraPatch.fontFamily);
+      } else if (charFmt?.fontFamily) {
+        this.syncActiveFontAcrossViews(charFmt.fontFamily);
+      }
       this.updateFormattingToolbarState();
       this.syncAndScheduleRepaginate();
       return;
@@ -5554,6 +5590,9 @@ export class TypesetOkApp {
         }
       } else if (paraPatch) {
         targetPara.patch = { ...(targetPara.patch || {}), ...paraPatch };
+      }
+      if (paraPatch?.fontFamily) {
+        this.syncActiveFontAcrossViews(paraPatch.fontFamily);
       }
 
       if (flowId === this.activeFlowId && this.storyEditor) {
@@ -5951,6 +5990,7 @@ export class TypesetOkApp {
    * Resets active asynchronous operations, timers, and editor state prior to loading a new document session.
    */
   public resetDocumentSession(): void {
+    this.importedSourcePath = '';
     this.writingGoal.rebase();
     this.lineQualityBar?.close();
     this.cancelPendingRepaginate();
@@ -6083,13 +6123,19 @@ export class TypesetOkApp {
 
       if (host.has('saveDocument')) {
         try {
+          const prevSourcePath = this.importedSourcePath || (this.currentFilePath && !/\.tok$/i.test(this.currentFilePath) ? this.currentFilePath : '');
           await host.saveDocument({ document: docRoot, filePath: targetPath, assetsFrom: this.currentFilePath || undefined });
           this.currentFilePath = targetPath;
+          this.importedSourcePath = '';
           this.documentTitle = this.documentTitle || baseName.replace(/\.tok$/i, '');
           this.setDirty(false);
           this.showDocumentTitle(this.documentTitle, false);
+          if (prevSourcePath && prevSourcePath !== targetPath) {
+            removeRecentProject(prevSourcePath);
+          }
+          const displayTokName = `${this.documentTitle.replace(/\.tok$/i, '').trim() || baseName.replace(/\.tok$/i, '')}.tok`;
           addRecentProject({
-            name: baseName,
+            name: displayTokName,
             path: targetPath,
             pages: this.pages.length || 1,
             template: resolveTemplateIndex(this.documentState.templateType),
@@ -6484,6 +6530,7 @@ export class TypesetOkApp {
   ): void {
     this.resetDocumentSession();
     this.documentTitle = result.title;
+    this.importedSourcePath = filePath && !/\.tok$/i.test(filePath) ? filePath : '';
     this.currentFilePath = filePath || '';
     this.hasOpenDocument = true;
     this.workbench?.setAttribute('data-has-document', 'true');
@@ -6520,17 +6567,21 @@ export class TypesetOkApp {
     this.structureBar.setActivePage(0);
     this.repaginateAndSync(true);
 
-    addRecentProject({
-      name: (this.documentTitle || 'imported') + '.tok',
-      path: filePath,
-      pages: this.pages.length || 1,
-      template: resolveTemplateIndex(activeTemplate),
-      templateId: activeTemplate,
-      templateName: this.documentState.settings?.customTemplateName,
-      author: this.documentState.settings?.author,
-      ...buildCoverFieldsFromSettings(this.documentState.settings),
-      lastSavedAt: new Date().toISOString()
-    });
+    // Only register real .tok files in Recent Projects here; imported source files (.docx/.md/.txt)
+    // are added once saved as .tok so Recent Projects never shows duplicate source + .tok entries.
+    if (!filePath || /\.tok$/i.test(filePath)) {
+      addRecentProject({
+        name: (this.documentTitle || 'imported') + '.tok',
+        path: filePath,
+        pages: this.pages.length || 1,
+        template: resolveTemplateIndex(activeTemplate),
+        templateId: activeTemplate,
+        templateName: this.documentState.settings?.customTemplateName,
+        author: this.documentState.settings?.author,
+        ...buildCoverFieldsFromSettings(this.documentState.settings),
+        lastSavedAt: new Date().toISOString()
+      });
+    }
 
     if (!options.quiet) {
       const batchMeta = result as BatchImportResult;
@@ -7427,7 +7478,7 @@ export class TypesetOkApp {
   }
 
   public async renameDocument(newTitle: string): Promise<void> {
-    const trimmed = newTitle.trim();
+    const trimmed = newTitle.trim().replace(/\.tok$/i, '').trim();
     if (!trimmed || trimmed === this.documentTitle) return;
     const oldTitle = this.documentTitle;
     const oldPath = this.currentFilePath;
