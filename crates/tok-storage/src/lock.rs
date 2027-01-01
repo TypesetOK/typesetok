@@ -55,9 +55,12 @@ fn is_process_alive(pid: u32) -> bool {
     }
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let needle = format!("\"{pid}\"");
         std::process::Command::new("tasklist")
             .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+            .creation_flags(CREATE_NO_WINDOW)
             .output()
             .is_ok_and(|out| {
                 out.status.success() && String::from_utf8_lossy(&out.stdout).contains(&needle)
