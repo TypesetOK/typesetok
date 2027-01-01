@@ -74,10 +74,16 @@ describe('Tier 3: Cross-Feature Combinations (Pairwise = 6 Tests)', () => {
     assert.ok(rashiFrame && rashiFrame.lines.length >= 1, 'Rashi frame must contain lines');
     assert.ok(tosafotFrame && tosafotFrame.lines.length >= 1, 'Tosafot frame must contain lines');
 
-    // Verify non-overlapping column bounds
-    assert.ok(gemaraFrame.rect.x + gemaraFrame.rect.width <= rashiFrame.rect.x + 0.1 ||
-              rashiFrame.rect.x + rashiFrame.rect.width <= gemaraFrame.rect.x + 0.1,
-              'Columns must not overlap');
+    // Verify non-overlapping 2D frame bounds (supports Vilna top-bridge Tzurat HaDaf)
+    for (let i = 0; i < p0.frames.length; i++) {
+      for (let j = i + 1; j < p0.frames.length; j++) {
+        const a = p0.frames[i].rect;
+        const b = p0.frames[j].rect;
+        const overlapX = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+        const overlapY = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+        assert.ok(!(overlapX > 0.1 && overlapY > 0.1), 'Columns must not overlap');
+      }
+    }
   });
 
   it('P2: Knuth-Plass Justification + ISO PDF/X Font Subsetting: Justified lines export with ToUnicode CMap and PrePress PageBoxes', async () => {

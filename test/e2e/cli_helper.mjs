@@ -155,7 +155,7 @@ export async function loadTs(relPath) {
     entryPoints: [path.join(rootDir, relPath)],
     bundle: true,
     format: 'esm',
-    platform: 'neutral',
+    platform: 'node',
     outfile,
     logLevel: 'silent',
   });

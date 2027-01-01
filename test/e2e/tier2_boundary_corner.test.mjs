@@ -447,8 +447,21 @@ describe('Tier 2: Boundary & Corner Cases (30 Tests across 6 Categories)', () =>
         title: 'Fallback Font PDF',
         templateType: 'prose',
         flows: {
-          main: [{ id: 'p-fb-1', styleId: 'non-existent-font-style', text: 'טקסט עם גופן לא קיים במערכת.' }]
+          main: [{ styleId: 'non-existent-font-style', text: 'טקסט עם גופן לא קיים במערכת.' }]
         }
+      });
+      doc.paragraph_styles.push({
+        ...doc.paragraph_styles[0],
+        id: 'missing-family-style',
+        name: 'Missing Family',
+        font_family: 'CompletelyFakeFont_99999'
+      });
+      doc.sections[0].flows[0].paragraphs.push({
+        id: '01J00000000000000000000001',
+        index: 'a00002',
+        style_id: 'missing-family-style',
+        text: 'טקסט עם משפחת גופן לא קיימת.',
+        style_patches: []
       });
       const inJson = createTempPath('b4_fontfb_in_', '.json');
       const outPdf = createTempPath('b4_fontfb_out_', '.pdf');

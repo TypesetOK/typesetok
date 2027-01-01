@@ -86,20 +86,26 @@ describe('Tier 4: Real-World Application Scenarios (5 Workload Tests)', () => {
     const pages = JSON.parse(fs.readFileSync(outJson, 'utf-8'));
     assert.ok(pages.length >= 1, 'Must emit Talmud page');
     const page0 = pages[0];
-    assert.equal(page0.frames.length, 3, 'Talmud page must have exactly 3 frames');
+    assert.ok(page0.frames.length >= 3, 'Talmud page must have at least 3 frames (bridge + expansion bands allowed)');
 
-    const gemaraFrame = page0.frames.find((f) => f.flow_id === 'gemara');
-    const rashiFrame = page0.frames.find((f) => f.flow_id === 'rashi');
-    const tosafotFrame = page0.frames.find((f) => f.flow_id === 'tosafot');
+    const linesFor = (ids) => page0.frames
+      .filter((f) => ids.includes(f.flow_id))
+      .reduce((sum, f) => sum + f.lines.length, 0);
 
-    assert.ok(gemaraFrame && gemaraFrame.lines.length >= 2, 'Gemara frame must contain lines');
-    assert.ok(rashiFrame && rashiFrame.lines.length >= 2, 'Rashi frame must contain lines');
-    assert.ok(tosafotFrame && tosafotFrame.lines.length >= 2, 'Tosafot frame must contain lines');
+    assert.ok(linesFor(['gemara', 'gemara_expansion']) >= 2, 'Gemara frames must contain lines');
+    assert.ok(linesFor(['rashi']) >= 2, 'Rashi frame must contain lines');
+    assert.ok(linesFor(['tosafot']) >= 2, 'Tosafot frame must contain lines');
 
-    // Verify non-overlapping columns
-    const columns = [gemaraFrame, rashiFrame, tosafotFrame].sort((a, b) => a.rect.x - b.rect.x);
-    assert.ok(columns[0].rect.x + columns[0].rect.width <= columns[1].rect.x + 0.1);
-    assert.ok(columns[1].rect.x + columns[1].rect.width <= columns[2].rect.x + 0.1);
+    // Verify non-overlapping 2D bounds across all emitted frames
+    for (let i = 0; i < page0.frames.length; i++) {
+      for (let j = i + 1; j < page0.frames.length; j++) {
+        const a = page0.frames[i].rect;
+        const b = page0.frames[j].rect;
+        const overlapX = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+        const overlapY = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+        assert.ok(!(overlapX > 0.1 && overlapY > 0.1), `Frames ${page0.frames[i].flow_id} and ${page0.frames[j].flow_id} must not overlap`);
+      }
+    }
 
     // 2. Render to ISO PDF/X-1a
     const pdfRes = await execTokCli(['render-pdf', inJson, outPdf]);

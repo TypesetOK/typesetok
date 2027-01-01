@@ -310,16 +310,22 @@ describe('Tier 1: Feature Coverage (30 Tests across 6 Features)', () => {
       const frames = pages[0].frames;
       assert.equal(frames.length, 3);
 
-      // Verify each frame has positive area and distinct X bounds
+      // Verify each frame has positive area (single-line commentary bridge is ~15.5pt tall)
       for (const f of frames) {
         assert.ok(f.rect.width > 50, `Frame ${f.flow_id} width must be positive (>50pt)`);
-        assert.ok(f.rect.height > 20, `Frame ${f.flow_id} height must be positive (>20pt)`);
+        assert.ok(f.rect.height > 10, `Frame ${f.flow_id} height must be positive (>10pt)`);
       }
 
-      // Check non-overlapping horizontal positions
-      const sortedByX = [...frames].sort((a, b) => a.rect.x - b.rect.x);
-      assert.ok(sortedByX[0].rect.x + sortedByX[0].rect.width <= sortedByX[1].rect.x + 0.1, 'Column 0 and 1 must not overlap');
-      assert.ok(sortedByX[1].rect.x + sortedByX[1].rect.width <= sortedByX[2].rect.x + 0.1, 'Column 1 and 2 must not overlap');
+      // Check non-overlapping 2D bounds across all frames (supports Vilna top-bridge Tzurat HaDaf)
+      for (let i = 0; i < frames.length; i++) {
+        for (let j = i + 1; j < frames.length; j++) {
+          const a = frames[i].rect;
+          const b = frames[j].rect;
+          const overlapX = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+          const overlapY = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+          assert.ok(!(overlapX > 0.1 && overlapY > 0.1), `Frames ${frames[i].flow_id} and ${frames[j].flow_id} must not overlap`);
+        }
+      }
     });
 
     it('F3.3: Hebrew Gematria folio assignment on multi-stream pages', async () => {
