@@ -616,7 +616,7 @@ impl TypesettingEngine {
             let is_spine_right = if is_doc_rtl {
                 current_page_num % 2 == 1
             } else {
-                current_page_num % 2 == 0
+                current_page_num.is_multiple_of(2)
             };
             let spread_side = if is_spine_right {
                 SpreadSide::Verso
