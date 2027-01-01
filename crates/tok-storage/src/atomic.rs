@@ -12,7 +12,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 ///
 /// `write` receives the temporary file and must return it once done (so
 /// wrappers such as `ZipWriter` can hand it back after finishing).
-pub(crate) fn write_atomic<F>(dest: &Path, write: F) -> Result<(), StorageError>
+fn backup_path_for(dest: &Path, suffix: &str) -> PathBuf {
+    let mut os = dest.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+fn write_temp_and_replace<F>(dest: &Path, create_backup: bool, write: F) -> Result<(), StorageError>
 where
     F: FnOnce(File) -> Result<File, StorageError>,
 {
@@ -38,6 +44,38 @@ where
     if let Err(e) = written {
         let _ = fs::remove_file(&tmp_path);
         return Err(e);
+    }
+
+    // Rotate backups only after the new payload is fully written and synced to disk,
+    // using `<dest>.bak` / `<dest>.bak.1` so unrelated sibling `<stem>.bak` files are
+    // never overwritten and `.tok`/`.tokbook` backups cannot collide.
+    if create_backup && dest.exists() {
+        let bak1 = backup_path_for(dest, ".bak");
+        let bak2 = backup_path_for(dest, ".bak.1");
+        let tmp_bak = parent.join(format!(
+            ".{}.bak_tmp_{}",
+            file_name,
+            tok_core::id::Ulid::new()
+        ));
+        if let Err(e) = fs::copy(dest, &tmp_bak).and_then(|_| {
+            fs::OpenOptions::new()
+                .write(true)
+                .open(&tmp_bak)
+                .and_then(|f| f.sync_all())?;
+            Ok(())
+        }) {
+            let _ = fs::remove_file(&tmp_bak);
+            let _ = fs::remove_file(&tmp_path);
+            return Err(StorageError::Io(e));
+        }
+        if bak1.exists() {
+            let _ = fs::rename(&bak1, &bak2);
+        }
+        if let Err(e) = fs::rename(&tmp_bak, &bak1) {
+            let _ = fs::remove_file(&tmp_bak);
+            let _ = fs::remove_file(&tmp_path);
+            return Err(StorageError::AtomicSaveFailed(e.to_string()));
+        }
     }
 
     // `fs::rename` replaces an existing destination atomically on every
@@ -79,6 +117,13 @@ where
     Ok(())
 }
 
+pub(crate) fn write_atomic<F>(dest: &Path, write: F) -> Result<(), StorageError>
+where
+    F: FnOnce(File) -> Result<File, StorageError>,
+{
+    write_temp_and_replace(dest, false, write)
+}
+
 /// Writes `dest` atomically, optionally rotating the previous version into `<dest>.bak`
 /// (and shifting any previous `.bak` to `.bak.1` for 2-generation rolling backup).
 pub(crate) fn write_atomic_with_backup<F>(
@@ -89,15 +134,7 @@ pub(crate) fn write_atomic_with_backup<F>(
 where
     F: FnOnce(File) -> Result<File, StorageError>,
 {
-    if create_backup && dest.exists() {
-        let bak1 = dest.with_extension("bak");
-        let bak2 = dest.with_extension("bak.1");
-        if bak1.exists() {
-            let _ = fs::rename(&bak1, &bak2);
-        }
-        fs::copy(dest, &bak1)?;
-    }
-    write_atomic(dest, write)
+    write_temp_and_replace(dest, create_backup, write)
 }
 
 /// Current UTC time as an RFC 3339 timestamp (`YYYY-MM-DDTHH:MM:SSZ`).
@@ -171,5 +208,50 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(fs::read(&dest).unwrap(), b"old");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn backup_uses_full_filename_and_preserves_siblings() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("book.tok");
+        let sibling = dir.path().join("book.bak");
+        fs::write(&sibling, b"unrelated").unwrap();
+
+        for content in [&b"v1"[..], b"v2", b"v3"] {
+            write_atomic_with_backup(&dest, true, |mut f| {
+                f.write_all(content)?;
+                Ok(f)
+            })
+            .unwrap();
+        }
+
+        assert_eq!(fs::read(&dest).unwrap(), b"v3");
+        assert_eq!(fs::read(dir.path().join("book.tok.bak")).unwrap(), b"v2");
+        assert_eq!(fs::read(dir.path().join("book.tok.bak.1")).unwrap(), b"v1");
+        assert_eq!(fs::read(&sibling).unwrap(), b"unrelated");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 4);
+    }
+
+    #[test]
+    fn failed_write_with_backup_preserves_existing_backups_and_dest() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("book.tok");
+
+        for content in [&b"v1"[..], b"v2", b"v3"] {
+            write_atomic_with_backup(&dest, true, |mut f| {
+                f.write_all(content)?;
+                Ok(f)
+            })
+            .unwrap();
+        }
+
+        let result = write_atomic_with_backup(&dest, true, |_| {
+            Err(StorageError::CorruptedPackage("disk full".to_string()))
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&dest).unwrap(), b"v3");
+        assert_eq!(fs::read(dir.path().join("book.tok.bak")).unwrap(), b"v2");
+        assert_eq!(fs::read(dir.path().join("book.tok.bak.1")).unwrap(), b"v1");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
     }
 }
