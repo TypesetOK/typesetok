@@ -29,7 +29,6 @@
 | [`LICENSE.md`](../LICENSE.md) | נוסח הרישיון המשפטי `TOK-NCCL v1.4` |
 | [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) | פירוט רישיונות וזכויות יוצרים של ספריות צד-שלישי וגופנים |
 | [`TEST_INFRA.md`](../TEST_INFRA.md) | אפיון תשתית בדיקות ה-E2E (4 שכבות כיסוי) |
-| [`TYPESetting_CAPABILITY_AUDIT.md`](../TYPESetting_CAPABILITY_AUDIT.md) | דוח ביקורת יכולות עימוד ובדיקות תואמות |
 
 ---
 

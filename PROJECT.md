@@ -63,7 +63,7 @@ TypesetOK הינה תוכנת DTP (עימוד וסדר דפוס) שולחנית 
 | M3 | Functional Bug Fixes & Integrity Alignment | Keystroke loss fix, frame alignment, layer controls, remove fake standard claims, sacred names | M1 | DONE (`getStory(true)` flush, `frameAlignment.ts`, layer visibility/lock, canonical Hebrew normalization, `DivineNameShieldPlugin` & `HebrewGrepAcronymPlugin`) |
 | M4 | Dead Code Removal & Architectural Refactoring | `tok-canvas` cleanup, orphaned crates resolution, DOM virtualization, test suite cleanup | M2, M3 | DONE (`PageDomVirtualizer` wired to `SpreadCanvas`, `tok-plugin-host` wired to `tok-cli`, `frontend.test.mjs` mock cleanup) |
 | M5 | Documentation, License Audit & Hebrew Report | README.md rewrite, license audit, copyright notices, Hebrew summary report | M4 | DONE (`README.md` rewritten, `THIRD_PARTY_NOTICES.md` created, `@vivliostyle/core` phantom refs removed) |
-| E2E | E2E Testing Track | Requirement-driven opaque-box test harness & Tiers 1-4 test suite | M1 | DONE (`TEST_READY.md` published, 71/71 tests passing) |
+| E2E | E2E Testing Track | Requirement-driven opaque-box test harness & Tiers 1-4 test suite | M1 | DONE (71/71 tests passing) |
 | M6 | Final Verification & Adversarial Coverage Hardening | 100% E2E test pass + full Rust/TS/Integration verification | E2E, M5 | DONE (430 Rust tests + 198 npm tests + 71 E2E tests = 699/699 passing) |
 
 ---
