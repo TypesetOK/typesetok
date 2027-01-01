@@ -68,7 +68,7 @@ export function openUpdateAvailableDialog(res: any): void {
   const fileName = String(res.downloadFileName || 'קובץ העדכון');
   const fileSize = Number(res.downloadSize || 0);
   const sizeLabel = fileSize > 0 ? `${(fileSize / (1024 * 1024)).toFixed(1)} MB` : 'הגודל לא ידוע';
-  const kindLabel = res.downloadKind === 'portable' ? 'גרסה ניידת · ZIP' : 'מתקין רגיל · Windows';
+  const kindLabel = 'מתקין רגיל · Windows';
   const fileMeta = el('div', 'tok-update-file-meta');
   fileMeta.appendChild(el('div', 'tok-update-file-name', undefined, fileName));
   fileMeta.appendChild(el('div', 'tok-update-file-info', undefined, `${kindLabel} · ${sizeLabel}`));

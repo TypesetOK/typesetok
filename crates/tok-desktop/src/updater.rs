@@ -252,74 +252,14 @@ fn build_native_tls_client() -> Result<reqwest::Client, String> {
         .map_err(|e| e.to_string())
 }
 
-/// True only when this executable belongs to the Inno Setup installation.
-/// Portable ZIP copies have no uninstall registration and therefore remain portable.
-#[cfg(windows)]
-pub fn is_installed_desktop() -> bool {
-    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
-    use winreg::RegKey;
-
-    const UNINSTALL_KEYS: [&str; 2] = [
-        r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{E1B385C9-5D8A-4A73-98FB-364F36AA8C80}_is1",
-        r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{E1B385C9-5D8A-4A73-98FB-364F36AA8C80}_is1",
-    ];
-    let Ok(executable) = std::env::current_exe() else {
-        return false;
-    };
-    let executable = executable.canonicalize().unwrap_or(executable);
-    let exec_norm = executable
-        .to_string_lossy()
-        .trim_start_matches(r"\\?\")
-        .to_ascii_lowercase();
-
-    [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER].iter().any(|root| {
-        UNINSTALL_KEYS.iter().any(|subkey| {
-            let Ok(key) = RegKey::predef(*root).open_subkey(subkey) else {
-                return false;
-            };
-            ["InstallLocation", "Inno Setup: App Path"]
-                .iter()
-                .any(|value_name| {
-                    let Ok(raw) = key.get_value::<String, _>(value_name) else {
-                        return false;
-                    };
-                    let trimmed = raw.trim().trim_matches('"');
-                    if trimmed.is_empty() {
-                        return false;
-                    }
-                    let dir = PathBuf::from(trimmed);
-                    let dir = dir.canonicalize().unwrap_or(dir);
-                    if executable.starts_with(&dir) {
-                        return true;
-                    }
-                    let dir_norm = dir
-                        .to_string_lossy()
-                        .trim_start_matches(r"\\?\")
-                        .trim_end_matches(['\\', '/'])
-                        .to_ascii_lowercase();
-                    !dir_norm.is_empty() && exec_norm.starts_with(&format!("{dir_norm}\\"))
-                })
-        })
-    })
-}
-#[cfg(not(windows))]
-pub fn is_installed_desktop() -> bool {
-    false
-}
-
 fn select_desktop_update_asset<'a>(
     assets: &'a [serde_json::Value],
     version: &str,
-    installed: bool,
 ) -> Option<&'a serde_json::Value> {
-    let candidates: Vec<String> = if installed {
-        vec![
-            format!("TypesetOK-v{version}-Setup.exe"),
-            format!("TypesetOK-v{version}-Setup-x64.exe"),
-        ]
-    } else {
-        vec![format!("TypesetOK-v{version}-windows-desktop-app.zip")]
-    };
+    let candidates = [
+        format!("TypesetOK-v{version}-Setup.exe"),
+        format!("TypesetOK-v{version}-Setup-x64.exe"),
+    ];
     for expected in &candidates {
         if let Some(found) = assets.iter().find(|asset| {
             let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
@@ -340,7 +280,7 @@ fn select_current_platform_update_asset<'a>(
     assets: &'a [serde_json::Value],
     version: &str,
 ) -> Option<&'a serde_json::Value> {
-    select_desktop_update_asset(assets, version, is_installed_desktop())
+    select_desktop_update_asset(assets, version)
 }
 
 #[cfg(not(windows))]
@@ -472,12 +412,8 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         .map(|s| s.to_string())
         .unwrap_or_else(releases_page);
 
-    // The desktop app must never select an arbitrary EXE from the release.
-    // Installed copies use the standard installer; portable copies use the
-    // portable desktop ZIP. The offline WebView2 installer is intentionally
-    // excluded from the in-app update channel.
-    let installed = is_installed_desktop();
-    let download_kind = if installed { "installer" } else { "portable" };
+    // Only the standard Windows installer is supported by the in-app updater.
+    let download_kind = "installer";
     let selected_asset = json
         .get("assets")
         .and_then(|v| v.as_array())
@@ -832,16 +768,9 @@ pub async fn download_update<R: Runtime>(
     }
     drop(file);
 
-    // Basic format validation: PE header for installers, ZIP directory and app
-    // executable for portable bundles. This is not a cryptographic signature.
+    // Basic format validation: PE header for Windows installers. This is not a cryptographic signature.
     let lower_name = safe_name.to_ascii_lowercase();
-    let valid_payload = if lower_name.ends_with(".exe") {
-        has_pe_magic_header(&tmp_path)
-    } else if lower_name.ends_with(".zip") {
-        has_valid_portable_zip(&tmp_path)
-    } else {
-        false
-    };
+    let valid_payload = lower_name.ends_with(".exe") && has_pe_magic_header(&tmp_path);
     if !valid_payload {
         let _ = fs::remove_file(&tmp_path);
         return DownloadUpdateResult {
@@ -998,44 +927,6 @@ pub fn has_pe_magic_header(file_path: &Path) -> bool {
         .and_then(|mut f| f.read_exact(&mut magic))
         .is_ok()
         && &magic == b"MZ"
-}
-
-/// Validate the portable archive structure without extracting it. Extraction is
-/// deliberately left to the user after closing the running portable application.
-pub fn has_valid_portable_zip(file_path: &Path) -> bool {
-    let Ok(file) = File::open(file_path) else {
-        return false;
-    };
-    let Ok(mut archive) = zip::ZipArchive::new(file) else {
-        return false;
-    };
-    let mut has_app_executable = false;
-    for index in 0..archive.len() {
-        let Ok(entry) = archive.by_index(index) else {
-            return false;
-        };
-        let Ok(name) = entry.name() else {
-            return false;
-        };
-        let name: &str = name.as_ref();
-        let path = Path::new(name);
-        if path.is_absolute()
-            || path.components().any(|part| {
-                matches!(
-                    part,
-                    std::path::Component::ParentDir | std::path::Component::Prefix(_)
-                )
-            })
-        {
-            return false;
-        }
-        if name.eq_ignore_ascii_case("TypesetOK.exe")
-            || name.to_ascii_lowercase().ends_with("/typesetok.exe")
-        {
-            has_app_executable = true;
-        }
-    }
-    has_app_executable
 }
 
 #[allow(dead_code)]
@@ -1298,241 +1189,6 @@ fn verify_offline_update_signature_if_configured(file_path: &Path) -> Result<(),
     }
 }
 
-#[cfg(windows)]
-fn copy_dir_replace_locked(src: &Path, dst: &Path) -> Result<(), String> {
-    fs::create_dir_all(dst).map_err(|e| e.to_string())?;
-    for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let src_path = entry.path();
-        let dst_path = dst.join(entry.file_name());
-        if src_path.is_dir() {
-            copy_dir_replace_locked(&src_path, &dst_path)?;
-        } else {
-            if dst_path.exists() {
-                let backup = dst_path.with_extension(format!(
-                    "{}.tok_old",
-                    dst_path
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .unwrap_or("bin")
-                ));
-                let _ = fs::remove_file(&backup);
-                // Windows allows renaming a running .exe/.dll while it is mapped in memory.
-                if let Err(rename_err) = fs::rename(&dst_path, &backup) {
-                    if fs::copy(&src_path, &dst_path).is_err() {
-                        return Err(format!(
-                            "Failed replacing {}: {rename_err}",
-                            dst_path.display()
-                        ));
-                    }
-                    continue;
-                }
-            }
-            fs::copy(&src_path, &dst_path).map_err(|e| {
-                format!(
-                    "Failed copying {} to {}: {e}",
-                    src_path.display(),
-                    dst_path.display()
-                )
-            })?;
-        }
-    }
-    Ok(())
-}
-
-#[cfg(windows)]
-fn cleanup_stale_update_backups(dir: &Path) {
-    if let Ok(entries) = fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_file()
-                && path
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|e| e.eq_ignore_ascii_case("tok_old"))
-            {
-                let _ = fs::remove_file(&path);
-            }
-        }
-    }
-}
-
-fn extract_portable_zip_to_staging(zip_path: &Path, staging_dir: &Path) -> Result<(), String> {
-    const MAX_ZIP_ENTRIES: usize = 20_000;
-    const MAX_ENTRY_BYTES: u64 = 250 * 1024 * 1024;
-    const MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
-
-    let file = File::open(zip_path).map_err(|e| e.to_string())?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
-    if archive.len() > MAX_ZIP_ENTRIES {
-        return Err("קובץ הארכיון מכיל יותר מדי קבצים".to_string());
-    }
-
-    let mut top_dirs: HashSet<String> = HashSet::new();
-    let mut has_root_file = false;
-    for index in 0..archive.len() {
-        let entry = archive.by_index(index).map_err(|e| e.to_string())?;
-        let name = entry
-            .name()
-            .map_err(|_| "קובץ הארכיון מכיל שם קובץ לא תקין".to_string())?;
-        let rel = Path::new(name.as_ref());
-        if rel.is_absolute()
-            || rel.components().any(|part| {
-                matches!(
-                    part,
-                    std::path::Component::ParentDir | std::path::Component::Prefix(_)
-                )
-            })
-        {
-            return Err("קובץ הארכיון מכיל נתיב לא בטוח".to_string());
-        }
-        let mut comps = rel.components().filter_map(|c| match c {
-            std::path::Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
-            _ => None,
-        });
-        if let Some(first) = comps.next() {
-            if entry.is_dir() || comps.next().is_some() {
-                top_dirs.insert(first);
-            } else {
-                has_root_file = true;
-            }
-        }
-    }
-
-    let strip_prefix = if !has_root_file && top_dirs.len() == 1 {
-        top_dirs.into_iter().next()
-    } else {
-        None
-    };
-
-    if staging_dir.exists() {
-        let _ = fs::remove_dir_all(staging_dir);
-    }
-    fs::create_dir_all(staging_dir).map_err(|e| e.to_string())?;
-
-    let mut total_extracted: u64 = 0;
-    for index in 0..archive.len() {
-        let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
-        let name = entry
-            .name()
-            .map_err(|_| "קובץ הארכיון מכיל שם קובץ לא תקין".to_string())?
-            .to_string();
-        let mut rel = PathBuf::new();
-        for (i, comp) in Path::new(&name).components().enumerate() {
-            if let std::path::Component::Normal(part) = comp {
-                if i == 0 {
-                    if let Some(ref prefix) = strip_prefix {
-                        if part.to_string_lossy() == *prefix {
-                            continue;
-                        }
-                    }
-                }
-                rel.push(part);
-            }
-        }
-        if rel.as_os_str().is_empty() {
-            continue;
-        }
-        let out_path = staging_dir.join(&rel);
-        if entry.is_dir() {
-            fs::create_dir_all(&out_path).map_err(|e| e.to_string())?;
-        } else {
-            if let Some(parent) = out_path.parent() {
-                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            }
-            let mut out_file = File::create(&out_path).map_err(|e| e.to_string())?;
-            let mut limited = (&mut entry).take(MAX_ENTRY_BYTES + 1);
-            let copied = std::io::copy(&mut limited, &mut out_file).map_err(|e| e.to_string())?;
-            if copied > MAX_ENTRY_BYTES {
-                let _ = fs::remove_file(&out_path);
-                let _ = fs::remove_dir_all(staging_dir);
-                return Err("קובץ בארכיון העדכון חורג מהגודל המרבי המותר".to_string());
-            }
-            total_extracted = total_extracted.saturating_add(copied);
-            if total_extracted > MAX_TOTAL_BYTES {
-                let _ = fs::remove_dir_all(staging_dir);
-                return Err("ארכיון העדכון חורג מהגודל הכולל המרבי המותר".to_string());
-            }
-        }
-    }
-
-    let exe_present = fs::read_dir(staging_dir)
-        .map_err(|e| e.to_string())?
-        .flatten()
-        .any(|e| {
-            e.path().is_file()
-                && e.file_name()
-                    .to_string_lossy()
-                    .eq_ignore_ascii_case("TypesetOK.exe")
-        });
-    if !exe_present {
-        let _ = fs::remove_dir_all(staging_dir);
-        return Err("קובץ ההפעלה TypesetOK.exe לא נמצא בארכיון העדכון".to_string());
-    }
-
-    Ok(())
-}
-
-#[cfg(windows)]
-fn apply_portable_zip(zip_path: &Path) -> ApplyUpdateResult {
-    let current_exe = match std::env::current_exe() {
-        Ok(p) => p,
-        Err(e) => {
-            return ApplyUpdateResult {
-                success: false,
-                error: Some(e.to_string()),
-            };
-        }
-    };
-    let Some(target_dir) = current_exe.parent() else {
-        return ApplyUpdateResult {
-            success: false,
-            error: Some("לא ניתן לאתר את תיקיית התוכנה".to_string()),
-        };
-    };
-
-    cleanup_stale_update_backups(target_dir);
-    let staging_dir = zip_path
-        .parent()
-        .unwrap_or(target_dir)
-        .join(format!("staging_portable_{}", std::process::id()));
-    if let Err(e) = extract_portable_zip_to_staging(zip_path, &staging_dir) {
-        return ApplyUpdateResult {
-            success: false,
-            error: Some(e),
-        };
-    }
-
-    if let Err(e) = copy_dir_replace_locked(&staging_dir, target_dir) {
-        let _ = fs::remove_dir_all(&staging_dir);
-        return ApplyUpdateResult {
-            success: false,
-            error: Some(e),
-        };
-    }
-    let _ = fs::remove_dir_all(&staging_dir);
-    let _ = fs::remove_file(zip_path);
-
-    match Command::new(&current_exe).spawn() {
-        Ok(_) => ApplyUpdateResult {
-            success: true,
-            error: None,
-        },
-        Err(e) => ApplyUpdateResult {
-            success: false,
-            error: Some(format!("העדכון הועתק, אך הפעלת הגרסה החדשה נכשלה: {e}")),
-        },
-    }
-}
-
-#[cfg(not(windows))]
-fn apply_portable_zip(_zip_path: &Path) -> ApplyUpdateResult {
-    ApplyUpdateResult {
-        success: false,
-        error: Some("עדכון אוטומטי לגרסה ניידת נתמך ב-Windows בלבד".to_string()),
-    }
-}
-
 pub fn apply_installer(file_path: &Path, silent: bool) -> ApplyUpdateResult {
     if !file_path.is_file() {
         return ApplyUpdateResult {
@@ -1540,18 +1196,21 @@ pub fn apply_installer(file_path: &Path, silent: bool) -> ApplyUpdateResult {
             error: Some("קובץ ההתקנה לא נמצא".to_string()),
         };
     }
+    let is_installer = file_path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe") || ext.eq_ignore_ascii_case("msi"));
+    if !is_installer {
+        return ApplyUpdateResult {
+            success: false,
+            error: Some("נתמכים קובצי התקנה (.exe / .msi) בלבד".to_string()),
+        };
+    }
     if let Err(e) = verify_offline_update_signature_if_configured(file_path) {
         return ApplyUpdateResult {
             success: false,
             error: Some(e),
         };
-    }
-    if file_path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
-    {
-        return apply_portable_zip(file_path);
     }
 
     let mut cmd = Command::new(file_path);
@@ -1580,30 +1239,25 @@ mod tests {
     use std::env;
 
     #[test]
-    fn desktop_asset_selection_is_exact_and_never_uses_offline_or_cli_assets() {
+    fn desktop_asset_selection_is_exact_and_never_uses_offline_portable_or_cli_assets() {
         let assets = vec![
             serde_json::json!({"name":"TypesetOK-v0.40.4-Setup-Offline.exe","browser_download_url":"https://github.com/TypesetOK/typesetok/releases/download/v0.40.4/offline.exe","size":900}),
             serde_json::json!({"name":"tok-cli-v0.40.4-windows-x64.zip","browser_download_url":"https://github.com/TypesetOK/typesetok/releases/download/v0.40.4/cli.zip","size":100}),
             serde_json::json!({"name":"TypesetOK-v0.40.4-windows-desktop-app.zip","browser_download_url":"https://github.com/TypesetOK/typesetok/releases/download/v0.40.4/portable.zip","size":200}),
             serde_json::json!({"name":"TypesetOK-v0.40.4-Setup.exe","browser_download_url":"https://github.com/TypesetOK/typesetok/releases/download/v0.40.4/setup.exe","size":300}),
         ];
-        let installed = select_desktop_update_asset(&assets, "0.40.4", true).unwrap();
-        assert_eq!(installed["name"], "TypesetOK-v0.40.4-Setup.exe");
-        let portable = select_desktop_update_asset(&assets, "0.40.4", false).unwrap();
-        assert_eq!(
-            portable["name"],
-            "TypesetOK-v0.40.4-windows-desktop-app.zip"
-        );
+        let installer = select_desktop_update_asset(&assets, "0.40.4").unwrap();
+        assert_eq!(installer["name"], "TypesetOK-v0.40.4-Setup.exe");
     }
 
     #[test]
     fn desktop_asset_selection_returns_none_when_exact_asset_is_missing() {
         let assets = vec![
             serde_json::json!({"name":"TypesetOK-v0.40.4-Setup-Offline.exe","browser_download_url":"https://github.com/TypesetOK/typesetok/releases/download/v0.40.4/offline.exe"}),
+            serde_json::json!({"name":"TypesetOK-v0.40.4-windows-desktop-app.zip","browser_download_url":"https://github.com/TypesetOK/typesetok/releases/download/v0.40.4/portable.zip"}),
             serde_json::json!({"name":"tok-cli-v0.40.4-windows-x64.zip","browser_download_url":"https://github.com/TypesetOK/typesetok/releases/download/v0.40.4/cli.zip"}),
         ];
-        assert!(select_desktop_update_asset(&assets, "0.40.4", true).is_none());
-        assert!(select_desktop_update_asset(&assets, "0.40.4", false).is_none());
+        assert!(select_desktop_update_asset(&assets, "0.40.4").is_none());
     }
 
     #[test]
@@ -1714,32 +1368,17 @@ mod tests {
     }
 
     #[test]
-    fn portable_zip_validation_requires_typesetok_exe_and_rejects_traversal() {
-        let dir = env::temp_dir().join(format!("tok_updater_zip_{}", std::process::id()));
+    fn apply_installer_rejects_non_installer_extensions() {
+        let dir = env::temp_dir().join(format!("tok_updater_reject_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
+        let zip_path = dir.join("portable.zip");
+        fs::write(&zip_path, b"PK\x03\x04").unwrap();
 
-        let valid_path = dir.join("portable.zip");
-        {
-            let file = File::create(&valid_path).unwrap();
-            let mut zip = zip::ZipWriter::new(file);
-            zip.start_file("TypesetOK.exe", zip::write::SimpleFileOptions::default())
-                .unwrap();
-            zip.write_all(b"MZ").unwrap();
-            zip.finish().unwrap();
-        }
-        assert!(has_valid_portable_zip(&valid_path));
+        let res = apply_installer(&zip_path, true);
+        assert!(!res.success);
+        assert!(res.error.is_some());
 
-        let invalid_path = dir.join("unsafe.zip");
-        {
-            let file = File::create(&invalid_path).unwrap();
-            let mut zip = zip::ZipWriter::new(file);
-            zip.start_file("../TypesetOK.exe", zip::write::SimpleFileOptions::default())
-                .unwrap();
-            zip.write_all(b"MZ").unwrap();
-            zip.finish().unwrap();
-        }
-        assert!(!has_valid_portable_zip(&invalid_path));
         let _ = fs::remove_dir_all(&dir);
     }
 

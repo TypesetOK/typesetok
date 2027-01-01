@@ -159,7 +159,7 @@ jobs:
           $tag = "${{ needs.check-release.outputs.tag_name }}"
           Compress-Archive -Path target/release/tok-cli.exe -DestinationPath "tok-cli-${tag}-windows-x64.zip"
 
-      # Build the standard Windows installer (without offline WebView2 or portable zip)
+      # Build the standard Windows installer (no portable build)
       - name: Compile Official Windows Installer (Inno Setup)
         shell: pwsh
         env:

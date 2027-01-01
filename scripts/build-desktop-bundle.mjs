@@ -1,5 +1,5 @@
 // Packages the built Tauri v2 app (run `npm run build` and `cargo build --release -p tok-desktop` first)
-// into a portable Windows folder:
+// into the Windows installer staging folder:
 //   dist/TypesetOK-v<version>-windows-x64/TypesetOK.exe
 //
 // Env:
@@ -76,5 +76,5 @@ for (const f of ['LICENSE.md', 'README.md']) {
   if (fs.existsSync(src)) fs.copyFileSync(src, path.join(outDir, f));
 }
 
-console.log('[BUNDLE] Created Tauri portable app at:', outDir);
+console.log('[BUNDLE] Created Tauri desktop staging bundle at:', outDir);
 console.log('[BUNDLE] Executable binary:', targetExe);

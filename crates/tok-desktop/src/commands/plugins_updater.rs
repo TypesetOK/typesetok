@@ -279,16 +279,12 @@ pub async fn tok_apply_update(
         paths.assert_authorized_update(&PathBuf::from(&file_path))?
     };
     let is_silent = silent.unwrap_or(false);
-    let is_zip = resolved
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"));
     let res = tauri::async_runtime::spawn_blocking(move || {
         updater::apply_installer(&resolved, is_silent)
     })
     .await
     .map_err(|e| e.to_string())?;
-    if res.success && (is_silent || is_zip) {
+    if res.success && is_silent {
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(150));
             if let Some(state) = app.try_state::<AppState>() {
