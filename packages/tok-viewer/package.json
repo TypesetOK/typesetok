@@ -1,6 +1,6 @@
 {
   "name": "tok-viewer",
-  "version": "0.73.0",
+  "version": "0.76.1",
   "license": "SEE LICENSE IN LICENSE.md",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

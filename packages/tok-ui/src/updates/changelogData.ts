@@ -6,6 +6,75 @@ import { ChangelogEntry } from './types';
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    "version": "0.76.1",
+    "releaseDate": "2027-01-01",
+    "importance": "minor",
+    "title": {
+      "he": "תיקון צורת הדף בגמרא ובמקראות גדולות, שיפור בטיחות הגיבויים, איחוד ערוץ ההתקנה והסרת הגרסה הניידת (0.76.1)",
+      "en": "Authentic Talmud & Mikraot Gedolot Layouts, Safer Rolling Backups, Unified Installer Updates & Bug Fixes (0.76.1)"
+    },
+    "summary": {
+      "he": "גרסה יציבה המביאה דיוק אותנטי לצורת הדף של תלמוד בבלי ומקראות גדולות — הן בתצוגה החיה והן בייצוא ה-PDF; מחזקת את אמינות הגיבויים האוטומטיים בעת שמירת ספרים; מונעת הבהוב חלון רקע בעת בדיקת נעילת מסמך ב-Windows; מסירה את ערוץ הגרסה הניידת ומאחדת את העדכונים למתקין Windows הרשמי בלבד; ומחזקת את אמינות תהליך השחרור והחתימה הדיגיטלית.",
+      "en": "Stable release delivering authentic Vilna Talmud and Mikraot Gedolot page layouts across both the live preview and PDF export; strengthening automatic backup safety during document saves; preventing brief console window flashes during lock checks on Windows; removing the legacy portable app update channel so updates use the official Windows installer exclusively; and improving release packaging and digital signing reliability."
+    },
+    "changes": [
+      {
+        "category": "typography",
+        "text": {
+          "he": "תיקון צורת הדף בתלמוד בבלי לפי מסורת דפוס וילנא — גשר פתיחה של 4 שורות מעל הטקסט המרכזי, מיקום נכון של רש\"י ותוספות משני הצדדים עם היפוך אוטומטי בין עמוד א' לעמוד ב', והרחבה מדורגת של טור הגמרא לאחר סיום הפירושים",
+          "en": "Fixed Babylonian Talmud page layout to follow classic Vilna geometry — 4-line opening bridge above the central text, proper RTL Rashi and Tosafot side placement mirrored between recto and verso pages, and banded expansion once commentaries conclude"
+        }
+      },
+      {
+        "category": "typography",
+        "text": {
+          "he": "תיקון פריסת מקראות גדולות ב-4 טורים כך שטור ההערות מוצב כעמודה חיצונית ייעודית במקום לגלוש לאזור הערות שוליים בתחתית העמוד, תוך שמירה על חלוקה מדויקת של רוחבי הטורים ותצוגה מקדימה תואמת בממשק",
+          "en": "Fixed 4-column Mikraot Gedolot layout so notes appear in their dedicated outer column instead of dropping to a bottom footnote band, while preserving custom column proportions and preview parity in the UI"
+        }
+      },
+      {
+        "category": "improvements",
+        "text": {
+          "he": "שיפור ייצוא PDF רב-טורי עם חיתוך מדויק לכל מסגרת ומרווח בטיחות קטן לניקוד וסימנים דיאקריטיים, למניעת גלישה וחפיפה בין עמודות סמוכות",
+          "en": "Improved multi-column PDF export by clipping each frame to non-overlapping bounds with subtle padding for niqqud and diacritical marks so neighboring columns never bleed into each other"
+        }
+      },
+      {
+        "category": "improvements",
+        "text": {
+          "he": "הסרת ערוץ הגרסה הניידת (ZIP) ומיקוד מנגנון העדכון האוטומטי במתקין הרשמי של Windows בלבד, כולל חסימת קבצים שאינם קובצי התקנה בערוץ העדכון",
+          "en": "Removed the legacy portable ZIP update channel so in-app updates exclusively use the official Windows installer and reject non-installer archives"
+        }
+      },
+      {
+        "category": "improvements",
+        "text": {
+          "he": "שיפור תהליך השחרור והחתימה הדיגיטלית כך שיישום שולחן העבודה ייחתם באופן תקין בעת בניית גרסאות רשמיות עם תעודת חתימה",
+          "en": "Improved the release build and digital signing workflow so the desktop application executable is signed properly when official code-signing certificates are configured"
+        }
+      },
+      {
+        "category": "fixes",
+        "text": {
+          "he": "שיפור בטיחות הגיבויים המתגלגלים בעת שמירת קובץ ספר — התוכן החדש נכתב ונשמר במלואו לדיסק לפני סיבוב הגיבויים, וקובצי הגיבוי נשמרים תחת סיומת נפרדת הצמודה לשם הקובץ המלא כדי למנוע דריסת קובץ גיבוי חיצוני או התנגשות בין סוגי קבצים",
+          "en": "Improved rolling backup safety when saving books — the new file is written and flushed before rotating previous backups, and backup files append their suffix to the full document name to avoid overwriting unrelated backup files or colliding across file types"
+        }
+      },
+      {
+        "category": "fixes",
+        "text": {
+          "he": "מניעת הבהוב קצר של חלון שורת פקודה ב-Windows בעת בדיקת קובץ נעילה ישן של מסמך",
+          "en": "Prevented a brief console window flash on Windows when checking stale document lock files"
+        }
+      }
+    ],
+    "highlights": [],
+    "badge": {
+      "he": "צורת הדף מדויקת, גיבויים בטוחים יותר והתקנה אחידה",
+      "en": "Authentic Tzurat HaDaf, Safer Backups & Unified Installer"
+    }
+  },
+  {
     "version": "0.73.0",
     "releaseDate": "2026-12-31",
     "importance": "major",

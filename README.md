@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>Current Version: v0.73.0</strong> •
+  <strong>Current Version: v0.76.1</strong> •
   <a href="https://github.com/TypesetOK/typesetok/releases">Download</a> •
   <a href="#features">Features</a> •
   <a href="#installation">Installation</a> •
@@ -40,7 +40,7 @@
 - **Hebrew Justification & Numbering:** Balanced line justification including letter elongation (*Ahaltaram*) and `jalt` justification alternates, special alignments (such as inverted goblet and centered last line), Hebrew drop caps, structured lists (bullet, decimal, Hebrew, gematria), endnotes, and automatic Hebrew gematria numbering.
 
 ### Multi-Stream & Sacred Book Layouts
-- **Live *Tzurat HaDaf*:** Synchronized 2-, 3-, and 4-column layouts for Talmud (*Shas*) and *Mikraot Gedolot*, including automatic L-shaped commentary wrapping around the main text.
+- **Live *Tzurat HaDaf*:** Synchronized 2-, 3-, and 4-column layouts for Talmud (*Shas*) and *Mikraot Gedolot*, featuring authentic Vilna 4-line opening bridges, mirrored Amud Aleph/Bet Rashi and Tosafot placement, banded expansion after commentaries finish, and automatic L-shaped wrapping around the main text.
 - **Multi-Layered Footnotes:** Parallel footnote apparatus streams with support for tables and images inside both body text and footnotes.
 - **Sacred Book Design Wizard:** Guided setup for traditional book layouts, dedication, approbation, and memorial pages, polygon frame borders, and a local ornaments library (SVG, PNG, JPEG) including memorial candle vector ornaments, custom asset uploads, and editable vector divider flourishes with PDF parity.
 - **Layout Template Detection:** Import an existing PDF or scanned page to automatically detect its structure and match it to a TypesetOK template.
@@ -63,7 +63,7 @@
 ## Installation
 
 ### Windows (Recommended)
-1. Download the latest installer from the [GitHub Releases](https://github.com/TypesetOK/typesetok/releases) page.
+1. Download the latest Windows installer (`TypesetOK-v0.76.1-Setup.exe`) from the [GitHub Releases](https://github.com/TypesetOK/typesetok/releases) page (standard installer only; no portable edition).
 2. Run the installer. The interface language defaults to Hebrew if Windows is set to Hebrew, and English for all other languages. You can switch between English and Hebrew anytime in **Settings**.
 3. Launch **TypesetOK** from the Start Menu or Desktop shortcut.
 
