@@ -145,7 +145,7 @@ jobs:
             $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
           }
           if (-not $signtool) { throw "signtool.exe not found" }
-          foreach ($bin in @("target\release\TypesetOK.exe", "target\release\tok-cli.exe")) {
+          foreach ($bin in @("target\release\tok-desktop.exe", "target\release\tok-cli.exe")) {
             if (Test-Path $bin) {
               & $signtool.FullName sign /f $pfxPath /p $env:CODESIGN_PFX_PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 $bin
               if ($LASTEXITCODE -ne 0) { throw "SignTool failed for $bin" }
